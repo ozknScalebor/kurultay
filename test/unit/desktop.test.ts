@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { modelRole, modelRows, testGitLab, testJira } from '../../src/desktop/checks.js';
+import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
+import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillProjects } from '../../src/desktop/skills.js';
+import { diffFiles } from '../../src/desktop/service.js';
+import { toolKind, WorkLog } from '../../src/desktop/worklog.js';
+import { diffPreview } from '../../src/agent/tools.js';
+import { outputPreview } from '../../src/agent/worker.js';
+import { parseConfig } from '../../src/config.js';
+import { tmpProject } from '../helpers.js';
+
+const ev = (type: string, data: Record<string, unknown> = {}, extra: { source?: string; message?: string } = {}) => ({ ts: 0, type, data, ...extra });
+
+describe('desktop: work log', () => {
+  it('tells a session run as stages, steps and detail lines', () => {
+    let now = 1000;
+    const log = new WorkLog('session', () => now);
+    let changes = 0;
+    log.onChange = () => changes++;
+    const snap0 = log.snapshot();
+    assert.deepEqual(snap0.stages.map((s) => s.id), ['project', 'agent', 'verify', 'apply']);
+    assert.equal(snap0.stages[1].lines[0].k, 'pend', 'stages not reached show what comes');
+    log.begin('project');
+    log.step('info', 'folder /p');
+    log.onEvent(ev('log.info', { source: '.gitlab-ci.yml', build: 'make', test: 'make test' }, { source: 'verify', message: 'x' }));
+    log.onEvent(ev('analyze.start', { files: 3 }, { message: '3 files to summarise' }));
+    log.onEvent(ev('analyze.progress', { phase: 'files', done: 2, total: 3 }));
+    log.onEvent(ev('analyze.progress', { phase: 'modules', module: 'src' }));
+    log.onEvent(ev('analyze.done', { failures: 1 }));
+    log.onEvent(ev('analyze.progress', { phase: 'files', done: 1, total: 1 }));
+    now += 5000;
+    log.onEvent(ev('run.start', { models: 2 }));
+    log.onEvent(ev('run.plan', { mode: 'split', subtasks: ['A', 'B'], acceptance: ['works'], round: 1 }));
+    log.onEvent(ev('run.plan', { mode: 'single', subtasks: ['A'], round: 1 }));
+    log.onEvent(ev('subtask.start', { title: 'A', models: ['m1@e'] }, { source: 'T1' }));
+    log.onEvent(ev('worker.start', { model: 'm1@e' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.start', { model: 'm2@e' }, { source: 'T1-2' }));
+    log.onEvent(ev('worker.tool', { tool: 'grep', args: { pattern: 'clamp' } }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool.done', { tool: 'grep', output: 'a.js:1: clamp\nb.js:2: clamp' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool', { tool: 'run_command', args: { command: 'node t.js' } }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool.done', { tool: 'run_command', error: true, output: 'boom' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool', { tool: 'todo_write', args: { todos: [{ content: 'one', status: 'completed' }, { content: 'two', status: 'in_progress' }, { content: 'three' }] } }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool.done', { tool: 'todo_write', output: 'ok' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool', { tool: 'edit_file', args: { path: 'src/a.js' } }, { source: 'T1-1' }));
+    log.onEvent(ev('tool.edit', { path: 'src/a.js', diff: '@@ -1 +1 @@\n-a\n+b' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool.done', { tool: 'edit_file', output: 'Edited' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.tool.done', { tool: 'grep', output: 'x' }, { source: 'nobody' }));
+    log.onEvent(ev('tool.write', { path: 'x', diff: '' }, { source: 'T1-1' }));
+    log.onEvent(ev('skill.load', { name: 'retry', how: 'preload' }));
+    log.onEvent(ev('skill.load', { name: 'other', how: 'tool' }));
+    log.onEvent(ev('worker.failover', { from: 'm1@e', to: 'm2@e' }));
+    log.onEvent(ev('worker.inbox'));
+    log.onEvent(ev('worker.guard', {}, { source: 'T1-1', message: 'same call again' }));
+    log.onEvent(ev('worker.end', { status: 'done', files: 1 }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.end', { status: 'max_steps', files: 0 }, { source: 'T1-2' }));
+    log.onEvent(ev('log.warn', {}, { message: 'm1 stopped answering' }));
+    log.onEvent(ev('log.warn', {}, { message: 'something odd\nmore' }));
+    log.onEvent(ev('log.error', {}, { message: 'bad' }));
+    log.onEvent(ev('run.verify', { ok: false, skipped: false, steps: [{ name: 'test', command: 'node t.js', ok: false, ms: 1234, tail: 'AssertionError' }] }));
+    log.onEvent(ev('run.verify', { ok: true, skipped: false, steps: [{ name: 'test', command: 'node t.js', ok: true, ms: 800 }] }));
+    log.onEvent(ev('run.merge', { written: ['src/a.js'], deleted: ['old.js'], root: '/p' }));
+    log.onEvent(ev('run.end', { status: 'completed' }));
+    log.onEvent(ev('llm.request', {}, { source: 'm1@e' }));
+    log.onEvent(ev('llm.response', {}, { source: 'm1@e' }));
+    log.onEvent(ev('nothing.known'));
+    log.finish('done');
+    const s = log.snapshot();
+    const [project, agent, verify, apply] = s.stages;
+    assert.equal(project.st, 'done');
+    assert.ok(project.lines.some((l) => l.k === 'run' && /from \.gitlab-ci\.yml/.test(l.what) && l.logs.includes('test: make test')));
+    const analysis = project.lines.find((l) => l.k === 'analysis')!;
+    assert.equal(analysis.what, '2/3 files summarised');
+    assert.deepEqual(analysis.logs, ['module src', 'done – 1 failure']);
+    assert.ok(agent.lines.some((l) => l.k === 'plan' && l.logs.includes('1. A') && l.logs.includes('✓ works')));
+    assert.equal(agent.lines.filter((l) => l.k === 'plan').length, 1, 'a one-step plan is not shown');
+    const grep = agent.lines.find((l) => l.k === 'search')!;
+    assert.match(grep.what, /^T1-1 · searching "clamp"/, 'several agents: each step says whose it is');
+    assert.deepEqual(grep.logs, ['a.js:1: clamp', 'b.js:2: clamp']);
+    const run = agent.lines.find((l) => l.k === 'run')!;
+    assert.deepEqual(run.logs, ['$ node t.js', '! boom']);
+    const todo = agent.lines.find((l) => l.k === 'todo')!;
+    assert.deepEqual(todo.logs, ['[x] one', '[>] two', '[ ] three']);
+    assert.deepEqual(log.todos.map((t) => t.status), ['completed', 'in_progress', 'pending']);
+    const edit = agent.lines.find((l) => l.k === 'edit')!;
+    assert.deepEqual(edit.logs, ['@@ -1 +1 @@', '-a', '+b'], 'an edit shows its diff, not the tool answer');
+    assert.ok(agent.lines.some((l) => l.k === 'skill' && /retry \(loaded for the task\)/.test(l.what)));
+    assert.ok(agent.lines.some((l) => l.k === 'warn' && /continuing on m2/.test(l.what)));
+    assert.ok(agent.lines.some((l) => l.k === 'change'));
+    assert.ok(agent.lines.some((l) => l.k === 'ok' && /is done – 1 file changed/.test(l.what)));
+    assert.ok(agent.lines.some((l) => l.k === 'warn' && /stopped \(max_steps\)/.test(l.what)));
+    assert.equal(agent.lines.filter((l) => /stopped answering/.test(l.what)).length, 1, 'failover warnings are told once (worker.failover)');
+    assert.ok(verify.lines.some((l) => l.k === 'fail' && l.logs.includes('AssertionError')));
+    assert.ok(verify.lines.some((l) => l.k === 'run' && /passed/.test(l.what)));
+    assert.equal(verify.st, 'done');
+    assert.equal(apply.st, 'done');
+    assert.deepEqual(apply.lines[0].logs, ['src/a.js', '- old.js']);
+    assert.match(apply.summary, /2 files applied/);
+    assert.ok(changes > 10);
+    const text = WorkLog.text(s);
+    assert.match(text, /## Project – .* \[done\]/);
+    assert.match(text, /^ {4}\$ node t\.js$/m);
+    // a saved log is shown again as it was
+    assert.deepEqual(WorkLog.from(s).snapshot().stages, s.stages);
+  });
+
+  it('a skipped verification, the "still working" heartbeat and long logs', () => {
+    let now = 0;
+    const log = new WorkLog('session', () => now);
+    log.heartbeat(10);
+    log.begin('agent');
+    log.onEvent(ev('llm.request', {}, { source: 'big@e' }));
+    now = 40_000;
+    log.heartbeat(30_000, 'plan.draft');
+    const agent = () => log.snapshot().stages[1];
+    assert.match(agent().lines[0].what, /waiting for big for 40 s \(drafting a plan\)/);
+    now = 100_000;
+    log.heartbeat(30_000);
+    assert.equal(agent().lines.length, 1, 'the wait step is updated, not repeated');
+    assert.match(agent().lines[0].what, /1m 40s/);
+    log.onEvent(ev('llm.error', {}, { source: 'big@e' }));
+    log.step('info', 'x');
+    now = 200_000;
+    log.heartbeat(30_000);
+    assert.equal(agent().lines[2].what, 'still working');
+    const step = log.step('read', 'big', Array.from({ length: 250 }, (_, i) => `line ${i} ${'x'.repeat(i === 3 ? 500 : 1)}`));
+    assert.equal(step.logs.length, 201);
+    assert.ok(step.logs[3].length <= 400);
+    assert.match(step.logs[200], /^…/);
+    log.add(step, ['more']);
+    assert.equal(step.logs.length, 201);
+    for (let i = 0; i < 405; i++) log.step('info', `s${i}`);
+    assert.equal(agent().lines.length, 400);
+    log.onEvent(ev('run.verify', { ok: true, skipped: true, steps: [] }));
+    const verify = log.snapshot().stages[2];
+    assert.equal(verify.summary, 'no build/test commands');
+    assert.equal(verify.st, 'done');
+    log.end('apply', 'done', 'nothing');
+    log.summary('agent', 'sum');
+    log.onEvent(ev('run.end'));
+    assert.equal(log.snapshot().stages[3].summary, 'nothing');
+    assert.equal(toolKind('read_file'), 'read');
+    assert.equal(toolKind('write_file'), 'write');
+    assert.equal(toolKind('skill'), 'skill');
+    assert.equal(toolKind('finish'), 'ok');
+    assert.equal(toolKind('mcp_call'), 'tool');
+  });
+
+  it('tells Jira work from the worker lines and the run events', () => {
+    const log = new WorkLog('jira', () => 0);
+    log.onJiraLine('ABC-1\tFix it', 'issue');
+    log.onJiraLine('2 issues to do', 'pass');
+    log.onJiraLine('0:01\tstep 1 · reading a.c', 'step');
+    log.onJiraLine('repo\tfile:///r.git', 'info');
+    log.onJiraLine('branch\tkurultay/ABC-1 → main (new)', 'info');
+    log.onJiraLine('submods\tlib', 'info');
+    log.onJiraLine('request\tThe description changed', 'info');
+    log.onJiraLine('plain info line', 'info');
+    log.onJiraLine('project\t/home/p', 'info');
+    log.onJiraLine('skills\tui-rules', 'info');
+    log.onJiraLine('analysis\tup to date', 'info');
+    log.onJiraLine('test\tmake test (from .gitlab-ci.yml)', 'info');
+    log.onJiraLine('models\t1 model measured once', 'info');
+    log.onJiraLine('the issue changed while working – x', 'change');
+    log.onJiraLine('the agent went quiet', 'warn');
+    log.onJiraLine('merge request opened: https://gitlab.local/a/-/merge_requests/7', 'ok');
+    log.onJiraLine('odd', 'plain');
+    const s = log.snapshot();
+    const [prepare, project, agent, , deliver] = s.stages;
+    assert.deepEqual(prepare.lines.map((l) => l.what), ['repo: file:///r.git', 'branch: kurultay/ABC-1 → main (new)', 'submodules: lib', 'request: The description changed', 'plain info line']);
+    assert.deepEqual(project.lines.map((l) => l.k), ['info', 'skill', 'analysis', 'run', 'model']);
+    assert.equal(prepare.st, 'done', 'the next stage ends the one before');
+    assert.ok(agent.lines.some((l) => l.k === 'change'));
+    assert.equal(deliver.st, 'done');
+    assert.equal(deliver.lines[0].what, 'merge request opened');
+    assert.deepEqual(deliver.lines[0].logs, ['https://gitlab.local/a/-/merge_requests/7']);
+    assert.equal(agent.lines.at(-1)?.what, 'odd', 'after the end a line goes to the agent stage');
+
+    const quiet = new WorkLog('jira', () => 0);
+    quiet.begin('agent');
+    quiet.onJiraLine('no change (status failed) – nothing to commit', 'warn');
+    assert.equal(quiet.snapshot().stages[4].summary, 'no change – nothing to commit');
+    const paused = new WorkLog('jira', () => 0);
+    paused.begin('agent');
+    paused.onJiraLine('no model answered for 2 hours – paused; the next issue goes on', 'warn');
+    assert.equal(paused.snapshot().stages[2].st, 'waiting');
+    const failed = new WorkLog('jira', () => 0);
+    failed.begin('prepare');
+    failed.onJiraLine('failed – git clone failed', 'fail');
+    assert.equal(failed.snapshot().stages[0].st, 'failed');
+    const merged = new WorkLog('jira', () => 0);
+    merged.onEvent(ev('run.merge', { written: ['a.c'], deleted: [] }));
+    assert.equal(merged.snapshot().stages[4].lines[0].what, 'changes written to the work tree');
+  });
+
+  it('previews of tool answers and edits stay short', () => {
+    assert.equal(outputPreview('a\nb'), 'a\nb');
+    assert.match(outputPreview(Array.from({ length: 50 }, (_, i) => String(i)).join('\n')), /… 20 more lines$/);
+    assert.match(outputPreview('x'.repeat(5000)), /\n…$/);
+    const d = diffPreview('a.js', 'one\ntwo\n', 'one\nTWO\n');
+    assert.doesNotMatch(d, /^---|^\+\+\+/m);
+    assert.match(d, /^-two$/m);
+    assert.match(d, /^\+TWO$/m);
+    assert.match(diffPreview('b.js', undefined, Array.from({ length: 100 }, (_, i) => `l${i}`).join('\n'), 10), /… \d+ more lines$/);
+  });
+
+  it('counts the lines of every file of a diff', () => {
+    const diff = ['--- a/src/a.js', '+++ b/src/a.js', '@@ -1,2 +1,2 @@', ' x', '-y', '+z', '+w', '--- /dev/null', '+++ b/new.js', '@@ -0,0 +1 @@', '+n', '--- a/old.js', '+++ /dev/null', '@@ -1 +0,0 @@', '-o', 'stray'].join('\n');
+    assert.deepEqual(diffFiles(diff), [
+      { path: 'src/a.js', added: 2, removed: 1 },
+      { path: 'new.js', added: 1, removed: 0 },
+      { path: 'old.js', added: 0, removed: 1 },
+    ]);
+    assert.deepEqual(diffFiles(''), []);
+  });
+});
+
+describe('desktop: settings', () => {
+  const blank: AccessForm = { baseUrl: '', apiKey: '', models: [], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '', branchPrefix: '' } };
+
+  it('reads and writes config.json and settings.json', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    const empty = readSettingsView();
+    assert.equal(empty.configured, false);
+    assert.equal(empty.theme, 'dark');
+    assert.equal(empty.general.firstTokenSeconds, 180);
+    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '', branchPrefix: 'feature/' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, commandMinutes: 3 }, theme: 'light' });
+    assert.deepEqual(r.problems, []);
+    const raw = JSON.parse(readFileSync(r.view.configPath, 'utf8'));
+    assert.deepEqual(raw.models, ['a', 'b']);
+    assert.equal(raw.helper.models[0], 'small');
+    assert.deepEqual(raw.jira, { url: 'https://jira.local', token: 't' });
+    assert.deepEqual(raw.gitlab, { repo: 'https://g.local/t/app.git', token: 'gt', branchPrefix: 'feature/', targetBranch: '' });
+    const set = JSON.parse(readFileSync(r.view.settingsPath, 'utf8'));
+    assert.equal(set.llm.firstTokenTimeoutMs, 60_000);
+    assert.equal(set.jira.intervalMinutes, 2);
+    assert.equal(set.tools.commandTimeoutMs, 180_000);
+    assert.equal(set.ui.theme, 'light');
+    const v = readSettingsView();
+    assert.equal(v.configured, true);
+    assert.equal(v.theme, 'light');
+    assert.equal(v.general.jiraEveryMinutes, 2);
+    assert.equal(v.access.helper.baseUrl, 'http://127.0.0.1:8080/v1');
+    // the template's <...> values are shown empty and named
+    writeFileSync(v.configPath, JSON.stringify({ baseUrl: '<address>', models: ['<model>'], jira: { url: '<jira>' } }));
+    const t = readSettingsView();
+    assert.equal(t.access.baseUrl, '');
+    assert.deepEqual(t.access.models, []);
+    assert.deepEqual(t.unfilled, ['baseUrl', 'models[0]', 'jira.url']);
+    // a broken file is reported, and replaced by the next save
+    writeFileSync(v.configPath, '{ broken');
+    assert.match(readSettingsView().error ?? '', /could not|JSON|Unexpected|Expected/i);
+    const missing = saveSettings({ access: blank });
+    assert.deepEqual(missing.problems, ['the model server address is missing']);
+    const invalid = saveSettings({ access: { ...blank, baseUrl: 'not a url' } });
+    assert.match(invalid.problems[0], /Invalid baseUrl/);
+    writeFileSync(r.view.settingsPath, '[1]');
+    assert.match(readSettingsView().error ?? '', /not a JSON object/);
+    saveSettings({ theme: 'dark' });
+    assert.equal(readSettingsView().theme, 'dark');
+  });
+
+  it('keeps what the screen does not show', () => {
+    const raw = { endpoints: [{ name: 'gpu', baseUrl: 'http://a/v1', apiKey: 'x', models: [{ id: 'big', contextWindow: 9 }, 'other'] }, { name: 'two', baseUrl: 'http://b/v1' }], mcp: { servers: {} }, jira: { url: 'https://j', repos: { ABC: 'r' } } };
+    const out = applyAccess(raw, { ...blank, baseUrl: 'http://c/v1', models: ['big', 'new'], jira: { url: 'https://j2', token: '', username: '', mention: '' } });
+    const eps = out.endpoints as Array<Record<string, unknown>>;
+    assert.equal(eps[0].baseUrl, 'http://c/v1');
+    assert.equal(eps[0].apiKey, undefined);
+    assert.deepEqual(eps[0].models, [{ id: 'big', contextWindow: 9 }, 'new']);
+    assert.equal(eps[1].name, 'two');
+    assert.deepEqual(out.mcp, { servers: {} });
+    assert.deepEqual(out.jira, { url: 'https://j2', repos: { ABC: 'r' } });
+    assert.equal(out.gitlab, undefined);
+    assert.equal(out.helper, undefined);
+    const withKey = applyAccess(raw, { ...blank, baseUrl: 'http://c/v1', apiKey: 'k2', models: [] });
+    assert.equal((withKey.endpoints as Array<Record<string, unknown>>)[0].apiKey, 'k2');
+    const g = applyGeneral({}, { totalMinutes: 2, stepsPerAgent: -1, fixRounds: Number.NaN });
+    assert.equal((g.llm as Record<string, number>).timeoutMs, 120_000);
+    assert.equal((g.orchestrator as Record<string, number>).maxStepsPerWorker, 40, 'negative or missing numbers keep the old value');
+  });
+});
+
+describe('desktop: skills', () => {
+  it('lists, writes, renames, deletes and imports skills', () => {
+    const home = tmpProject({});
+    const proj = tmpProject({ '.agents/skills/repo-skill/SKILL.md': '---\nname: repo-skill\ndescription: from the repo\n---\nbody', 'README.md': 'x' });
+    mkdirSync(join(home, 'projects', 'team_app', 'skills'), { recursive: true });
+    mkdirSync(join(home, 'jira-work', 'gitlab.local_team_app', '.claude', 'skills', 'cloned'), { recursive: true });
+    writeFileSync(join(home, 'jira-work', 'gitlab.local_team_app', '.claude', 'skills', 'cloned', 'SKILL.md'), '---\nname: cloned\ndescription: in the clone\n---\n');
+    writeFileSync(join(home, 'projects', 'not-a-dir'), '');
+    const projects = skillProjects([proj], home);
+    assert.deepEqual(projects.map((p) => [p.name, p.kind]), [[proj.split(/[\\/]/).pop(), 'local'], ['team_app', 'jira']]);
+    const local = projects[0];
+    assert.deepEqual(listSkills('global', undefined, home), []);
+    assert.deepEqual(listSkills('project', undefined, home), []);
+    const repo = listSkills('project', local, home);
+    assert.equal(repo[0].name, 'repo-skill');
+    assert.equal(repo[0].editable, false);
+    assert.match(repo[0].src, /from the repository · \.agents\/skills/);
+    assert.equal(listSkills('project', projects[1], home)[0].name, 'cloned');
+    // write a project skill with its flags in the frontmatter
+    const body = '---\nname: x\ndescription: Steps for drivers\nkeywords:\n  - old\n---\n# Driver\n1. do\n';
+    const file = saveSkill({ dir: local.skillsDir, name: 'add-driver', body, enabled: false, always: true, keywords: ['Driver', ' uart '] });
+    const text = readFileSync(file, 'utf8');
+    assert.match(text, /^name: add-driver$/m);
+    assert.match(text, /^enabled: false$/m);
+    assert.match(text, /^always: true$/m);
+    assert.match(text, /^keywords: \[driver, uart\]$/m);
+    assert.doesNotMatch(text, /old/);
+    const mine = listSkills('project', local, home).find((s) => s.name === 'add-driver')!;
+    assert.equal(mine.editable, true);
+    assert.equal(mine.enabled, false);
+    assert.equal(mine.how, 'always');
+    // rename moves the folder; names and descriptions are checked
+    saveSkill({ dir: local.skillsDir, name: 'uart-driver', previous: 'add-driver', body: text, enabled: true, always: false, keywords: [] });
+    assert.ok(!existsSync(join(local.skillsDir, 'add-driver')));
+    const renamed = readSkillDir(local.skillsDir, 'mine', true)[0];
+    assert.equal(renamed.how, 'on demand');
+    assert.throws(() => saveSkill({ dir: local.skillsDir, name: 'Bad Name', body, enabled: true, always: false, keywords: [] }), /not a valid skill name/);
+    assert.throws(() => saveSkill({ dir: local.skillsDir, name: 'nodesc', body: '# only a body', enabled: true, always: false, keywords: [] }), /needs a description/);
+    saveSkill({ dir: local.skillsDir, name: 'second', body, enabled: true, always: false, keywords: ['k'] });
+    assert.throws(() => saveSkill({ dir: local.skillsDir, name: 'second', previous: 'uart-driver', body, enabled: true, always: false, keywords: [] }), /already a skill/);
+    // legacy single-file skills are listed, files without a description are not
+    writeFileSync(join(local.skillsDir, 'legacy.md'), '---\ndescription: one file\n---\n');
+    writeFileSync(join(local.skillsDir, 'notes.md'), 'no frontmatter');
+    writeFileSync(join(local.skillsDir, 'README.md'), '---\ndescription: readme\n---\n');
+    mkdirSync(join(local.skillsDir, 'empty-folder'));
+    assert.deepEqual(readSkillDir(local.skillsDir, 'x', true).map((s) => s.name), ['legacy', 'second', 'uart-driver']);
+    deleteSkill(local.skillsDir, 'legacy');
+    deleteSkill(local.skillsDir, 'second');
+    assert.deepEqual(readSkillDir(local.skillsDir, 'x', true).map((s) => s.name), ['uart-driver']);
+    assert.throws(() => deleteSkill(local.skillsDir, '../etc'), /not a skill name/);
+    // import: one skill folder, or a folder of skill folders
+    const src = tmpProject({ 'a/SKILL.md': '---\nname: a\ndescription: A\n---\n', 'a/references/r.md': 'r', 'a/node_modules/x.js': 'x', 'b/SKILL.md': '---\nname: b\ndescription: B\n---\n', 'c/readme.txt': 'not a skill' });
+    assert.deepEqual(importSkills(src, globalDir(home)), ['a', 'b']);
+    assert.ok(existsSync(join(globalDir(home), 'a', 'references', 'r.md')));
+    assert.ok(!existsSync(join(globalDir(home), 'a', 'node_modules')));
+    assert.deepEqual(importSkills(join(src, 'a'), local.skillsDir), ['a']);
+    assert.deepEqual(importSkills(join(globalDir(home), 'a'), globalDir(home)), [], 'a skill is not copied onto itself');
+    assert.throws(() => importSkills(join(src, 'c'), globalDir(home)), /no skill in/);
+    assert.throws(() => importSkills(join(src, 'none'), globalDir(home)), /no such folder/);
+    assert.deepEqual(listSkills('global', undefined, home).map((s) => s.name), ['a', 'b']);
+  });
+
+  it('sets frontmatter values and keeps the rest', () => {
+    assert.equal(setFrontmatter('# body only\n', { name: 'x', always: true }), '---\nname: x\nalways: true\n---\n# body only\n');
+    const t = setFrontmatter('---\nname: a\nkeywords: [x]\npaths:\n  - "src/**"\n---\n\nbody', { keywords: ['b c', 'd'], name: undefined });
+    assert.equal(t, '---\nkeywords: ["b c", d]\npaths:\n  - "src/**"\n---\nbody');
+    assert.equal(setFrontmatter('﻿---\nname: a\n---\nx', { enabled: false }), '---\nname: a\nenabled: false\n---\nx');
+  });
+});
+
+const globalDir = (home: string) => join(home, 'skills');
+
+describe('desktop: checks', () => {
+  type Route = (url: string, init?: RequestInit) => { status: number; body?: unknown; text?: string };
+  const fakeFetch = (route: Route): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const r = route(url, init);
+      if (r.status === -1) throw new Error('The operation was aborted due to timeout');
+      return new Response(r.text ?? (r.body === undefined ? '' : JSON.stringify(r.body)), { status: r.status });
+    }) as typeof fetch;
+
+  it('tests Jira step by step', async () => {
+    assert.equal((await testJira(undefined)).rows[0].st, 'fail');
+    const full = await testJira({ url: 'https://jira.local', token: 't', transition: 'In Review' }, {
+      fetch: fakeFetch((u) => {
+        if (u.endsWith('/serverInfo')) return { status: 200, body: { version: '8.20.4', deploymentType: 'Server' } };
+        if (u.endsWith('/myself')) return { status: 200, body: { displayName: 'Oz' } };
+        if (u.includes('/search')) return { status: 200, body: { issues: [{ key: 'A-1', fields: { summary: 's', description: 'do it @kurultay' } }] } };
+        if (u.includes('/mypermissions')) return { status: 200, body: { permissions: { ADD_COMMENTS: { havePermission: true } } } };
+        return { status: 404 };
+      }),
+    });
+    assert.equal(full.version, 'Jira 8.20');
+    assert.deepEqual(full.rows.map((r) => r.st), ['ok', 'ok', 'ok', 'ok', 'ok']);
+    assert.match(full.rows[2].detail, /1 issue assigned to you that mention @kurultay/);
+    assert.match(full.rows[4].detail, /In Review/);
+    const partly = await testJira({ url: 'https://jira.local', username: 'oz', password: 'pw' }, {
+      fetch: fakeFetch((u) => {
+        if (u.endsWith('/serverInfo')) return { status: 200, body: {} };
+        if (u.endsWith('/myself')) return { status: 200, body: {} };
+        if (u.includes('/search')) return { status: 500, text: 'down' };
+        if (u.includes('/mypermissions')) return { status: 200, body: { permissions: { ADD_COMMENTS: { havePermission: false } } } };
+        return { status: 404 };
+      }),
+    });
+    assert.deepEqual(partly.rows.map((r) => r.st), ['ok', 'ok', 'fail', 'warn', 'warn']);
+    assert.match(partly.rows[1].detail, /the password is valid/);
+    const perm = await testJira({ url: 'https://jira.local', token: 't' }, { fetch: fakeFetch((u) => (u.includes('/mypermissions') ? { status: 404 } : u.endsWith('/myself') ? { status: 200, body: { name: 'oz' } } : u.includes('search') ? { status: 200, body: { issues: [] } } : { status: 200, body: {} })) });
+    assert.match(perm.rows[3].detail, /could not be checked/);
+    const badLogin = await testJira({ url: 'https://jira.local', token: 'bad' }, { fetch: fakeFetch((u) => (u.endsWith('/serverInfo') ? { status: 200, body: { version: '9' } } : { status: 401, text: 'no' })) });
+    assert.deepEqual(badLogin.rows.map((r) => r.st), ['ok', 'fail']);
+    const down = await testJira({ url: 'https://jira.local', token: 't' }, { fetch: fakeFetch(() => ({ status: -1 })), timeoutMs: 1000 });
+    assert.match(down.rows[0].detail, /no answer within 1 s/);
+  });
+
+  it('tests GitLab step by step', async () => {
+    const noRepo = await testGitLab({ branchPrefix: 'bad prefix ' });
+    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['Repository', 'warn'], ['Branch name', 'fail']]);
+    const badUrl = await testGitLab({ repo: '::nonsense' });
+    assert.equal(badUrl.rows[0].st, 'fail');
+    const routes = (over: Record<string, { status: number; body?: unknown; text?: string }> = {}) =>
+      fakeFetch((u) => {
+        for (const [k, v] of Object.entries(over)) if (u.includes(k)) return v;
+        if (u.endsWith('/api/v4/version')) return { status: 200, body: { version: '19.2.7-ee' } };
+        if (u.endsWith('/personal_access_tokens/self')) return { status: 200, body: { scopes: ['api'], expires_at: new Date(Date.now() + 41 * 86_400_000).toISOString() } };
+        if (u.includes('/repository/branches/')) return { status: 200, body: {} };
+        if (u.includes('/repository/files/.gitmodules')) return { status: 200, text: '[submodule "lib"]\n  path = lib\n  url = ../lib.git\n[submodule "ext"]\n  url = https://github.com/x/ext.git\n' };
+        if (u.includes('/api/v4/projects/')) return { status: 200, body: { default_branch: 'main', permissions: { project_access: { access_level: 30 }, group_access: null } } };
+        return { status: 404 };
+      });
+    const git = async (args: string[]) => (args[2]?.includes('github.com') ? { code: 128, stderr: 'fatal: unable to access' } : { code: 0, stderr: '' });
+    const r = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x' }, { fetch: routes(), git });
+    assert.equal(r.version, 'GitLab 19.2');
+    assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [
+      ['GitLab answers', 'ok'],
+      ['Token', 'ok'],
+      ['Repository access', 'ok'],
+      ['git over HTTPS', 'ok'],
+      ['Target branch', 'ok'],
+      ['Submodules', 'warn'],
+      ['Branch name', 'ok'],
+    ]);
+    assert.match(r.rows[1].detail, /scope api · expires in 4\d days/);
+    assert.match(r.rows[2].detail, /team\/app · Developer: may push/);
+    assert.match(r.rows[4].detail, /main exists \(the default branch\)/);
+    assert.match(r.rows[5].detail, /1 of 2 reachable: x\/ext\.git cannot be fetched/);
+    const weak = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x', targetBranch: 'dev' }, {
+      fetch: routes({
+        '/personal_access_tokens/self': { status: 200, body: { scopes: ['read_repository'], expires_at: null } },
+        '/repository/branches/': { status: 404 },
+        '/repository/files/.gitmodules': { status: 404 },
+        '/api/v4/projects/': { status: 200, body: { permissions: { project_access: null, group_access: { access_level: 20 } } } },
+      }),
+      git: async () => ({ code: 128, stderr: 'fatal: Authentication failed\n' }),
+    });
+    assert.deepEqual(weak.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'fail', 'fail', 'ok', 'ok']);
+    assert.match(weak.rows[1].detail, /does not expire – without "api"/);
+    assert.match(weak.rows[2].detail, /Reporter – Developer is needed/);
+    assert.match(weak.rows[3].detail, /Authentication failed/);
+    assert.match(weak.rows[4].detail, /dev: HTTP 404 – no such branch/);
+    const expired = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x' }, {
+      fetch: routes({ '/personal_access_tokens/self': { status: 200, body: { scopes: ['api'], expires_at: '2020-01-01' } }, '/api/v4/projects/': { status: 404 }, '/repository/files/.gitmodules': { status: 500 } }),
+      git: async () => {
+        throw new Error('spawn git ENOENT');
+      },
+    });
+    assert.equal(expired.rows[1].st, 'fail');
+    assert.match(expired.rows[2].detail, /no such project/);
+    assert.match(expired.rows[3].detail, /is git installed/);
+    assert.equal(expired.rows.find((x) => x.label === 'Target branch'), undefined, 'no target branch known: not checked');
+    const soon = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x', targetBranch: 'main' }, {
+      fetch: routes({ '/personal_access_tokens/self': { status: 403 }, '/repository/files/.gitmodules': { status: 500 } }),
+      git: async () => ({ code: 0, stderr: '' }),
+    });
+    assert.match(soon.rows[1].detail, /could not be read \(HTTP 403\)/);
+    assert.match(soon.rows.find((x) => x.label === 'Submodules')!.detail, /HTTP 500/);
+    const near = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x' }, { fetch: routes({ '/personal_access_tokens/self': { status: 200, body: { scopes: ['api'], expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString() } } }), git });
+    assert.equal(near.rows[1].st, 'warn');
+    const noToken = await testGitLab({ repo: 'https://gitlab.local/team/app.git' }, { fetch: routes({ '/api/v4/version': { status: 401 } }), git });
+    assert.deepEqual(noToken.rows.slice(0, 2).map((x) => x.st), ['fail', 'warn']);
+    const v404 = await testGitLab({ repo: 'https://gitlab.local/team/app.git' }, { fetch: routes({ '/api/v4/version': { status: 404 } }), git });
+    assert.equal(v404.rows[0].st, 'warn');
+    const offline = await testGitLab({ repo: 'https://gitlab.local/team/app.git' }, { fetch: fakeFetch(() => ({ status: -1 })), timeoutMs: 2000 });
+    assert.match(offline.rows[0].detail, /no answer within 2 s/);
+    const errs = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x', targetBranch: 'main' }, {
+      fetch: fakeFetch((u) => (u.endsWith('/version') ? { status: 200, body: {} } : { status: -1 })),
+      git,
+      timeoutMs: 1000,
+    });
+    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'ok']);
+  });
+
+  it('names the role of every model', () => {
+    const cfg = parseConfig({ baseUrl: 'http://a/v1', models: ['big', 'small'], helper: { baseUrl: 'http://h/v1', models: ['tiny'] } });
+    assert.equal(modelRole(cfg, 'big@main'), 'primary');
+    assert.equal(modelRole(cfg, 'small@main'), 'backup');
+    assert.equal(modelRole(cfg, 'tiny@helper'), 'helper');
+    const pinned = parseConfig({ baseUrl: 'http://a/v1', models: ['big', { id: 'small', primary: true }] });
+    assert.equal(modelRole(pinned, 'small@main'), 'primary');
+    assert.equal(modelRole(pinned, 'big@main'), 'backup');
+    const rows = modelRows(cfg, [{ key: 'big@main', model: 'big', reachable: false, notes: ['down'] } as never]);
+    assert.deepEqual(rows[0], { name: 'big', key: 'big@main', role: 'primary', reachable: false, notes: ['down'] });
+  });
+});

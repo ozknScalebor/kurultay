@@ -1,0 +1,383 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage } from 'node:http';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, describe, it } from 'node:test';
+import { DesktopService, type SessionData } from '../../src/desktop/service.js';
+import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
+import { DEFAULT_MOCK_MODELS, startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+
+/**
+ * The desktop app's service end to end: settings and their tests, a project session against the
+ * mock models (apply, discard, question, stop), and a Jira issue done for real – cloned from a
+ * local "GitLab" repository, worked on by the mock models, built and tested, pushed, merge request.
+ */
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const home = tmpProject({}, { prefix: 'k-desktop-home-' });
+process.env.KURULTAY_HOME = home;
+
+const PROJECT = { ...CLAMP_PROJECT, 'kurultay.config.json': JSON.stringify({ verify: { test: 'node test.js' } }) };
+const TODO = CLAMP_PROJECT['src/mathutil.js'];
+
+async function until<T>(fn: () => T | Promise<T>, ms = 60_000, what = 'condition'): Promise<NonNullable<T>> {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+async function fakeServers() {
+  const comments: string[] = [];
+  const mrs: unknown[] = [];
+  const issue = { key: 'ABC-7', fields: { summary: 'Implement clamp', description: 'Implement clamp(value, min, max) in src/mathutil.js @kurultay', status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] as Array<{ id: string; body: string }> } } };
+  const body = async (req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const t = Buffer.concat(chunks).toString('utf8');
+    return t ? (JSON.parse(t) as Record<string, unknown>) : {};
+  };
+  const server = createServer(async (req, res) => {
+    const b = await body(req);
+    const url = req.url ?? '';
+    const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (url.startsWith('/rest/api/2/search')) return json(200, { issues: [issue] });
+    if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
+    if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Ozkan E' });
+    if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
+    if (url.startsWith('/rest/api/2/issue/ABC-7/comment')) {
+      comments.push(String(b.body));
+      return json(201, { id: String(100 + comments.length) });
+    }
+    if (url.startsWith('/rest/api/2/issue/ABC-7')) return json(200, issue);
+    if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
+    if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
+    if (url.includes('/merge_requests')) {
+      mrs.push(b);
+      return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });
+    }
+    if (url.includes('/repository/branches/')) return json(200, { name: 'main' });
+    if (url.includes('/repository/files/')) return json(404, {});
+    if (url.startsWith('/api/v4/projects/')) return json(200, { default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
+    return json(404, {});
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, comments, mrs, issue, close: () => server.close() };
+}
+
+/** The "GitLab" repository: a bare one with the clamp project on main. */
+function remote(): string {
+  const base = tmpProject({});
+  const bare = join(base, 'app.git');
+  mkdirSync(bare);
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  const seed = tmpProject(PROJECT);
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '.');
+  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  git(seed, 'push', '-q', bare, 'main');
+  return bare;
+}
+
+let mock: MockServerHandle;
+let slow: MockServerHandle;
+let fake: Awaited<ReturnType<typeof fakeServers>>;
+let svc: DesktopService;
+const changes: Array<{ topic: string; id: string }> = [];
+const notes: Array<{ title: string }> = [];
+const project = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-proj-' });
+
+const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; turns: Array<SessionData['turns'][number] & { log: WorkLogSnapshot }> }>;
+const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id)!;
+
+before(async () => {
+  mock = await startMockServer(DEFAULT_MOCK_MODELS);
+  slow = await startMockServer([{ id: 'slow-coder', quality: 'good', tools: true, ctx: 65_536, latencyMs: 400 }]);
+  fake = await fakeServers();
+  svc = new DesktopService({ heartbeatMs: 20, quietMs: 30 });
+  svc.on('change', (c: { topic: string; id: string }) => changes.push(c));
+  svc.on('notify', (n: { title: string }) => notes.push(n));
+});
+
+after(async () => {
+  await svc?.dispose();
+  await mock?.close();
+  await slow?.close();
+  fake?.close();
+});
+
+describe('desktop service', () => {
+  it('starts without settings and says what is missing', async () => {
+    const info = (await svc.call('app.info')) as { configured: boolean; version: string; theme: string };
+    assert.equal(info.configured, false);
+    assert.match(info.version, /^\d+\.\d+\.\d+/);
+    assert.deepEqual(((await svc.call('status.get')) as { models: unknown[] }).models, []);
+    const jira = (await svc.call('jira.list')) as { configured: boolean; error?: string };
+    assert.equal(jira.configured, false);
+    assert.match(jira.error ?? '', /No settings yet/);
+    const t = (await svc.call('test.jira')) as { rows: Array<{ st: string; detail: string }> };
+    assert.equal(t.rows[0].st, 'fail');
+    const m = (await svc.call('test.models', { kind: 'quick' })) as { error?: string };
+    assert.match(m.error ?? '', /No settings yet/);
+    const view = (await svc.call('settings.get')) as { configured: boolean; profile: unknown[] };
+    assert.deepEqual([view.configured, view.profile], [false, []]);
+    await assert.rejects(() => svc.call('nope'), /unknown request: nope/);
+    await assert.rejects(() => svc.call('projects.add', { path: join(home, 'missing') }), /not a folder/);
+    await assert.rejects(() => svc.call('sessions.start', { project, text: '  ' }), /write what to do/);
+    await assert.rejects(() => svc.call('sessions.start', { project: '', text: 'x' }), /open a project folder/);
+    await assert.rejects(() => svc.call('jira.run'), /No settings yet/);
+    await assert.rejects(() => svc.call('jira.issue', { key: 'ABC-7' }), /No settings yet/);
+  });
+
+  it('saves the settings, tests the models, Jira and GitLab', async () => {
+    const bare = remote();
+    const saved = (await svc.call('settings.save', {
+      access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { repo: pathToFileURL(bare).href, token: 'gl', targetBranch: '', branchPrefix: '' } },
+      general: { jiraReadSeconds: 1 },
+      theme: 'light',
+    })) as { problems: string[]; view: { configPath: string } };
+    assert.deepEqual(saved.problems, []);
+    // what the screen does not show stays: the GitLab API address, the Jira work folder
+    const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
+    raw.gitlab.url = fake.url;
+    raw.gitlab.workDir = join(home, 'jira-work');
+    writeFileSync(saved.view.configPath, JSON.stringify(raw));
+    assert.equal(((await svc.call('app.info')) as { configured: boolean; theme: string }).configured, true);
+    assert.equal(((await svc.call('app.info')) as { theme: string }).theme, 'light');
+
+    const steps: string[] = [];
+    const onTest = (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id);
+    svc.on('change', onTest);
+    const quick = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<{ name: string; reachable: boolean; role: string; nativeTools: boolean }> };
+    svc.off('change', onTest);
+    assert.deepEqual(quick.rows.map((r) => [r.name, r.reachable, r.role, r.nativeTools]), [['mock-coder-strong', true, 'primary', true]]);
+    assert.ok(steps.length >= 2, 'the steps of the test are told as they go');
+    const status = (await svc.call('status.get')) as { models: Array<{ name: string; ok: boolean; tps: number }> };
+    assert.equal(status.models[0].ok, true);
+    assert.ok(status.models[0].tps > 0);
+
+    const jira = (await svc.call('test.jira')) as { rows: Array<{ st: string; label: string }>; version: string };
+    assert.equal(jira.version, 'Jira 8.20');
+    assert.deepEqual(jira.rows.map((r) => r.st), ['ok', 'ok', 'ok', 'ok', 'warn']);
+    const gl = (await svc.call('test.gitlab')) as { rows: Array<{ st: string; label: string; detail: string }> };
+    assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Repository access', 'ok'], ['git over HTTPS', 'ok'], ['Target branch', 'ok'], ['Submodules', 'ok'], ['Branch name', 'ok']]);
+    const st = (await svc.call('status.get')) as { jira: string; gitlab: string; jiraOk: boolean };
+    assert.deepEqual([st.jira, st.gitlab, st.jiraOk], ['Jira 8.20', 'GitLab 19.2', true]);
+    const view = (await svc.call('settings.get')) as { checks: { jira: unknown; gitlab: unknown; models: unknown }; access: { models: string[] } };
+    assert.ok(view.checks.jira && view.checks.gitlab && view.checks.models, 'the last results are kept for the screen');
+    assert.deepEqual(view.access.models, ['mock-coder-strong']);
+    await assert.rejects(Promise.all([svc.call('test.models', { kind: 'quick' }), svc.call('test.models', { kind: 'quick' })]), /already running/);
+    assert.deepEqual(await svc.call('test.stop'), { ok: true });
+  });
+
+  it('does a task in a project, asks before it changes the folder, answers questions', async () => {
+    await svc.call('projects.add', { path: project });
+    const projects = (await svc.call('projects.list')) as Array<{ path: string; sessions: unknown[] }>;
+    assert.equal(projects[0].path, project);
+    const { id } = (await svc.call('sessions.start', { project, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
+    const waiting = await until(async () => {
+      const s = await session(id);
+      return s.waitingApply ? s : undefined;
+    }, 90_000, 'the apply question');
+    assert.equal(waiting.status, 'waiting');
+    assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing is written before Apply');
+    assert.ok(notes.some((n) => /the work is done/.test(n.title)));
+    const diff = (await svc.call('sessions.diff', { id })) as { diff: string };
+    assert.match(diff.diff, /\+\s+return Math\.min\(Math\.max\(value, min\), max\);/);
+    const live = waiting.turns[0].log;
+    assert.equal(stage(live, 'project').st, 'done');
+    assert.equal(stage(live, 'verify').st, 'done');
+    assert.equal(stage(live, 'apply').st, 'running');
+    assert.deepEqual(waiting.turns[0].result?.files, [{ path: 'src/mathutil.js', added: 1, removed: 1 }]);
+    await svc.call('sessions.apply', { id, apply: true });
+    const done = await until(async () => {
+      const s = await session(id);
+      return !s.running ? s : undefined;
+    }, 30_000, 'the end of the run');
+    assert.equal(done.status, 'done');
+    assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
+    const t = done.turns[0];
+    assert.equal(t.result?.applied, true);
+    assert.equal(t.result?.verify, 'passed');
+    assert.ok((t.result?.tokens ?? 0) > 0);
+    const log = t.log;
+    assert.deepEqual(log.stages.map((s) => s.st), ['done', 'done', 'done', 'done']);
+    const project_ = stage(log, 'project');
+    assert.ok(project_.lines.some((l) => l.k === 'analysis' && /index: 3 files/.test(l.what)));
+    assert.ok(project_.lines.some((l) => l.k === 'skill'));
+    const agent = stage(log, 'agent');
+    assert.ok(agent.lines.some((l) => l.k === 'edit' || l.k === 'write'), 'the edit is a step');
+    assert.ok(agent.lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))), 'with the change under it');
+    assert.ok(stage(log, 'verify').lines.some((l) => l.k === 'run' && /node test\.js – passed/.test(l.what)));
+    assert.ok(stage(log, 'apply').lines.some((l) => l.k === 'ok' && l.logs.includes('src/mathutil.js')));
+    assert.match(((await svc.call('log.text', { log })) as { text: string }).text, /## Build & tests/);
+
+    // a question in the same session
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    const answered = await until(async () => {
+      const s = await session(id);
+      return !s.running && s.turns.length === 2 ? s : undefined;
+    }, 60_000, 'the answer');
+    assert.match(answered.turns[1].answer ?? '', /src\/mathutil\.js/);
+    assert.equal(stage(answered.turns[1].log, 'apply').summary, 'not needed for a question');
+
+    // the next task: discarded, the folder stays as it is
+    writeFileSync(join(project, 'src/mathutil.js'), TODO);
+    await svc.call('sessions.send', { id, text: 'Implement clamp again', mode: 'task' });
+    await until(async () => (await session(id)).waitingApply, 90_000, 'the second apply question');
+    await assert.rejects(() => svc.call('sessions.remove', { id }), /stop it first/);
+    await svc.call('sessions.apply', { id, apply: false });
+    const discarded = await until(async () => {
+      const s = await session(id);
+      return !s.running ? s : undefined;
+    }, 30_000, 'the end of the discarded run');
+    assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+    assert.equal(discarded.turns[2].result?.applied, false);
+    assert.ok(stage(discarded.turns[2].log, 'apply').lines.some((l) => /discarded/.test(l.what)));
+    await assert.rejects(() => svc.call('sessions.apply', { id }), /nothing waits/);
+    assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: false });
+    const list = (await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>;
+    assert.equal(list[0].sessions[0].id, id);
+    assert.ok(changes.some((c) => c.topic === 'session' && c.id === id));
+  });
+
+  it('stops a run, takes a message while it works, and continues after a restart', async () => {
+    // a project with its own (slow) model server
+    const slowProject = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: slow.url, endpointName: 'slow', models: ['slow-coder'], verify: { test: 'node test.js' }, skills: { includeUser: false } }) }, { git: true });
+    const { id } = (await svc.call('sessions.start', { project: slowProject, text: 'Implement clamp', mode: 'task' })) as { id: string };
+    await until(async () => (await session(id)).turns[0].log.stages[1].st === 'running', 90_000, 'the agent');
+    assert.deepEqual(await svc.call('sessions.send', { id, text: 'also keep the comment' }), { queued: true });
+    assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: true });
+    const stopped = await until(async () => {
+      const s = await session(id);
+      return !s.running ? s : undefined;
+    }, 30_000, 'the stop');
+    assert.equal(stopped.status, 'stopped');
+    assert.match(stopped.turns[0].result?.error ?? '', /stopped by you/);
+    assert.ok(stopped.turns[0].log.stages.some((s) => s.lines.some((l) => /you wrote: also keep the comment/.test(l.what))));
+    // a run that was going when the app closed: shown as stopped
+    const file = join(home, 'desktop', 'sessions', 'crash.json');
+    writeFileSync(file, JSON.stringify({ id: 'crash', project: slowProject, title: 't', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', status: 'running', waitingApply: true, turns: [{ id: '1', text: 't', mode: 'task', at: '', log: { kind: 'session', startedAt: 0, stages: [] }, todos: [] }] }));
+    writeFileSync(join(home, 'desktop', 'sessions', 'junk.json'), '{');
+    const again = new DesktopService();
+    const crashed = (await again.call('sessions.get', { id: 'crash' })) as SessionData;
+    assert.equal(crashed.status, 'stopped');
+    assert.match(crashed.turns[0].result?.error ?? '', /closed while it worked/);
+    await again.call('sessions.remove', { id: 'crash' });
+    assert.ok(!existsSync(file));
+    await assert.rejects(() => again.call('sessions.get', { id: 'crash' }), /no such session/);
+    await again.dispose();
+    await svc.call('projects.remove', { path: slowProject });
+    assert.ok(!((await svc.call('projects.list')) as Array<{ path: string }>).some((p) => p.path === slowProject));
+    // a project whose model server does not answer
+    const dead = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: 'http://127.0.0.1:9/v1', endpointName: 'dead', models: [], skills: { includeUser: false } }) });
+    const quick = new DesktopService({ discoverTimeoutMs: 500 });
+    const r = (await quick.call('sessions.start', { project: dead, text: 'x' })) as { id: string };
+    const failed = await until(async () => {
+      const s = (await quick.call('sessions.get', { id: r.id })) as SessionData & { running: boolean };
+      return !s.running ? s : undefined;
+    }, 30_000, 'the failure');
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.turns[0].result?.error ?? '', /no model answers/);
+    await quick.dispose();
+  });
+
+  it('does a Jira issue and shows it stage by stage', async () => {
+    const list = (await svc.call('jira.list', { refresh: true })) as { configured: boolean; issues: Array<{ key: string; state: string; detail: string; project: string }>; watching: boolean };
+    assert.equal(list.configured, true);
+    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'waiting', 'new']]);
+    const before = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown; details: Array<{ k: string; v: string }> };
+    assert.equal(before.log, undefined);
+    assert.match(before.details[0].v, /^kurultay\/ABC-7 → /);
+    await svc.call('jira.run', { key: 'ABC-7' });
+    await assert.rejects(() => svc.call('jira.run'), /being worked on/);
+    const running = (await svc.call('jira.list')) as { issues: Array<{ state: string }>; busy: boolean };
+    assert.equal(running.busy, true);
+    const done = await until(async () => {
+      const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string; mr?: string }> };
+      return !l.busy ? l : undefined;
+    }, 180_000, 'the Jira work');
+    assert.deepEqual(done.issues.map((i) => [i.key, i.state, i.mr]), [['ABC-7', 'mr', 'https://gitlab.local/team/app/-/merge_requests/7']]);
+    assert.equal(fake.mrs.length, 1);
+    assert.ok(fake.comments.some((c) => /merge request/.test(c)));
+    assert.ok(notes.some((n) => /ABC-7/.test(n.title)));
+    const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot; row: { state: string }; todos: unknown[]; running: boolean };
+    assert.equal(issue.running, false);
+    assert.equal(issue.row.state, 'mr');
+    assert.deepEqual(issue.log.stages.map((s) => [s.id, s.st]), [['prepare', 'done'], ['project', 'done'], ['agent', 'done'], ['verify', 'done'], ['deliver', 'done']]);
+    assert.ok(stage(issue.log, 'prepare').lines.some((l) => /^branch: kurultay\/ABC-7/.test(l.what)));
+    assert.ok(stage(issue.log, 'agent').lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))));
+    assert.ok(stage(issue.log, 'deliver').lines.some((l) => l.logs.includes('https://gitlab.local/team/app/-/merge_requests/7')));
+    assert.ok(existsSync(join(home, 'desktop', 'jira', 'ABC-7.json')), 'the log is kept');
+    assert.deepEqual(await svc.call('jira.stop'), { ok: false });
+    // the issue changes: it waits again
+    fake.issue.fields.description += '\nAlso handle min > max.';
+    const changed = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string; detail: string }> };
+    assert.deepEqual([changed.issues[0].state, changed.issues[0].detail], ['waiting', 'the description changed']);
+    // watching: the setting is kept
+    assert.deepEqual(await svc.call('jira.watch', { on: true }), { watching: true });
+    assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
+    await until(async () => ((await svc.call('jira.list')) as { busy: boolean }).busy, 10_000, 'the watched run');
+    await svc.call('jira.stop');
+    await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 60_000, 'the stop');
+    assert.deepEqual(await svc.call('jira.watch', { on: false }), { watching: false });
+    const second = new DesktopService();
+    second.resumeWatch();
+    await second.dispose();
+  });
+
+  it('shows every state an issue can be in', async () => {
+    const issue = { summary: fake.issue.fields.summary, description: fake.issue.fields.description };
+    const { issueHash } = await import('../../src/integrations/jira-worker.js');
+    const hash = issueHash(issue);
+    const states: Array<[Record<string, unknown>, string, RegExp]> = [
+      [{ status: 'waiting', stopped: 'no model answered for 2 hours' }, 'paused', /no model answered/],
+      [{ status: 'working' }, 'paused', /interrupted – goes on/],
+      [{ status: 'failed', error: 'boom' }, 'failed', /boom/],
+      [{ status: 'no-repo' }, 'failed', /no repository/],
+      [{ status: 'no-change' }, 'nochange', /no change/],
+      [{ status: 'merge-request', mr: 'https://x/mr/1' }, 'mr', /https:\/\/x\/mr\/1/],
+    ];
+    for (const [st, state, detail] of states) {
+      writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), ...st } } }));
+      const l = (await svc.call('jira.list')) as { issues: Array<{ state: string; detail: string }> };
+      assert.equal(l.issues[0].state, state);
+      assert.match(l.issues[0].detail, detail);
+    }
+    fake.issue.fields.comment.comments.push({ id: '500', body: '@kurultay also add a test' });
+    writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), status: 'merge-request', lastComment: '100' } } }));
+    const asked = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string; detail: string }> };
+    assert.deepEqual([asked.issues[0].state, asked.issues[0].detail], ['waiting', 'new comment with @kurultay']);
+  });
+
+  it('lists, writes, imports and deletes skills', async () => {
+    const empty = (await svc.call('skills.list', { scope: 'global' })) as { skills: unknown[]; dir: string };
+    assert.deepEqual(empty.skills, []);
+    const { body } = (await svc.call('skills.new', { name: 'commit-style' })) as { body: string };
+    assert.match(body, /^name: commit-style$/m);
+    await svc.call('skills.save', { scope: 'global', name: 'commit-style', body: body.replace('One line: when the agent should open this skill.', 'Commit messages'), keywords: ['commit'], enabled: true, always: false });
+    const g = (await svc.call('skills.list', { scope: 'global' })) as { skills: Array<{ name: string; how: string }> };
+    assert.deepEqual(g.skills.map((s) => [s.name, s.how]), [['commit-style', 'keyword']]);
+    const p = (await svc.call('skills.list', { scope: 'project', project })) as { project: { path: string }; projects: Array<{ name: string; kind: string }> };
+    assert.equal(p.project.path, project);
+    assert.ok(p.projects.some((x) => x.kind === 'jira'), 'the Jira repository has a project folder');
+    await svc.call('skills.save', { scope: 'project', project, name: 'math-rules', body: '---\ndescription: How math helpers are written\n---\n1. pure functions\n', keywords: [], enabled: true, always: true });
+    assert.ok(existsSync(join(project, '.kurultay', 'skills', 'math-rules', 'SKILL.md')));
+    const src = tmpProject({ 'one/SKILL.md': '---\nname: one\ndescription: One\n---\n' });
+    assert.deepEqual(await svc.call('skills.import', { scope: 'project', project, folder: src }), { imported: ['one'] });
+    const names = ((await svc.call('skills.list', { scope: 'project', project })) as { skills: Array<{ name: string }> }).skills.map((s) => s.name);
+    assert.deepEqual(names, ['math-rules', 'one']);
+    await svc.call('skills.delete', { scope: 'project', project, name: 'one' });
+    await svc.call('skills.delete', { scope: 'global', name: 'commit-style' });
+    await assert.rejects(() => svc.call('skills.save', { scope: 'project', project: 'nope', name: 'x', body: '' }), /no such project/);
+    // the first project is picked when none is named
+    const first = (await svc.call('skills.list', { scope: 'project' })) as { project?: { path: string } };
+    assert.ok(first.project);
+  });
+});

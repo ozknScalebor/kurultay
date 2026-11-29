@@ -1,0 +1,401 @@
+// The desktop app end to end: the real Electron window, every screen and button, against the mock
+// model server, a fake Jira and GitLab, and a local "GitLab" repository. Run: npm test (in desktop/,
+// after "npm run build" in the repository). On Linux without a display: xvfb-run -a npm test.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { _electron } from 'playwright-core';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const appDir = join(here, '..');
+const repo = join(appDir, '..');
+const { startMockServer, DEFAULT_MOCK_MODELS } = await import(pathToFileURL(join(repo, 'dist', 'src', 'mock', 'server.js')).href);
+const shots = process.env.KURULTAY_UI_SHOTS ? join(appDir, 'test-output') : undefined;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const write = (root, files) => {
+  for (const [p, c] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), c);
+  }
+  return root;
+};
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
+const PROJECT = {
+  'src/mathutil.js': TODO,
+  'test.js': "import { clamp } from './src/mathutil.js';\nimport assert from 'node:assert';\nassert.strictEqual(clamp(5,0,10),5);\nassert.strictEqual(clamp(-3,0,10),0);\nassert.strictEqual(clamp(42,0,10),10);\n",
+  'package.json': '{"type":"module"}',
+  'kurultay.config.json': JSON.stringify({ verify: { test: 'node test.js' } }),
+};
+
+const home = tmp('k-ui-home-');
+const project = write(tmp('k-ui-proj-'), { ...PROJECT, '.agents/skills/repo-rules/SKILL.md': '---\nname: repo-rules\ndescription: Rules the repository carries\n---\n1. keep it\n' });
+git(project, 'init', '-q');
+const skillSrc = write(tmp('k-ui-skills-'), { 'imported/SKILL.md': '---\nname: imported\ndescription: An imported skill\n---\nsteps\n' });
+
+function remote() {
+  const bare = join(tmp('k-ui-remote-'), 'app.git');
+  mkdirSync(bare);
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  const seed = write(tmp('k-ui-seed-'), PROJECT);
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '.');
+  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  git(seed, 'push', '-q', bare, 'main');
+  return bare;
+}
+
+async function fakeServers() {
+  const comments = [];
+  const issues = [
+    { key: 'ABC-7', fields: { summary: 'Implement clamp', description: 'Implement clamp(value, min, max) in src/mathutil.js @kurultay', status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
+    { key: 'ABC-9', fields: { summary: 'Second issue', description: 'Something else @kurultay', status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
+  ];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const url = req.url ?? '';
+    const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
+    if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
+    if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Test User' });
+    if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
+    const m = /^\/rest\/api\/2\/issue\/([^/?]+)(\/comment)?/.exec(url);
+    if (m) {
+      if (m[2]) {
+        comments.push(JSON.parse(raw).body);
+        return json(201, { id: String(100 + comments.length) });
+      }
+      return json(200, issues.find((i) => i.key === m[1]) ?? {});
+    }
+    if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
+    if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
+    if (url.includes('/merge_requests')) {
+      // the second issue takes a while, so that it can be stopped while it runs
+      if (/ABC-9/.test(raw)) await new Promise((r) => setTimeout(r, 3000));
+      return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${/ABC-9/.test(raw) ? 9 : 7}`, iid: 7 });
+    }
+    if (url.includes('/repository/branches/')) return json(200, { name: 'main' });
+    if (url.includes('/repository/files/')) return json(404, {});
+    if (url.startsWith('/api/v4/projects/')) return json(200, { default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
+    return json(404, {});
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, close: () => server.close() };
+}
+
+let app;
+let w;
+let mock;
+let fake;
+const errors = [];
+const bare = remote();
+
+const shot = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+const pick = (p) => app.evaluate((_, path) => (globalThis.__kurultayPick = path), p);
+const toast = async (re) => assert.match(await w.locator('.toast').last().textContent({ timeout: 30_000 }), re);
+const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+
+before(async () => {
+  mock = await startMockServer(DEFAULT_MOCK_MODELS);
+  fake = await fakeServers();
+  // KURULTAY_APP_EXE: test the packaged app (release/linux-unpacked/kurultay, release/win-unpacked/Kurultay.exe)
+  const packaged = process.env.KURULTAY_APP_EXE;
+  const exe = packaged ?? (await import('electron')).default;
+  app = await _electron.launch({
+    executablePath: exe,
+    args: [...(packaged ? [] : [appDir]), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1' },
+  });
+  w = await app.firstWindow();
+  w.on('pageerror', (e) => errors.push(e.message));
+  w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await w.setViewportSize({ width: 1440, height: 900 });
+});
+
+after(async () => {
+  await app?.close();
+  await mock?.close();
+  fake?.close();
+});
+
+test('first start: the settings ask for the model server', async () => {
+  await w.getByRole('heading', { name: 'Settings' }).waitFor();
+  await w.getByText('Welcome. Enter the address of your model server').waitFor();
+  await w.getByText('Jira is not set up').waitFor();
+  await w.getByText('no model set up').waitFor();
+  await shot('01-first-start');
+});
+
+test('settings: models, save, quick test, full probe', async () => {
+  await w.getByPlaceholder('http://10.0.0.5:8000/v1').fill(mock.url);
+  await w.getByLabel('Model name').first().fill('mock-coder-strong');
+  await w.getByRole('button', { name: '+ Add model' }).click();
+  await w.getByLabel('Model name').nth(1).fill('mock-coder-weak');
+  await w.getByRole('button', { name: '+ Add model' }).click();
+  assert.equal(await w.getByLabel('Model name').count(), 3);
+  await w.getByRole('button', { name: 'Remove model' }).nth(2).click();
+  assert.equal(await w.getByLabel('Model name').count(), 2);
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/^Saved\.$/);
+  const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  assert.deepEqual(cfg.models, ['mock-coder-strong', 'mock-coder-weak']);
+  assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
+  await w.getByRole('button', { name: /Quick test/ }).click();
+  await w.locator('[data-model="mock-coder-strong"]').waitFor({ timeout: 60_000 });
+  assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
+  assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /backup.*yes.*text/);
+  await w.locator('.side .status').getByText(/mock-coder-strong · \d+ tok\/s/).waitFor();
+  await w.getByRole('button', { name: /Full probe/ }).click();
+  await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
+  assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
+  await shot('02-models');
+});
+
+test('settings: Jira and GitLab with their tests', async () => {
+  await w.getByRole('tab', { name: 'Jira' }).click();
+  await w.getByPlaceholder('https://jira.company.local').fill(fake.url);
+  await w.getByPlaceholder('personal access token').fill('jira-pat');
+  await w.getByRole('button', { name: 'Test' }).click();
+  await w.locator('.testpanel .r[data-st="ok"]').nth(3).waitFor({ timeout: 30_000 });
+  const rows = await w.locator('.testpanel .r').allTextContents();
+  assert.match(rows.join('\n'), /Server answers.*Jira 8\.20\.4/);
+  assert.match(rows.join('\n'), /Signed in.*Test User/);
+  assert.match(rows.join('\n'), /2 issues assigned to you/);
+  assert.match(rows.join('\n'), /Transition after the merge request.*not set/);
+  await shot('03-jira-test');
+  await w.getByRole('tab', { name: 'GitLab' }).click();
+  await w.getByPlaceholder('https://gitlab.company.local/team/app.git').fill(pathToFileURL(bare).href);
+  await w.getByPlaceholder('access token with scope api').fill('gl-token');
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/Saved/);
+  // the GitLab API address (here the fake server) is an expert setting: kept when the screen saves
+  const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  cfg.gitlab.url = fake.url;
+  writeFileSync(join(home, 'config.json'), JSON.stringify(cfg));
+  await w.getByRole('button', { name: 'Test' }).click();
+  await w.getByText('git over HTTPS').waitFor({ timeout: 30_000 });
+  const gl = (await w.locator('.testpanel .r').allTextContents()).join('\n');
+  assert.match(gl, /GitLab answers.*19\.2\.7/);
+  assert.match(gl, /Repository access.*Maintainer/);
+  assert.match(gl, /Branch name.*kurultay\/ABC-12 is a valid name/);
+  assert.equal(await w.locator('.testpanel .r[data-st="fail"]').count(), 0, gl);
+  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).gitlab.url, fake.url);
+  await w.locator('.side .status').getByText('Jira 8.20 · GitLab 19.2').waitFor();
+  await shot('04-gitlab-test');
+});
+
+test('settings: general values and the light theme', async () => {
+  await w.getByRole('tab', { name: 'General' }).click();
+  await w.getByLabel('Look every (min)').fill('7');
+  await w.getByLabel('Read the running issue (s)').fill('1');
+  await w.getByRole('radio', { name: /Light/ }).click();
+  assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/Saved/);
+  const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+  assert.equal(s.jira.intervalMinutes, 7);
+  assert.equal(s.ui.theme, 'light');
+  await shot('05-general-light');
+  await w.getByRole('radio', { name: /Dark/ }).click();
+  assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await w.waitForTimeout(200);
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.theme, 'dark');
+});
+
+test('a project: open the folder, do a task, look at the diff, apply', async () => {
+  await pick(project);
+  await w.getByRole('button', { name: '+ Open a project folder' }).click();
+  const name = project.split(/[\\/]/).pop();
+  await w.locator('.side .proj').getByText(name).waitFor();
+  await w.getByRole('button', { name: `New session in ${name}` }).click();
+  assert.equal(await w.getByLabel('Project').inputValue(), project);
+  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
+  await w.getByLabel('Task or question').press('Control+Enter');
+  await w.getByRole('button', { name: 'Apply to project' }).waitFor({ timeout: 120_000 });
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changes before Apply');
+  assert.match(await w.locator('.sessionhead .pill').textContent(), /Waiting for you/);
+  const stages = await w.locator('.worklog .bar .prog').allTextContents();
+  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Project', '✓Agent', '✓Build & tests', '●Apply']);
+  // the detail lines under the steps: the command, the diff
+  await w.locator('.worklog .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();
+  assert.ok((await w.locator('.worklog .ln.add', { hasText: 'Math.min' }).count()) > 0);
+  // follow the end / copy log
+  const follow = w.getByLabel('Follow the end');
+  assert.equal(await follow.isChecked(), true);
+  await follow.uncheck();
+  await follow.check();
+  await w.getByRole('button', { name: 'Copy log' }).click();
+  await toast(/clipboard/);
+  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /## Project[\s\S]*## Agent[\s\S]*## Build & tests/);
+  await shot('06-waiting-for-apply');
+  await w.getByRole('button', { name: 'View diff' }).click();
+  await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
+  await shot('07-diff');
+  await w.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await w.getByRole('dialog').count(), 0);
+  await w.getByRole('button', { name: 'Apply to project' }).click();
+  await w.getByText(/^Applied: 1 file, \+1 \/ −1 lines\. Build\/tests: passed\.$/).waitFor({ timeout: 30_000 });
+  assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
+  assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
+  assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
+  await shot('08-applied');
+});
+
+test('the same session: a question, then a task that is discarded', async () => {
+  await w.getByLabel('Mode').selectOption('question');
+  await w.getByLabel('Task or question').fill('Where is clamp defined?');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
+  writeFileSync(join(project, 'src/mathutil.js'), TODO);
+  await w.getByLabel('Mode').selectOption('task');
+  await w.getByLabel('Task or question').fill('Implement clamp once more');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
+  await w.getByRole('button', { name: 'Discard' }).click();
+  await w.getByText(/^Discarded – your folder is unchanged/).waitFor({ timeout: 30_000 });
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+  assert.equal(await w.locator('.turn').count(), 3);
+  await shot('09-question-and-discard');
+});
+
+test('a new session from the sidebar, stopped while it works', async () => {
+  await w.getByRole('button', { name: 'New session' }).click();
+  await w.getByText('What should Kurultay do?').waitFor();
+  await w.getByLabel('Task or question').fill('Implement clamp, then stop');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const stop = w.getByRole('button', { name: 'Stop' });
+  await stop.waitFor({ timeout: 30_000 });
+  await stop.click();
+  await w.locator('.sessionhead .pill', { hasText: /Stopped|Done|Waiting/ }).waitFor({ timeout: 60_000 });
+  const label = await w.locator('.sessionhead .pill').textContent();
+  if (/Waiting/.test(label)) {
+    // the run was faster than the click: the stop came while it waited for Apply
+    await w.getByRole('button', { name: 'Stop' }).click();
+    await w.locator('.sessionhead .pill', { hasText: /Stopped/ }).waitFor({ timeout: 30_000 });
+  }
+  // the sessions of the project in the sidebar; one opens again
+  await w.locator('.side .sess').nth(1).waitFor();
+  await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).click();
+  await w.locator('.turn').nth(2).waitFor();
+  assert.equal(await w.locator('.sessionhead h1').textContent(), 'Implement clamp in src/mathutil.js');
+});
+
+test('Jira Issues: list, filters, watch, run an issue to the merge request', async () => {
+  await w.locator('.side .head a', { hasText: 'JIRA ISSUES' }).click();
+  await w.getByRole('heading', { name: 'Jira Issues' }).waitFor();
+  await w.getByText('Watch every 7 min').waitFor();
+  await w.locator('.table .tr', { hasText: 'ABC-7' }).waitFor({ timeout: 30_000 });
+  assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
+  await w.getByRole('tab', { name: /^Waiting/ }).click();
+  assert.equal(await w.locator('.table .tr:not(.th)').count(), 2);
+  await w.getByRole('tab', { name: /^Failed/ }).click();
+  await w.getByText('No issue is failed.').waitFor();
+  await w.getByRole('tab', { name: /^All/ }).click();
+  await shot('10-jira-list');
+  // the sidebar's refresh button reads Jira again
+  await w.getByRole('button', { name: 'Refresh Jira issues' }).click();
+  await w.locator('.side .item', { hasText: 'ABC-9' }).waitFor();
+  // run one issue from its row, then follow it on its own screen
+  await w.locator('.table .tr', { hasText: 'ABC-7' }).getByRole('button', { name: 'Run' }).click();
+  await w.locator('.table .tr', { hasText: 'ABC-7' }).click();
+  await w.getByRole('link', { name: '← Jira Issues' }).waitFor();
+  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
+  const stages = await w.locator('.worklog .bar .prog').allTextContents();
+  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Build & tests', '✓Deliver']);
+  await w.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
+  assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
+  assert.equal(await w.locator('.mention').textContent(), '@kurultay');
+  assert.ok(fake.comments.some((c) => /merge request/.test(c)));
+  await shot('11-jira-issue');
+  await w.getByRole('button', { name: 'Open in Jira' }).click();
+  await w.getByRole('button', { name: 'Open MR' }).click();
+  const opened = await app.evaluate(() => globalThis.__kurultayOpened);
+  assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
+  assert.ok(opened.includes('https://gitlab.local/team/app/-/merge_requests/7'));
+  await w.getByRole('link', { name: '← Jira Issues' }).click();
+  await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
+  await w.getByRole('tab', { name: /^Merge request/ }).click();
+  assert.equal(await w.locator('.table .tr:not(.th)').count(), 1);
+  await w.getByRole('tab', { name: /^All/ }).click();
+  // watching: the setting is kept; the waiting issue is done, and can be stopped while it runs
+  const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
+  await w.getByLabel('Watch every 7 min').check();
+  await row9.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 60_000 });
+  assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
+  await row9.getByRole('button', { name: 'Stop' }).click();
+  await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });
+  await w.getByLabel('Watch every 7 min').uncheck();
+  await w.waitForTimeout(300);
+  assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, false);
+  // the issue changes: it waits again, and Run all waiting does it
+  fake.issues[1].fields.description += '\nAnd one more thing.';
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await row9.getByRole('button', { name: /Run|Resume/ }).waitFor({ timeout: 30_000 });
+  await w.getByRole('button', { name: 'Run all waiting' }).click();
+  await row9.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 60_000 });
+  await row9.getByRole('button', { name: /Open MR|Resume|Retry/ }).waitFor({ timeout: 90_000 });
+  await shot('12-jira-after');
+});
+
+test('skills: none at first; write, switch off, delete; per project; import; repository skills are read-only', async () => {
+  await w.getByRole('link', { name: 'Skills' }).click();
+  await w.getByText('Kurultay comes with no skills.').waitFor();
+  await w.getByRole('tab', { name: /Global/ }).click();
+  await w.getByText('No skills for every project yet.').waitFor();
+  await w.getByRole('button', { name: '+ New skill' }).click();
+  await w.getByRole('button', { name: 'Cancel' }).click();
+  await w.getByText('No skills for every project yet.').waitFor();
+  await w.getByRole('button', { name: '+ New skill' }).click();
+  await w.getByLabel('Skill name').fill('commit-style');
+  const md = w.getByLabel('SKILL.md');
+  await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
+  await w.getByLabel('Keywords').fill('commit, message');
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/Saved/);
+  await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('keyword').waitFor();
+  assert.match(readFileSync(join(home, 'skills', 'commit-style', 'SKILL.md'), 'utf8'), /keywords: \[commit, message\]/);
+  await w.getByLabel('Enabled').uncheck();
+  await w.getByRole('button', { name: 'Save' }).click();
+  await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('off').waitFor();
+  await w.getByRole('button', { name: 'Delete' }).click();
+  await toast(/Deleted commit-style/);
+  assert.ok(!existsSync(join(home, 'skills', 'commit-style')));
+  // a project: its own skills, the repository's (read-only), an imported one
+  await w.getByRole('tab', { name: /Project/ }).click();
+  const name = project.split(/[\\/]/).pop();
+  await w.locator('.pchips button', { hasText: name }).click();
+  await w.locator('.skillbtn', { hasText: 'repo-rules' }).click();
+  await w.getByText(/This skill comes with the repository/).waitFor();
+  assert.equal(await w.getByLabel('SKILL.md').isDisabled(), true);
+  await pick(join(skillSrc, 'imported'));
+  await w.getByRole('button', { name: 'Import a folder' }).click();
+  await toast(/Imported: imported/);
+  assert.ok(existsSync(join(project, '.kurultay', 'skills', 'imported', 'SKILL.md')));
+  await w.locator('.skillbtn', { hasText: 'imported' }).click();
+  await w.getByLabel('Load it in every task (always)').check();
+  await w.getByRole('button', { name: 'Save' }).click();
+  await w.locator('.skillbtn', { hasText: 'imported' }).getByText('always').waitFor();
+  // the Jira repository has a project folder of its own
+  assert.ok((await w.locator('.pchips button', { hasText: 'JIRA' }).count()) >= 1);
+  await shot('13-skills');
+});
+
+test('every screen renders in both themes without a script error', async () => {
+  for (const theme of ['light', 'dark']) {
+    await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+    for (const h of ['#/new', '#/jira', '#/jira/ABC-7', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
+      await go(h);
+      await w.waitForTimeout(250);
+      await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
+    }
+  }
+  assert.deepEqual(errors, []);
+});

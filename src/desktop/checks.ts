@@ -1,0 +1,240 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { GitLabConfig, JiraConfig, KurultayConfig } from '../config.js';
+import { branchName, GitRepo, projectOf } from '../integrations/gitlab.js';
+import { JiraClient } from '../integrations/jira.js';
+import type { ModelCapabilities } from '../llm/models.js';
+import { probeAll } from '../probe/probe.js';
+import { runProbe } from '../probe/profile.js';
+import { errorMessage } from '../util/async.js';
+import type { EventBus } from '../util/events.js';
+import { plural } from '../util/text.js';
+
+/**
+ * The "Test" buttons of the settings screen. Every check is one row – passed, a warning (works,
+ * but something is missing) or failed – with what was found and, when it fails, what to change.
+ */
+
+export type CheckState = 'ok' | 'warn' | 'fail';
+
+export interface CheckRow {
+  st: CheckState;
+  label: string;
+  detail: string;
+}
+
+export interface CheckResult {
+  at: string;
+  rows: CheckRow[];
+  /** short line for the sidebar ("Jira 8.20", "GitLab 19.2") */
+  version?: string;
+}
+
+const row = (st: CheckState, label: string, detail: string): CheckRow => ({ st, label, detail });
+
+const why = (e: unknown, timeoutMs: number) => (/abort|timeout/i.test(errorMessage(e)) ? `no answer within ${Math.round(timeoutMs / 1000)} s` : errorMessage(e).replace(/^jira GET \S+: /, ''));
+
+export async function testJira(jira: JiraConfig | undefined, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<CheckResult> {
+  const at = new Date().toISOString();
+  if (!jira?.url) return { at, rows: [row('fail', 'Jira address', 'not set – enter the address and a personal access token')] };
+  const timeout = opts.timeoutMs ?? 15_000;
+  const doFetch = opts.fetch ?? fetch;
+  const client = new JiraClient(jira, (u, init) => doFetch(u, { ...init, signal: AbortSignal.timeout(timeout) }));
+  const rows: CheckRow[] = [];
+  let version: string | undefined;
+  const t0 = Date.now();
+  try {
+    const info = await client.serverInfo();
+    version = `Jira ${(info.version ?? '?').split('.').slice(0, 2).join('.')}`;
+    rows.push(row('ok', 'Server answers', `Jira ${info.version ?? '?'}${info.deploymentType ? ` (${info.deploymentType})` : ''} · ${Date.now() - t0} ms`));
+  } catch (e) {
+    rows.push(row('fail', 'Server answers', `${why(e, timeout)} – check the address (and the company certificate)`));
+    return { at, rows };
+  }
+  try {
+    const me = await client.myself();
+    rows.push(row('ok', 'Signed in', `${me.displayName ?? me.name ?? me.emailAddress ?? 'signed in'} – the ${jira.token ? 'token' : 'password'} is valid`));
+  } catch (e) {
+    rows.push(row('fail', 'Signed in', why(e, timeout)));
+    return { at, rows, version };
+  }
+  try {
+    const n = (await client.pending()).length;
+    rows.push(row('ok', 'The query finds your issues', `${plural(n, 'issue')} assigned to you that mention ${client.mention}`));
+  } catch (e) {
+    rows.push(row('fail', 'The query finds your issues', why(e, timeout)));
+  }
+  try {
+    const p = await client.permissions(['ADD_COMMENTS']);
+    rows.push(p.ADD_COMMENTS ? row('ok', 'Kurultay may comment', 'ADD_COMMENTS permission') : row('warn', 'Kurultay may comment', 'no ADD_COMMENTS permission – the merge request link cannot be written on the issue'));
+  } catch (e) {
+    rows.push(row('warn', 'Kurultay may comment', `could not be checked (${why(e, timeout)})`));
+  }
+  rows.push(jira.transition ? row('ok', 'Transition after the merge request', `issues move to "${jira.transition}"`) : row('warn', 'Transition after the merge request', 'not set – issues stay in their status'));
+  return { at, rows, version };
+}
+
+export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch?: typeof fetch; timeoutMs?: number; git?: (args: string[]) => Promise<{ code: number; stderr: string }> } = {}): Promise<CheckResult> {
+  const at = new Date().toISOString();
+  const gl = gitlab ?? {};
+  const rows: CheckRow[] = [];
+  const timeout = opts.timeoutMs ?? 15_000;
+  const doFetch = opts.fetch ?? fetch;
+  try {
+    const name = branchName('ABC-12', gl.branchPrefix);
+    rows.push(row('ok', 'Branch name', `${name} is a valid name`));
+  } catch (e) {
+    rows.push(row('fail', 'Branch name', errorMessage(e)));
+  }
+  if (!gl.repo) {
+    rows.unshift(row('warn', 'Repository', 'not set – every issue has to name its repository with @kurultay{repo:<url>}'));
+    return { at, rows };
+  }
+  let base: string;
+  let path: string;
+  try {
+    ({ base, path } = projectOf(gl.repo, gl.url));
+  } catch (e) {
+    rows.unshift(row('fail', 'Repository', `not a repository address: ${errorMessage(e)}`));
+    return { at, rows };
+  }
+  const head: CheckRow[] = [];
+  let version: string | undefined;
+  const api = async (p: string) => {
+    const r = await doFetch(`${base}/api/v4${p}`, { headers: { ...(gl.token ? { 'private-token': gl.token } : {}), accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
+    return { status: r.status, ok: r.ok, json: r.ok ? ((await r.json()) as Record<string, unknown>) : undefined };
+  };
+  const t0 = Date.now();
+  try {
+    const v = await api('/version');
+    if (v.ok) {
+      version = `GitLab ${String(v.json?.version ?? '?').split('.').slice(0, 2).join('.')}`;
+      head.push(row('ok', 'GitLab answers', `GitLab ${String(v.json?.version ?? '?')} · ${Date.now() - t0} ms`));
+    } else head.push(row(v.status === 401 ? 'fail' : 'warn', 'GitLab answers', `HTTP ${v.status}${v.status === 401 ? ' – check the token' : ''}`));
+  } catch (e) {
+    head.push(row('fail', 'GitLab answers', `${why(e, timeout)} – check the address (and the company certificate)`));
+    rows.unshift(...head);
+    return { at, rows };
+  }
+  if (gl.token) {
+    try {
+      const t = await api('/personal_access_tokens/self');
+      if (t.ok) {
+        const scopes = (t.json?.scopes as string[] | undefined) ?? [];
+        const exp = typeof t.json?.expires_at === 'string' ? Math.ceil((Date.parse(t.json.expires_at) - Date.now()) / 86_400_000) : undefined;
+        const expires = exp === undefined ? 'does not expire' : exp < 0 ? 'has expired' : `expires in ${plural(exp, 'day')}`;
+        const st: CheckState = exp !== undefined && exp < 0 ? 'fail' : scopes.includes('api') ? (exp !== undefined && exp < 14 ? 'warn' : 'ok') : 'warn';
+        head.push(row(st, 'Token', `scope ${scopes.join(', ') || '?'} · ${expires}${scopes.includes('api') ? '' : ' – without "api" the merge request is opened with git push options'}`));
+      } else head.push(row('warn', 'Token', `could not be read (HTTP ${t.status})`));
+    } catch (e) {
+      head.push(row('warn', 'Token', `could not be read (${why(e, timeout)})`));
+    }
+  } else head.push(row('warn', 'Token', 'not set – git asks the system for credentials, merge requests go through git push options'));
+  let defaultBranch: string | undefined;
+  try {
+    const p = await api(`/projects/${encodeURIComponent(path)}`);
+    if (p.ok) {
+      defaultBranch = typeof p.json?.default_branch === 'string' ? p.json.default_branch : undefined;
+      const perm = (p.json?.permissions ?? {}) as { project_access?: { access_level?: number } | null; group_access?: { access_level?: number } | null };
+      const level = Math.max(perm.project_access?.access_level ?? 0, perm.group_access?.access_level ?? 0);
+      const role = level >= 50 ? 'Owner' : level >= 40 ? 'Maintainer' : level >= 30 ? 'Developer' : level >= 20 ? 'Reporter' : level >= 10 ? 'Guest' : 'no role';
+      head.push(row(level >= 30 ? 'ok' : 'fail', 'Repository access', `${path} · ${role}${level >= 30 ? ': may push and open merge requests' : ' – Developer is needed to push'}`));
+    } else head.push(row('fail', 'Repository access', `${path}: HTTP ${p.status}${p.status === 404 ? ' – no such project, or the token cannot see it' : ''}`));
+  } catch (e) {
+    head.push(row('fail', 'Repository access', why(e, timeout)));
+  }
+  const runGit = opts.git ?? (async (args: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'k-gitcheck-'));
+    try {
+      return await new GitRepo(dir, gl).git(args, { allowFail: true, timeoutMs: timeout });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  try {
+    const r = await runGit(['ls-remote', '--heads', gl.repo]);
+    head.push(r.code === 0 ? row('ok', 'git over HTTPS', `ls-remote works${gl.token ? ' with the token (nothing stored on disk)' : ''}`) : row('fail', 'git over HTTPS', r.stderr.trim().split('\n').pop() || `exit code ${r.code}`));
+  } catch (e) {
+    head.push(row('fail', 'git over HTTPS', `${errorMessage(e)} – is git installed?`));
+  }
+  const target = gl.targetBranch?.trim() || defaultBranch;
+  if (target) {
+    try {
+      const b = await api(`/projects/${encodeURIComponent(path)}/repository/branches/${encodeURIComponent(target)}`);
+      head.push(b.ok ? row('ok', 'Target branch', `${target} exists${gl.targetBranch?.trim() ? '' : ' (the default branch)'}`) : row('fail', 'Target branch', `${target}: HTTP ${b.status}${b.status === 404 ? ' – no such branch' : ''}`));
+    } catch (e) {
+      head.push(row('fail', 'Target branch', why(e, timeout)));
+    }
+  }
+  if (target) {
+    try {
+      const r = await doFetch(`${base}/api/v4/projects/${encodeURIComponent(path)}/repository/files/.gitmodules/raw?ref=${encodeURIComponent(target)}`, { headers: { ...(gl.token ? { 'private-token': gl.token } : {}) }, signal: AbortSignal.timeout(timeout) });
+      if (r.status === 404) head.push(row('ok', 'Submodules', 'none'));
+      else if (r.ok) {
+        const urls = [...(await r.text()).matchAll(/^\s*url\s*=\s*(.+)$/gm)].map((m) => m[1].trim());
+        const bad: string[] = [];
+        for (const u of urls) {
+          const abs = /^\.\.?\//.test(u) ? new URL(u, `${gl.repo.replace(/\.git$/, '')}/`).href : u;
+          const res = await runGit(['ls-remote', '--heads', abs]).catch(() => ({ code: 1, stderr: '' }));
+          if (res.code !== 0) bad.push(abs.replace(/^[a-z]+:\/\/[^/]+\//i, ''));
+        }
+        head.push(bad.length ? row('warn', 'Submodules', `${urls.length - bad.length} of ${urls.length} reachable: ${bad.join(', ')} cannot be fetched`) : row('ok', 'Submodules', `${plural(urls.length, 'submodule')}, all reachable`));
+      } else head.push(row('warn', 'Submodules', `could not be read (HTTP ${r.status})`));
+    } catch (e) {
+      head.push(row('warn', 'Submodules', `could not be read (${why(e, timeout)})`));
+    }
+  }
+  rows.unshift(...head);
+  return { at, rows, version };
+}
+
+export interface ModelRow {
+  name: string;
+  key: string;
+  role: 'primary' | 'backup' | 'helper';
+  reachable: boolean;
+  ttftMs?: number;
+  tokensPerSec?: number;
+  nativeTools?: boolean;
+  editFormat?: string;
+  contextWindow?: number;
+  notes: string[];
+}
+
+/** The role a model has in the screen: the first model is the primary one, the helper server's are helpers. */
+export function modelRole(cfg: KurultayConfig, key: string): ModelRow['role'] {
+  const [model, ep] = [key.slice(0, key.lastIndexOf('@')), key.slice(key.lastIndexOf('@') + 1)];
+  const endpoint = cfg.endpoints.find((e) => e.name === ep);
+  if (endpoint?.rolesOnly) return 'helper';
+  const primary = Object.entries(cfg.models).find(([, m]) => m.primary)?.[0] ?? cfg.orchestrator.primaryModel;
+  if (primary) return primary === key || primary === model ? 'primary' : 'backup';
+  const first = cfg.endpoints.find((e) => !e.rolesOnly && !e.disabled);
+  return first?.name === ep && first.models?.[0] === model ? 'primary' : 'backup';
+}
+
+export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): ModelRow[] {
+  return models.map((m) => ({
+    name: m.model,
+    key: m.key,
+    role: modelRole(cfg, m.key),
+    reachable: m.reachable,
+    ...(m.reachable ? { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec, nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
+    notes: m.notes,
+  }));
+}
+
+/**
+ * Quick test (about 30 s): every model once – the list, a short answer (first token, speed), a
+ * native tool call and a JSON answer; nothing is saved. Full probe (minutes): the capability
+ * profile the agent works with, measured again and saved.
+ */
+export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bus?: EventBus, opts: { signal?: AbortSignal; onStep?: (key: string, step: string, i: number, n: number) => void } = {}): Promise<{ at: string; rows: ModelRow[] }> {
+  const at = new Date().toISOString();
+  if (kind === 'quick') {
+    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 300 });
+    return { at, rows: modelRows(cfg, file.models) };
+  }
+  const run = await runProbe(cfg, bus, { scope: 'all', signal: opts.signal, onStep: opts.onStep });
+  return { at, rows: modelRows(cfg, run?.measured.models ?? []) };
+}

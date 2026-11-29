@@ -49,7 +49,9 @@ export async function createApp(opts: { root?: string; config?: string; bus?: Ev
   const caps = loadProfile() ?? readCapabilitiesFile(join(stateDir, 'capabilities.json'));
   let probed = false;
   const endpoints = config.endpoints.filter((e) => !e.disabled);
-  const usable = (caps?.models ?? []).filter((m) => m.reachable && endpoints.some((e) => e.name === m.endpoint));
+  // a model of the profile counts only while the configuration still lists it (a model removed
+  // from config.json, or a server renamed to another one, is not used from the old profile)
+  const usable = (caps?.models ?? []).filter((m) => m.reachable && endpoints.some((e) => e.name === m.endpoint && (!e.models?.length || e.models.includes(m.model))));
   if (usable.length) {
     router.register(usable);
     probed = true;

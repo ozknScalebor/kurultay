@@ -101,7 +101,8 @@ export class GitRepo {
 
   /** Target branch and the commit an issue's branch starts from: its own branch on the server when it exists (earlier work goes on), else the target. */
   async startOf(branch: string): Promise<{ target: string; start: string; continued: boolean }> {
-    const target = this.cfg.targetBranch ?? (await this.defaultBranch());
+    // an empty targetBranch (as in config_template.json) means the default branch
+    const target = this.cfg.targetBranch?.trim() || (await this.defaultBranch());
     const continued = (await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], { allowFail: true })).code === 0;
     return { target, start: continued ? `origin/${branch}` : `origin/${target}`, continued };
   }

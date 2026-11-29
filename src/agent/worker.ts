@@ -709,6 +709,7 @@ export class AgentWorker {
       for (const c of calls) {
         this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args) } });
         const out = await executeTool(c.name, c.args, this.toolCtx);
+        if (!out.finished) this.bus?.emitEvent('worker.tool.done', { source: this.spec.id, data: { tool: c.name, error: !!out.isError, output: outputPreview(out.output) } });
         if (c.name === 'skill' && !out.isError && typeof c.args.name === 'string' && !this.skillLog.some((x) => x.name === c.args.name)) {
           const s = this.spec.skills?.registry.get(c.args.name);
           if (s) this.skillLog.push({ name: s.name, how: 'tool' });
@@ -780,6 +781,13 @@ export class AgentWorker {
     this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, steps, files: res.changedFiles.length, models: res.models, skills: res.skills.map((s) => s.name) } });
     return res;
   }
+}
+
+/** What a tool answered, for the live work log: at most 30 lines and 3000 characters. */
+export function outputPreview(text: string, maxLines = 30, maxChars = 3000): string {
+  const lines = text.slice(0, maxChars).split('\n');
+  const cut = lines.length > maxLines ? [...lines.slice(0, maxLines), `… ${text.split('\n').length - maxLines} more lines`] : lines;
+  return cut.join('\n').trimEnd() + (text.length > maxChars && lines.length <= maxLines ? '\n…' : '');
 }
 
 function summarizeArgs(a: Record<string, unknown>): Record<string, unknown> {

@@ -1,0 +1,881 @@
+// Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
+// (window.kurultay.call) and reads it again when the main process says that it changed.
+
+const api = window.kurultay;
+
+async function call(method, params = {}) {
+  const r = await api.call(method, params);
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+}
+
+// ---------- DOM helpers ----------
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.setAttribute('style', v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'html') el.innerHTML = v; // only for the static icons below
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  add(el, kids);
+  return el;
+}
+
+/** Replace the children (arrays of nodes are flattened, unlike replaceChildren). */
+function set(el, ...kids) {
+  el.replaceChildren();
+  return add(el, kids);
+}
+
+function add(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+
+const ICON = {
+  logo: '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  refresh: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2M11.5 2v2.6H8.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  folder: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3.5h4l1.5 1.5h5.5v6.5h-11z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  skills: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.4 6.1 6.1 2.4-6.1 2.4L12 19.5l-2.4-6.1L3.5 11l6.1-2.4z" fill="none" stroke="var(--magenta)" stroke-width="1.8" stroke-linejoin="round"/><path d="M19 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" fill="var(--magenta)"/></svg>',
+  settings: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="var(--cyan)" stroke-width="1.8"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5" stroke="var(--cyan)" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="var(--cyan)" stroke-width="1.8"/></svg>',
+  send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="var(--on-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  x: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+};
+const icon = (name, cls) => h('span', { class: cls, html: ICON[name], style: 'display:inline-flex' });
+
+let toastTimer;
+function toast(text, fail = false) {
+  document.querySelector('.toast')?.remove();
+  const t = h('div', { class: `toast${fail ? ' fail' : ''}`, role: fail ? 'alert' : 'status' }, text);
+  document.body.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), fail ? 9000 : 4000);
+}
+
+/** Run an action of a button: the button waits, an error is shown. */
+async function act(btn, fn) {
+  if (btn) btn.disabled = true;
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e.message || String(e), true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+const debounce = (fn, ms) => {
+  let t;
+  return (...a) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...a), ms);
+  };
+};
+
+const relTime = (iso) => {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+};
+
+const STATE = {
+  running: ['Running', 's-running'],
+  waiting: ['Waiting', 's-waiting'],
+  paused: ['Paused', 's-paused'],
+  mr: ['Merge request', 's-mr'],
+  failed: ['Failed', 's-failed'],
+  nochange: ['No change', 's-nochange'],
+};
+const DOT = { running: 'var(--cyan)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
+const SESSION_DOT = { running: 'var(--cyan)', waiting: 'var(--yellow)', failed: 'var(--red)', stopped: 'var(--dim)' };
+
+// ---------- app state ----------
+
+const app = document.getElementById('app');
+const S = { info: null, status: null, projects: [], jira: null, screen: null, refreshing: false };
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  return { name: parts[0] || 'new', arg: parts.slice(1).join('/') };
+}
+
+function setTheme(t) {
+  document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
+}
+
+// ---------- sidebar ----------
+
+const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
+
+async function loadSide(refreshJira = false) {
+  const [status, projects, jira] = await Promise.all([call('status.get').catch(() => null), call('projects.list').catch(() => []), call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message }))]);
+  Object.assign(S, { status, projects, jira });
+  renderSide();
+}
+
+function renderSide() {
+  const r = route();
+  const jira = S.jira ?? { issues: [] };
+  const open = jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length;
+  const refreshBtn = h('button', { class: `iconbtn${S.refreshing ? ' spin' : ''}`, title: 'Refresh from Jira', 'aria-label': 'Refresh Jira issues', onclick: async () => {
+    S.refreshing = true;
+    renderSide();
+    await act(null, () => loadSide(true));
+    S.refreshing = false;
+    renderSide();
+    S.screen?.refresh?.('jira');
+  } }, icon('refresh'));
+  const projects = S.projects ?? [];
+  const status = S.status ?? { models: [] };
+  set(side, 
+    h('div', { class: 'logo' }, h('span', { style: 'color:var(--cyan);display:inline-flex', html: ICON.logo }), h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''} · offline`))),
+    h('button', { class: 'new', onclick: () => (location.hash = '#/new') }, icon('plus'), 'New session'),
+    h('div', { class: 'scroll' },
+      h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'JIRA ISSUES'), h('span', { class: 'badge' }, String(open))), refreshBtn),
+      jira.configured
+        ? [
+            h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
+            jira.error ? h('div', { class: 'note', style: 'color:var(--red)' }, jira.error.slice(0, 140)) : null,
+            jira.issues.slice(0, 8).map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'dot', style: `background:${DOT[i.state]}` }), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state))),
+            jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
+          ]
+        : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
+      h('div', { class: 'label' }, h('span', {}, 'PROJECTS')),
+      projects.map((p) =>
+        h('div', {},
+          h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name), h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus'))),
+          p.sessions.slice(0, 12).map((x) => h('a', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}`, href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, SESSION_DOT[x.status] ? h('i', { style: `background:${SESSION_DOT[x.status]}` }) : null, h('span', {}, x.title))),
+        ),
+      ),
+      h('button', { class: 'open', onclick: (e) => act(e.currentTarget, openFolder) }, '+ Open a project folder'),
+    ),
+    h('div', { class: 'status' },
+      status.models.length ? status.models.map((m) => h('div', {}, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), `${m.name} · ${m.tps ? `${m.tps} tok/s` : m.role}`)) : h('div', {}, h('i', {}), 'no model set up'),
+      status.jira || status.gitlab ? h('div', {}, h('i', { style: status.jiraOk === false || status.gitlabOk === false ? 'background:var(--red)' : status.jiraOk ? 'background:var(--green)' : '' }), [status.jira, status.gitlab].filter(Boolean).join(' · ')) : null,
+    ),
+    h('div', { class: 'bottom' },
+      h('a', { href: '#/skills', class: r.name === 'skills' ? 'on' : '' }, icon('skills'), 'Skills'),
+      h('a', { href: '#/settings', class: r.name === 'settings' ? 'on' : '' }, icon('settings'), 'Settings'),
+    ),
+  );
+}
+
+async function openFolder() {
+  const path = await api.pickFolder();
+  if (!path) return undefined;
+  await call('projects.add', { path });
+  await loadSide();
+  return path;
+}
+
+// ---------- work log ----------
+
+function lineClass(l) {
+  if (l.startsWith('+++') || l.startsWith('---')) return 'ln';
+  if (l.startsWith('+')) return 'ln add';
+  if (l.startsWith('-')) return 'ln del';
+  if (l.startsWith('$ ')) return 'ln cmd';
+  if (l.startsWith('! ')) return 'ln warn';
+  if (l.startsWith('@@')) return 'ln hunk';
+  return 'ln';
+}
+const TAG = { pend: 'NEXT', ok: 'DONE', fail: 'FAILED' };
+const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', next: '○' };
+const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', next: 'not started' };
+const STAGE_COLOR = { prepare: 'var(--cyan)', project: 'var(--blue)', agent: 'var(--magenta)', verify: 'var(--green)', apply: 'var(--green)', deliver: 'var(--green)' };
+
+function workLog(maxHeight) {
+  const follow = h('input', { type: 'checkbox', checked: true, style: 'width:16px;height:16px;accent-color:var(--cyan)' });
+  const prog = h('span', { style: 'display:contents' });
+  let snap;
+  const copy = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+    const { text } = await call('log.text', { log: snap });
+    await api.copy(text);
+    toast('The log is on the clipboard.');
+  }) }, 'Copy log');
+  const log = h('div', { class: 'log', role: 'log', 'aria-label': 'Every stage, step by step', style: `max-height:${maxHeight}px` });
+  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), copy), log);
+  log.addEventListener('scroll', () => {
+    // scrolling up stops following; back at the end it follows again
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+    if (!atEnd && follow.checked && log.dataset.auto !== '1') follow.checked = false;
+    log.dataset.auto = '';
+  });
+  function update(s) {
+    snap = s;
+    if (!s) return;
+    set(prog, ...s.stages.map((st) => h('span', { class: `prog st-${st.st}` }, h('b', { 'aria-hidden': 'true' }, MARK[st.st]), st.name, h('span', { class: 'sr' }, ` – ${WORD[st.st]}`))));
+    const top = log.scrollTop;
+    set(log, 
+      ...s.stages.map((st) =>
+        h('section', { class: 'stage', 'data-stage': st.id },
+          h('h2', { class: 'st' }, h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }), h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`), h('span', { class: 'sum' }, st.summary), h('span', { class: 'time' }, st.time)),
+          st.lines.map((l) =>
+            h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
+              h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what)),
+              l.logs.map((g) => h('div', { class: lineClass(g) }, g)),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (follow.checked) stick();
+    else log.scrollTop = top;
+  }
+  /** at the end when following (also after the log is put on the page) */
+  function stick() {
+    if (!follow.checked) return;
+    log.dataset.auto = '1';
+    log.scrollTop = log.scrollHeight;
+  }
+  return { el, update, stick };
+}
+
+// ---------- session ----------
+
+const fmtStatus = (s) => {
+  if (!s) return ['', ''];
+  if (s.waitingApply) return ['Waiting for you', 's-paused'];
+  if (s.running) return ['Working', 's-running'];
+  return { done: ['Done', 's-done'], failed: ['Failed', 's-failed'], stopped: ['Stopped', 's-stopped'] }[s.status] ?? [s.status, 's-waiting'];
+};
+
+function renderAnswer(text) {
+  // code blocks as such, the rest as it is
+  const box = h('div', { class: 'answer' });
+  const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
+  parts.forEach((p, i) => box.append(i % 2 ? h('pre', {}, p) : document.createTextNode(p)));
+  return box;
+}
+
+function sessionScreen(id, projectArg) {
+  let data;
+  const logs = new Map();
+  const titleEl = h('h1', {}, id ? '' : 'New session');
+  const projEl = h('span', { class: 'muted', style: 'font-size:12px' });
+  const pill = h('span', { class: 'pill', style: 'display:none' }, h('i'), h('span'));
+  const stop = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop');
+  const projSelect = h('select', { class: 'inp', 'aria-label': 'Project', style: 'min-width:260px' });
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : h('span', { class: 'muted', style: 'font-size:12px' }, 'Project'), id ? titleEl : projSelect), pill, stop);
+  const turns = h('div', { class: 'turns' });
+  const input = h('textarea', { rows: '2', placeholder: 'Describe a task, or ask about the project …', 'aria-label': 'Task or question' });
+  const mode = h('select', { 'aria-label': 'Mode' }, h('option', { value: 'task' }, 'task'), h('option', { value: 'question' }, 'question'));
+  const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
+  const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), h('label', { class: 'muted', style: 'font-size:12px' }, 'Mode'), mode, sendBtn));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void send();
+    }
+  });
+  const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
+  const conv = h('section', { class: 'conv', 'aria-label': 'Conversation' }, turns, composer);
+  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, aside));
+
+  async function send() {
+    const text = input.value.trim();
+    if (!text) return input.focus();
+    await act(sendBtn, async () => {
+      if (!id) {
+        const project = projSelect.value;
+        if (!project) throw new Error('Open a project folder first.');
+        const r = await call('sessions.start', { project, text, mode: mode.value });
+        input.value = '';
+        location.hash = `#/s/${encodeURIComponent(r.id)}`;
+        return;
+      }
+      const r = await call('sessions.send', { id, text, mode: mode.value });
+      input.value = '';
+      if (r.queued) toast('The agent reads it at its next step.');
+      await refresh();
+    });
+  }
+
+  function fillProjects() {
+    const projects = S.projects ?? [];
+    const want = projectArg || projSelect.value || projects[0]?.path || '';
+    set(projSelect, 
+      ...projects.map((p) => h('option', { value: p.path, selected: p.path === want }, `${p.name} – ${p.path}`)),
+      h('option', { value: '__open' }, 'Open a folder …'),
+    );
+    if (!projects.length) projSelect.value = '__open';
+  }
+  projSelect.addEventListener('change', async () => {
+    if (projSelect.value !== '__open') return;
+    const p = await act(null, openFolder);
+    projectArg = p || projectArg;
+    fillProjects();
+  });
+
+  function resultBar(t, live) {
+    const r = t.result;
+    if (!r) return null;
+    const files = r.files ?? [];
+    const added = files.reduce((a, f) => a + f.added, 0);
+    const removed = files.reduce((a, f) => a + f.removed, 0);
+    const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
+    const viewDiff = h('button', { class: 'btn small', onclick: () => showDiff() }, 'View diff');
+    if (live && data.waitingApply) {
+      return h('div', { class: 'result wait' }, h('span', { class: 'txt' }, `The work is done: ${stat}. Your folder is not changed yet.`), viewDiff, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('sessions.apply', { id, apply: false })) }, 'Discard'), h('button', { class: 'btn small green', onclick: (e) => act(e.currentTarget, () => call('sessions.apply', { id, apply: true })) }, 'Apply to project'));
+    }
+    if (r.status === 'answered' || r.status === 'waiting') return null;
+    if (r.error) return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`));
+    if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Applied: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
+    if (files.length && r.status === 'dry-run') return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – your folder is unchanged: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
+    if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not applied (${r.status}): ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
+    return h('div', { class: `result ${r.status === 'failed' ? 'fail' : 'warn'}` }, h('span', { class: 'txt' }, `No change (${r.status}).`));
+  }
+
+  async function showDiff() {
+    const { diff } = await call('sessions.diff', { id });
+    const close = () => back.remove();
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+      h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Changes' },
+        h('header', {}, h('b', {}, 'Changes'), h('button', { class: 'btn small', onclick: close }, 'Close')),
+        h('pre', { class: 'mono' }, diff ? diff.split('\n').map((l) => h('div', { class: lineClass(l).replace('ln', '') || undefined, style: l.startsWith('+') && !l.startsWith('+++') ? 'color:var(--green)' : l.startsWith('-') && !l.startsWith('---') ? 'color:var(--red)' : l.startsWith('@@') ? 'color:var(--blue)' : '' }, l || ' ')) : 'No changes.'),
+      ),
+    );
+    document.body.append(back);
+  }
+
+  function renderAside() {
+    const last = data?.turns[data.turns.length - 1];
+    const todos = last?.todos ?? [];
+    const files = [...(data?.turns ?? [])].reverse().find((t) => t.result?.files?.length)?.result.files ?? [];
+    const skills = [...new Set((data?.turns ?? []).flatMap((t) => t.result?.skills ?? []))];
+    const tokens = (data?.turns ?? []).reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
+    const requests = (data?.turns ?? []).reduce((a, t) => a + (t.result?.requests ?? 0), 0);
+    set(aside, 
+      h('section', {}, h('h2', { class: 'cap' }, 'TODO'), todos.length ? todos.map((t) => h('div', { class: `todo ${t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'doing' : ''}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.')),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, 'none yet')),
+      h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((s) => h('div', {}, s)) : h('span', { class: 'dim' }, 'none')),
+      h('section', {}, h('h2', { class: 'cap' }, 'CONTEXT'), h('span', { class: 'muted', style: 'font-size:12px' }, tokens ? `${Math.round(tokens / 1000)}K tokens · ${requests} requests` : 'no requests yet')),
+    );
+  }
+
+  function renderTurns() {
+    if (!id) {
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'What should Kurultay do?'), h('div', {}, 'Pick the project above, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
+      return;
+    }
+    const nodes = data.turns.map((t, i) => {
+      const live = data.running && i === data.turns.length - 1;
+      let wl = logs.get(t.id);
+      if (!wl) {
+        wl = workLog(430);
+        logs.set(t.id, wl);
+      }
+      wl.update(t.log);
+      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, t.mode), relTime(t.at)), wl.el, t.answer ? renderAnswer(t.answer) : null, resultBar(t, live));
+    });
+    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    set(turns, ...nodes);
+    for (const t of data.turns) logs.get(t.id)?.stick();
+    if (atEnd) turns.scrollTop = turns.scrollHeight;
+  }
+
+  async function refresh() {
+    if (!id) {
+      fillProjects();
+      renderTurns();
+      renderAside();
+      return;
+    }
+    try {
+      data = await call('sessions.get', { id });
+    } catch (e) {
+      set(turns, h('div', { class: 'empty' }, e.message));
+      return;
+    }
+    titleEl.textContent = data.title;
+    projEl.textContent = data.name;
+    projEl.title = data.project;
+    const [label, cls] = fmtStatus(data);
+    pill.className = `pill ${cls}`;
+    pill.style.display = '';
+    pill.lastChild.textContent = label;
+    stop.style.display = data.running ? '' : 'none';
+    hint.textContent = data.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
+    renderTurns();
+    renderAside();
+  }
+  void refresh();
+  return {
+    el,
+    refresh: (topic, cid) => {
+      if (topic === 'session' && cid === id) return refresh();
+      if (topic === 'projects' && !id) fillProjects();
+    },
+    focus: () => input.focus(),
+  };
+}
+
+// ---------- Jira ----------
+
+function jiraAction(row, after) {
+  const label = { running: 'Stop', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
+  const primary = row.state === 'waiting' || row.state === 'paused';
+  return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
+    e.stopPropagation();
+    void act(e.currentTarget, async () => {
+      if (row.state === 'running') await call('jira.stop');
+      else if (row.state === 'mr') await api.openExternal(row.mr);
+      else await call('jira.run', { key: row.key });
+      await after?.();
+    });
+  } }, label);
+}
+
+function jiraScreen() {
+  let filter = 'All';
+  const watch = h('input', { type: 'checkbox', style: 'width:18px;height:18px;accent-color:var(--cyan)' });
+  watch.addEventListener('change', () => act(null, async () => { await call('jira.watch', { on: watch.checked }); await refresh(); }));
+  const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
+  const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
+  const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
+  const watchLabel = h('span', {}, 'Watch every 5 min');
+  const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
+  const body = h('div');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Issues assigned to you whose description mentions the Kurultay word. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
+  const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
+    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira Issues'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, runAll),
+    tabs, body, note));
+  const groups = [['All', null], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
+  async function refresh() {
+    const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
+    const status = S.status ?? {};
+    watch.checked = !!j.watching;
+    runAll.disabled = !j.configured || !!j.busy;
+    refreshBtn.disabled = !j.configured;
+    set(chips, 
+      j.configured ? h('span', { class: 'chip' }, h('i', { style: `background:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
+      status.gitlab ? h('span', { class: 'chip' }, h('i', { style: `background:${status.gitlabOk === false ? 'var(--red)' : 'var(--green)'}` }), status.gitlab) : null,
+      j.fetchedAt ? h('span', { class: 'chip' }, `read ${relTime(j.fetchedAt)}`) : null,
+    );
+    set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
+    if (!j.configured) {
+      set(body, h('div', { class: 'empty' }, j.error ? `${j.error} ` : 'Jira is not set up. ', h('a', { href: '#/settings/jira' }, 'Settings › Jira'), ' – the address and a personal access token.'));
+      return;
+    }
+    const sts = groups.find(([l]) => l === filter)[1];
+    const rows = sts ? j.issues.filter((i) => sts.includes(i.state)) : j.issues;
+    set(body, 
+      j.error ? h('div', { class: 'banner fail', style: 'margin-bottom:12px' }, `Jira: ${j.error}`) : null,
+      h('div', { class: 'table', role: 'table', 'aria-label': 'Jira issues' },
+        h('div', { class: 'tr th', role: 'row' }, ...['ISSUE', 'SUMMARY', 'PROJECT', 'STATE', 'LAST', ''].map((x) => h('span', { role: 'columnheader' }, x))),
+        rows.length ? rows.map((r) => h('div', { class: 'tr', role: 'row', tabindex: '0', onclick: () => (location.hash = `#/jira/${encodeURIComponent(r.key)}`), onkeydown: (e) => e.key === 'Enter' && (location.hash = `#/jira/${encodeURIComponent(r.key)}`) },
+          h('span', { class: 'k' }, r.key),
+          h('span', { class: 'sum' }, h('span', {}, r.title), h('small', {}, r.detail)),
+          h('span', { class: 'ell' }, r.project),
+          h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
+          h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
+          h('span', {}, jiraAction(r, refresh)),
+        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No issue is assigned to you that mentions the Kurultay word.' : `No issue is ${filter.toLowerCase()}.`)),
+      ),
+    );
+  }
+  void refresh();
+  call('settings.get').then((v) => (watchLabel.textContent = `Watch every ${v.general.jiraEveryMinutes} min`)).catch(() => undefined);
+  return { el, refresh: (topic) => (topic === 'jira' || topic === 'status' ? refresh() : undefined) };
+}
+
+function highlightMention(text, mention) {
+  const out = h('div', { class: 'desc' });
+  const re = new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*\\{[^}]*\\})?`, 'gi');
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    out.append(text.slice(last, m.index));
+    out.append(h('span', { class: 'mention' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.append(text.slice(last));
+  return out;
+}
+
+function issueScreen(key) {
+  const wl = workLog(Math.max(400, window.innerHeight - 220));
+  const pill = h('span', { class: 'pill' }, h('i'), h('span'));
+  const title = h('h1', {}, '');
+  const actions = h('span', { style: 'display:contents' });
+  const logcol = h('section', { class: 'logcol', 'aria-label': 'Work log' });
+  const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
+  const el = h('main', { class: 'screen' },
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira Issues'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions),
+    h('div', { class: 'issuebody' }, logcol, aside));
+  let mention = '@kurultay';
+  async function refresh() {
+    let d;
+    try {
+      d = await call('jira.issue', { key });
+    } catch (e) {
+      set(logcol, h('div', { class: 'empty' }, e.message));
+      return;
+    }
+    mention = S.jira?.mention ?? mention;
+    title.textContent = d.issue.summary;
+    const [label, cls] = STATE[d.row.state];
+    pill.className = `pill ${cls}`;
+    pill.lastChild.textContent = label;
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), jiraAction(d.row, refresh));
+    if (d.log) {
+      wl.update(d.log);
+      if (!logcol.contains(wl.el)) {
+        set(logcol, wl.el);
+        wl.stick();
+      }
+    } else set(logcol, h('div', { class: 'empty' }, 'Kurultay has not worked on this issue yet. ', d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'));
+    set(aside, 
+      h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), highlightMention(d.issue.description || '(no description)', mention), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      h('section', {}, h('h2', { class: 'cap' }, 'TODO'), d.todos.length ? d.todos.map((t) => h('div', { class: `todo ${t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'doing' : ''}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.')),
+      h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
+    );
+  }
+  void refresh();
+  return { el, refresh: (topic, id) => ((topic === 'issue' && id === key) || topic === 'jira' ? refresh() : undefined) };
+}
+
+// ---------- settings ----------
+
+function testPanel(title, run) {
+  const summary = h('span', { class: 'muted', style: 'font-size:12px' }, 'not tested yet');
+  const rows = h('div');
+  const btn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
+    summary.textContent = 'testing…';
+    show(await run());
+  }) }, 'Test');
+  function show(r) {
+    if (!r) return;
+    const n = (st) => r.rows.filter((x) => x.st === st).length;
+    summary.textContent = `tested ${relTime(r.at)} · ${n('ok')} passed${n('warn') ? ` · ${n('warn')} warning` : ''}${n('fail') ? ` · ${n('fail')} failed` : ''}`;
+    set(rows, ...r.rows.map((x) => h('div', { class: 'r', 'data-st': x.st }, h('span', { class: `sym ${x.st}`, 'aria-hidden': 'true' }, { ok: '✓', warn: '!', fail: '✕' }[x.st]), h('span', { class: 'lbl' }, x.label, h('span', { class: 'sr' }, ` – ${{ ok: 'passed', warn: 'warning', fail: 'failed' }[x.st]}`)), h('span', { class: 'det' }, x.detail))));
+  }
+  return { el: h('div', { class: 'testpanel' }, h('div', { class: 'hd' }, h('b', {}, title), summary, btn), rows), show };
+}
+
+const GENERAL = [
+  { title: 'Model requests', rows: [['firstTokenSeconds', 'First token (s)'], ['silenceSeconds', 'Silence (s)'], ['totalMinutes', 'Total (min)'], ['hedgeSeconds', 'Backup request after (s)']] },
+  { title: 'Jira', rows: [['jiraEveryMinutes', 'Look every (min)'], ['jiraReadSeconds', 'Read the running issue (s)'], ['waitForModelsMinutes', 'Wait for models (min)'], ['reanalyseFiles', 'Re-analyse from (files)']] },
+  { title: 'Work', rows: [['stepsPerAgent', 'Steps per agent'], ['fixRounds', 'Fix rounds'], ['commandMinutes', 'Command limit (min)'], ['buildTestMinutes', 'Build/test limit (min)']] },
+];
+
+function settingsScreen(tabArg) {
+  let tab = ['models', 'jira', 'gitlab', 'general'].includes(tabArg) ? tabArg : 'models';
+  let view;
+  const tabsEl = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Settings' });
+  const banner = h('div');
+  const panes = {};
+  const saveBtn = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
+  const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, 'Settings'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), saveBtn),
+    tabsEl, banner, h('div', { class: 'panes' })));
+  const paneHost = el.querySelector('.panes');
+
+  const f = (label, input) => h('label', { class: 'field' }, label, input);
+  const inp = (attrs = {}) => h('input', { class: 'inp', spellcheck: 'false', ...attrs });
+  // --- models
+  const baseUrl = inp({ placeholder: 'http://10.0.0.5:8000/v1' });
+  const apiKey = inp({ type: 'password', placeholder: 'none' });
+  const helperUrl = inp({ placeholder: 'optional – e.g. http://127.0.0.1:8080/v1' });
+  const helperModels = inp({ placeholder: 'small model names, comma separated' });
+  const names = h('div', { class: 'modelnames' });
+  const addName = (v = '') => {
+    const i = inp({ value: v, placeholder: 'model name as the server lists it', 'aria-label': 'Model name' });
+    const r = h('div', { class: 'r' }, i, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => r.remove() }, icon('x')));
+    names.append(r);
+    return i;
+  };
+  const grid = h('div', { class: 'modelgrid' });
+  const progress = h('span', { class: 'muted', style: 'font-size:12px' });
+  const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · 30 s');
+  const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
+  panes.models = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
+    h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl), f('API key', apiKey), f('Helper server (summaries only, optional)', helperUrl), f('Helper models', helperModels)),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1' }, 'Models'), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full),
+    grid,
+    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7;max-width:900px' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
+  );
+  function showModels(rows, at) {
+    const cell = (st, text) => h('span', { class: `c-${st}` }, h('span', { 'aria-hidden': 'true' }, { ok: '✓ ', warn: '! ', fail: '✕ ', dash: '– ' }[st]), text);
+    set(grid, 
+      h('div', { class: 'tr th' }, ...['MODEL', 'ROLE', 'ANSWERS', 'FIRST TOKEN', 'SPEED', 'TOOL CALLS', 'CODE EDIT', 'CONTEXT'].map((x) => h('span', {}, x))),
+      rows.length ? rows.map((m) => h('div', { class: 'tr', 'data-model': m.name },
+        h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.key }, m.name),
+        h('span', { style: 'color:var(--text2)' }, m.role),
+        m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
+        m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
+        m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
+        m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
+        m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
+        m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'),
+      )) : h('div', { class: 'tr' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, 'Not measured yet – Quick test checks every model in about 30 seconds.')),
+    );
+    if (at) progress.textContent = `measured ${relTime(at)}`;
+  }
+  async function testModels(kind, btn) {
+    await save(false);
+    quick.disabled = full.disabled = true;
+    progress.textContent = 'starting…';
+    try {
+      const r = await call('test.models', { kind });
+      if (r.error) throw new Error(r.error);
+      showModels(r.rows, r.at);
+    } finally {
+      quick.disabled = full.disabled = false;
+      btn.disabled = false;
+    }
+  }
+  // --- jira
+  const jUrl = inp({ placeholder: 'https://jira.company.local' });
+  const jToken = inp({ type: 'password', placeholder: 'personal access token' });
+  const jUser = inp({ placeholder: 'only for Jira Cloud (your e-mail) or a password login' });
+  const jMention = inp({ placeholder: '@kurultay' });
+  const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
+  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px;max-width:980px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl), f('Personal access token', jToken), f('User name (optional)', jUser), f('Mention word', jMention)), jiraTest.el);
+  // --- gitlab
+  const gRepo = inp({ placeholder: 'https://gitlab.company.local/team/app.git' });
+  const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
+  const gTarget = inp({ placeholder: 'empty: the default branch' });
+  const gPrefix = inp({ placeholder: 'kurultay/' });
+  const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
+  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px;max-width:980px' }, h('div', { class: 'card grid-form' }, f('Repository (optional when issues say @kurultay{repo:…})', gRepo), f('Access token (scope api)', gToken), f('Target branch', gTarget), f('Branch prefix', gPrefix)), gitTest.el);
+  // --- general
+  const nums = {};
+  let theme = 'dark';
+  const themeBtns = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' });
+  const PREVIEW = {
+    dark: { label: 'Dark', note: 'default', bg: '#0F1115', side: '#12151B', panel: '#151A21', line: '#262C36', text: '#E6E9EF', muted: '#2F3744', a: '#D27BEA', b: '#4ADE80', c: '#F5C451' },
+    light: { label: 'Light', note: 'for bright rooms', bg: '#F7F8FA', side: '#EEF1F5', panel: '#FFFFFF', line: '#D5DAE1', text: '#1B2028', muted: '#C9D0DA', a: '#9B3FB8', b: '#1E8E4A', c: '#A87508' },
+  };
+  function renderThemes() {
+    set(themeBtns, ...Object.entries(PREVIEW).map(([idk, p]) => h('button', { class: 'theme', role: 'radio', 'aria-checked': String(theme === idk), onclick: () => act(null, async () => {
+      theme = idk;
+      setTheme(theme);
+      renderThemes();
+      await call('settings.save', { theme });
+    }) },
+      h('span', { class: 'pv', 'aria-hidden': 'true', style: `background:${p.bg};border-color:${p.line}` },
+        h('span', { class: 'sb', style: `background:${p.side};border-color:${p.line}` }, h('span', { style: 'height:10px;background:#4FD1E0' }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` })),
+        h('span', { class: 'mn' }, h('span', { style: `height:8px;width:60%;background:${p.text}` }), h('span', { style: `height:20px;border-radius:5px;background:${p.panel};border:1px solid ${p.line}` }), h('span', { style: 'display:flex;gap:6px;height:8px' }, h('span', { style: `width:28px;height:8px;background:${p.a}` }), h('span', { style: `width:40px;height:8px;background:${p.b}` }), h('span', { style: `width:22px;height:8px;background:${p.c}` })))),
+      h('span', { class: 'radio' }, h('i'), h('b', {}, p.label), h('span', { class: 'muted', style: 'font-size:12px' }, p.note)))));
+  }
+  panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px;max-width:1100px' },
+    h('section', { class: 'card', 'aria-label': 'Appearance', style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Appearance'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Theme · saved in settings.json as "ui.theme"')), themeBtns),
+    h('section', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px' }, GENERAL.map((g) => h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, g.title), g.rows.map(([k, label]) => {
+      nums[k] = h('input', { type: 'number', min: '0', step: 'any', 'aria-label': label });
+      return h('label', { class: 'numrow' }, label, nums[k]);
+    })))),
+  );
+
+  function access() {
+    return {
+      baseUrl: baseUrl.value, apiKey: apiKey.value,
+      models: [...names.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean),
+      helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
+      jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
+      gitlab: { repo: gRepo.value, token: gToken.value, targetBranch: gTarget.value, branchPrefix: gPrefix.value },
+    };
+  }
+  async function save(say) {
+    const general = Object.fromEntries(Object.entries(nums).map(([k, i]) => [k, i.value === '' ? undefined : Number(i.value)]).filter(([, v]) => v !== undefined));
+    const r = await call('settings.save', { access: access(), general, theme });
+    view = r.view;
+    showBanner(r.problems);
+    if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
+    await loadSide();
+  }
+  function showBanner(problems = []) {
+    const items = [];
+    if (view?.error) items.push(h('div', { class: 'banner fail' }, view.error));
+    if (!view?.configured) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
+    if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
+    for (const p of problems) items.push(h('div', { class: 'banner warn' }, p));
+    set(banner, ...items);
+    banner.style.cssText = items.length ? 'display:flex;flex-direction:column;gap:8px' : 'display:none';
+  }
+  function fill(v) {
+    view = v;
+    const a = v.access;
+    baseUrl.value = a.baseUrl; apiKey.value = a.apiKey; helperUrl.value = a.helper.baseUrl; helperModels.value = a.helper.models.join(', ');
+    set(names);
+    (a.models.length ? a.models : ['']).forEach((m) => addName(m));
+    jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
+    gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch; gPrefix.value = a.gitlab.branchPrefix;
+    for (const [k, i] of Object.entries(nums)) i.value = String(v.general[k]);
+    theme = v.theme;
+    renderThemes();
+    showModels(v.checks.models?.rows ?? v.profile, v.checks.models?.at);
+    jiraTest.show(v.checks.jira);
+    gitTest.show(v.checks.gitlab);
+    showBanner();
+  }
+  function showTab() {
+    set(tabsEl, ...[['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['general', 'General']].map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; history.replaceState(null, '', `#/settings/${k}`); showTab(); } }, label)));
+    set(paneHost, panes[tab]);
+  }
+  showTab();
+  call('settings.get').then(fill).catch((e) => toast(e.message, true));
+  return { el, refresh: (topic, id) => (topic === 'test' ? (progress.textContent = id) : undefined) };
+}
+
+// ---------- skills ----------
+
+function skillsScreen() {
+  let scope = 'project';
+  let project = '';
+  let pick = 0;
+  let draft = null;
+  let data;
+  const scopesEl = h('div', { class: 'scopes', role: 'tablist', 'aria-label': 'Where the skill applies' });
+  const targets = h('div');
+  const list = h('div', { class: 'skilllist' });
+  const editor = h('section', { class: 'skilled', 'aria-label': 'Skill' });
+  const newBtn = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => {
+    const { body } = await call('skills.new', { name: 'new-skill' });
+    draft = { name: 'new-skill', description: '', how: 'on demand', keywords: [], enabled: true, always: false, path: '', src: 'new', editable: true, body, isNew: true };
+    renderEditor();
+  }) }, '+ New skill');
+  const importBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => {
+    const folder = await api.pickFolder();
+    if (!folder) return;
+    const r = await call('skills.import', { scope, project: data?.project?.path ?? '', folder });
+    toast(`Imported: ${r.imported.join(', ') || 'nothing new'}`);
+    await refresh();
+  }) }, 'Import a folder');
+  const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, 'Skills'), h('span', { class: 'muted', style: 'font-size:12px' }, 'How to do a piece of work, in a SKILL.md. The agent sees names and descriptions and opens a skill when it needs it.')), importBtn, newBtn),
+    h('div', { class: 'banner info' }, h('b', { style: 'color:var(--cyan)' }, 'i'), h('span', {}, 'Kurultay comes with no skills. Everything listed here was written by you, imported from a folder, or read from a repository.')),
+    scopesEl, targets,
+    h('div', { style: 'display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start' }, list, editor)));
+
+  async function refresh() {
+    data = await call('skills.list', { scope, project });
+    if (data.project) project = data.project.path;
+    renderScopes();
+    renderList();
+    renderEditor();
+  }
+  function renderScopes() {
+    const p = data?.project;
+    set(scopesEl, ...[['global', 'Global', '~/.kurultay/skills · every project'], ['project', 'Project', p ? `${p.name} · ${p.kind === 'jira' ? 'project folder of the Jira work' : 'the project and its repository'}` : 'pick a project']].map(([k, label, where]) => h('button', { role: 'tab', 'aria-selected': String(scope === k), onclick: () => { scope = k; pick = 0; draft = null; void refresh(); } }, h('span', { style: 'font-weight:600' }, label), h('small', {}, where))));
+    set(targets);
+    if (scope !== 'project') return;
+    targets.append(h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;padding:14px 16px' },
+      h('span', { class: 'muted', style: 'font-size:12px' }, 'Open projects – pick the one the skill is for. Your own skills are saved in the project (.kurultay/skills), or in the project folder of a Jira repository.'),
+      data.projects.length ? h('div', { class: 'pchips' }, data.projects.map((x) => h('button', { 'aria-pressed': String(x.path === project), title: x.path, onclick: () => { project = x.path; pick = 0; draft = null; void refresh(); } }, x.kind === 'jira' ? h('small', {}, 'JIRA') : null, x.name))) : h('span', {}, 'No project yet – ', h('a', { onclick: () => act(null, async () => { await openFolder(); await refresh(); }) }, 'open a project folder'), '.')));
+  }
+  function renderList() {
+    const skills = data?.skills ?? [];
+    set(list, 
+      skills.length ? null : h('div', { class: 'empty', style: 'text-align:left;padding:18px' }, h('b', { style: 'color:var(--text)' }, `No skills ${scope === 'global' ? 'for every project' : data?.project ? `for ${data.project.name}` : ''} yet.`), h('br'), 'Write one with + New skill, or import a folder of SKILL.md files. A repository can also carry its own skills (.agents/skills, .claude/skills …) – they show up here.'),
+      skills.map((k, i) => h('button', { class: 'skillbtn', 'aria-pressed': String(!draft && pick === i), onclick: () => { pick = i; draft = null; renderList(); renderEditor(); } },
+        h('span', { class: 'top' }, h('span', { class: 'nm' }, k.name), h('span', { class: `how ${k.how === 'always' ? 'always' : ''}` }, k.enabled ? k.how : 'off')),
+        h('span', { class: 'd' }, k.description),
+        h('span', { class: 'src' }, k.src),
+      )),
+    );
+  }
+  function renderEditor() {
+    const skills = data?.skills ?? [];
+    const k = draft ?? skills[Math.min(pick, skills.length - 1)];
+    if (!k) {
+      set(editor, h('span', { class: 'muted' }, 'Pick a skill on the left, or write a new one.'));
+      return;
+    }
+    const ro = !k.editable;
+    const name = h('input', { class: 'inp mono', value: k.name, 'aria-label': 'Skill name', disabled: ro, style: 'flex:1;min-width:200px;font-size:15px;color:var(--magenta)' });
+    const enabled = h('input', { type: 'checkbox', checked: k.enabled, disabled: ro });
+    const always = h('input', { type: 'checkbox', checked: k.always, disabled: ro });
+    const kw = h('input', { class: 'inp', value: k.keywords.join(', '), placeholder: 'e.g. driver, uart', 'aria-label': 'Keywords', disabled: ro, style: 'flex:1;min-width:200px' });
+    const body = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
+    body.value = k.body;
+    const dirLabel = scope === 'global' ? '~/.kurultay/skills' : data?.dir ?? '';
+    set(editor, 
+      h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, name, h('span', { class: 'mono muted', style: 'font-size:12px;overflow-wrap:anywhere' }, k.path || `${dirLabel}/${k.name}/SKILL.md`)),
+      ro ? h('div', { class: 'banner warn' }, `This skill comes with the repository (${k.src.replace('from the repository · ', '')}) – change it there.`) : null,
+      h('div', { class: 'checks' }, h('label', {}, enabled, 'Enabled'), h('label', {}, always, 'Load it in every task (always)')),
+      h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px' }, h('span', { class: 'muted' }, 'Loaded when the task mentions'), kw),
+      h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), body,
+      ro ? null : h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end' },
+        k.isNew ? h('button', { class: 'btn small', onclick: () => { draft = null; renderList(); renderEditor(); } }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
+          if (!(await api.confirm(`Delete the skill "${k.name}"? Its folder is removed.`))) return;
+          await call('skills.delete', { scope, project, name: k.name });
+          pick = 0;
+          await refresh();
+          toast(`Deleted ${k.name}.`);
+        }) }, 'Delete'),
+        h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
+          await call('skills.save', { scope, project, name: name.value.trim(), previous: k.isNew ? '' : k.name, body: body.value, enabled: enabled.checked, always: always.checked, keywords: kw.value.split(',').map((x) => x.trim()).filter(Boolean) });
+          draft = null;
+          await refresh();
+          const i = (data.skills ?? []).findIndex((x) => x.name === name.value.trim());
+          if (i >= 0) pick = i;
+          renderList();
+          renderEditor();
+          toast('Saved.');
+        }) }, 'Save'),
+      ),
+    );
+  }
+  void refresh();
+  return { el, refresh: (topic) => (topic === 'skills' || topic === 'projects' ? refresh() : undefined) };
+}
+
+// ---------- routing ----------
+
+function show() {
+  const r = route();
+  const screen =
+    r.name === 's' ? sessionScreen(r.arg) :
+    r.name === 'new' ? sessionScreen(undefined, r.arg) :
+    r.name === 'jira' ? (r.arg ? issueScreen(r.arg) : jiraScreen()) :
+    r.name === 'settings' ? settingsScreen(r.arg) :
+    r.name === 'skills' ? skillsScreen() :
+    sessionScreen(undefined);
+  S.screen = screen;
+  set(app, side, screen.el);
+  renderSide();
+  screen.focus?.();
+}
+
+const refreshSide = debounce(() => void loadSide(), 250);
+api.onChange((c) => {
+  if (['projects', 'status', 'jira', 'session', 'settings'].includes(c.topic)) refreshSide();
+  S.screen?.refresh?.(c.topic, c.id);
+});
+window.addEventListener('hashchange', show);
+// links to other sites open in the browser
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="http"]');
+  if (a) {
+    e.preventDefault();
+    void api.openExternal(a.href);
+  }
+});
+
+(async () => {
+  try {
+    S.info = await call('app.info');
+    setTheme(S.info.theme);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await loadSide();
+  if (!location.hash) history.replaceState(null, '', S.info && !S.info.configured ? '#/settings/models' : '#/new');
+  show();
+})();

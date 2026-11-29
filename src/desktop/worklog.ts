@@ -1,0 +1,449 @@
+import type { JiraLineKind } from '../integrations/jira-progress.js';
+import { describePurpose, describeTool } from '../tui/activity.js';
+import type { KEvent } from '../util/events.js';
+import { plural } from '../util/text.js';
+
+/**
+ * The work log of the desktop app: one run told as stages (Prepare, Project, Agent, Build &
+ * tests, Apply / Deliver), every stage as steps (search, read, edit, run…) and every step with the
+ * detail under it (the command and its output, the lines read, the diff of an edit). It is built
+ * from the run's events and, for Jira work, from the Jira worker's progress lines; the app shows
+ * the snapshot and saves it with the session or the issue.
+ */
+
+export type StageState = 'next' | 'running' | 'done' | 'failed' | 'waiting';
+
+export interface LogStep {
+  /** time since the start, m:ss */
+  t: string;
+  /** what kind of step: search, read, edit, write, run, todo, skill, git, info, analysis, plan, model, change, wait, warn, fail, ok, pend, tool */
+  k: string;
+  what: string;
+  /** shown dimmed (pending, waiting) */
+  dim?: boolean;
+  /** detail lines under the step */
+  logs: string[];
+}
+
+export interface LogStage {
+  id: string;
+  name: string;
+  st: StageState;
+  summary: string;
+  /** how long the stage took (or runs), m:ss */
+  time: string;
+  lines: LogStep[];
+}
+
+export interface WorkLogSnapshot {
+  kind: 'session' | 'jira';
+  startedAt: number;
+  endedAt?: number;
+  stages: LogStage[];
+}
+
+export type StageId = 'prepare' | 'project' | 'agent' | 'verify' | 'apply' | 'deliver';
+
+const MAX_LOG_LINES = 200;
+const MAX_LINE = 400;
+const MAX_STEPS = 400;
+
+const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string; summary: string; pending: string[] }>> = {
+  session: [
+    { id: 'project', name: 'Project', summary: 'index · analysis · skills · test command', pending: [] },
+    { id: 'agent', name: 'Agent', summary: '', pending: ['starts when the project is ready'] },
+    { id: 'verify', name: 'Build & tests', summary: '', pending: ['runs when the agent is done'] },
+    { id: 'apply', name: 'Apply', summary: 'copy the changes into your folder', pending: ['waits for you when the work is done'] },
+  ],
+  jira: [
+    { id: 'prepare', name: 'Prepare', summary: 'fetch · work tree · submodules', pending: [] },
+    { id: 'project', name: 'Project', summary: 'analysis · skills · test command', pending: ['runs when the work tree is ready'] },
+    { id: 'agent', name: 'Agent', summary: '', pending: ['starts when the project is ready'] },
+    { id: 'verify', name: 'Build & tests', summary: '', pending: ['runs when the agent is done'] },
+    { id: 'deliver', name: 'Deliver', summary: 'commit · push · merge request · comment on the issue', pending: ['commit and push the branch', 'merge request', 'comment with the link, the build/test result and the files'] },
+  ],
+};
+
+/** Kind of step for a tool call. */
+export function toolKind(tool: string): string {
+  if (/^(read_file|skill_file)$/.test(tool)) return 'read';
+  if (/^(search_code|grep|find_symbol|list_dir|list_files|repo_map|search)$/.test(tool)) return 'search';
+  if (/^(edit_file|apply_patch|replace_in_file|delete_file)$/.test(tool)) return 'edit';
+  if (tool === 'write_file') return 'write';
+  if (/^(run_command|shell|run_tests|build)$/.test(tool)) return 'run';
+  if (tool === 'todo_write') return 'todo';
+  if (tool === 'skill') return 'skill';
+  if (tool === 'finish') return 'ok';
+  return 'tool';
+}
+
+const fmtClock = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const short = (model: unknown) => String(model ?? '').split('@')[0];
+const clip = (s: string) => (s.length > MAX_LINE ? s.slice(0, MAX_LINE - 1) + '…' : s);
+
+export class WorkLog {
+  readonly startedAt: number;
+  endedAt?: number;
+  readonly stages: Array<LogStage & { started?: number; ended?: number; pending: boolean }>;
+  private current: StageId | undefined;
+  /** the last step of every worker: the tool's output and the diff of an edit go under it */
+  private readonly lastOf = new Map<string, LogStep>();
+  /** open model requests: model → since */
+  private readonly inflight = new Map<string, number>();
+  private waitStep: LogStep | undefined;
+  private analysisStep: LogStep | undefined;
+  private steps = 0;
+  private workers = new Set<string>();
+  /** latest todo list of the agent */
+  todos: Array<{ content: string; status: string }> = [];
+  /** called after every change (the app throttles what it sends) */
+  onChange?: () => void;
+
+  constructor(
+    readonly kind: WorkLogSnapshot['kind'],
+    private readonly now: () => number = Date.now,
+  ) {
+    this.startedAt = now();
+    this.stages = STAGES[kind].map((s) => ({ id: s.id, name: s.name, st: 'next' as StageState, summary: s.summary, time: '', pending: true, lines: s.pending.map((p) => ({ t: '', k: 'pend', what: p, dim: true, logs: [] })) }));
+  }
+
+  /** A saved log, shown again (nothing more is added to it). */
+  static from(s: WorkLogSnapshot): WorkLog {
+    const w = new WorkLog(s.kind, () => s.endedAt ?? s.startedAt);
+    Object.assign(w, { startedAt: s.startedAt, endedAt: s.endedAt });
+    w.stages.splice(0, w.stages.length, ...s.stages.map((x) => ({ ...x, pending: false })));
+    return w;
+  }
+
+  private stage(id: StageId) {
+    return this.stages.find((s) => s.id === id) ?? this.stages[this.stages.length - 1];
+  }
+
+  private changed(): void {
+    this.onChange?.();
+  }
+
+  /** Start a stage: the one before it is done (unless it failed or waits). */
+  begin(id: StageId, summary?: string): void {
+    const s = this.stage(id);
+    if (this.current && this.current !== s.id) {
+      const prev = this.stage(this.current);
+      if (prev.st === 'running') this.close(prev, 'done');
+    }
+    // a stage that is skipped over (e.g. no work tree for a session) is not left "next"
+    for (const x of this.stages) {
+      if (x === s) break;
+      if (x.st === 'next' && x.pending) {
+        x.lines = [];
+        x.pending = false;
+      }
+    }
+    if (s.pending) {
+      s.lines = [];
+      s.pending = false;
+    }
+    if (s.st !== 'running') {
+      s.st = 'running';
+      s.started = this.now();
+      s.ended = undefined;
+    }
+    if (summary !== undefined) s.summary = summary;
+    this.current = s.id as StageId;
+    this.waitStep = undefined;
+    this.changed();
+  }
+
+  private close(s: (typeof this.stages)[number], st: StageState): void {
+    s.st = st;
+    s.ended = this.now();
+    if (s.started !== undefined) s.time = fmtClock(s.ended - s.started);
+  }
+
+  /** Set the state of a stage (done, failed, waiting). */
+  end(id: StageId, st: StageState = 'done', summary?: string): void {
+    const s = this.stage(id);
+    if (s.pending) {
+      s.lines = [];
+      s.pending = false;
+    }
+    if (s.started === undefined) s.started = this.now();
+    this.close(s, st);
+    if (summary !== undefined) s.summary = summary;
+    if (this.current === id) this.current = undefined;
+    this.changed();
+  }
+
+  summary(id: StageId, text: string): void {
+    this.stage(id).summary = text;
+    this.changed();
+  }
+
+  /** Add a step to a stage (default: the running one). */
+  step(k: string, what: string, logs: string[] = [], opts: { stage?: StageId; dim?: boolean } = {}): LogStep {
+    const id = opts.stage ?? this.current ?? 'agent';
+    if (this.stage(id).pending) this.begin(id);
+    const s = this.stage(id);
+    const step: LogStep = { t: fmtClock(this.now() - this.startedAt), k, what: clip(what), ...(opts.dim ? { dim: true } : {}), logs: [] };
+    this.add(step, logs);
+    s.lines.push(step);
+    if (s.lines.length > MAX_STEPS) s.lines.splice(0, s.lines.length - MAX_STEPS);
+    if (k !== 'wait') this.waitStep = undefined;
+    this.changed();
+    return step;
+  }
+
+  /** Detail lines under a step (kept to a few hundred). */
+  add(step: LogStep, lines: string[]): void {
+    for (const l of lines.flatMap((x) => String(x).split('\n'))) {
+      if (step.logs.length >= MAX_LOG_LINES) {
+        if (!step.logs[step.logs.length - 1].startsWith('…')) step.logs.push('… (more in the session folder)');
+        break;
+      }
+      step.logs.push(clip(l));
+    }
+    this.changed();
+  }
+
+  /** Run finished: running stages end with this state, stages never reached stay as they are. */
+  finish(st: StageState = 'done'): void {
+    for (const s of this.stages) if (s.st === 'running') this.close(s, st);
+    this.current = undefined;
+    this.endedAt = this.now();
+    this.changed();
+  }
+
+  /** One event of the run (Orchestrator, workers, analyzer). */
+  onEvent(e: KEvent): void {
+    const d = e.data ?? {};
+    const src = e.source ?? '';
+    switch (e.type) {
+      case 'run.start':
+        this.begin('agent', `${plural(Number(d.models ?? 0), 'model')}`);
+        break;
+      case 'run.plan': {
+        const subtasks = (d.subtasks as string[] | undefined) ?? [];
+        const acceptance = (d.acceptance as string[] | undefined) ?? [];
+        if (subtasks.length > 1 || d.round !== 1 || acceptance.length) {
+          this.step('plan', `${String(d.mode ?? 'single')} · ${plural(subtasks.length, 'subtask')}${Number(d.round ?? 1) > 1 ? ` · round ${String(d.round)}` : ''}`, [...subtasks.map((t, i) => `${i + 1}. ${t}`), ...acceptance.map((a) => `✓ ${a}`)], { stage: 'agent' });
+        }
+        break;
+      }
+      case 'subtask.start':
+        this.step('info', `subtask ${src}: ${String(d.title ?? '')}`, [`models: ${((d.models as string[] | undefined) ?? []).map(short).join(', ')}`], { stage: 'agent' });
+        break;
+      case 'worker.start':
+        this.workers.add(src);
+        this.lastOf.set(src, this.step('model', `${this.who(src)}the agent starts on ${short(d.model)}`, [], { stage: 'agent' }));
+        break;
+      case 'worker.tool': {
+        this.steps++;
+        const tool = String(d.tool ?? '');
+        const args = (d.args ?? {}) as Record<string, unknown>;
+        if (tool === 'todo_write' && Array.isArray(args.todos)) this.todos = (args.todos as Array<Record<string, unknown>>).map((t) => ({ content: String(t.content ?? t.title ?? ''), status: String(t.status ?? 'pending') }));
+        const what = tool === 'todo_write' ? plural(this.todos.length || 1, 'item') : describeTool(tool, args);
+        const logs = tool === 'todo_write' ? this.todos.map((t) => `${t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[>]' : '[ ]'} ${t.content}`) : /^(run_command|shell)$/.test(tool) ? [`$ ${String(args.command ?? args.cmd ?? '')}`] : [];
+        this.lastOf.set(src, this.step(toolKind(tool), `${this.who(src)}${what}`, logs, { stage: 'agent' }));
+        break;
+      }
+      case 'worker.tool.done': {
+        const step = this.lastOf.get(src);
+        const out = String(d.output ?? '');
+        // edits and writes get their diff (tool.edit / tool.write); the todo list is shown already
+        if (!step || !out || /^(edit_file|write_file|todo_write|apply_patch|replace_in_file)$/.test(String(d.tool)) && !d.error) break;
+        this.add(step, d.error ? out.split('\n').map((l) => `! ${l}`) : out.split('\n'));
+        break;
+      }
+      case 'tool.edit':
+      case 'tool.write': {
+        const step = this.lastOf.get(src);
+        if (step && typeof d.diff === 'string' && d.diff) this.add(step, d.diff.split('\n'));
+        break;
+      }
+      case 'worker.failover':
+        this.step('warn', `${short(d.from)} stopped answering – continuing on ${short(d.to)}`, [], { stage: 'agent' });
+        break;
+      case 'worker.inbox':
+        this.step('change', 'the agent read the change and follows it from now on', [], { stage: 'agent' });
+        break;
+      case 'worker.guard':
+        this.step('warn', `${this.who(src)}${e.message ?? 'the agent repeats itself'}`, [], { stage: 'agent' });
+        break;
+      case 'worker.end': {
+        const files = Number(d.files ?? 0);
+        this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });
+        this.summary('agent', `${[...new Set([...this.workers].map((w) => w))].length > 1 ? `${plural(this.workers.size, 'agent')} · ` : ''}${plural(this.steps, 'step')}${files ? ` · ${plural(files, 'file')}` : ''}`);
+        break;
+      }
+      case 'skill.load':
+        this.step('skill', `${String(d.name ?? '')} (${d.how === 'preload' ? 'loaded for the task' : 'opened by the agent'})`, [], { stage: this.current ?? 'agent' });
+        break;
+      case 'analyze.start':
+        this.analysisStep = this.step('analysis', String(e.message ?? 'summarising files'), [], { stage: 'project' });
+        break;
+      case 'analyze.progress':
+        if (!this.analysisStep) this.analysisStep = this.step('analysis', 'summarising files', [], { stage: 'project' });
+        if (d.phase === 'files') {
+          this.analysisStep.what = `${Number(d.done ?? 0)}/${Number(d.total ?? 0)} files summarised`;
+          this.changed();
+        } else if (d.module) this.add(this.analysisStep, [`module ${String(d.module)}`]);
+        break;
+      case 'analyze.done':
+        if (this.analysisStep) this.add(this.analysisStep, [`done${Number(d.failures ?? 0) ? ` – ${plural(Number(d.failures), 'failure')}` : ''}`]);
+        this.analysisStep = undefined;
+        break;
+      case 'run.verify': {
+        const steps = (d.steps as Array<{ name: string; command: string; ok: boolean; ms: number; tail?: string }> | undefined) ?? [];
+        this.begin('verify', steps.map((s) => s.command).join(' · ') || 'no build/test commands');
+        if (d.skipped) this.step('warn', 'no build/test commands – the changes are not compiled or tested', [], { stage: 'verify' });
+        for (const s of steps) this.step(s.ok ? 'run' : 'fail', `${s.name}: ${s.command} – ${s.ok ? 'passed' : 'FAILED'} in ${Math.round(s.ms / 100) / 10} s`, [`$ ${s.command}`, ...(s.tail ? s.tail.split('\n') : [])], { stage: 'verify' });
+        this.end('verify', d.ok || d.skipped ? 'done' : 'failed');
+        // a failed build goes back to the agent (next round)
+        if (!d.ok && !d.skipped) this.begin('agent');
+        break;
+      }
+      case 'run.merge': {
+        const target = this.kind === 'jira' ? 'deliver' : 'apply';
+        const files = [...((d.written as string[] | undefined) ?? []), ...((d.deleted as string[] | undefined) ?? []).map((f) => `- ${f}`)];
+        this.begin(target);
+        this.step('ok', this.kind === 'jira' ? 'changes written to the work tree' : `changes written to ${String(d.root ?? 'the project')}`, files, { stage: target });
+        if (this.kind === 'session') this.end('apply', 'done', `${plural(files.length, 'file')} applied`);
+        break;
+      }
+      case 'run.end':
+        if (this.stage('verify').pending) {
+          this.stage('verify').lines = [];
+          this.stage('verify').pending = false;
+        }
+        break;
+      case 'log.warn': {
+        const msg = (e.message ?? '').split('\n')[0];
+        if (/stopped answering|answers too late|^retrying/i.test(msg)) break;
+        this.step('warn', msg);
+        break;
+      }
+      case 'log.error':
+        this.step('fail', (e.message ?? '').split('\n')[0]);
+        break;
+      case 'log.info':
+        if (e.source === 'verify' && typeof d.source === 'string') {
+          this.step('run', `build/test commands from ${d.source}`, [d.build ? `build: ${String(d.build)}` : '', d.test ? `test: ${String(d.test)}` : ''].filter(Boolean), { stage: 'project' });
+        }
+        break;
+      case 'llm.request':
+        if (e.source) this.inflight.set(e.source, this.now());
+        break;
+      case 'llm.response':
+      case 'llm.error':
+        if (e.source) this.inflight.delete(e.source);
+        break;
+    }
+  }
+
+  /** "T1-2 · " when several agents work at once. */
+  private who(worker: string): string {
+    return this.workers.size > 1 && worker ? `${worker} · ` : '';
+  }
+
+  /** Called every few seconds: after a quiet stretch, one "waiting for …" step (updated, not repeated). */
+  heartbeat(quietMs = 30_000, purpose?: string): void {
+    const s = this.current ? this.stage(this.current) : undefined;
+    if (!s || s.st !== 'running') return;
+    const last = s.lines[s.lines.length - 1];
+    const lastAt = last ? this.startedAt + parseClock(last.t) : this.startedAt;
+    if (last !== this.waitStep && this.now() - lastAt < quietMs) return;
+    const open = [...this.inflight.entries()].sort((a, b) => a[1] - b[1])[0];
+    const text = open ? `still working · waiting for ${short(open[0])} for ${fmtSpan(this.now() - open[1])}${purpose ? ` (${describePurpose(purpose)})` : ''}` : 'still working';
+    if (this.waitStep && last === this.waitStep) {
+      this.waitStep.what = text;
+      this.changed();
+    } else this.waitStep = this.step('wait', text, [], { dim: true });
+  }
+
+  /** One progress line of the Jira worker. */
+  onJiraLine(text: string, kind: JiraLineKind): void {
+    const [head, ...rest] = text.split('\t');
+    const value = rest.join('\t');
+    switch (kind) {
+      case 'issue':
+      case 'pass':
+      case 'step': // the events tell the agent's steps in more detail
+        return;
+      case 'info': {
+        if (!value) return void this.step('info', text);
+        const key = head.trim();
+        if (/^(repo|branch|submods|resume|request)$/.test(key)) {
+          this.begin('prepare');
+          this.step(key === 'request' ? 'change' : key === 'resume' ? 'info' : 'git', `${key === 'submods' ? 'submodules' : key}: ${value}`, [], { stage: 'prepare' });
+        } else {
+          this.begin('project');
+          this.step(key === 'skills' ? 'skill' : key === 'analysis' ? 'analysis' : /^(build|test)$/.test(key) ? 'run' : key === 'models' ? 'model' : 'info', `${key}: ${value}`, [], { stage: 'project' });
+        }
+        return;
+      }
+      case 'change':
+        this.step('change', text, [], { stage: 'agent' });
+        return;
+      case 'warn':
+        if (/no change .*nothing to commit/.test(text)) {
+          this.begin('deliver');
+          this.step('warn', text, [], { stage: 'deliver' });
+          this.end('deliver', 'done', 'no change – nothing to commit');
+        } else if (/no model answered for .* paused/.test(text)) {
+          this.step('warn', text);
+          this.finish('waiting');
+        } else this.step('warn', text);
+        return;
+      case 'fail':
+        this.step('fail', text);
+        this.finish('failed');
+        return;
+      case 'ok': {
+        this.begin('deliver');
+        const link = /(https?:\/\/\S+)/.exec(text)?.[1];
+        this.step('ok', text.replace(/:\s*https?:\/\/\S+$/, ''), link ? [link] : [], { stage: 'deliver' });
+        this.end('deliver', 'done');
+        return;
+      }
+      default:
+        this.step('info', text);
+    }
+  }
+
+  snapshot(): WorkLogSnapshot {
+    const live = (s: (typeof this.stages)[number]) => (s.st === 'running' && s.started !== undefined ? fmtClock(this.now() - s.started) : s.time);
+    return {
+      kind: this.kind,
+      startedAt: this.startedAt,
+      ...(this.endedAt ? { endedAt: this.endedAt } : {}),
+      stages: this.stages.map((s) => ({ id: s.id, name: s.name, st: s.st, summary: s.summary, time: live(s), lines: s.lines.map((l) => ({ ...l, logs: [...l.logs] })) })),
+    };
+  }
+
+  /** The whole log as text (Copy log). */
+  static text(s: WorkLogSnapshot): string {
+    const out: string[] = [];
+    for (const st of s.stages) {
+      out.push(`## ${st.name}${st.summary ? ` – ${st.summary}` : ''}${st.time ? ` (${st.time})` : ''} [${st.st}]`);
+      for (const l of st.lines) {
+        out.push(`${l.t ? `${l.t} ` : ''}${l.k.toUpperCase()} ${l.what}`);
+        for (const g of l.logs) out.push(`    ${g}`);
+      }
+      out.push('');
+    }
+    return out.join('\n').trimEnd() + '\n';
+  }
+}
+
+function parseClock(t: string): number {
+  const parts = t.split(':').map(Number);
+  if (!t || parts.some((n) => !Number.isFinite(n))) return 0;
+  return parts.reduce((a, b) => a * 60 + b, 0) * 1000;
+}
+
+function fmtSpan(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}

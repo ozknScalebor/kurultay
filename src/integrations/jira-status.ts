@@ -47,7 +47,7 @@ export async function jiraStatus(config: KurultayConfig, opts: { timeoutMs?: num
   st.ms = Date.now() - t0;
   const gl = config.gitlab ?? {};
   if (gl.repo || Object.keys(jira.repos ?? {}).length) {
-    st.gitlab = { repo: gl.repo, target: gl.targetBranch ?? 'default branch' };
+    st.gitlab = { repo: gl.repo, target: gl.targetBranch?.trim() || 'default branch' };
     try {
       st.gitlab.branch = branchName('ABC-12', gl.branchPrefix);
     } catch (e) {

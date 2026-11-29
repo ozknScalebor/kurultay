@@ -137,6 +137,17 @@ This creates a `release/` folder:
 
 Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub release](https://github.com/ozknScalebor/kurultay/releases). Copy the folder to the closed network on a USB stick and you are done.
 
+## Desktop app
+
+**Kurultay-<version>-portable.exe** (Windows, portable – no setup: copy it anywhere and start it) and **Kurultay-<version>-x86_64.AppImage** (Linux) are attached to every release. They carry Kurultay and everything it needs; the target computer needs no internet and no Node.js. The app uses the same `~/.kurultay/config.json`, `settings.json`, capability profile, Jira state and skills as the console, so both can be used side by side.
+
+- **Sessions.** Open a project folder, describe a task or ask a question. Every run is shown as a work log: the stages (*Project* – index, analysis, skills, test command; *Agent*; *Build & tests*; *Apply*) as headings, the agent's steps (search, read, edit, run…) under them, and under every step what it did – the command and its output, the lines read, the diff of an edit. When the work is done Kurultay asks before it changes your folder: **View diff**, **Apply to project** or **Discard**. A message written while the agent works reaches it at its next step; **Stop** ends the run. The sessions of each project are listed under it in the sidebar.
+- **Jira Issues.** The issues assigned to you that mention `@kurultay`, with their state (waiting, running, paused, merge request, failed), a refresh button, *Watch every N min* and *Run all waiting*. An issue opens its work log – *Prepare* (fetch, work tree, submodules), *Project*, *Agent*, *Build & tests*, *Deliver* (commit, push, merge request, comment) – next to its description, todo list and details.
+- **Skills.** Global skills (every project) and the skills of one project: write, switch off, load always, keywords, delete, import a folder. Skills a repository carries itself (`.agents/skills`, `.claude/skills`…) are shown read-only. Kurultay ships none.
+- **Settings**, each with a test: the model server and the models (*Quick test* – every model once: answers, first token, speed, tool calls, context – and *Full probe*, the capability profile the agent works with), Jira (server, sign-in, the query, comment permission, transition) and GitLab (server, token scope and expiry, repository access, git over HTTPS, target branch, branch name, submodules); the general values of `settings.json`; a dark and a light theme.
+
+Build it yourself: `npm run build`, then in `desktop/`: `npm ci` and `npm run dist` (`node scripts/build.mjs --dir` for an unpacked folder). `npm test` in `desktop/` drives every screen and button of the real window against mock models and a fake Jira/GitLab (on Linux without a display: `xvfb-run -a npm test`).
+
 ## Quick start
 
 ### Interactive console (recommended)

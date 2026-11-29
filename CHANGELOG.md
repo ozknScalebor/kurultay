@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0
+
+- **Desktop app** – Kurultay in a window: a portable `Kurultay.exe` for Windows (no setup) and an AppImage for Linux, attached to the release; offline, no Node.js needed on the target.
+  - Sessions per project: a task or a question, the run shown as a work log – stages as headings, the agent's steps under them, the detail of every step (commands and their output, the lines read, the diff of every edit) under the step. Kurultay asks before it changes the folder: View diff, Apply to project, Discard. Messages reach the running agent at its next step; Stop ends the run.
+  - Jira Issues: the list with states and filters, refresh, watch, run all waiting; every issue with its work log (Prepare, Project, Agent, Build & tests, Deliver), description, todo list and details; Open in Jira, Open MR, Run, Resume, Retry, Stop.
+  - Skills: global and per project – write, switch off, always, keywords, delete, import; the repository's own skills read-only.
+  - Settings with tests: models (Quick test, Full probe), Jira, GitLab; the general values; dark and light theme.
+- The live events carry what the work log needs: a tool's answer (`worker.tool.done`), the diff of an edit or write, the end of the build/test output.
+- Fixed: an empty `gitlab.targetBranch` (as written by `config_template.json`) made the Jira work fail with "invalid reference: origin/" – it now means the default branch.
+- Fixed: a model kept in the capability profile was used even after it was removed from the configuration (or when another server got the same name); only the models the configuration lists are used.
+
 ## v0.1.4
 
 - Settings split in two: `~/.kurultay/config.json` holds only what has to be entered – the models and keys, Jira and GitLab access; `~/.kurultay/settings.json` holds every setting with a default (timeouts, Jira timings, limits) and is written with the defaults on the first start. `config.json` and a project's `kurultay.config.json` still win over it; `/llm set` writes to `settings.json`; `config_template.json` lists only what has to be entered.

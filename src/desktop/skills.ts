@@ -1,0 +1,202 @@
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, relative, resolve, sep } from 'node:path';
+import { kurultayHome } from '../config.js';
+import { PROJECT_SKILL_ROOTS } from '../skills/skills.js';
+import { fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
+
+/**
+ * Skills screen: global skills (~/.kurultay/skills, every project) and the skills of one project.
+ * A project opened in the app keeps its own in <project>/.kurultay/skills; a repository the Jira
+ * work uses keeps them in its project folder (~/.kurultay/projects/<group_project>/skills). Skills
+ * a repository carries itself (.agents/skills, .claude/skills…) are listed read-only.
+ * Kurultay ships none: every skill is written by the user, imported, or comes from a repository.
+ */
+
+export interface SkillItem {
+  name: string;
+  description: string;
+  /** keyword, always or on demand */
+  how: 'always' | 'keyword' | 'on demand';
+  keywords: string[];
+  enabled: boolean;
+  always: boolean;
+  path: string;
+  /** where it comes from, for the screen */
+  src: string;
+  /** the screen may change and delete it */
+  editable: boolean;
+  body: string;
+}
+
+export interface SkillProject {
+  name: string;
+  /** the project root (opened in the app) or the project folder (Jira repository) */
+  path: string;
+  kind: 'local' | 'jira';
+  /** where its own skills are written */
+  skillsDir: string;
+}
+
+const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const globalSkillsDir = (home = kurultayHome()) => join(home, 'skills');
+
+export function skillProjects(localRoots: string[], home = kurultayHome()): SkillProject[] {
+  const out: SkillProject[] = localRoots.map((p) => ({ name: basename(p), path: p, kind: 'local' as const, skillsDir: join(p, '.kurultay', 'skills') }));
+  const dir = join(home, 'projects');
+  if (existsSync(dir)) {
+    for (const n of readdirSync(dir).sort()) {
+      const p = join(dir, n);
+      try {
+        if (statSync(p).isDirectory()) out.push({ name: n, path: p, kind: 'jira', skillsDir: join(p, 'skills') });
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+  }
+  return out;
+}
+
+function readSkill(file: string, src: string, editable: boolean): SkillItem | undefined {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+  const fm = parseFrontmatter(text);
+  const d = fm.data;
+  const isFolder = basename(file) === 'SKILL.md';
+  const name = (fmString(d.name) ?? (isFolder ? basename(join(file, '..')) : basename(file).replace(/\.md$/i, ''))).trim();
+  const keywords = fmList(d.keywords ?? d.triggers);
+  const always = fmBool(d.always) ?? fmBool(d.alwaysApply) ?? false;
+  const description = (fmString(d.description) ?? '').trim();
+  if (!isFolder && !description) return undefined;
+  return { name, description, how: always ? 'always' : keywords.length ? 'keyword' : 'on demand', keywords, enabled: fmBool(d.enabled) !== false, always, path: file, src, editable, body: text };
+}
+
+/** The skills directly in a folder: <name>/SKILL.md, and legacy <name>.md files with a description. */
+export function readSkillDir(dir: string, src: string, editable: boolean): SkillItem[] {
+  if (!existsSync(dir)) return [];
+  const out: SkillItem[] = [];
+  for (const n of readdirSync(dir).sort()) {
+    if (n.startsWith('.')) continue;
+    const p = join(dir, n);
+    let st;
+    try {
+      st = statSync(p);
+    } catch {
+      continue;
+    }
+    const s = st.isDirectory() ? (existsSync(join(p, 'SKILL.md')) ? readSkill(join(p, 'SKILL.md'), src, editable) : undefined) : /\.md$/i.test(n) && !/^(readme|license|changelog)\.md$/i.test(n) ? readSkill(p, src, editable) : undefined;
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+export function listSkills(scope: 'global' | 'project', project?: SkillProject, home = kurultayHome()): SkillItem[] {
+  if (scope === 'global') return readSkillDir(globalSkillsDir(home), 'written by you', true);
+  if (!project) return [];
+  const own = readSkillDir(project.skillsDir, 'written by you', true);
+  const repoRoot = project.kind === 'local' ? project.path : undefined;
+  const fromRepo = repoRoot
+    ? PROJECT_SKILL_ROOTS.filter((r) => r !== '.kurultay/skills' && r !== 'skills').flatMap((r) => readSkillDir(join(repoRoot, ...r.split('/')), `from the repository · ${r}`, false))
+    : jiraCloneSkills(project, home);
+  const names = new Set(own.map((s) => s.name));
+  return [...own, ...fromRepo.filter((s) => !names.has(s.name))];
+}
+
+/** A Jira repository's own skills, as its shared clone has them. */
+function jiraCloneSkills(project: SkillProject, home: string): SkillItem[] {
+  const work = join(home, 'jira-work');
+  if (!existsSync(work)) return [];
+  // the clone folder is the repository slug; the project folder name is its group_project path
+  const tail = project.name.split('_').pop() ?? project.name;
+  const clone = readdirSync(work).find((n) => !n.endsWith('.issues') && (n === project.name || n.endsWith(`_${project.name}`) || n.endsWith(`_${tail}`)));
+  if (!clone) return [];
+  return PROJECT_SKILL_ROOTS.filter((r) => r !== 'skills').flatMap((r) => readSkillDir(join(work, clone, ...r.split('/')), `from the repository · ${r}`, false));
+}
+
+/** The frontmatter with these values (other lines are kept as they are). */
+export function setFrontmatter(text: string, values: Record<string, string | boolean | string[] | undefined>): string {
+  const src = text.replace(/^\uFEFF/, '');
+  const m = src.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const lines = m ? m[1].split(/\r?\n/) : [];
+  const body = m ? src.slice(m[0].length) : src;
+  const fmt = (v: string | boolean | string[]) => (Array.isArray(v) ? `[${v.map((x) => (/^[\w.-]+$/.test(x) ? x : JSON.stringify(x))).join(', ')}]` : String(v));
+  for (const [k, v] of Object.entries(values)) {
+    const at = lines.findIndex((l) => new RegExp(`^${k}\\s*:`).test(l));
+    // a block list under the key goes with it
+    if (at >= 0) {
+      let end = at + 1;
+      while (end < lines.length && /^\s+-\s|^\s{2,}\S/.test(lines[end])) end++;
+      lines.splice(at, end - at);
+    }
+    if (v === undefined || (Array.isArray(v) && !v.length)) continue;
+    const line = `${k}: ${fmt(v)}`;
+    if (at >= 0) lines.splice(at, 0, line);
+    else lines.push(line);
+  }
+  return `---\n${lines.join('\n')}\n---\n${body.startsWith('\n') ? body.slice(1) : body}`;
+}
+
+export const NEW_SKILL = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n\n1. First step.\n2. Second step.\n`;
+
+export interface SaveSkillInput {
+  dir: string;
+  name: string;
+  /** the whole SKILL.md as edited */
+  body: string;
+  enabled: boolean;
+  always: boolean;
+  keywords: string[];
+  /** the name it had (renaming moves the folder) */
+  previous?: string;
+}
+
+/** Write <dir>/<name>/SKILL.md; returns the file. */
+export function saveSkill(input: SaveSkillInput): string {
+  const name = input.name.trim();
+  if (!NAME_RE.test(name) || name.length > 64) throw new Error(`"${name}" is not a valid skill name: lowercase letters, digits and single hyphens, at most 64 characters`);
+  const description = fmString(parseFrontmatter(input.body).data.description)?.trim();
+  if (!description) throw new Error('the skill needs a description (the agent decides by it when to open the skill)');
+  const folder = join(input.dir, name);
+  if (input.previous && input.previous !== name) {
+    if (existsSync(folder)) throw new Error(`there is already a skill called ${name}`);
+    const old = join(input.dir, input.previous);
+    if (existsSync(old)) {
+      mkdirSync(input.dir, { recursive: true });
+      renameSync(old, folder);
+    }
+  }
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'SKILL.md');
+  writeFileSync(file, setFrontmatter(input.body, { name, enabled: input.enabled ? undefined : false, always: input.always ? true : undefined, keywords: input.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) }));
+  return file;
+}
+
+/** Delete one skill of a folder the user owns (never outside it). */
+export function deleteSkill(dir: string, name: string): void {
+  if (!NAME_RE.test(name)) throw new Error(`not a skill name: ${name}`);
+  const folder = resolve(dir, name);
+  if (!folder.startsWith(resolve(dir) + sep)) throw new Error('outside the skills folder');
+  if (existsSync(folder)) rmSync(folder, { recursive: true, force: true });
+  else rmSync(resolve(dir, `${name}.md`), { force: true });
+}
+
+/** Copy skills from a folder: the folder itself (it has a SKILL.md) or every skill folder in it. */
+export function importSkills(from: string, dir: string): string[] {
+  const src = resolve(from);
+  if (!existsSync(src)) throw new Error(`no such folder: ${from}`);
+  const roots = existsSync(join(src, 'SKILL.md')) ? [src] : readdirSync(src).map((n) => join(src, n)).filter((p) => existsSync(join(p, 'SKILL.md')));
+  if (!roots.length) throw new Error(`no skill in ${from} (a skill is a folder with a SKILL.md)`);
+  const done: string[] = [];
+  mkdirSync(dir, { recursive: true });
+  for (const r of roots) {
+    const name = basename(r);
+    if (resolve(r) === resolve(dir, name)) continue;
+    cpSync(r, join(dir, name), { recursive: true, filter: (p) => !relative(r, p).split(sep).some((x) => x === 'node_modules' || x === '.git') });
+    done.push(name);
+  }
+  return done;
+}

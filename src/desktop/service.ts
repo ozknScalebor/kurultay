@@ -1,0 +1,892 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Inbox } from '../agent/inbox.js';
+import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
+import { createApp, loadOrBuildIndex, type App } from '../app.js';
+import { ConfigError, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
+import { branchName, projectOf } from '../integrations/gitlab.js';
+import { JiraClient, repoFor, requestOf, type JiraIssue } from '../integrations/jira.js';
+import { issueHash, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
+import { Orchestrator } from '../orchestrator/orchestrator.js';
+import { askProject } from '../ops.js';
+import { unprofiledModels } from '../probe/probe.js';
+import { loadProfile, runProbe } from '../probe/profile.js';
+import { SkillRegistry } from '../skills/skills.js';
+import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
+import { errorMessage, sleep } from '../util/async.js';
+import { EventBus } from '../util/events.js';
+import { plural } from '../util/text.js';
+import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
+import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
+import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
+import { WorkLog, type WorkLogSnapshot } from './worklog.js';
+
+/**
+ * Everything the desktop app does, behind one call(method, params): the Electron window asks,
+ * this answers in plain JSON and tells about changes with 'change' events ({ topic, id }), on which
+ * the window reads the data again. It runs in the app's main process, next to the window.
+ */
+
+export type SessionStatus = 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+export interface FileChange {
+  path: string;
+  added: number;
+  removed: number;
+}
+
+export interface Turn {
+  id: string;
+  text: string;
+  mode: 'task' | 'question';
+  at: string;
+  log: WorkLogSnapshot;
+  answer?: string;
+  todos: Array<{ content: string; status: string }>;
+  result?: { status: string; files: FileChange[]; verify?: string; applied?: boolean; error?: string; diffPath?: string; tokens?: number; requests?: number; skills?: string[] };
+}
+
+export interface SessionData {
+  id: string;
+  project: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  status: SessionStatus;
+  turns: Turn[];
+  /** the work waits for "Apply to project" / "Discard" */
+  waitingApply?: boolean;
+}
+
+export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
+
+export interface JiraRow {
+  key: string;
+  title: string;
+  detail: string;
+  project: string;
+  state: JiraRowState;
+  last: string;
+  url: string;
+  mr?: string;
+}
+
+interface IssueStateFile {
+  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[] }>;
+}
+
+export interface DesktopOptions {
+  fetch?: typeof fetch;
+  /** heartbeat of the live logs (default 5 s) */
+  heartbeatMs?: number;
+  /** quiet time before a "still working" step (default 30 s) */
+  quietMs?: number;
+  /** discovery timeout of a run without a capability profile (default 20 s) */
+  discoverTimeoutMs?: number;
+}
+
+const short = (m: string) => m.split('@')[0];
+const desktopDir = () => join(kurultayHome(), 'desktop');
+const sessionsDir = () => join(desktopDir(), 'sessions');
+const jiraLogDir = () => join(desktopDir(), 'jira');
+const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+
+function writeJson(file: string, v: unknown): void {
+  mkdirSync(join(file, '..'), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(v));
+  renameSync(tmp, file);
+}
+
+function readJson<T>(file: string): T | undefined {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Added/removed lines per file of a unified diff. */
+export function diffFiles(diff: string): FileChange[] {
+  const out: FileChange[] = [];
+  let cur: FileChange | undefined;
+  for (const l of diff.split('\n')) {
+    if (l.startsWith('--- ')) continue;
+    if (l.startsWith('+++ ')) {
+      const p = l.slice(4).replace(/^b\//, '');
+      cur = { path: p, added: 0, removed: 0 };
+      out.push(cur);
+      continue;
+    }
+    if (!cur || l.startsWith('@@')) continue;
+    if (l.startsWith('+')) cur.added++;
+    else if (l.startsWith('-')) cur.removed++;
+  }
+  // deleted files have +++ /dev/null: name them by their --- line
+  const lines = diff.split('\n');
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (lines[i].startsWith('--- a/') && lines[i + 1] === '+++ /dev/null') {
+      const f = out.find((x) => x.path === '/dev/null');
+      if (f) f.path = lines[i].slice(6);
+    }
+  }
+  return out;
+}
+
+const relTime = (iso: string | undefined, now = Date.now()) => {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  return s < 172_800 ? 'yesterday' : `${Math.floor(s / 86_400)} days ago`;
+};
+
+export class DesktopService extends EventEmitter {
+  private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
+  private readonly sessions = new Map<string, SessionData>();
+  private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void> };
+  private readonly jiraLogs = new Map<string, WorkLog>();
+  private jiraIssues: JiraIssue[] = [];
+  private jiraFetchedAt = 0;
+  private jiraError: string | undefined;
+  private watchCtl?: AbortController;
+  private modelTest?: AbortController;
+  private disposed = false;
+
+  constructor(private readonly opts: DesktopOptions = {}) {
+    super();
+    this.loadSessions();
+  }
+
+  // ---------- plumbing ----------
+
+  /** One request of the window. */
+  async call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    const p = params;
+    const s = (k: string) => (typeof p[k] === 'string' ? (p[k] as string) : '');
+    switch (method) {
+      case 'app.info':
+        return this.info();
+      case 'status.get':
+        return this.status();
+      case 'settings.get':
+        return { ...readSettingsView(), checks: this.checks(), profile: this.profileRows() };
+      case 'settings.save':
+        return this.saveSettings(p);
+      case 'test.jira':
+        return this.runCheck('jira');
+      case 'test.gitlab':
+        return this.runCheck('gitlab');
+      case 'test.models':
+        return this.testModels(s('kind') === 'full' ? 'full' : 'quick');
+      case 'test.stop':
+        this.modelTest?.abort(new Error('stopped'));
+        return { ok: true };
+      case 'projects.list':
+        return this.projects();
+      case 'projects.add':
+        return this.addProject(s('path'));
+      case 'projects.remove':
+        return this.removeProject(s('path'));
+      case 'sessions.start':
+        return this.startSession(s('project'), s('text'), s('mode') === 'question' ? 'question' : 'task');
+      case 'sessions.send':
+        return this.send(s('id'), s('text'), s('mode') === 'question' ? 'question' : 'task');
+      case 'sessions.get':
+        return this.session(s('id'));
+      case 'sessions.stop':
+        return this.stopSession(s('id'));
+      case 'sessions.apply':
+        return this.apply(s('id'), p.apply !== false);
+      case 'sessions.diff':
+        return this.diff(s('id'));
+      case 'sessions.remove':
+        return this.removeSession(s('id'));
+      case 'jira.list':
+        return this.jiraList(p.refresh === true);
+      case 'jira.run':
+        return this.jiraRun(s('key') || undefined);
+      case 'jira.stop':
+        return this.jiraStop();
+      case 'jira.watch':
+        return this.jiraWatch(p.on === true);
+      case 'jira.issue':
+        return this.jiraIssue(s('key'));
+      case 'skills.list':
+        return this.skills(s('scope') === 'global' ? 'global' : 'project', s('project'));
+      case 'skills.save':
+        return this.saveSkill(p);
+      case 'skills.new':
+        return { body: NEW_SKILL(s('name') || 'new-skill', 'One line: when the agent should open this skill.') };
+      case 'skills.delete':
+        return this.deleteSkill(s('scope'), s('project'), s('name'));
+      case 'skills.import':
+        return this.importSkills(s('scope'), s('project'), s('folder'));
+      case 'log.text':
+        return { text: WorkLog.text(p.log as WorkLogSnapshot) };
+      default:
+        throw new Error(`unknown request: ${method}`);
+    }
+  }
+
+  /** Tell the window that something changed (sessions are throttled: the log changes often). */
+  private changed(topic: string, id = '', delay = 0): void {
+    if (this.disposed) return;
+    const k = `${topic}:${id}`;
+    if (!delay) return void this.emit('change', { topic, id });
+    if (this.pendingChange.has(k)) return;
+    this.pendingChange.set(
+      k,
+      setTimeout(() => {
+        this.pendingChange.delete(k);
+        if (!this.disposed) this.emit('change', { topic, id });
+      }, delay),
+    );
+  }
+
+  /** Stop everything (the window closes). */
+  async dispose(): Promise<void> {
+    for (const r of this.running.values()) {
+      r.apply?.(false);
+      r.ctl.abort(new Error('Kurultay was closed'));
+    }
+    this.watchCtl?.abort();
+    this.jira?.ctl.abort(new Error('Kurultay was closed'));
+    this.modelTest?.abort();
+    await this.jira?.done.catch(() => undefined);
+    for (const t of this.pendingChange.values()) clearTimeout(t);
+    this.disposed = true;
+    this.removeAllListeners();
+  }
+
+  private userConfig(): KurultayConfig {
+    if (!existsSync(userConfigPath())) throw new ConfigError('No settings yet: enter the model server in Settings › Models and save.');
+    return loadConfig(kurultayHome(), userConfigPath()).config;
+  }
+
+  private info() {
+    const pkg = readJson<{ version: string }>(fileURLToPath(new URL('../../../package.json', import.meta.url)));
+    const v = readSettingsView();
+    return { version: pkg?.version ?? '?', home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
+  }
+
+  private desktopState(): { jiraWatch?: boolean } {
+    return readJson(join(desktopDir(), 'state.json')) ?? {};
+  }
+
+  private setDesktopState(s: { jiraWatch?: boolean }): void {
+    writeJson(join(desktopDir(), 'state.json'), { ...this.desktopState(), ...s });
+  }
+
+  // ---------- status and settings ----------
+
+  private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] } } {
+    return readJson(join(desktopDir(), 'checks.json')) ?? {};
+  }
+
+  private saveCheck(kind: 'jira' | 'gitlab' | 'models', r: unknown): void {
+    writeJson(join(desktopDir(), 'checks.json'), { ...this.checks(), [kind]: r });
+  }
+
+  /** The saved capability profile of the configured models, as rows of the model table. */
+  private profileRows(): ModelRow[] {
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch {
+      return [];
+    }
+    const keys = new Set(cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`)));
+    return modelRows(cfg, (loadProfile()?.models ?? []).filter((m) => keys.has(m.key)));
+  }
+
+  private status() {
+    const rows = this.profileRows();
+    let configured: string[] = [];
+    let jira = false;
+    let cfg: KurultayConfig | undefined;
+    try {
+      cfg = this.userConfig();
+      configured = cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`));
+      jira = !!cfg.jira?.url;
+    } catch {
+      /* not configured yet */
+    }
+    const c = this.checks();
+    // the last quick test knows models the profile does not (yet)
+    const quick = c.models?.rows ?? [];
+    const models = configured.map((key) => {
+      const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
+      return { name: short(key), role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined };
+    });
+    return { models, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: c.jira ? !c.jira.rows.some((r) => r.st === 'fail') : undefined, gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
+  }
+
+  private saveSettings(p: Record<string, unknown>) {
+    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined });
+    this.jiraFetchedAt = 0;
+    this.changed('status');
+    this.changed('settings');
+    return r;
+  }
+
+  private async runCheck(kind: 'jira' | 'gitlab'): Promise<CheckResult> {
+    let cfg: KurultayConfig | undefined;
+    let error: string | undefined;
+    try {
+      cfg = this.userConfig();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : await testGitLab(cfg.gitlab, { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
+    this.saveCheck(kind, r);
+    this.changed('status');
+    return r;
+  }
+
+  private async testModels(kind: 'quick' | 'full'): Promise<{ at: string; rows: ModelRow[]; error?: string }> {
+    if (this.modelTest) throw new Error('a model test is already running');
+    const ctl = new AbortController();
+    this.modelTest = ctl;
+    try {
+      const cfg = this.userConfig();
+      const r = await testModels(cfg, kind, undefined, { signal: ctl.signal, onStep: (key, step, i, n) => this.emit('change', { topic: 'test', id: `${short(key)}: ${step} (${i}/${n})` }) });
+      this.saveCheck('models', r);
+      this.changed('status');
+      return r;
+    } catch (e) {
+      return { at: new Date().toISOString(), rows: [], error: errorMessage(e) };
+    } finally {
+      this.modelTest = undefined;
+    }
+  }
+
+  // ---------- projects and sessions ----------
+
+  private projects() {
+    const recent = loadState().recent.filter((r) => existsSync(r.path));
+    const all = [...this.sessions.values()];
+    return recent.map((r) => ({
+      path: r.path,
+      name: basename(r.path),
+      sessions: all
+        .filter((x) => x.project === r.path)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((x) => ({ id: x.id, title: x.title, status: x.status, updatedAt: x.updatedAt })),
+    }));
+  }
+
+  private addProject(path: string) {
+    const p = resolve(path);
+    if (!path || !existsSync(p) || !statSync(p).isDirectory()) throw new Error(`not a folder: ${path}`);
+    const st = loadState();
+    rememberWorkspace(st, p);
+    saveState(st);
+    this.changed('projects');
+    return { path: p };
+  }
+
+  private removeProject(path: string) {
+    const st = loadState();
+    st.recent = st.recent.filter((r) => r.path !== path);
+    saveState(st);
+    this.changed('projects');
+    return { ok: true };
+  }
+
+  private loadSessions(): void {
+    const dir = sessionsDir();
+    if (!existsSync(dir)) return;
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+      const s = readJson<SessionData>(join(dir, f));
+      if (!s?.id) continue;
+      // a run that was going when the app closed did not finish
+      if (s.status === 'running' || s.status === 'waiting') {
+        s.status = 'stopped';
+        s.waitingApply = false;
+        const t = s.turns[s.turns.length - 1];
+        if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
+      }
+      this.sessions.set(s.id, s);
+    }
+  }
+
+  private save(s: SessionData): void {
+    s.updatedAt = new Date().toISOString();
+    writeJson(join(sessionsDir(), `${safe(s.id)}.json`), s);
+  }
+
+  private get(id: string): SessionData {
+    const s = this.sessions.get(id);
+    if (!s) throw new Error(`no such session: ${id}`);
+    return s;
+  }
+
+  private session(id: string) {
+    const s = this.get(id);
+    const live = this.running.get(id);
+    const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.log.snapshot(), todos: live.log.todos } : t));
+    return { ...s, turns, running: !!live, name: basename(s.project) };
+  }
+
+  private startSession(project: string, text: string, mode: Turn['mode']) {
+    if (!text.trim()) throw new Error('write what to do');
+    const root = resolve(project);
+    if (!project || !existsSync(root)) throw new Error('open a project folder first');
+    const now = new Date().toISOString();
+    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [] };
+    this.sessions.set(s.id, s);
+    const st = loadState();
+    rememberWorkspace(st, root);
+    saveState(st);
+    this.turn(s, text.trim(), mode);
+    this.changed('projects');
+    return { id: s.id };
+  }
+
+  private send(id: string, text: string, mode: Turn['mode']) {
+    const s = this.get(id);
+    if (!text.trim()) throw new Error('write what to do');
+    const live = this.running.get(id);
+    if (live) {
+      // the running agent reads it at its next step
+      live.inbox.post(text.trim());
+      live.log.step('change', `you wrote: ${text.trim().split('\n')[0].slice(0, 160)}`, text.trim().split('\n').slice(1), { stage: 'agent' });
+      return { queued: true };
+    }
+    this.turn(s, text.trim(), mode);
+    return { queued: false };
+  }
+
+  private stopSession(id: string) {
+    const live = this.running.get(id);
+    if (!live) return { ok: false };
+    live.apply?.(false);
+    live.ctl.abort(new Error('stopped by you'));
+    return { ok: true };
+  }
+
+  private apply(id: string, yes: boolean) {
+    const live = this.running.get(id);
+    if (!live?.apply) throw new Error('nothing waits to be applied');
+    const fn = live.apply;
+    live.apply = undefined;
+    fn(yes);
+    return { ok: true };
+  }
+
+  private diff(id: string) {
+    const s = this.get(id);
+    const t = [...s.turns].reverse().find((x) => x.result?.diffPath);
+    const file = t?.result?.diffPath;
+    return { diff: file && existsSync(file) ? readFileSync(file, 'utf8') : '' };
+  }
+
+  private removeSession(id: string) {
+    if (this.running.has(id)) throw new Error('the session is working – stop it first');
+    this.get(id);
+    this.sessions.delete(id);
+    rmSync(join(sessionsDir(), `${safe(id)}.json`), { force: true });
+    this.changed('projects');
+    return { ok: true };
+  }
+
+  /** The task text of a turn: what was done before in this session, then the new request. */
+  private taskOf(s: SessionData, text: string): string {
+    const before = s.turns.slice(0, -1).filter((t) => t.result);
+    if (!before.length) return text;
+    const lines = before.slice(-6).map((t) => `- ${t.mode === 'question' ? 'Question' : 'Task'}: ${t.text.split('\n')[0].slice(0, 200)} → ${t.mode === 'question' ? (t.answer ?? '').slice(0, 300).replace(/\s+/g, ' ') : `${t.result?.status}${t.result?.files.length ? ` (${t.result.files.map((f) => f.path).join(', ')})` : ''}${t.result?.applied === false ? ', not applied' : ''}`}`);
+    return `Earlier in this session:\n${lines.join('\n')}\n\nNow:\n${text}`;
+  }
+
+  private turn(s: SessionData, text: string, mode: Turn['mode']): void {
+    const log = new WorkLog('session');
+    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode, at: new Date().toISOString(), log: log.snapshot(), todos: [] };
+    s.turns.push(t);
+    s.status = 'running';
+    s.waitingApply = false;
+    const ctl = new AbortController();
+    const live = { ctl, inbox: new Inbox(), log };
+    this.running.set(s.id, live);
+    log.onChange = () => this.changed('session', s.id, 150);
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
+    void this.runTurn(s, t, live).finally(() => {
+      t.log = log.snapshot();
+      t.todos = log.todos;
+      this.running.delete(s.id);
+      s.waitingApply = false;
+      this.save(s);
+      this.changed('session', s.id);
+      this.changed('projects');
+    });
+  }
+
+  private async runTurn(s: SessionData, t: Turn, live: { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }): Promise<void> {
+    const { log, ctl } = live;
+    const bus = new EventBus();
+    bus.on('event', (e) => log.onEvent(e));
+    const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
+    beat.unref?.();
+    const root = s.project;
+    try {
+      log.begin('project');
+      log.step('info', `folder ${root}`, [], { stage: 'project' });
+      let app = await this.openProject(root, bus);
+      if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
+      // models without a capability profile are measured once (saved for every project)
+      const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
+      if (missing.length) {
+        const step = log.step('model', `measuring ${plural(missing.length, 'new model')} once: ${missing.map(short).join(', ')}`, [], { stage: 'project' });
+        await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, what) => log.add(step, [`${short(key)}: ${what}`]) }).catch((e: unknown) => {
+          if (ctl.signal.aborted) throw e;
+          log.add(step, [`! the probe failed: ${errorMessage(e)} – going on with what is known`]);
+        });
+        app = await this.openProject(root, bus);
+      }
+      const { index, stats } = loadOrBuildIndex(app);
+      log.step('analysis', `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`, [], { stage: 'project' });
+      const pending = filesToSummarise(index).length;
+      const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
+      const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
+      if (!pending && hasArch) log.step('analysis', 'architecture analysis up to date', [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
+      else if (hasArch && pending < 30) await analyzer.updateSummaries(ctl.signal);
+      else {
+        const r = await analyzer.run({ signal: ctl.signal });
+        log.step('analysis', `architecture analysis: ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}`, [r.architecturePath], { stage: 'project' });
+      }
+      const reg = SkillRegistry.discover(root, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
+      const vis = reg.visible();
+      log.step('skill', vis.length ? `${plural(vis.length, 'skill')} available` : 'no skills', vis.map((x) => `${x.name}${x.always ? ' (always)' : x.keywords.length ? ` (keywords: ${x.keywords.join(', ')})` : ''} – ${x.source}`), { stage: 'project' });
+      if (!app.verifyFrom && (app.config.verify.build || app.config.verify.test)) log.step('run', 'build/test commands from the configuration', [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
+      log.end('project', 'done', `${plural(index.files.length, 'file')} · ${plural(vis.length, 'skill')}${app.config.verify.test || app.config.verify.build ? ' · build/test' : ''}`);
+
+      if (t.mode === 'question') {
+        log.begin('agent', 'question');
+        const history = s.turns.filter((x) => x.mode === 'question' && x.answer).map((x) => ({ question: x.text, answer: x.answer! }));
+        const r = await askProject(app, index, t.text, { history, signal: ctl.signal });
+        t.answer = r.answer;
+        log.step('ok', `answered by ${r.members.map(short).join(', ')}${r.chair ? ` (merged by ${short(r.chair)})` : ''}`, [], { stage: 'agent' });
+        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a question');
+        log.finish('done');
+        t.result = { status: 'answered', files: [] };
+        s.status = 'done';
+        return;
+      }
+
+      app.config.orchestrator.confirmMerge = true;
+      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text), {
+        signal: ctl.signal,
+        inbox: live.inbox,
+        sessionId: `desktop-${safe(t.id)}`,
+        confirm: (summary) => {
+          log.begin('apply');
+          log.step('wait', summary.replace(/ Apply to the project\?$/, ''), ['Apply to project writes them into your folder; Discard leaves it as it is.'], { stage: 'apply' });
+          s.status = 'waiting';
+          s.waitingApply = true;
+          this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: apply the changes or discard them` });
+          t.result = { status: 'waiting', files: diffFiles(readDiff(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'changes.diff'))), diffPath: join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'changes.diff') };
+          this.save(s);
+          this.changed('session', s.id);
+          this.changed('projects');
+          return new Promise<boolean>((res) => {
+            live.apply = (yes) => {
+              s.status = 'running';
+              s.waitingApply = false;
+              if (!yes) {
+                log.step('warn', 'discarded – your folder is unchanged', [], { stage: 'apply' });
+                log.end('apply', 'done', 'discarded');
+              }
+              res(yes);
+            };
+          });
+        },
+      });
+      const files = diffFiles(readDiff(report.diffPath));
+      const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'failed') : 'not run';
+      t.result = { status: report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name) };
+      if (!report.changedFiles.length) {
+        log.step(report.status === 'failed' ? 'fail' : 'warn', `no change${report.stopReason ? ` – ${report.stopReason}` : ''}`, [], { stage: 'apply' });
+        log.end('apply', report.status === 'failed' ? 'failed' : 'done', 'nothing to apply');
+      }
+      log.finish(report.status === 'failed' ? 'failed' : 'done');
+      s.status = report.status === 'failed' ? 'failed' : 'done';
+    } catch (e) {
+      const stopped = ctl.signal.aborted;
+      log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : errorMessage(e));
+      log.finish('failed');
+      t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: errorMessage(stopped ? (ctl.signal.reason ?? e) : e) };
+      s.status = stopped ? 'stopped' : 'failed';
+    } finally {
+      clearInterval(beat);
+    }
+  }
+
+  private openProject(root: string, bus: EventBus): Promise<App> {
+    return createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
+  }
+
+  // ---------- Jira ----------
+
+  private issueState(): IssueStateFile {
+    return readJson<IssueStateFile>(join(kurultayHome(), 'jira-state.json')) ?? { issues: {} };
+  }
+
+  private async jiraList(refresh: boolean) {
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch (e) {
+      return { configured: false, error: errorMessage(e), issues: [], watching: !!this.watchCtl, running: undefined };
+    }
+    if (!cfg.jira?.url) return { configured: false, issues: [], watching: false, running: undefined };
+    if (refresh || Date.now() - this.jiraFetchedAt > 60_000) {
+      try {
+        this.jiraIssues = await new JiraClient(cfg.jira, this.opts.fetch).pending();
+        this.jiraError = undefined;
+      } catch (e) {
+        this.jiraError = errorMessage(e);
+      }
+      this.jiraFetchedAt = Date.now();
+    }
+    const mention = cfg.jira.mention ?? '@kurultay';
+    const st = this.issueState().issues;
+    const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg));
+    // an issue being worked on that the query no longer returns is still shown
+    if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', detail: this.liveDetail(), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
+    return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, watching: !!this.watchCtl, running: this.jira?.key, busy: !!this.jira, fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
+  }
+
+  private liveDetail(): string {
+    const snap = this.jira?.log?.snapshot();
+    const stage = snap?.stages.find((x) => x.st === 'running');
+    const step = stage?.lines[stage.lines.length - 1];
+    return stage ? `${stage.name}${step ? ` · ${step.what}` : ''}` : 'starting';
+  }
+
+  private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig): JiraRow {
+    const base = { key: i.key, title: i.summary, project: repoName(repoFor(i, cfg.jira?.repos, cfg.gitlab?.repo, mention)) ?? i.project, url: i.url, last: relTime(st?.at), ...(st?.mr ? { mr: st.mr } : {}) };
+    if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
+    const own = new Set(st?.own ?? []);
+    const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
+    const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
+    const repo = repoFor(i, cfg.jira?.repos, cfg.gitlab?.repo, mention);
+    if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ' · no repository – write @kurultay{repo:<url>} in the description'}` };
+    if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
+    if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
+    if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
+    if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
+    if (st.status === 'merge-request') return { ...base, state: 'mr', detail: st.mr ?? 'merge request' };
+    if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
+    return { ...base, state: 'failed', detail: st.error ?? (st.status === 'no-repo' ? 'no repository for the project' : 'failed') };
+  }
+
+  /** Work on one issue, or on every waiting one (one after another). */
+  private jiraRun(key?: string) {
+    if (this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
+    this.userConfig();
+    const ctl = new AbortController();
+    const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve() };
+    this.jira = run;
+    const finishLog = (st: 'done' | 'failed' | 'waiting') => {
+      if (!run.log || !run.key) return;
+      if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
+      this.saveJiraLog(run.key, run.log);
+    };
+    const worker = new JiraWorker({
+      config: userConfigPath(),
+      issue: key,
+      signal: ctl.signal,
+      fetch: this.opts.fetch,
+      onProgress: (line, kind) => {
+        if (kind === 'issue') {
+          finishLog('done');
+          run.key = line.split('\t')[0];
+          run.log = new WorkLog('jira');
+          run.log.onChange = () => {
+            this.changed('issue', run.key, 150);
+            this.changed('jira', '', 500);
+          };
+          this.jiraLogs.set(run.key, run.log);
+          run.log.begin('prepare');
+          this.changed('jira');
+          return;
+        }
+        run.log?.onJiraLine(line, kind);
+      },
+      events: (e) => run.log?.onEvent(e),
+    });
+    const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
+    beat.unref?.();
+    run.done = worker
+      .pass()
+      .then((r) => {
+        const last = r.done.find((d) => d.key === run.key);
+        if (last?.status === 'merge-request') this.emit('notify', { title: `Kurultay: ${last.key}`, body: `merge request ${last.mr ?? 'opened'}` });
+        else if (last?.status === 'failed') this.emit('notify', { title: `Kurultay: ${last.key} failed`, body: (last.error ?? '').slice(0, 200) });
+        finishLog(last?.status === 'waiting' ? 'waiting' : last?.status === 'failed' || last?.status === 'no-repo' ? 'failed' : last?.status === 'working' ? 'waiting' : 'done');
+      })
+      .catch((e: unknown) => {
+        run.log?.step(ctl.signal.aborted ? 'warn' : 'fail', ctl.signal.aborted ? 'stopped by you – the next run goes on from here' : errorMessage(e));
+        this.jiraError = ctl.signal.aborted ? undefined : errorMessage(e);
+        finishLog(ctl.signal.aborted ? 'waiting' : 'failed');
+      })
+      .finally(() => {
+        clearInterval(beat);
+        if (this.jira === run) this.jira = undefined;
+        this.jiraFetchedAt = 0;
+        this.changed('jira');
+        if (run.key) this.changed('issue', run.key);
+      });
+    this.changed('jira');
+    return { ok: true };
+  }
+
+  private jiraStop() {
+    if (!this.jira) return { ok: false };
+    this.jira.ctl.abort(new Error('stopped by you'));
+    return { ok: true };
+  }
+
+  /** Look at Jira every jira.intervalMinutes and do what waits (the setting is kept). */
+  private jiraWatch(on: boolean) {
+    this.setDesktopState({ jiraWatch: on });
+    if (!on) {
+      this.watchCtl?.abort();
+      this.watchCtl = undefined;
+    } else if (!this.watchCtl) {
+      const ctl = new AbortController();
+      this.watchCtl = ctl;
+      void (async () => {
+        while (!ctl.signal.aborted) {
+          if (!this.jira) {
+            try {
+              this.jiraRun();
+              await this.jira!.done;
+            } catch {
+              /* not configured yet, or busy: the next round tries again */
+            }
+          }
+          let minutes = 5;
+          try {
+            minutes = this.userConfig().jira?.intervalMinutes ?? 5;
+          } catch {
+            /* defaults */
+          }
+          await sleep(minutes * 60_000, ctl.signal).catch(() => undefined);
+        }
+      })();
+    }
+    this.changed('jira');
+    return { watching: on };
+  }
+
+  /** Start watching when the app opens, if it was on when it closed. */
+  resumeWatch(): void {
+    if (this.desktopState().jiraWatch) this.jiraWatch(true);
+  }
+
+  private saveJiraLog(key: string, log: WorkLog): void {
+    writeJson(join(jiraLogDir(), `${safe(key)}.json`), { log: log.snapshot(), todos: log.todos });
+  }
+
+  private async jiraIssue(key: string) {
+    const cfg = this.userConfig();
+    if (!cfg.jira?.url) throw new Error('Jira is not configured');
+    let issue = this.jiraIssues.find((i) => i.key === key);
+    try {
+      issue = await new JiraClient(cfg.jira, this.opts.fetch).issue(key);
+    } catch (e) {
+      if (!issue) throw e;
+    }
+    const mention = cfg.jira.mention ?? '@kurultay';
+    const st = this.issueState().issues[key];
+    const live = this.jira?.key === key ? this.jira.log : undefined;
+    const saved = readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos'] }>(join(jiraLogDir(), `${safe(key)}.json`));
+    const log = live?.snapshot() ?? saved?.log;
+    const repo = repoFor(issue, cfg.jira.repos, cfg.gitlab?.repo, mention);
+    let branch = '';
+    try {
+      branch = branchName(key, cfg.gitlab?.branchPrefix);
+    } catch (e) {
+      branch = errorMessage(e);
+    }
+    const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
+    return {
+      issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
+      row: this.row(issue, st, mention, cfg),
+      log,
+      todos: live?.todos ?? saved?.todos ?? [],
+      running: !!live,
+      details: [
+        { k: 'Branch', v: `${branch} → ${cfg.gitlab?.targetBranch || 'default branch'}` },
+        { k: 'Project', v: repo ? (repoName(repo) ?? repo) : 'no repository' },
+        { k: 'Project folder', v: repo ? projectFolder(repo) : '–' },
+        { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
+        { k: 'Merge req.', v: st?.mr ?? 'after build & tests' },
+      ],
+    };
+  }
+
+  // ---------- skills ----------
+
+  private skillProject(name: string): SkillProject | undefined {
+    return skillProjects(loadState().recent.filter((r) => existsSync(r.path)).map((r) => r.path)).find((p) => p.path === name || p.name === name);
+  }
+
+  private skills(scope: 'global' | 'project', project: string) {
+    const projects = skillProjects(loadState().recent.filter((r) => existsSync(r.path)).map((r) => r.path));
+    const p = scope === 'project' ? (projects.find((x) => x.path === project || x.name === project) ?? projects[0]) : undefined;
+    return { scope, projects, project: p, dir: scope === 'global' ? globalSkillsDir() : p?.skillsDir, skills: listSkills(scope, p) };
+  }
+
+  private dirOf(scope: string, project: string): string {
+    if (scope === 'global') return globalSkillsDir();
+    const p = this.skillProject(project);
+    if (!p) throw new Error(`no such project: ${project}`);
+    return p.skillsDir;
+  }
+
+  private saveSkill(p: Record<string, unknown>) {
+    const dir = this.dirOf(String(p.scope ?? ''), String(p.project ?? ''));
+    const file = saveSkill({ dir, name: String(p.name ?? ''), body: String(p.body ?? ''), enabled: p.enabled !== false, always: p.always === true, keywords: Array.isArray(p.keywords) ? p.keywords.map(String) : [], previous: typeof p.previous === 'string' && p.previous ? p.previous : undefined });
+    this.changed('skills');
+    return { path: file };
+  }
+
+  private deleteSkill(scope: string, project: string, name: string) {
+    deleteSkill(this.dirOf(scope, project), name);
+    this.changed('skills');
+    return { ok: true };
+  }
+
+  private importSkills(scope: string, project: string, folder: string) {
+    const names = importSkills(folder, this.dirOf(scope, project));
+    this.changed('skills');
+    return { imported: names };
+  }
+}
+
+function readDiff(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** "team/gui-client" for a repository address. */
+function repoName(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return projectOf(url).path;
+  } catch {
+    return url;
+  }
+}

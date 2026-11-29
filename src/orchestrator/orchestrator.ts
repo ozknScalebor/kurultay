@@ -620,7 +620,7 @@ export class Orchestrator {
 
         const finalVerify = await verifyOverlay(integration, this.materializer, this.cfg, signal);
         st.finalVerify = finalVerify;
-        this.bus.emitEvent('run.verify', { data: { ok: finalVerify.ok, skipped: finalVerify.skipped } });
+        this.bus.emitEvent('run.verify', { data: { ok: finalVerify.ok, skipped: finalVerify.skipped, steps: finalVerify.steps.map((v) => ({ name: v.name, command: v.command, ok: v.ok, ms: v.ms, tail: v.output.trimEnd().split('\n').slice(-12).join('\n') })) } });
         st.inProgress = false;
         // the build and tests decide (Qwen Code has no separate judge either): green → done,
         // red → one coder gets the failures in the next round

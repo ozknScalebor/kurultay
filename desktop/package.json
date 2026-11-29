@@ -1,0 +1,75 @@
+{
+  "name": "kurultay-desktop",
+  "productName": "Kurultay",
+  "version": "0.0.0-dev",
+  "private": true,
+  "description": "Kurultay desktop: the offline multi-LLM coding agent in a window – sessions, Jira issues, skills and settings with tests.",
+  "license": "MIT",
+  "author": "Özkan Eren",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "prepare-core": "node scripts/prepare.mjs",
+    "start": "node scripts/prepare.mjs && electron .",
+    "test": "node scripts/prepare.mjs && node test/ui.test.mjs",
+    "dist": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.0.12",
+    "playwright-core": "1.65.1"
+  },
+  "build": {
+    "appId": "dev.kurultay.desktop",
+    "productName": "Kurultay",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "renderer/**",
+      "core/**",
+      "build/icon.png",
+      "!**/*.map",
+      "package.json"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "executableName": "Kurultay"
+    },
+    "portable": {
+      "artifactName": "Kurultay-${version}-portable.exe"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "icon": "build/icon.png",
+      "artifactName": "Kurultay-${version}-${arch}.AppImage",
+      "executableName": "kurultay"
+    },
+    "publish": []
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ozknScalebor/kurultay.git"
+  }
+}

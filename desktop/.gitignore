@@ -1,0 +1,5 @@
+node_modules/
+core/
+release/
+renderer/fonts/
+test-output/

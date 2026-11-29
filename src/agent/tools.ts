@@ -9,6 +9,7 @@ import type { ToolSpec } from '../llm/types.js';
 import type { EventBus } from '../util/events.js';
 import { truncateMiddle } from '../util/text.js';
 import { EditError, applyReplacement } from './edits.js';
+import { unifiedDiff } from './diff.js';
 import { postEditCheck } from './syntax.js';
 import type { ExternalTools } from '../mcp/manager.js';
 import { bwrapArgs, checkCommand, osSandboxFor, scrubEnv } from './command-policy.js';
@@ -451,7 +452,7 @@ const TOOLS: Record<string, ToolDef> = {
       if (blocked) return blocked;
       ctx.overlay.write(path, content);
       ctx.writtenFiles?.add(path);
-      ctx.bus?.emitEvent('tool.write', { source: ctx.workerId, data: { path } });
+      ctx.bus?.emitEvent('tool.write', { source: ctx.workerId, data: { path, diff: diffPreview(path, before, content) } });
       const warn = [postEditCheck(path, before, content), renderSyntaxResult(path, await syntaxCheck(path, ctx.overlay, ctx.materializer, ctx.config.tools.syntaxCheck ?? 'auto', ctx.signal, ctx.config.lsp, { javaRelease: ctx.config.tools.javaRelease }))].filter(Boolean).join('\n');
       return { output: `${before !== undefined ? 'Updated' : 'Created'}: ${path} (${content.split('\n').length} lines)${warn ? '\n' + warn : ''}` };
     },
@@ -486,7 +487,7 @@ const TOOLS: Record<string, ToolDef> = {
         const next = applyReplacement(cur ?? '', oldText, newText, { replaceAll: !!a.replace_all, path });
         ctx.overlay.write(path, next);
         ctx.writtenFiles?.add(path);
-        ctx.bus?.emitEvent('tool.edit', { source: ctx.workerId, data: { path } });
+        ctx.bus?.emitEvent('tool.edit', { source: ctx.workerId, data: { path, diff: diffPreview(path, cur, next) } });
         const warn = [postEditCheck(path, cur, next), renderSyntaxResult(path, await syntaxCheck(path, ctx.overlay, ctx.materializer, ctx.config.tools.syntaxCheck ?? 'auto', ctx.signal, ctx.config.lsp, { javaRelease: ctx.config.tools.javaRelease }))].filter(Boolean).join('\n');
         return { output: `${r.note}Edited: ${path}${warn ? '\n' + warn : ''}` };
       } catch (e) {
@@ -746,4 +747,10 @@ export function toolCatalogue(allowed?: Set<string>, opts: { skills?: boolean; e
       return `- ${s.function.name}(${args}) — ${s.function.description}`;
     })
     .join('\n');
+}
+
+/** The change of an edit for the live work log: a unified diff, at most 80 lines. */
+export function diffPreview(path: string, before: string | undefined, after: string, maxLines = 80): string {
+  const lines = unifiedDiff(path, before, after).split('\n').filter((l) => !l.startsWith('---') && !l.startsWith('+++'));
+  return (lines.length > maxLines ? [...lines.slice(0, maxLines), `… ${lines.length - maxLines} more lines`] : lines).join('\n').trimEnd();
 }

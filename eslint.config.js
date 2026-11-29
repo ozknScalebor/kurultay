@@ -4,7 +4,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'examples/**', 'release/**', 'samples/**', '**/*.d.ts'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'examples/**', 'release/**', 'samples/**', '**/*.d.ts', 'desktop/node_modules/**', 'desktop/core/**', 'desktop/release/**', 'desktop/test-output/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -33,5 +33,21 @@ export default tseslint.config(
   {
     files: ['scripts/**/*.mjs', 'bin/**/*.js', 'eslint.config.js'],
     languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly' } },
+  },
+  {
+    // the desktop window: a browser page (no Node), talking to the app through window.kurultay
+    files: ['desktop/renderer/**/*.js'],
+    languageOptions: { sourceType: 'module', globals: { window: 'readonly', document: 'readonly', location: 'readonly', history: 'readonly', Node: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', console: 'readonly' } },
+  },
+  {
+    // the desktop app's main process, its scripts and its UI test (Node, Electron)
+    files: ['desktop/*.mjs', 'desktop/*.cjs', 'desktop/scripts/**/*.mjs', 'desktop/test/**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly', globalThis: 'readonly', setTimeout: 'readonly', require: 'readonly', // in page.evaluate callbacks of the UI test
+      document: 'readonly', location: 'readonly', window: 'readonly' } },
+  },
+  {
+    files: ['desktop/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 );

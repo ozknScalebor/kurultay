@@ -106,7 +106,8 @@ export interface JiraPassResult {
 /** No model answered for jira.maxWaitMinutes. */
 export class ModelsDownError extends Error {}
 
-const hashOf = (i: JiraIssue) => createHash('sha256').update(`${i.summary}\n${i.description}`).digest('hex').slice(0, 16);
+/** What Kurultay compares to see whether an issue changed since it worked on it. */
+export const issueHash = (i: Pick<JiraIssue, 'summary' | 'description'>) => createHash('sha256').update(`${i.summary}\n${i.description}`).digest('hex').slice(0, 16);
 
 /** Jira comment ids are numbers that grow; anything else is compared as text. */
 const newer = (id: string, than?: string) => (than === undefined ? true : /^\d+$/.test(id) && /^\d+$/.test(than) ? Number(id) > Number(than) : id > than);
@@ -197,7 +198,7 @@ export class JiraWorker {
   private reason(issue: JiraIssue, st?: IssueState): string | undefined {
     if (!st) return 'new';
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
-    if (st.hash !== hashOf(issue)) return 'description changed';
+    if (st.hash !== issueHash(issue)) return 'description changed';
     if (this.newRequests(issue, st).length) return 'new comment';
     return undefined;
   }
@@ -232,7 +233,7 @@ export class JiraWorker {
     const resuming = prev?.status === 'working' || prev?.status === 'waiting';
     const cur: IssueState = {
       ...prev,
-      hash: hashOf(issue),
+      hash: issueHash(issue),
       at: new Date().toISOString(),
       status: 'working',
       description: issue.description,
@@ -382,7 +383,7 @@ export class JiraWorker {
         if (msgs.length) {
           for (const m of msgs) inbox.post(m);
           this.log(`the issue changed while working – ${msgs.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
-          write({ description: now.description, summary: now.summary, hash: hashOf(now), requests: [...(cur.requests ?? []), ...msgs], ...(comments.length ? { lastComment: comments[comments.length - 1].id } : {}) });
+          write({ description: now.description, summary: now.summary, hash: issueHash(now), requests: [...(cur.requests ?? []), ...msgs], ...(comments.length ? { lastComment: comments[comments.length - 1].id } : {}) });
         }
       } catch (e) {
         this.log(`could not read the issue (${errorMessage(e)}); trying again in ${Math.round(this.pollMs / 1000)} s`, 'warn');

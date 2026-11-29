@@ -145,6 +145,12 @@ export class JiraClient {
     return this.call('GET', '/rest/api/2/myself');
   }
 
+  /** Which of these permissions the user has (e.g. ADD_COMMENTS), optionally in one project. */
+  async permissions(names: string[], projectKey?: string): Promise<Record<string, boolean>> {
+    const r = await this.call<{ permissions?: Record<string, { havePermission?: boolean }> }>('GET', `/rest/api/2/mypermissions?permissions=${encodeURIComponent(names.join(','))}${projectKey ? `&projectKey=${encodeURIComponent(projectKey)}` : ''}`);
+    return Object.fromEntries(names.map((n) => [n, !!r.permissions?.[n]?.havePermission]));
+  }
+
   /** Write a comment; returns its id. */
   async comment(key: string, text: string): Promise<string | undefined> {
     const r = await this.call<{ id?: string | number }>('POST', `/rest/api/2/issue/${encodeURIComponent(key)}/comment`, { body: text });
