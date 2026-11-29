@@ -646,14 +646,14 @@ function settingsScreen(tabArg) {
   const jUser = inp({ placeholder: 'only for Jira Cloud (your e-mail) or a password login' });
   const jMention = inp({ placeholder: '@kurultay' });
   const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
-  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px;max-width:980px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl), f('Personal access token', jToken), f('User name (optional)', jUser), f('Mention word', jMention)), jiraTest.el);
+  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl), f('Personal access token', jToken), f('User name (optional)', jUser), f('Mention word', jMention)), jiraTest.el);
   // --- gitlab
   const gRepo = inp({ placeholder: 'https://gitlab.company.local/team/app.git' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
   const gTarget = inp({ placeholder: 'empty: the default branch' });
   const gPrefix = inp({ placeholder: 'kurultay/' });
   const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
-  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px;max-width:980px' }, h('div', { class: 'card grid-form' }, f('Repository (optional when issues say @kurultay{repo:…})', gRepo), f('Access token (scope api)', gToken), f('Target branch', gTarget), f('Branch prefix', gPrefix)), gitTest.el);
+  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Repository (optional when issues say @kurultay{repo:…})', gRepo), f('Access token (scope api)', gToken), f('Target branch', gTarget), f('Branch prefix', gPrefix)), gitTest.el);
   // --- general
   const nums = {};
   let theme = 'dark';
@@ -674,7 +674,7 @@ function settingsScreen(tabArg) {
         h('span', { class: 'mn' }, h('span', { style: `height:8px;width:60%;background:${p.text}` }), h('span', { style: `height:20px;border-radius:5px;background:${p.panel};border:1px solid ${p.line}` }), h('span', { style: 'display:flex;gap:6px;height:8px' }, h('span', { style: `width:28px;height:8px;background:${p.a}` }), h('span', { style: `width:40px;height:8px;background:${p.b}` }), h('span', { style: `width:22px;height:8px;background:${p.c}` })))),
       h('span', { class: 'radio' }, h('i'), h('b', {}, p.label), h('span', { class: 'muted', style: 'font-size:12px' }, p.note)))));
   }
-  panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px;max-width:1100px' },
+  panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('section', { class: 'card', 'aria-label': 'Appearance', style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Appearance'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Theme · saved in settings.json as "ui.theme"')), themeBtns),
     h('section', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px' }, GENERAL.map((g) => h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, g.title), g.rows.map(([k, label]) => {
       nums[k] = h('input', { type: 'number', min: '0', step: 'any', 'aria-label': label });
@@ -699,10 +699,13 @@ function settingsScreen(tabArg) {
     if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
     await loadSide();
   }
-  function showBanner(problems = []) {
+  let lastProblems = [];
+  function showBanner(problems = lastProblems) {
+    lastProblems = problems;
     const items = [];
     if (view?.error) items.push(h('div', { class: 'banner fail' }, view.error));
-    if (!view?.configured) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
+    // the welcome belongs to the Models tab, and only until the model server is entered
+    if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
     if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
     for (const p of problems) items.push(h('div', { class: 'banner warn' }, p));
     set(banner, ...items);
@@ -727,6 +730,7 @@ function settingsScreen(tabArg) {
   function showTab() {
     set(tabsEl, ...[['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['general', 'General']].map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; history.replaceState(null, '', `#/settings/${k}`); showTab(); } }, label)));
     set(paneHost, panes[tab]);
+    showBanner();
   }
   showTab();
   call('settings.get').then(fill).catch((e) => toast(e.message, true));

@@ -130,6 +130,19 @@ test('first start: the settings ask for the model server', async () => {
   await w.getByRole('heading', { name: 'Settings' }).waitFor();
   await w.getByText('Welcome. Enter the address of your model server').waitFor();
   await w.getByText('Jira is not set up').waitFor();
+  // the welcome is only on the Models tab
+  await w.getByRole('tab', { name: 'Jira' }).click();
+  assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
+  // the Jira and GitLab forms use the whole width, like the Models tab
+  const width = async () => w.locator('.panes .card').first().evaluate((e) => e.getBoundingClientRect().right);
+  const jiraRight = await width();
+  await w.getByRole('tab', { name: 'GitLab' }).click();
+  assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
+  const gitRight = await width();
+  await w.getByRole('tab', { name: 'Models' }).click();
+  await w.getByText('Welcome. Enter the address').waitFor();
+  const modelsRight = await width();
+  assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
   await w.getByText('no model set up').waitFor();
   await shot('01-first-start');
 });

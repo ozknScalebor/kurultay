@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1
+
+- Desktop app, Settings: the welcome note is shown only on the Models tab, and only until the model server is entered.
+- Desktop app, Settings: the Jira, GitLab and General tabs use the whole width, like the Models tab.
+
 ## v0.2.0
 
 - **Desktop app** – Kurultay in a window: a portable `Kurultay.exe` for Windows (no setup) and an AppImage for Linux, attached to the release; offline, no Node.js needed on the target.
