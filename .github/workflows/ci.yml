@@ -279,7 +279,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*.tgz' -o -name 'Kurultay-*.exe' -o -name 'Kurultay-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
+          files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.exe' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
           echo "$files"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             tag="${GITHUB_REF_NAME}"

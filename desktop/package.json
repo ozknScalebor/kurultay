@@ -50,7 +50,7 @@
       "executableName": "Kurultay"
     },
     "portable": {
-      "artifactName": "Kurultay-${version}-portable.exe"
+      "artifactName": "Kurultay-${version}-desktop-portable.exe"
     },
     "linux": {
       "target": [
@@ -63,7 +63,7 @@
       ],
       "category": "Development",
       "icon": "build/icon.png",
-      "artifactName": "Kurultay-${version}-${arch}.AppImage",
+      "artifactName": "Kurultay-${version}-desktop-${arch}.AppImage",
       "executableName": "kurultay"
     },
     "publish": []

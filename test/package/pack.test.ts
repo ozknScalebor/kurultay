@@ -19,7 +19,7 @@ describe('offline distribution', () => {
   it('builds a tarball and a portable bundle that work without network access', () => {
     const out = execFileSync(process.execPath, [join(ROOT, 'scripts', 'pack-offline.mjs')], { cwd: ROOT, encoding: 'utf8' });
     const rel = join(ROOT, 'release');
-    const tgz = join(rel, `kurultay-${pkg.version}.tgz`);
+    const tgz = join(rel, `kurultay-${pkg.version}-cli.tgz`);
     assert.ok(existsSync(tgz), out);
 
     // tarball contents: runtime code only, no tests or sources
@@ -39,7 +39,7 @@ describe('offline distribution', () => {
     assert.equal(v, pkg.version);
 
     // portable bundle carries its own node runtime
-    const portable = readdirSync(rel).find((d) => d.startsWith(`kurultay-${pkg.version}-portable-`) && !/\.(tar\.gz|zip)$/.test(d));
+    const portable = readdirSync(rel).find((d) => d.startsWith(`kurultay-${pkg.version}-cli-portable-`) && !/\.(tar\.gz|zip)$/.test(d));
     assert.ok(portable, 'portable folder created');
     const dir = join(rel, portable!);
     assert.ok(existsSync(join(dir, 'runtime', isWin ? 'node.exe' : 'node')));

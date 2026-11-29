@@ -4,6 +4,7 @@
 
 - Desktop app, Settings: the welcome note is shown only on the Models tab, and only until the model server is entered.
 - Desktop app, Settings: the Jira, GitLab and General tabs use the whole width, like the Models tab.
+- Release files are named by kind: `kurultay-<version>-cli.tgz` and `kurultay-<version>-cli-portable-<os>-<arch>` for the command line, `Kurultay-<version>-desktop-portable.exe` and `Kurultay-<version>-desktop-x86_64.AppImage` for the desktop app.
 
 ## v0.2.0
 

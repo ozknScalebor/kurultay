@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
  * Builds offline distributables into ./release:
- *   1) kurultay-<ver>.tgz            → `npm install -g ./kurultay-<ver>.tgz` (no internet needed: zero runtime deps)
- *   2) kurultay-<ver>-portable-<os>-<arch>/  (+ .tar.gz)
+ *   1) kurultay-<ver>-cli.tgz        → `npm install -g ./kurultay-<ver>-cli.tgz` (no internet needed: zero runtime deps)
+ *   2) kurultay-<ver>-cli-portable-<os>-<arch>/  (+ .tar.gz / .zip)
+ * ("cli": the command-line packages; the desktop app is built in desktop/)
  *        bundles the current Node.js binary + dist, run with ./kurultay (or kurultay.cmd on Windows)
  * Run this on an internet-connected machine with the same OS/arch as the offline target
  * (for the portable bundle), then copy the release folder via USB.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,12 +26,15 @@ if (!existsSync(join(root, 'dist', 'src', 'cli.js'))) {
 // 1) npm tarball
 const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const out = execFileSync(npmCmd, ['pack', '--pack-destination', rel, '--json'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
-const tgz = JSON.parse(out)[0].filename;
-console.log(`✓ ${join(rel, basename(tgz))}`);
+const packed = join(rel, basename(JSON.parse(out)[0].filename));
+const tgz = join(rel, `kurultay-${pkg.version}-cli.tgz`);
+rmSync(tgz, { force: true });
+renameSync(packed, tgz);
+console.log(`✓ ${tgz}`);
 
 // 2) portable folder with the node runtime
 const isWin = process.platform === 'win32';
-const name = `kurultay-${pkg.version}-portable-${process.platform}-${process.arch}`;
+const name = `kurultay-${pkg.version}-cli-portable-${process.platform}-${process.arch}`;
 const dir = join(rel, name);
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(join(dir, 'runtime'), { recursive: true });
