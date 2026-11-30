@@ -304,7 +304,7 @@ steps:
     // by the OS activation, and the property from the pom
     const a = tmpProject({ [yml]: ci, 'pom.xml': pom(prof('lnx', '<os><family>unix</family></os>') + prof('w64', '<os><family>windows</family></os>'), '<rev>1.2.0</rev>') });
     const ra = await resolvePipelineVars({ root: a, stateDir: join(a, '.kurultay'), config: await cfg(a), platform: 'win32' });
-    assert.deepEqual([ra!.vars.PLATFORM.value, ra!.vars.PLATFORM.how, ra!.vars.REV.value, ra!.vars.REV.how, ra!.missing], ['w64', 'pom', '1.2.0', 'pom', []]);
+    assert.deepEqual([ra!.vars.PLATFORM.value, ra!.vars.PLATFORM.how, ra!.vars.REV.value, ra!.vars.REV.how, ra!.missing], ['w64', 'build', '1.2.0', 'build', []]);
     assert.deepEqual(mavenProfiles(a).map((x) => x.id), ['lnx', 'w64']);
     // by its name, in a module's pom
     const b = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': '<project/>', 'app/pom.xml': pom(prof('linux64') + prof('win64')) });

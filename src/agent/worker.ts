@@ -82,7 +82,7 @@ Principles:
 - Keep the build green: after editing, run the project's build/test commands when available and fix what you broke.
 - Never touch files unrelated to the task. Never run destructive or networked commands.
 - When the task defines a value only in words (a count, a size, an index, an offset, what a getter returns), choose its most natural reading and pin that reading in a test with concrete numbers (e.g. size() after 3 pushes and 1 pop is 2); say in a comment which reading you chose.
-- A todo list holds the task's requirements (todo_write): mark an item completed only when it is implemented and covered by a test or a check you ran; you cannot finish while items are open. Update it in the same step as your other tool calls.
+- Start a task that changes code by writing your todo list with todo_write – the steps you will take (3 to 8 short items; the acceptance criteria when they are given) – together with your first reads. The user follows it live: keep one item in_progress, and mark each completed as soon as it is done, in the same step as your other tool calls. Mark an item completed only when it is implemented and checked; you cannot finish while items are open.
 - Work in few steps: every step is a full round-trip to the model. Call independent tools together in ONE step (read all the files you need at once, search several terms at once); only chain calls that depend on each other.
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified).`;
@@ -143,6 +143,8 @@ export class AgentWorker {
   private inboxCursor = 0;
   /** the agent said there is nothing to change (finish status no_change) */
   private noChange = false;
+  /** the agent was reminded once to write its todo list */
+  private todoAsked = false;
   private readonly onCheckpoint?: (s: WorkSnapshot) => void;
 
   constructor(
@@ -758,6 +760,14 @@ export class AgentWorker {
         }
         if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
         else results.push(`<tool_result name="${c.name}"${out.isError ? ' error="true"' : ''}>\n${text}\n</tool_result>`);
+      }
+      // no todo list after the first step: asked for once (the user follows the work on it)
+      const remind = !this.todoAsked && !this.spec.readOnly && !this.toolCtx.todos?.length && (!this.toolCtx.allowed || this.toolCtx.allowed.has('todo_write')) && !calls.some((c) => c.name === 'todo_write');
+      if (remind) {
+        this.todoAsked = true;
+        const ask = '[Kurultay] Write your todo list now with todo_write (the steps you will take), then go on – and keep it up to date as each step is done.';
+        if (results.length) results.push(ask);
+        else this.messages.push({ role: 'user', content: ask });
       }
       if (results.length) this.messages.push({ role: 'user', content: results.join('\n') });
       this.checkpoint(step, finalText);

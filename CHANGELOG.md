@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.7
+
+- Build commands' variables from the build files of every common build system, by where they go in the command: Maven (`pom.xml` profiles and properties), Gradle (`gradle.properties`), CMake (presets by host, cache variables and options of `CMakeLists.txt`, the build type), Make/Ninja targets, Meson options and build type, .NET/MSBuild (solution configurations and platforms, project properties), npm scripts, Cargo profiles and features, tox envs. The value for this OS, the project's default or the usual one is taken; else a model chooses among the values the project offers. A failed build's error is read with them once.
+- The agent writes its todo list first (asked once when it has none after its first step) and ticks it off step by step; the list on the right follows.
+
 ## v0.2.6
 
 - Jira: the repository and the target branch are read however they are written – spaces after the commas, `;` or new lines, `:` or `=`, straight or curly quotes, JSON-like keys, `<…>`, `{{…}}`, Jira links, `( … )` instead of `{ … }`, `Target Branch` / `targetBranch` / `target` / `branch`, `origin/dev`; also as `repo:` and `target_branch:` lines of their own.

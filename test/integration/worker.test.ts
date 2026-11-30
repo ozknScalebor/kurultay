@@ -101,6 +101,30 @@ describe('AgentWorker', () => {
     assert.ok(Array.isArray(s.log[0].body.tools));
   });
 
+  it('the todo list first: asked for once when the agent has none after its first step; shown live as the tool takes it', async () => {
+    let asked = 0;
+    const { make, bus } = await setup([
+      {
+        id: 'nat',
+        script: (n, q) => {
+          asked += (q.messages as Array<{ content?: string }>).filter((m) => /Write your todo list now/.test(m.content ?? '')).length > 0 ? 1 : 0;
+          return [
+            call('read_file', { path: 'src/a.c' }),
+            call('todo_write', { todos: [{ id: '1', content: 'change a', status: 'in_progress' }, { id: '2', content: 'check', status: 'pending' }] }),
+            call('edit_file', { path: 'src/a.c', old_text: 'int a = 1;', new_text: 'int a = 2;' }),
+            call('todo_write', { todos: [{ id: '1', content: 'change a', status: 'completed' }, { id: '2', content: 'check', status: 'completed' }] }),
+            call('finish', { summary: 'a is 2' }),
+          ][n];
+        },
+      },
+    ]);
+    const r = await make('nat').w.run();
+    assert.equal(r.status, 'done');
+    assert.ok(asked >= 1, 'reminded after the first step without a list');
+    const lists = bus.history.filter((e) => e.type === 'worker.todos').map((e) => (e.data as { todos: Array<{ status: string }> }).todos.map((t) => t.status).join(','));
+    assert.deepEqual(lists, ['in_progress,pending', 'completed,completed']);
+  });
+
   it('drives models without native tools through <tool_call> text and Qwen3-Coder XML', async () => {
     const { make, s } = await setup([
       {
