@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.6
 
 - Jira: the repository and the target branch are read however they are written – spaces after the commas, `;` or new lines, `:` or `=`, straight or curly quotes, JSON-like keys, `<…>`, `{{…}}`, Jira links, `( … )` instead of `{ … }`, `Target Branch` / `targetBranch` / `target` / `branch`, `origin/dev`; also as `repo:` and `target_branch:` lines of their own.
 
