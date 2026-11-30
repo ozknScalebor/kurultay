@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
-import { descriptionChange, JiraClient, mentionSettings, repoFor, requestOf, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
+import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, targetBranchFor, requestOf, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/agent/inbox.js';
 import { installStartup, JiraWorker } from '../../src/integrations/jira-worker.js';
 import { jiraStatus } from '../../src/integrations/jira-status.js';
@@ -133,6 +133,15 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.equal(repoFor(withRepo('@Kurultay{ repo: <https://gitlab.local/a/b.git> }'), {}), 'https://gitlab.local/a/b.git');
     assert.equal(repoFor(withRepo('@kurultay{repo:[https://gitlab.local/a/c.git|https://gitlab.local/a/c.git]}'), {}), 'https://gitlab.local/a/c.git');
     assert.equal(repoFor(withRepo('@kurultay{repo: [https://gitlab.local/a/d.git]; other: x}'), {}), 'https://gitlab.local/a/d.git');
+    // the target branch with the mention; what the description does not give
+    assert.equal(targetBranchFor(withRepo('@kurultay{repo:https://g/a.git,target_branch:dev}')), 'dev');
+    assert.equal(targetBranchFor(withRepo('@kurultay{repo:https://g/a.git; target-branch: refs/heads/release/1.2}')), 'release/1.2');
+    assert.equal(targetBranchFor(withRepo('@kurultay{target: main}')), 'main');
+    assert.equal(targetBranchFor(withRepo('@kurultay please')), undefined);
+    assert.deepEqual(missingSettings(withRepo('@kurultay{repo:https://g/a.git,target_branch:dev}')), []);
+    assert.deepEqual(missingSettings(withRepo('@kurultay{repo:https://g/a.git}')), ['target_branch']);
+    assert.deepEqual(missingSettings(withRepo('@kurultay fix it')), ['repo', 'target_branch']);
+    assert.deepEqual(missingSettings(withRepo('@kurultay\nrepo: https://g/a.git')), ['target_branch']);
     assert.equal(repoFor(withRepo('@kurultay{repo:"https://gitlab.local/a/e.git"}'), { ABC: 'https://g/abc.git' }), 'https://gitlab.local/a/e.git');
     assert.equal(repoFor(withRepo('@kurultay{} only'), { ABC: 'https://g/abc.git' }), 'https://g/abc.git', 'empty settings: the configured repository');
     assert.equal(repoFor(withRepo('@kurultay{repo:<x@other>}'), {}, undefined, '@bot'), undefined, 'another mention word');
@@ -219,6 +228,10 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const none = await new JiraWorker({ config: cfgFile, home, run: async () => ({ status: 'completed', changedFiles: [], reportPath: '' }) }).pass();
     assert.equal(none.done[0].status, 'no-change');
     assert.match(JSON.stringify(fake.calls.at(-1)?.body), /produced no change/);
+    // the agent found the work already done: its reason goes on the issue
+    const done = await new JiraWorker({ config: cfgFile, home: tmpProject({}), issue: 'XY-9', run: async () => ({ status: 'completed', changedFiles: [], reportPath: '', noChange: 'look() already does it – nothing to change' }) }).pass();
+    assert.equal(done.done[0].status, 'no-change');
+    assert.match(JSON.stringify(fake.calls.at(-1)?.body), /found nothing to change:\\nlook\(\) already does it/);
     // a repository that cannot be reached: failed, with a comment
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, username: 'oz', password: 'pw' }, gitlab: { repo: 'https://127.0.0.1:9/none.git', username: 'oz', password: 'sekret-pass', workDir: join(home, 'work2') } }));
     const failed = await new JiraWorker({ config: cfgFile, home: tmpProject({}), run: async () => ({ status: 'completed', changedFiles: [], reportPath: '' }) }).pass();
@@ -725,7 +738,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(r.done.map((d) => [d.key, d.status]), [['RP-1', 'merge-request'], ['RP-2', 'no-repo']]);
     assert.match(git(bare, 'show', 'kurultay/RP-1:calc.c'), /a \+ b/);
     assert.doesNotMatch(tasks[0], /repo:|@kurultay|\{/, 'the setting is not part of the task');
-    assert.match(fake.comments('RP-2')[0], /@kurultay\{repo:<url>\}/);
+    assert.match(fake.comments('RP-2')[0], /@kurultay\{repo:<url>,target_branch:<branch>\}/);
   });
 
   it('the user configuration template names every value to fill in', async () => {

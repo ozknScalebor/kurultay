@@ -160,6 +160,13 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .worklog .stage:last-child { padding-bottom: 0; }
 .worklog h2.st { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line3); font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-weight: 400; }
 .worklog h2.st .mark { font-size: 13px; }
+.worklog h2.st .fold { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 10px; border-radius: 6px; }
+.worklog h2.st .fold:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.worklog h2.st .fold:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.worklog h2.st .chev { display: inline-block; width: 12px; color: var(--muted); font-size: 12px; transition: transform .15s; }
+.worklog .stage.folded h2.st .chev { transform: rotate(-90deg); }
+.worklog .stage.folded { padding-bottom: 8px; }
+.worklog h2.st .hidden-n { color: var(--muted); }
 .worklog h2.st .name { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
 .worklog h2.st .sum { font-size: 13px; color: var(--text2); flex: 1; min-width: 200px; }
 .worklog h2.st .time { font-size: 12px; color: var(--muted); }
@@ -214,6 +221,8 @@ aside.details section { display: flex; flex-direction: column; gap: 8px; }
 .todo.done i { border-color: var(--green); background: var(--green); }
 .todo.done span { color: var(--muted); }
 .todo.doing i { border-color: var(--cyan); }
+.todo.dropped span { color: var(--muted); text-decoration: line-through; }
+.cap .owner { font-family: 'JetBrains Mono', monospace; color: var(--muted); letter-spacing: 0; }
 .kv { display: flex; gap: 10px; }
 .kv span:first-child { flex: none; width: 96px; color: var(--cyan); }
 .kv span:last-child { min-width: 0; overflow-wrap: anywhere; color: var(--text2); }

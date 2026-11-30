@@ -14,6 +14,29 @@ export interface PipelineVerify {
   test: string;
   /** the file the commands come from */
   source: string;
+  /**
+   * variables build/test commands use that the pipeline does not set (pipeline inputs, CI/CD
+   * settings of the project): those commands are left out until a value is known
+   */
+  missing?: string[];
+  /** the build/test commands left out for them (as written in the pipeline) */
+  waiting?: string[];
+}
+
+/** Variables the CI system sets for every run: a value that builds the same locally. */
+const PREDEFINED: Array<[RegExp, string]> = [
+  [/^(?:CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|Build\.Repository\.LocalPath|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/, '.'],
+  [/^(?:CI_PIPELINE_I?ID|CI_JOB_ID|CI_CONCURRENT_ID|Build\.BuildId|Build\.BuildNumber|GITHUB_RUN_NUMBER|GITHUB_RUN_ID|BITBUCKET_BUILD_NUMBER|DRONE_BUILD_NUMBER|CI_PIPELINE_NUMBER|BUILD_NUMBER)$/, '0'],
+  [/^(?:CI_COMMIT_SHORT_SHA|CI_COMMIT_SHA|GITHUB_SHA|Build\.SourceVersion|BITBUCKET_COMMIT|DRONE_COMMIT_SHA|CI_COMMIT_REF_SLUG|CI_COMMIT_REF_NAME|CI_COMMIT_BRANCH|GITHUB_REF_NAME|Build\.SourceBranchName|BITBUCKET_BRANCH|DRONE_BRANCH)$/, 'local'],
+];
+
+const predefined = (n: string) => PREDEFINED.find(([re]) => re.test(n))?.[1];
+
+/** The names of the variables a command still uses: $X, ${X}, $(X), ${{ env.X }}, $[[ inputs.X ]]. */
+export function variablesIn(cmd: string): string[] {
+  const out = new Set<string>();
+  for (const m of cmd.matchAll(/\$\{\{\s*(?:env|vars|inputs)\.([A-Za-z_][\w.]*)\s*\}\}|\$\[\[\s*inputs\.([A-Za-z_][\w-]*)[^\]]*\]\]|\$\{([A-Za-z_][\w.]*)(?:[:]?[-=+?][^}]*)?\}|\$\(([A-Za-z_][\w.]*)\)|\$([A-Za-z_]\w*)/g)) out.add(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);
+  return [...out];
 }
 
 const FILES = ['.gitlab-ci.yml', '.gitlab-ci.yaml', 'azure-pipelines.yml', 'azure-pipelines.yaml', 'bitbucket-pipelines.yml', '.drone.yml', '.woodpecker.yml'];
@@ -66,7 +89,16 @@ function collect(doc: Yaml, vars: Record<string, string>): Script[] {
         }
       }
     }
+    // GitLab CI inputs (spec: inputs: name: default: …) are used as $[[ inputs.name ]]
+    const spec = node.spec;
+    if (spec && typeof spec === 'object' && !Array.isArray(spec) && spec.inputs && typeof spec.inputs === 'object' && !Array.isArray(spec.inputs)) {
+      for (const [n, x] of Object.entries(spec.inputs)) {
+        const d = x && typeof x === 'object' && !Array.isArray(x) ? (x as { default?: Yaml }).default : undefined;
+        if (typeof d === 'string' || typeof d === 'number' || typeof d === 'boolean') vars[`inputs.${n}`] ??= String(d);
+      }
+    }
     for (const [k, v] of Object.entries(node)) {
+      if (k === 'spec') continue;
       if (SCRIPT_KEYS.has(k)) out.push({ context: here.join(' '), lines: asLines(v), cwd: dir });
       // Azure DevOps Maven / Gradle tasks
       else if (k === 'task' && typeof v === 'string' && node.inputs && typeof node.inputs === 'object' && !Array.isArray(node.inputs)) {
@@ -80,21 +112,27 @@ function collect(doc: Yaml, vars: Record<string, string>): Script[] {
   return out;
 }
 
-/** Fill in $VAR, ${VAR} and $(VAR); the checkout folder becomes "." */
+/**
+ * Fill in $VAR, ${VAR}, $(VAR), ${{ env.VAR }} and $[[ inputs.name ]]; ${VAR:-default} takes its
+ * default when the value is not known; the variables every CI run has get a local value (the
+ * checkout folder becomes ".").
+ */
 function expand(cmd: string, vars: Record<string, string>): string {
-  const local = /^(?:CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/;
-  const get = (n: string) => (local.test(n) ? '.' : vars[n]);
+  const get = (n: string) => vars[n] ?? predefined(n);
   let s = cmd;
   for (let round = 0; round < 3; round++) {
     s = s
       .replace(/\$\{\{\s*(?:env|vars)\.([A-Za-z_][\w.]*)\s*\}\}/g, (m, n: string) => get(n) ?? m)
+      .replace(/\$\{\{\s*inputs\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
+      .replace(/\$\[\[\s*inputs\.([A-Za-z_][\w-]*)\s*\]\]/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
+      .replace(/\$\{([A-Za-z_]\w*):?[-=]([^}]*)\}/g, (_m, n: string, d: string) => get(n) ?? d)
       .replace(/\$\{([A-Za-z_][\w.]*)\}|\$\(([A-Za-z_][\w.]*)\)|\$([A-Za-z_]\w*)/g, (m, a?: string, b?: string, c?: string) => get(a ?? b ?? c ?? '') ?? m);
   }
   return s;
 }
 
-/** The commands of one script, with `cd` folded in and continuation lines joined. */
-function commands(s: Script, vars: Record<string, string>): string[] {
+/** The commands of one script, with `cd` folded in and continuation lines joined; `missing` gets the variables of build/test commands with no value. */
+function commands(s: Script, vars: Record<string, string>, missing?: Set<string>, waiting?: Set<string>): string[] {
   const joined: string[] = [];
   for (const raw of s.lines) {
     const line = raw.trim();
@@ -113,7 +151,15 @@ function commands(s: Script, vars: Record<string, string>): string[] {
     }
     // VAR=value prefixes, then the tool
     const bare = cmd.replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '');
-    if (!TOOL.test(bare) || UNSAFE.test(cmd) || /\$[{(]?[A-Za-z_]/.test(bare)) continue;
+    if (UNSAFE.test(cmd)) continue;
+    const unknown = variablesIn(bare);
+    // a build/test tool whose arguments (or the tool itself: $MAKE) still need a value
+    if (unknown.length && (TOOL.test(bare) || /^\$/.test(bare))) {
+      for (const n of unknown) missing?.add(n.replace(/^inputs\./, ''));
+      waiting?.add(cmd);
+      continue;
+    }
+    if (!TOOL.test(bare) || unknown.length) continue;
     out.push(cwd ? `cd ${/\s/.test(cwd) ? `"${cwd}"` : cwd} && ${cmd}` : cmd);
   }
   return out;
@@ -122,32 +168,39 @@ function commands(s: Script, vars: Record<string, string>): string[] {
 const forPlatform = (cmd: string, platform: NodeJS.Platform) => (platform === 'win32' ? cmd.replace(/(^|&& )\.\/(gradlew|mvnw)\b/g, '$1$2') : cmd);
 
 /** Build and test commands of one pipeline file (undefined: none found). */
-export function verifyFromPipeline(text: string, source: string, platform: NodeJS.Platform = process.platform): PipelineVerify | undefined {
+export function verifyFromPipeline(text: string, source: string, platform: NodeJS.Platform = process.platform, known: Record<string, string> = {}): PipelineVerify | undefined {
   let doc: Yaml;
   try {
     doc = parseYaml(text);
   } catch {
     return undefined;
   }
-  return verifyFromDoc(doc, source, platform);
+  return verifyFromDoc(doc, source, platform, known);
 }
 
-function verifyFromDoc(doc: Yaml, source: string, platform: NodeJS.Platform): PipelineVerify | undefined {
+/** `known`: values found for the pipeline's open variables (verify.variables, the code); the pipeline's own values come first. */
+function verifyFromDoc(doc: Yaml, source: string, platform: NodeJS.Platform, known: Record<string, string> = {}): PipelineVerify | undefined {
   const vars: Record<string, string> = {};
   const scripts = collect(doc, vars).filter((s) => !OTHER_JOB.test(s.context));
+  for (const [n, v] of Object.entries(known)) {
+    if (vars[n] === undefined || vars[n] === '') vars[n] = v;
+    if (vars[`inputs.${n}`] === undefined) vars[`inputs.${n}`] = v;
+  }
   const build: string[] = [];
   const test: string[] = [];
+  const missing = new Set<string>();
+  const waiting = new Set<string>();
   for (const s of scripts) {
-    for (const c of commands(s, vars)) {
+    for (const c of commands(s, vars, missing, waiting)) {
       const own = c.replace(/^cd (?:"[^"]+"|\S+) && /, '');
       const isTest = !NO_TESTS.test(own) && (TEST.test(own) || (!BUILD.test(own) && /\btest/i.test(s.context)));
       const into = isTest ? test : build;
       if (!into.includes(c)) into.push(c);
     }
   }
-  if (!build.length && !test.length) return undefined;
+  if (!build.length && !test.length && !missing.size) return undefined;
   const join3 = (xs: string[]) => xs.slice(0, 3).map((c) => forPlatform(c, platform)).join(' && ');
-  return { build: join3(build), test: join3(test), source };
+  return { build: join3(build), test: join3(test), source, ...(missing.size ? { missing: [...missing], waiting: [...waiting].slice(0, 10) } : {}) };
 }
 
 /** Local files a pattern names: a path, or one "*" in the file name (ci/*.yml). */
@@ -201,9 +254,9 @@ function withIncludes(root: string, file: string, depth = 0, seen = new Set<stri
 }
 
 /** Build and test commands of one file of the project (GitLab includes followed). */
-function verifyFromFile(root: string, file: string, platform: NodeJS.Platform): PipelineVerify | undefined {
+function verifyFromFile(root: string, file: string, platform: NodeJS.Platform, known?: Record<string, string>): PipelineVerify | undefined {
   try {
-    return verifyFromDoc(withIncludes(root, file), file, platform);
+    return verifyFromDoc(withIncludes(root, file), file, platform, known);
   } catch {
     return undefined;
   }
@@ -213,8 +266,8 @@ function verifyFromFile(root: string, file: string, platform: NodeJS.Platform): 
  * The first pipeline file of the project that has build or test commands; `file` (verify.pipelineFile)
  * names it when the project keeps it elsewhere (GitLab: Settings → CI/CD → CI/CD configuration file).
  */
-export function detectPipelineVerify(root: string, platform: NodeJS.Platform = process.platform, file?: string): PipelineVerify | undefined {
-  if (file) return existsSync(join(root, file)) ? verifyFromFile(root, file.replace(/^\.?\/+/, ''), platform) : undefined;
+export function detectPipelineVerify(root: string, platform: NodeJS.Platform = process.platform, file?: string, known?: Record<string, string>): PipelineVerify | undefined {
+  if (file) return existsSync(join(root, file)) ? verifyFromFile(root, file.replace(/^\.?\/+/, ''), platform, known) : undefined;
   const files = [...FILES.filter((f) => existsSync(join(root, f)))];
   for (const d of DIRS) {
     try {
@@ -224,8 +277,8 @@ export function detectPipelineVerify(root: string, platform: NodeJS.Platform = p
     }
   }
   for (const f of files) {
-    const r = verifyFromFile(root, f, platform);
-    if (r) return r;
+    const r = verifyFromFile(root, f, platform, known);
+    if (r && (r.build || r.test || r.missing)) return r;
   }
   return undefined;
 }

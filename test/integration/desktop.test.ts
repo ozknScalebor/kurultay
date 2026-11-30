@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -137,8 +137,10 @@ describe('desktop service', () => {
 
   it('saves the settings, tests the models, Jira and GitLab', async () => {
     const bare = remote();
+    // the issue names its repository and target branch (Settings › GitLab is only for the test)
+    fake.issue.fields.description = `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`;
     const saved = (await svc.call('settings.save', {
-      access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { repo: pathToFileURL(bare).href, token: 'gl', targetBranch: '', branchPrefix: '' } },
+      access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { repo: pathToFileURL(bare).href, token: 'gl', targetBranch: '' } },
       general: { jiraReadSeconds: 1 },
       theme: 'light',
     })) as { problems: string[]; view: { configPath: string } };
@@ -166,7 +168,7 @@ describe('desktop service', () => {
     assert.equal(jira.version, 'Jira 8.20');
     assert.deepEqual(jira.rows.map((r) => r.st), ['ok', 'ok', 'ok', 'ok', 'warn']);
     const gl = (await svc.call('test.gitlab')) as { rows: Array<{ st: string; label: string; detail: string }> };
-    assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Repository access', 'ok'], ['git over HTTPS', 'ok'], ['Target branch', 'ok'], ['Submodules', 'ok'], ['Branch name', 'ok']]);
+    assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Repository access', 'ok'], ['git over HTTPS', 'ok'], ['Target branch', 'ok'], ['Submodules', 'ok']]);
     const st = (await svc.call('status.get')) as { jira: string; gitlab: string; jiraOk: boolean };
     assert.deepEqual([st.jira, st.gitlab, st.jiraOk], ['Jira 8.20', 'GitLab 19.2', true]);
     const view = (await svc.call('settings.get')) as { checks: { jira: unknown; gitlab: unknown; models: unknown }; access: { models: string[] } };
@@ -381,6 +383,24 @@ describe('desktop service', () => {
     // the first project is picked when none is named
     const first = (await svc.call('skills.list', { scope: 'project' })) as { project?: { path: string } };
     assert.ok(first.project);
+  });
+
+  it('Clean deletes the local copy of an issue: work tree, clone, project folder – global skills stay', async () => {
+    // Clean: the issue's work tree and the clone go; the next run fetches again
+    const copy = (await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: { tree?: string; clone?: string; project?: string; shared: boolean } };
+    assert.ok(copy.local?.tree && copy.local.clone && copy.local.project && !copy.local.shared, JSON.stringify(copy.local));
+    // a global skill stays
+    mkdirSync(join(home, 'skills', 'mine'), { recursive: true });
+    writeFileSync(join(home, 'skills', 'mine', 'SKILL.md'), '---\ndescription: mine\n---\n');
+    const cleaned = (await svc.call('jira.clean', { key: 'ABC-7' })) as { removed: string[] };
+    assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json')), [copy.local.tree, copy.local.clone, copy.local.project]);
+    assert.ok(!existsSync(copy.local.tree) && !existsSync(copy.local.clone) && !existsSync(copy.local.project));
+    assert.ok(existsSync(join(home, 'skills', 'mine', 'SKILL.md')));
+    rmSync(join(home, 'skills', 'mine'), { recursive: true });
+    assert.equal(((await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: unknown }).local, undefined);
+    assert.deepEqual(await svc.call('jira.clean', { key: 'ABC-7' }), { removed: [] });
+    await assert.rejects(() => svc.call('jira.clean', { key: '' }), /which issue/);
+    await assert.rejects(() => svc.call('jira.clean', { key: 'NOPE-1' }), /no repository is known/);
   });
 });
 

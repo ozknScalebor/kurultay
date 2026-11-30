@@ -51,6 +51,8 @@ export interface WorkerSpec {
 export interface WorkerResult {
   id: string;
   status: 'done' | 'blocked' | 'max_steps' | 'failed';
+  /** the agent found nothing to change (already done, or the request does not fit the code); summary says why */
+  noChange?: boolean;
   summary: string;
   models: string[];
   steps: number;
@@ -82,6 +84,7 @@ Principles:
 - When the task defines a value only in words (a count, a size, an index, an offset, what a getter returns), choose its most natural reading and pin that reading in a test with concrete numbers (e.g. size() after 3 pushes and 1 pop is 2); say in a comment which reading you chose.
 - A todo list holds the task's requirements (todo_write): mark an item completed only when it is implemented and covered by a test or a check you ran; you cannot finish while items are open. Update it in the same step as your other tool calls.
 - Work in few steps: every step is a full round-trip to the model. Call independent tools together in ONE step (read all the files you need at once, search several terms at once); only chain calls that depend on each other.
+- If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified).`;
 
 /** families whose reasoning is sent back with their tool calls */
@@ -138,6 +141,8 @@ export class AgentWorker {
   /** messages for the run that came while it was going (Jira: the issue changed) */
   private readonly inbox?: Inbox;
   private inboxCursor = 0;
+  /** the agent said there is nothing to change (finish status no_change) */
+  private noChange = false;
   private readonly onCheckpoint?: (s: WorkSnapshot) => void;
 
   constructor(
@@ -648,6 +653,8 @@ export class AgentWorker {
     let idle = 0;
     let finalText = '';
     this.bus?.emitEvent('worker.start', { source: this.spec.id, data: { model: this.spec.model, task: this.spec.task.slice(0, 200), skills: this.spec.skills?.preload.map((s) => s.name) ?? [] } });
+    // the checklist the agent starts with (the task's acceptance criteria), before it writes its own
+    if (this.toolCtx.todos?.length) this.bus?.emitEvent('worker.todos', { source: this.spec.id, data: { todos: this.toolCtx.todos.map((t) => ({ content: t.content, status: t.status })) } });
 
     for (let step = 1; step <= maxSteps; step++) {
       this.step = step;
@@ -710,13 +717,15 @@ export class AgentWorker {
         this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args) } });
         const out = await executeTool(c.name, c.args, this.toolCtx);
         if (!out.finished) this.bus?.emitEvent('worker.tool.done', { source: this.spec.id, data: { tool: c.name, error: !!out.isError, output: outputPreview(out.output) } });
+        // the list as the tool took it (a rejected one does not count)
+        if (c.name === 'todo_write' && !out.isError) this.bus?.emitEvent('worker.todos', { source: this.spec.id, data: { todos: (this.toolCtx.todos ?? []).map((t) => ({ content: t.content, status: t.status })) } });
         if (c.name === 'skill' && !out.isError && typeof c.args.name === 'string' && !this.skillLog.some((x) => x.name === c.args.name)) {
           const s = this.spec.skills?.registry.get(c.args.name);
           if (s) this.skillLog.push({ name: s.name, how: 'tool' });
         }
         if (out.finished) {
           // the request changed while the model was finishing: not done yet, the next step reads the change
-          if (out.finished.status === 'done' && this.inbox && !this.spec.readOnly && this.inbox.size > this.inboxCursor) {
+          if (out.finished.status !== 'blocked' && this.inbox && !this.spec.readOnly && this.inbox.size > this.inboxCursor) {
             const wait = 'Not finished yet: the user changed the request meanwhile – read the update below and continue.';
             if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: wait });
             else results.push(`<tool_result name="finish" error="true">\n${wait}\n</tool_result>`);
@@ -725,7 +734,8 @@ export class AgentWorker {
             break;
           }
           if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: 'ok' });
-          return this.result(out.finished.status, out.finished.summary || finalText, step, finalText);
+          if (out.finished.status === 'no_change') this.noChange = true;
+          return this.result(out.finished.status === 'no_change' ? 'done' : out.finished.status, out.finished.summary || finalText, step, finalText);
         }
         let text = truncateMiddle(out.output, 16_000);
         text += this.newlyRelevantSkills(typeof c.args.path === 'string' ? c.args.path : undefined);
@@ -768,6 +778,7 @@ export class AgentWorker {
       models: [...this.usedModels],
       steps,
       changedFiles: this.spec.overlay.changedFiles(),
+      ...(this.noChange ? { noChange: true } : {}),
       error,
       finalText,
       tokens: this.tokens,
@@ -778,7 +789,7 @@ export class AgentWorker {
       transcript: this.messages,
       toolSpecs: this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined,
     };
-    this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, steps, files: res.changedFiles.length, models: res.models, skills: res.skills.map((s) => s.name) } });
+    this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, ...(res.noChange ? { noChange: true, summary: summary.slice(0, 600) } : {}), steps, files: res.changedFiles.length, models: res.models, skills: res.skills.map((s) => s.name) } });
     return res;
   }
 }

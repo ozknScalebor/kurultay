@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GitLabConfig, JiraConfig, KurultayConfig } from '../config.js';
-import { branchName, GitRepo, projectOf } from '../integrations/gitlab.js';
+import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
@@ -86,14 +86,8 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   const rows: CheckRow[] = [];
   const timeout = opts.timeoutMs ?? 15_000;
   const doFetch = opts.fetch ?? fetch;
-  try {
-    const name = branchName('ABC-12', gl.branchPrefix);
-    rows.push(row('ok', 'Branch name', `${name} is a valid name`));
-  } catch (e) {
-    rows.push(row('fail', 'Branch name', errorMessage(e)));
-  }
   if (!gl.repo) {
-    rows.unshift(row('warn', 'Repository', 'not set – every issue has to name its repository with @kurultay{repo:<url>}'));
+    rows.unshift(row('warn', 'Test repository', 'not set – enter a repository to test the connection (the Jira work uses the one each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
     return { at, rows };
   }
   let base: string;
@@ -159,7 +153,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   });
   try {
     const r = await runGit(['ls-remote', '--heads', gl.repo]);
-    head.push(r.code === 0 ? row('ok', 'git over HTTPS', `ls-remote works${gl.token ? ' with the token (nothing stored on disk)' : ''}`) : row('fail', 'git over HTTPS', r.stderr.trim().split('\n').pop() || `exit code ${r.code}`));
+    head.push(r.code === 0 ? row('ok', 'git over HTTPS', `ls-remote works${gl.token ? ' with the token (nothing stored on disk)' : ''}`) : row('fail', 'git over HTTPS', gitFailure(r.stderr, r.code)));
   } catch (e) {
     head.push(row('fail', 'git over HTTPS', `${errorMessage(e)} – is git installed?`));
   }
@@ -192,6 +186,21 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   }
   rows.unshift(...head);
   return { at, rows, version };
+}
+
+/** git's whole error (not only its last line), with what usually causes it. */
+export function gitFailure(stderr: string, code: number): string {
+  const lines = stderr
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const text = lines.join(' · ').slice(0, 700) || `exit code ${code}`;
+  let hint = '';
+  if (/revocation|CRYPT_E_NO_REVOCATION_CHECK|CRYPT_E_REVOCATION_OFFLINE/i.test(stderr)) hint = ' – the certificate revocation list cannot be reached: git config --global http.schannelCheckRevoke false';
+  else if (/SSL|certificate|schannel/i.test(stderr)) hint = ' – git does not trust the server certificate (an SSL-inspecting proxy or antivirus?): git config --global http.sslBackend schannel makes git use the Windows certificate store, like the browser';
+  else if (/Authentication failed|HTTP Basic: Access denied|403|401/i.test(stderr)) hint = ' – check the token (scope read_repository / write_repository)';
+  else if (/Could not resolve host/i.test(stderr)) hint = ' – the server name cannot be resolved';
+  return `${text}${hint}`;
 }
 
 export interface ModelRow {

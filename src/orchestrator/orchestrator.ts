@@ -136,6 +136,8 @@ export interface SubtaskReport {
   /** worker model switches (a model stopped answering) */
   failovers?: Array<{ worker: string; from: string; to: string; step: number; reason: string }>;
   status: 'done' | 'failed';
+  /** the agent found nothing to change (already done, or the request does not fit the code): why */
+  noChange?: string;
 }
 
 export interface RunReport {
@@ -154,6 +156,8 @@ export interface RunReport {
   reportPath: string;
   iterations: number;
   status: 'completed' | 'incomplete' | 'failed' | 'dry-run' | 'cancelled';
+  /** nothing was changed because the agent found nothing to change: its reason */
+  noChange?: string;
   /** why the run stopped early (budget); continue with `kurultay run --resume <id>` */
   stopReason?: string;
   resumed?: boolean;
@@ -596,6 +600,13 @@ export class Orchestrator {
     return undefined;
   }
 
+  /** Build and test an overlay; a switch to other build commands (their build passes) is said once. */
+  private async verify(overlay: Overlay, signal?: AbortSignal): Promise<VerifyResult> {
+    const v = await verifyOverlay(overlay, this.materializer, this.cfg, signal);
+    if (v.fallback) this.bus.warn('verify', `the build failed with \`${v.fallback.from}\` – it builds with ${v.fallback.to}, which is used from now on`);
+    return v;
+  }
+
   /** execute → verify → requirement-check loop, then merge; persists after every subtask. */
   private async drive(st: SessionState, opts: RunOptions, meter: ReturnType<Orchestrator['startMeter']>, resumed = false): Promise<RunReport> {
     const signal = anySignal(opts.signal, meter.signal);
@@ -618,13 +629,20 @@ export class Orchestrator {
         });
         if (signal?.aborted) throw signal.reason ?? new Error('cancelled');
 
-        const finalVerify = await verifyOverlay(integration, this.materializer, this.cfg, signal);
+        const finalVerify = await this.verify(integration, signal);
         st.finalVerify = finalVerify;
         this.bus.emitEvent('run.verify', { data: { ok: finalVerify.ok, skipped: finalVerify.skipped, steps: finalVerify.steps.map((v) => ({ name: v.name, command: v.command, ok: v.ok, ms: v.ms, tail: v.output.trimEnd().split('\n').slice(-12).join('\n') })) } });
         st.inProgress = false;
         // the build and tests decide (Qwen Code has no separate judge either): green → done,
         // red → one coder gets the failures in the next round
         if (finalVerify.skipped || finalVerify.ok) {
+          st.queue = [];
+          save();
+          break;
+        }
+        // nothing changed because nothing had to: a red build is not this work's to fix (no loop)
+        if (!integration.changedFiles().length && st.reports.some((r) => r.noChange)) {
+          this.bus.warn('verify', 'the build/tests fail, but nothing was changed (the agent found nothing to change) – not fixed here');
           st.queue = [];
           save();
           break;
@@ -662,7 +680,9 @@ export class Orchestrator {
     const finalVerify = st.finalVerify;
     let merge: MergeReport | undefined;
     let checkpointPath: string | undefined;
-    let status: RunReport['status'] = forced ?? (changedFiles.length && (!finalVerify || finalVerify.skipped || finalVerify.ok) ? 'completed' : changedFiles.length ? 'incomplete' : 'failed');
+    const noChange = changedFiles.length ? undefined : st.reports.find((r) => r.noChange)?.noChange;
+    // nothing changed because nothing had to change: done, not failed
+    let status: RunReport['status'] = forced ?? (changedFiles.length && (!finalVerify || finalVerify.skipped || finalVerify.ok) ? 'completed' : changedFiles.length ? 'incomplete' : noChange ? 'completed' : 'failed');
     if (forced) {
       /* stopped or cancelled: nothing is written to the project */
     } else if (opts.dryRun) status = 'dry-run';
@@ -697,6 +717,7 @@ export class Orchestrator {
       merge,
       checkpointPath,
       changedFiles,
+      ...(noChange && !forced ? { noChange } : {}),
       diffPath,
       reportPath: join(this.sessionDir, 'REPORT.md'),
       iterations: st.iteration,
@@ -847,7 +868,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
         // fastest of several samples (Trae Agent stops voting early on a unanimous result too)
         let verified = false;
         if (this.hasChecks()) {
-          const v = await verifyOverlay(overlay, this.materializer, this.cfg, signal);
+          const v = await this.verify(overlay, signal);
           early.set(overlay.id, v);
           if (!v.ok || timer) return;
           verified = true;
@@ -900,7 +921,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     if (cascade) {
       const first = ok(await launch([models[0].caps.key], ''));
       const done = changed(first)[0];
-      const v = done && (await verifyOverlay(done.overlay, this.materializer, this.cfg, signal));
+      const v = done && (await this.verify(done.overlay, signal));
       if (done && v) early.set(done.overlay.id, v);
       if (done && v?.ok) {
         this.bus.info(st.id, `${models[0].caps.key} passed the build and tests on its own: no race needed`);
@@ -915,7 +936,11 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       }
     } else runs = ok(await launch(models.map((m) => m.caps.key), ''));
     let usable = changed(runs);
-    if (!usable.length) {
+    // an agent that checked and found nothing to change (already done, or the request does not fit)
+    // is believed: no retry on other models – they would find the same, one after another
+    const nothing = runs.find((r) => r.result.status === 'done' && r.result.noChange);
+    if (!usable.length && nothing) this.bus.info(st.id, `nothing to change: ${nothing.result.summary.split('\n')[0].slice(0, 200)}`);
+    if (!usable.length && !nothing) {
       // retry on models that were not tried yet
       const tried = new Set(runs.flatMap((r) => r.result.models).concat(models.map((m) => m.caps.key)));
       this.escalate('no fast candidate produced a change');
@@ -932,16 +957,17 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     }
     if (!usable.length) {
       // a subtask may legitimately need no change (e.g. "verify X") – accept a clean 'done'
-      const clean = runs.find((r) => r.result.status === 'done');
+      const clean = runs.find((r) => r.result.status === 'done' && r.result.noChange) ?? runs.find((r) => r.result.status === 'done');
       report.status = clean ? 'done' : 'failed';
       if (clean) report.winner = { worker: clean.overlay.id, models: clean.result.models };
+      if (clean?.result.noChange) report.noChange = clean.result.summary.slice(0, 1500);
       return report;
     }
 
     // ---- verify every candidate (objective evidence)
     const verifies = new Map<string, VerifyResult>();
     for (const r of usable) {
-      const v = early.get(r.overlay.id) ?? (await verifyOverlay(r.overlay, this.materializer, this.cfg, signal));
+      const v = early.get(r.overlay.id) ?? (await this.verify(r.overlay, signal));
       verifies.set(r.overlay.id, v);
       const c = report.candidates.find((x) => x.worker === r.overlay.id);
       if (c) c.verify = v.skipped ? 'none' : v.ok ? 'passed' : `failed (${v.score.toFixed(2)})`;
@@ -1031,7 +1057,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       this.recordSkills(fixOverlay.id, fr, workerSkills.reasons);
       report.fixes++;
       if (fixOverlay.ownChanges().length === 0) break;
-      const fv = await verifyOverlay(fixOverlay, this.materializer, this.cfg, signal);
+      const fv = await this.verify(fixOverlay, signal);
       if (!fv.skipped) for (const m of fr.models) this.router.recordOutcome(m, 'coder', fv.ok);
       if (fv.skipped || fv.score >= wv.score) {
         const hadBlocking = blocking.length > 0;

@@ -5,11 +5,12 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
-import { createApp, loadOrBuildIndex, type App } from '../app.js';
+import { applyPipelineVerify, createApp, loadOrBuildIndex, type App } from '../app.js';
+import { resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { ConfigError, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
-import { JiraClient, repoFor, requestOf, type JiraIssue } from '../integrations/jira.js';
-import { issueHash, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
+import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { askProject } from '../ops.js';
 import { unprofiledModels } from '../probe/probe.js';
@@ -48,6 +49,8 @@ export interface Turn {
   log: WorkLogSnapshot;
   answer?: string;
   todos: Array<{ content: string; status: string }>;
+  /** the agent the todo list belongs to */
+  todoOwner?: string;
   /** the model the agent worked on (the last one, after a change) */
   model?: string;
   result?: { status: string; files: FileChange[]; verify?: string; applied?: boolean; error?: string; diffPath?: string; tokens?: number; requests?: number; skills?: string[] };
@@ -165,6 +168,8 @@ export class DesktopService extends EventEmitter {
   private readonly jiraLogs = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
   private jiraFetchedAt = 0;
+  /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
+  private jiraReadOkAt = 0;
   private jiraError: string | undefined;
   private watchCtl?: AbortController;
   private modelTest?: AbortController;
@@ -233,6 +238,8 @@ export class DesktopService extends EventEmitter {
         return this.jiraWatch(p.on === true);
       case 'jira.issue':
         return this.jiraIssue(s('key'));
+      case 'jira.clean':
+        return this.jiraClean(s('key'));
       case 'skills.list':
         return this.skills(s('scope') === 'global' ? 'global' : 'project', s('project'));
       case 'skills.save':
@@ -341,7 +348,7 @@ export class DesktopService extends EventEmitter {
       const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
       return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: c.jira ? !c.jira.rows.some((r) => r.st === 'fail') : undefined, gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
+    return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -450,7 +457,7 @@ export class DesktopService extends EventEmitter {
   private session(id: string) {
     const s = this.get(id);
     const live = this.running.get(id);
-    const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.log.snapshot(), todos: live.log.todos } : t));
+    const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.log.snapshot(), todos: live.log.todos, todoOwner: live.log.todoOwner } : t));
     return { ...s, turns, running: !!live, name: basename(s.project) };
   }
 
@@ -652,6 +659,7 @@ export class DesktopService extends EventEmitter {
     void this.runTurn(s, t, live).finally(() => {
       t.log = log.snapshot();
       t.todos = log.todos;
+      t.todoOwner = log.todoOwner;
       this.running.delete(s.id);
       s.waitingApply = false;
       this.save(s);
@@ -696,13 +704,25 @@ export class DesktopService extends EventEmitter {
       if (!pending && hasArch) log.step('analysis', 'architecture analysis up to date', [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
       else if (hasArch && pending < 30) await analyzer.updateSummaries(ctl.signal);
       else {
-        const r = await analyzer.run({ signal: ctl.signal });
+        const r = await analyzer.run({ signal: ctl.signal, pipelineVars: false });
         log.step('analysis', `architecture analysis: ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}`, [r.architecturePath], { stage: 'project' });
       }
+      // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for in the code
+      const varLines: string[] = [];
+      const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
+        if (ctl.signal.aborted) throw e;
+        varLines.push(`! could not look for the pipeline's variables: ${errorMessage(e)}`);
+        return undefined;
+      });
+      if (vars) {
+        const shown = Object.entries(vars.vars).map(([k, v]) => `$${k} = ${v.value} (${v.how === 'config' ? 'configuration' : v.from})`);
+        log.step(vars.missing.length ? 'warn' : 'analysis', vars.missing.length ? `pipeline variables without a value: ${vars.missing.map((n) => `$${n}`).join(', ')}` : `pipeline variables found in the code: ${plural(Object.keys(vars.vars).length, 'variable')}`, varLines.length ? varLines : shown, { stage: 'project' });
+        app.verifyFrom = applyPipelineVerify(root, app.config, app.stateDir, bus) ?? app.verifyFrom;
+      } else if (varLines.length) log.step('warn', varLines[0].replace(/^! /, ''), [], { stage: 'project' });
       const reg = SkillRegistry.discover(root, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
       const vis = reg.visible();
       log.step('skill', vis.length ? `${plural(vis.length, 'skill')} available` : 'no skills', vis.map((x) => `${x.name}${x.always ? ' (always)' : x.keywords.length ? ` (keywords: ${x.keywords.join(', ')})` : ''} – ${x.source}`), { stage: 'project' });
-      if (!app.verifyFrom && (app.config.verify.build || app.config.verify.test)) log.step('run', 'build/test commands from the configuration', [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
+      if ((!app.verifyFrom || app.verifyFrom.startsWith('skill ')) && (app.config.verify.build || app.config.verify.test)) log.step('run', `build/test commands from ${app.verifyFrom ? `the ${app.verifyFrom}` : 'the configuration'}`, [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
       log.end('project', 'done', `${plural(index.files.length, 'file')} · ${plural(vis.length, 'skill')}${app.config.verify.test || app.config.verify.build ? ' · build/test' : ''}`);
 
       if (t.mode === 'question') {
@@ -810,6 +830,7 @@ export class DesktopService extends EventEmitter {
       try {
         this.jiraIssues = await new JiraClient(cfg.jira, this.opts.fetch).pending();
         this.jiraError = undefined;
+        this.jiraReadOkAt = Date.now();
       } catch (e) {
         this.jiraError = errorMessage(e);
       }
@@ -831,13 +852,13 @@ export class DesktopService extends EventEmitter {
   }
 
   private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig): JiraRow {
-    const base = { key: i.key, title: i.summary, project: repoName(repoFor(i, cfg.jira?.repos, cfg.gitlab?.repo, mention)) ?? i.project, url: i.url, last: relTime(st?.at), ...(st?.mr ? { mr: st.mr } : {}) };
+    const base = { key: i.key, title: i.summary, project: repoName(repoFor(i, cfg.jira?.repos, undefined, mention)) ?? i.project, url: i.url, last: relTime(st?.at), ...(st?.mr ? { mr: st.mr } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
-    const repo = repoFor(i, cfg.jira?.repos, cfg.gitlab?.repo, mention);
-    if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ' · no repository – write @kurultay{repo:<url>} in the description'}` };
+    const repo = repoFor(i, cfg.jira?.repos, undefined, mention);
+    if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ` · no repository – write ${mention}{repo:<url>,target_branch:<branch>} in the description`}` };
     if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
@@ -862,6 +883,8 @@ export class DesktopService extends EventEmitter {
     const trackJira = this.track('jira', () => `Jira ${run.key ?? ''}`.trim(), 'jira');
     const worker = new JiraWorker({
       config: userConfigPath(),
+      // the repository and target branch come from the issue; Settings › GitLab is only for the connection test
+      fromIssueOnly: true,
       issue: key,
       signal: ctl.signal,
       fetch: this.opts.fetch,
@@ -964,8 +987,39 @@ export class DesktopService extends EventEmitter {
     if (this.desktopState().jiraWatch) this.jiraWatch(true);
   }
 
+  /**
+   * Is Jira reachable: the last connection test, unless Jira answered (or failed) a read of the
+   * issues since – a test from before a fix must not keep the mark red.
+   */
+  private jiraOk(test: { at: string; rows: Array<{ st: string }> } | undefined): boolean | undefined {
+    const testAt = test ? Date.parse(test.at) || 0 : 0;
+    const read = this.jiraFetchedAt ? { at: this.jiraFetchedAt, ok: !this.jiraError } : undefined;
+    if (read && read.at >= testAt) return read.ok;
+    return test ? !test.rows.some((r) => r.st === 'fail') : this.jiraReadOkAt ? true : undefined;
+  }
+
+  /** The local copy of an issue's repository (work tree, saved progress, the clone when no other issue uses it). */
+  private issueCopy(key: string): { url: string; paths: ReturnType<typeof issueWorkPaths> } | undefined {
+    const cfg = this.userConfig();
+    const issue = this.jiraIssues.find((i) => i.key === key);
+    const url = issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
+    return url ? { url, paths: issueWorkPaths(url, key, cfg.gitlab ?? {}) } : undefined;
+  }
+
+  private async jiraClean(key: string) {
+    if (!key) throw new Error('which issue?');
+    if (this.jira?.key === key) throw new Error(`${key} is running – pause it first`);
+    if (!this.jiraIssues.some((i) => i.key === key)) await this.jiraList(true);
+    const copy = this.issueCopy(key);
+    if (!copy) throw new Error(`no repository is known for ${key}`);
+    const removed = await cleanIssueWork(copy.url, key, this.userConfig().gitlab ?? {});
+    this.changed('issue', key);
+    this.changed('jira', '');
+    return { removed };
+  }
+
   private saveJiraLog(key: string, log: WorkLog): void {
-    writeJson(join(jiraLogDir(), `${safe(key)}.json`), { log: log.snapshot(), todos: log.todos });
+    writeJson(join(jiraLogDir(), `${safe(key)}.json`), { log: log.snapshot(), todos: log.todos, todoOwner: log.todoOwner });
   }
 
   private async jiraIssue(key: string) {
@@ -980,24 +1034,42 @@ export class DesktopService extends EventEmitter {
     const mention = cfg.jira.mention ?? '@kurultay';
     const st = this.issueState().issues[key];
     const live = this.jira?.key === key ? this.jira.log : undefined;
-    const saved = readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos'] }>(join(jiraLogDir(), `${safe(key)}.json`));
+    const saved = readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos']; todoOwner?: string }>(join(jiraLogDir(), `${safe(key)}.json`));
     const log = live?.snapshot() ?? saved?.log;
-    const repo = repoFor(issue, cfg.jira.repos, cfg.gitlab?.repo, mention);
+    const repo = repoFor(issue, cfg.jira.repos, undefined, mention);
+    const target = targetBranchFor(issue, mention);
     let branch = '';
     try {
-      branch = st?.branch ?? `${branchName(key, cfg.gitlab?.branchPrefix)}${cfg.jira.describeBranch === false ? '' : '-<words of the work>'}`;
+      branch = st?.branch ?? `${branchName(key)}${cfg.jira.describeBranch === false ? '' : '-<words of the work>'}`;
     } catch (e) {
       branch = errorMessage(e);
     }
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
+    const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
       row: this.row(issue, st, mention, cfg),
       log,
       todos: live?.todos ?? saved?.todos ?? [],
+      todoOwner: live ? live.todoOwner : saved?.todoOwner,
       running: !!live,
+      // the repository's local copy for this issue (Clean deletes it)
+      local: (() => {
+        const p = repo ? issueWorkPaths(repo, key, cfg.gitlab ?? {}) : undefined;
+        if (!p) return undefined;
+        const project = projectFolder(repo!);
+        const has = (f: string) => (existsSync(f) ? f : undefined);
+        // the clone and the project folder go only when no other issue has a work tree in the clone
+        const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== safe(key)).length : 0;
+        const out = { tree: has(p.tree), clone: has(p.clone), project: has(project), shared: others > 0 };
+        return out.tree || out.clone || out.project ? out : undefined;
+      })(),
+      // what the description does not say (shown before the work starts)
+      warning: lacks.length
+        ? `The description does not give ${lacks.join(' and ')}. Write ${mention}{repo:<url>,target_branch:<branch>} in it${lacks.includes('repo') && !repo ? ' – without a repository the work cannot start' : lacks.includes('repo') ? ` – the repository is taken from the configuration (jira.repos): ${repo}` : ''}${lacks.includes('target_branch') ? `${lacks.includes('repo') ? '; ' : ' – '}without target_branch the default branch of the repository is used` : ''}.`
+        : undefined,
       details: [
-        { k: 'Branch', v: `${branch} → ${cfg.gitlab?.targetBranch || 'default branch'}` },
+        { k: 'Branch', v: `${branch} → ${target ?? 'default branch'}` },
         { k: 'Project', v: repo ? (repoName(repo) ?? repo) : 'no repository' },
         { k: 'Project folder', v: repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },

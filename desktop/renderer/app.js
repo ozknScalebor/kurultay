@@ -149,7 +149,7 @@ function renderSide() {
   const projects = S.projects ?? [];
   const status = S.status ?? { models: [] };
   set(side, 
-    h('div', { class: 'logo' }, h('span', { style: 'color:var(--cyan);display:inline-flex', html: ICON.logo }), h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''} · offline`))),
+    h('div', { class: 'logo' }, h('span', { style: 'color:var(--cyan);display:inline-flex', html: ICON.logo }), h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`))),
     h('button', { class: 'new', onclick: () => (location.hash = '#/new') }, icon('plus'), 'New session'),
     h('div', { class: 'scroll' },
       h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'JIRA ISSUES'), h('span', { class: 'badge' }, String(open))), refreshBtn),
@@ -180,7 +180,9 @@ function renderSide() {
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
           })
         : h('div', {}, h('i', {}), 'no model set up'),
-      status.jira || status.gitlab ? h('div', {}, h('i', { style: status.jiraOk === false || status.gitlabOk === false ? 'background:var(--red)' : status.jiraOk ? 'background:var(--green)' : '' }), [status.jira, status.gitlab].filter(Boolean).join(' · ')) : null,
+      // Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
+      ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].filter(([, name]) => name).map(([k, name, ok]) =>
+        h('div', { 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name)),
     ),
     h('div', { class: 'bottom' },
       h('a', { href: '#/skills', class: r.name === 'skills' ? 'on' : '' }, icon('skills'), 'Skills'),
@@ -213,6 +215,14 @@ const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', next:
 const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', next: 'not started' };
 const STAGE_COLOR = { prepare: 'var(--cyan)', project: 'var(--blue)', agent: 'var(--magenta)', verify: 'var(--green)', apply: 'var(--green)', deliver: 'var(--green)' };
 
+/** The todo list of the agent at work; its name (T1, T1r-1…) says which agent's list it is. */
+function todoSection(todos, owner) {
+  const cls = (t) => ({ completed: 'done', in_progress: 'doing', dropped: 'dropped' })[t.status] ?? '';
+  return h('section', { 'data-todos': owner ?? '' },
+    h('h2', { class: 'cap' }, 'TODO', owner ? h('span', { class: 'owner', title: 'the agent this list belongs to (T1 = task 1, r = retry on another model, c = more candidates, -1 = candidate 1)' }, ` · ${owner}`) : null),
+    todos.length ? todos.map((t) => h('div', { class: `todo ${cls(t)}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.'));
+}
+
 function workLog(maxHeight) {
   const follow = h('input', { type: 'checkbox', checked: true, style: 'width:16px;height:16px;accent-color:var(--cyan)' });
   const prog = h('span', { style: 'display:contents' });
@@ -223,7 +233,18 @@ function workLog(maxHeight) {
     toast('The log is on the clipboard.');
   }) }, 'Copy log');
   const log = h('div', { class: 'log', role: 'log', 'aria-label': 'Every stage, step by step', style: `max-height:${maxHeight}px` });
-  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), copy), log);
+  // folded stages (by id), kept across updates
+  const folded = new Set();
+  const foldAll = h('button', { class: 'btn small', 'data-fold-all': '', onclick: () => {
+    const ids = (snap?.stages ?? []).map((st) => st.id);
+    const close = ids.some((id) => !folded.has(id));
+    for (const id of ids) {
+      if (close) folded.add(id);
+      else folded.delete(id);
+    }
+    update(snap);
+  } }, 'Collapse all');
+  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy), log);
   log.addEventListener('scroll', () => {
     // scrolling up stops following; back at the end it follows again
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
@@ -234,19 +255,34 @@ function workLog(maxHeight) {
     snap = s;
     if (!s) return;
     set(prog, ...s.stages.map((st) => h('span', { class: `prog st-${st.st}` }, h('b', { 'aria-hidden': 'true' }, MARK[st.st]), st.name, h('span', { class: 'sr' }, ` – ${WORD[st.st]}`))));
+    foldAll.textContent = s.stages.length && s.stages.every((st) => folded.has(st.id)) ? 'Expand all' : 'Collapse all';
     const top = log.scrollTop;
-    set(log, 
-      ...s.stages.map((st) =>
-        h('section', { class: 'stage', 'data-stage': st.id },
-          h('h2', { class: 'st' }, h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }), h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`), h('span', { class: 'sum' }, st.summary), h('span', { class: 'time' }, st.time)),
-          st.lines.map((l) =>
+    set(log,
+      ...s.stages.map((st) => {
+        const shut = folded.has(st.id);
+        const toggle = () => {
+          if (shut) folded.delete(st.id);
+          else folded.add(st.id);
+          follow.checked = false;
+          update(snap);
+          [...log.querySelectorAll('.stage')].find((x) => x.dataset.stage === st.id)?.querySelector('.fold')?.focus();
+        };
+        return h('section', { class: `stage${shut ? ' folded' : ''}`, 'data-stage': st.id },
+          h('h2', { class: 'st' },
+            h('button', { class: 'fold', type: 'button', 'aria-expanded': String(!shut), title: shut ? 'Expand' : 'Collapse', onclick: toggle },
+              h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'),
+              h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }),
+              h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`)),
+            h('span', { class: 'sum' }, st.summary, shut && st.lines.length ? h('span', { class: 'hidden-n' }, ` · ${st.lines.length} step${st.lines.length === 1 ? '' : 's'} hidden`) : null),
+            h('span', { class: 'time' }, st.time)),
+          shut ? null : st.lines.map((l) =>
             h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
               h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what)),
               l.logs.map((g) => h('div', { class: lineClass(g) }, g)),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
     if (follow.checked) stick();
     else log.scrollTop = top;
@@ -424,7 +460,7 @@ function sessionScreen(id, projectArg) {
     const tokens = (data?.turns ?? []).reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
     const requests = (data?.turns ?? []).reduce((a, t) => a + (t.result?.requests ?? 0), 0);
     set(aside, 
-      h('section', {}, h('h2', { class: 'cap' }, 'TODO'), todos.length ? todos.map((t) => h('div', { class: `todo ${t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'doing' : ''}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.')),
+      todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, 'none yet')),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((s) => h('div', {}, s)) : h('span', { class: 'dim' }, 'none')),
       h('section', {}, h('h2', { class: 'cap' }, 'CONTEXT'), h('span', { class: 'muted', style: 'font-size:12px' }, tokens ? `${Math.round(tokens / 1000)}K tokens · ${requests} requests` : 'no requests yet')),
@@ -494,7 +530,7 @@ function sessionScreen(id, projectArg) {
 // ---------- Jira ----------
 
 function jiraAction(row, after) {
-  const label = { running: 'Stop', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
+  const label = { running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
   return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
     e.stopPropagation();
@@ -597,7 +633,19 @@ function issueScreen(key) {
     const [label, cls] = STATE[d.row.state];
     pill.className = `pill ${cls}`;
     pill.lastChild.textContent = label;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), jiraAction(d.row, refresh));
+    // Clean: the local copy of the repository goes (asked first); the branch and the merge request on the server stay
+    const clean = d.local && !d.running
+      ? h('button', { class: 'btn small', title: 'Delete the local copy of the repository for this issue', onclick: (e) => act(e.currentTarget, async () => {
+          const L = d.local;
+          const what = [L.tree && `• the work tree of ${key}`, ...(L.shared ? [] : [L.clone && '• the clone of the repository', L.project && "• the repository's project folder: its skills, rules, index and architecture analysis"])].filter(Boolean).join('\n');
+          const kept = L.shared ? '\n\nOther issues still use this repository: its clone and project folder (skills, analysis) stay.' : '';
+          if (!(await api.confirm(`Delete the repository Kurultay fetched for ${key}?\n\nOn this computer:\n${what}${kept}\n\nGlobal skills stay. The branch and the merge request on the server stay; the next run fetches and analyses again.`))) return;
+          const r = await call('jira.clean', { key });
+          toast(r.removed.length ? `Deleted: ${r.removed.length} folder${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to delete.');
+          await refresh();
+        }) }, 'Clean')
+      : null;
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), clean, jiraAction(d.row, refresh));
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {
@@ -605,9 +653,10 @@ function issueScreen(key) {
         wl.stick();
       }
     } else set(logcol, h('div', { class: 'empty' }, 'Kurultay has not worked on this issue yet. ', d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'));
-    set(aside, 
+    set(aside,
+      d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), highlightMention(d.issue.description || '(no description)', mention), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
-      h('section', {}, h('h2', { class: 'cap' }, 'TODO'), d.todos.length ? d.todos.map((t) => h('div', { class: `todo ${t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'doing' : ''}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.')),
+      todoSection(d.todos, d.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
     );
   }
@@ -719,9 +768,10 @@ function settingsScreen(tabArg) {
   const gRepo = inp({ placeholder: 'https://gitlab.company.local/team/app.git' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
   const gTarget = inp({ placeholder: 'empty: the default branch' });
-  const gPrefix = inp({ placeholder: 'kurultay/' });
   const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
-  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Repository (optional when issues say @kurultay{repo:…})', gRepo), f('Access token (scope api)', gToken), f('Target branch', gTarget), f('Branch prefix', gPrefix)), gitTest.el);
+  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
+    h('div', { class: 'banner info', 'data-gitlab-note': '' }, h('span', {}, h('b', {}, 'Only for testing. '), 'The repository and target branch here are used by "Test GitLab" only. The Jira work takes them from each issue: ', h('code', {}, '@kurultay{repo:<url>,target_branch:<branch>}'), '. The access token is used for the work too (push, merge request).')),
+    h('div', { class: 'card grid-form' }, f('Test repository', gRepo), f('Access token (scope api)', gToken), f('Test target branch', gTarget)), gitTest.el);
   // --- general
   const nums = {};
   let theme = 'dark';
@@ -756,7 +806,7 @@ function settingsScreen(tabArg) {
       models: [...names.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean),
       helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
       jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
-      gitlab: { repo: gRepo.value, token: gToken.value, targetBranch: gTarget.value, branchPrefix: gPrefix.value },
+      gitlab: { repo: gRepo.value, token: gToken.value, targetBranch: gTarget.value },
     };
   }
   async function save(say) {
@@ -786,7 +836,7 @@ function settingsScreen(tabArg) {
     set(names);
     (a.models.length ? a.models : ['']).forEach((m) => addName(m));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
-    gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch; gPrefix.value = a.gitlab.branchPrefix;
+    gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch;
     for (const [k, i] of Object.entries(nums)) i.value = String(v.general[k]);
     theme = v.theme;
     renderThemes();

@@ -3,7 +3,7 @@
 // after "npm run build" in the repository). On Linux without a display: xvfb-run -a npm test.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -55,8 +55,8 @@ function remote() {
 async function fakeServers() {
   const comments = [];
   const issues = [
-    { key: 'ABC-7', fields: { summary: 'Implement clamp', description: 'Implement clamp(value, min, max) in src/mathutil.js @kurultay', status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
-    { key: 'ABC-9', fields: { summary: 'Second issue', description: 'Something else @kurultay', status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
+    { key: 'ABC-7', fields: { summary: 'Implement clamp', description: `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
+    { key: 'ABC-9', fields: { summary: 'Second issue', description: `Something else @kurultay{repo:${pathToFileURL(bare).href}}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
   ];
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -145,7 +145,14 @@ test('first start: the settings ask for the model server', async () => {
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
   await w.getByText('no model set up').waitFor();
   // the requests of the app go through the browser's network stack (Windows proxy and certificate store)
-  assert.equal(await app.evaluate(() => /net\.fetch/.test(String(globalThis.fetch))), !process.env.KURULTAY_NODE_FETCH);
+  // Kurultay's core runs in a process of its own: long steps never freeze the window
+  const host = (await w.evaluate(() => window.kurultay.call('host.info'))).value;
+  assert.equal(host.network, process.env.KURULTAY_NODE_FETCH ? 'node' : 'browser');
+  assert.equal(host.process, process.env.KURULTAY_IN_PROCESS ? 'main' : 'utility');
+  assert.notEqual(host.pid, await app.evaluate(() => process.pid));
+  // the version only – no "offline" beside the name
+  assert.match(await w.locator('.side .logo small').textContent(), /^v\d/);
+  assert.doesNotMatch(await w.locator('.side .logo').textContent(), /offline/);
   await shot('01-first-start');
 });
 
@@ -187,6 +194,10 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.match(rows.join('\n'), /Transition after the merge request.*not set/);
   await shot('03-jira-test');
   await w.getByRole('tab', { name: 'GitLab' }).click();
+  // the repository and target branch here are for the test only; no branch prefix any more
+  assert.match(await w.locator('[data-gitlab-note]').textContent(), /Only for testing.*@kurultay\{repo:<url>,target_branch:<branch>\}/);
+  assert.equal(await w.getByText('Branch prefix').count(), 0);
+  await w.getByText('Test repository', { exact: true }).waitFor();
   await w.getByPlaceholder('https://gitlab.company.local/team/app.git').fill(pathToFileURL(bare).href);
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
   await w.getByRole('button', { name: 'Save' }).click();
@@ -200,10 +211,12 @@ test('settings: Jira and GitLab with their tests', async () => {
   const gl = (await w.locator('.testpanel .r').allTextContents()).join('\n');
   assert.match(gl, /GitLab answers.*19\.2\.7/);
   assert.match(gl, /Repository access.*Maintainer/);
-  assert.match(gl, /Branch name.*kurultay\/ABC-12 is a valid name/);
   assert.equal(await w.locator('.testpanel .r[data-st="fail"]').count(), 0, gl);
   assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).gitlab.url, fake.url);
-  await w.locator('.side .status').getByText('Jira 8.20 · GitLab 19.2').waitFor();
+  // Jira and GitLab have a mark each
+  await w.locator('.side .status [data-service="jira"]', { hasText: 'Jira 8.20' }).waitFor();
+  await w.locator('.side .status [data-service="gitlab"]', { hasText: 'GitLab 19.2' }).waitFor();
+  assert.match(await w.locator('.side .status [data-service="jira"] i').getAttribute('style'), /green/);
   await shot('04-gitlab-test');
 });
 
@@ -356,8 +369,25 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   const stages = await w.locator('.worklog .bar .prog').allTextContents();
   assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Build & tests', '✓Deliver']);
   await w.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
+  // the description gives repo and target_branch: no warning; the branch goes to it
+  assert.equal(await w.locator('[data-issue-warning]').count(), 0);
+  assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
+  // the stages fold and unfold
+  const agent = w.locator('.worklog .stage[data-stage="agent"]');
+  const steps = await agent.locator('.step').count();
+  assert.ok(steps > 0);
+  await agent.getByRole('button', { expanded: true }).click();
+  await w.locator('.worklog .stage.folded[data-stage="agent"]').waitFor();
+  assert.equal(await agent.locator('.step').count(), 0);
+  assert.match(await agent.locator('.sum').textContent(), /steps? hidden/);
+  await agent.getByRole('button', { expanded: false }).click();
+  await agent.locator('.step').first().waitFor();
+  await w.getByRole('button', { name: 'Collapse all' }).click();
+  assert.equal(await w.locator('.worklog .stage:not(.folded)').count(), 0);
+  await w.getByRole('button', { name: 'Expand all' }).click();
+  assert.equal(await w.locator('.worklog .stage.folded').count(), 0);
   assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
-  assert.equal(await w.locator('.mention').textContent(), '@kurultay');
+  assert.match(await w.locator('.mention').textContent(), /^@kurultay\{repo:file:.*,target_branch:main\}$/);
   assert.ok(fake.comments.some((c) => /merge request/.test(c)));
   await shot('11-jira-issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
@@ -365,6 +395,14 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
   assert.ok(opened.includes('https://gitlab.local/team/app/-/merge_requests/7'));
+  // an issue whose description does not give the target branch: warned about before it runs
+  // Clean: the local copy of ABC-7's repository goes, after asking
+  await w.getByRole('button', { name: 'Clean' }).click();
+  await w.locator('.toast', { hasText: /Deleted: \d folders?\./ }).waitFor({ timeout: 30_000 });
+  assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
+  await w.getByRole('button', { name: 'Clean' }).waitFor({ state: 'detached' });
+  await go('#/jira/ABC-9');
+  await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
   await w.getByRole('link', { name: '← Jira Issues' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
   await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
@@ -375,14 +413,14 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // watching: the setting is kept; the waiting issue is done, and can be stopped while it runs
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
   await w.getByLabel('Watch every 7 min').check();
-  await row9.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 60_000 });
+  await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   // while it runs: an orange mark, and its model is kept for it – no session may choose it
   assert.equal(await row9.locator('.smark.running').count(), 1);
   await w.locator('.side .status .model[data-usage="mock-coder-strong"] .jtag', { hasText: 'ABC-9' }).waitFor();
   const reserved = await w.evaluate(() => window.kurultay.call('models.list'));
   assert.equal(reserved.value.models.find((m) => m.name === 'mock-coder-strong').jira, 'ABC-9');
   assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
-  await row9.getByRole('button', { name: 'Stop' }).click();
+  await row9.getByRole('button', { name: 'Pause' }).click();
   await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });
   await w.getByLabel('Watch every 7 min').uncheck();
   await w.waitForTimeout(300);
@@ -392,7 +430,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.getByRole('button', { name: 'Refresh', exact: true }).click();
   await row9.getByRole('button', { name: /Run|Resume/ }).waitFor({ timeout: 30_000 });
   await w.getByRole('button', { name: 'Run all waiting' }).click();
-  await row9.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 60_000 });
+  await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   await row9.getByRole('button', { name: /Open MR|Resume|Retry/ }).waitFor({ timeout: 90_000 });
   await shot('12-jira-after');
 });

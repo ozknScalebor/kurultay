@@ -1,3 +1,4 @@
+import { resolvePipelineVars } from './pipeline-vars.js';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { KurultayConfig } from '../config.js';
@@ -17,6 +18,8 @@ export interface AnalyzeOptions {
   flows?: number;
   /** write PROJECT_NOTES.md (Serena-style onboarding). default true */
   notes?: boolean;
+  /** look for the values of the CI pipeline's open variables in the code (default true) */
+  pipelineVars?: boolean;
   signal?: AbortSignal;
 }
 
@@ -84,6 +87,12 @@ export class ProjectAnalyzer {
   async run(opts: AnalyzeOptions = {}): Promise<AnalyzeResult> {
     const todo = filesToSummarise(this.index, opts.force);
     this.bus?.emitEvent('analyze.start', { message: `${todo.length} files to summarise`, data: { files: todo.length, models: this.router.size } });
+    if (opts.pipelineVars !== false) {
+      await resolvePipelineVars({ root: this.index.root, stateDir: this.index.stateDir, config: this.cfg, router: this.router, bus: this.bus, signal: opts.signal, force: opts.force }).catch((e: unknown) => {
+        if (opts.signal?.aborted) throw e;
+        this.bus?.warn('analyze', `could not look for the pipeline's variables: ${errorMessage(e)}`);
+      });
+    }
 
     await this.summarizeFiles(todo, opts.signal);
     this.index.save();

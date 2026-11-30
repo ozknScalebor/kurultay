@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { modelRole, modelRows, testGitLab, testJira } from '../../src/desktop/checks.js';
+import { gitFailure, modelRole, modelRows, testGitLab, testJira } from '../../src/desktop/checks.js';
+import { windowsTls } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
 import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
@@ -44,6 +45,7 @@ describe('desktop: work log', () => {
     log.onEvent(ev('worker.tool.done', { tool: 'run_command', error: true, output: 'boom' }, { source: 'T1-1' }));
     log.onEvent(ev('worker.tool', { tool: 'todo_write', args: { todos: [{ content: 'one', status: 'completed' }, { content: 'two', status: 'in_progress' }, { content: 'three' }] } }, { source: 'T1-1' }));
     log.onEvent(ev('worker.tool.done', { tool: 'todo_write', output: 'ok' }, { source: 'T1-1' }));
+    log.onEvent(ev('worker.todos', { todos: [{ content: 'one', status: 'completed' }, { content: 'two', status: 'in_progress' }, { content: 'three', status: 'pending' }] }, { source: 'T1-1' }));
     log.onEvent(ev('worker.tool', { tool: 'edit_file', args: { path: 'src/a.js' } }, { source: 'T1-1' }));
     log.onEvent(ev('tool.edit', { path: 'src/a.js', diff: '@@ -1 +1 @@\n-a\n+b' }, { source: 'T1-1' }));
     log.onEvent(ev('worker.tool.done', { tool: 'edit_file', output: 'Edited' }, { source: 'T1-1' }));
@@ -148,6 +150,23 @@ describe('desktop: work log', () => {
     assert.equal(toolKind('mcp_call'), 'tool');
   });
 
+  it('the todo list belongs to one agent: its own list, only once the tool took it', () => {
+    const log = new WorkLog('session', () => 0);
+    const ev = (type: string, source: string, data: Record<string, unknown> = {}) => log.onEvent({ type, source, data, ts: 0 } as never);
+    ev('worker.start', 'T1-1', { model: 'a@e' });
+    assert.deepEqual([log.todos, log.todoOwner], [[], undefined]);
+    ev('worker.todos', 'T1-1', { todos: [{ content: 'read', status: 'completed' }, { content: 'fix', status: 'in_progress' }] });
+    // a rejected todo_write (no worker.todos after it) changes nothing
+    ev('worker.tool', 'T1-1', { tool: 'todo_write', args: { todos: [{ content: 'bogus', status: 'wrong' }] } });
+    assert.deepEqual(log.todos.map((t) => t.content), ['read', 'fix']);
+    assert.equal(log.todoOwner, 'T1-1');
+    // a retry on another model starts with its own (empty) list, then shows it
+    ev('worker.start', 'T1r-1', { model: 'b@e' });
+    assert.deepEqual([log.todos, log.todoOwner], [[], undefined]);
+    ev('worker.todos', 'T1r-1', { todos: [{ content: 'fix again', status: 'pending' }] });
+    assert.deepEqual([log.todos.map((t) => t.content), log.todoOwner], [['fix again'], 'T1r-1']);
+  });
+
   it('tells Jira work from the worker lines and the run events', () => {
     const log = new WorkLog('jira', () => 0);
     log.onJiraLine('ABC-1\tFix it', 'issue');
@@ -218,7 +237,7 @@ describe('desktop: work log', () => {
 });
 
 describe('desktop: settings', () => {
-  const blank: AccessForm = { baseUrl: '', apiKey: '', models: [], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '', branchPrefix: '' } };
+  const blank: AccessForm = { baseUrl: '', apiKey: '', models: [], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } };
 
   it('reads and writes config.json and settings.json', () => {
     process.env.KURULTAY_HOME = tmpProject({});
@@ -226,13 +245,13 @@ describe('desktop: settings', () => {
     assert.equal(empty.configured, false);
     assert.equal(empty.theme, 'dark');
     assert.equal(empty.general.firstTokenSeconds, 180);
-    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '', branchPrefix: 'feature/' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, commandMinutes: 3 }, theme: 'light' });
+    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, commandMinutes: 3 }, theme: 'light' });
     assert.deepEqual(r.problems, []);
     const raw = JSON.parse(readFileSync(r.view.configPath, 'utf8'));
     assert.deepEqual(raw.models, ['a', 'b']);
     assert.equal(raw.helper.models[0], 'small');
     assert.deepEqual(raw.jira, { url: 'https://jira.local', token: 't' });
-    assert.deepEqual(raw.gitlab, { repo: 'https://g.local/t/app.git', token: 'gt', branchPrefix: 'feature/', targetBranch: '' });
+    assert.deepEqual(raw.gitlab, { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' });
     const set = JSON.parse(readFileSync(r.view.settingsPath, 'utf8'));
     assert.equal(set.llm.firstTokenTimeoutMs, 60_000);
     assert.equal(set.jira.intervalMinutes, 2);
@@ -399,8 +418,9 @@ describe('desktop: checks', () => {
   });
 
   it('tests GitLab step by step', async () => {
-    const noRepo = await testGitLab({ branchPrefix: 'bad prefix ' });
-    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['Repository', 'warn'], ['Branch name', 'fail']]);
+    const noRepo = await testGitLab({});
+    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['Test repository', 'warn']]);
+    assert.match(noRepo.rows[0].detail, /each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
     const badUrl = await testGitLab({ repo: '::nonsense' });
     assert.equal(badUrl.rows[0].st, 'fail');
     const routes = (over: Record<string, { status: number; body?: unknown; text?: string }> = {}) =>
@@ -423,7 +443,6 @@ describe('desktop: checks', () => {
       ['git over HTTPS', 'ok'],
       ['Target branch', 'ok'],
       ['Submodules', 'warn'],
-      ['Branch name', 'ok'],
     ]);
     assert.match(r.rows[1].detail, /scope api · expires in 4\d days/);
     assert.match(r.rows[2].detail, /team\/app · Developer: may push/);
@@ -438,10 +457,19 @@ describe('desktop: checks', () => {
       }),
       git: async () => ({ code: 128, stderr: 'fatal: Authentication failed\n' }),
     });
-    assert.deepEqual(weak.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'fail', 'fail', 'ok', 'ok']);
+    assert.deepEqual(weak.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'fail', 'fail', 'ok']);
     assert.match(weak.rows[1].detail, /does not expire – without "api"/);
     assert.match(weak.rows[2].detail, /Reporter – Developer is needed/);
-    assert.match(weak.rows[3].detail, /Authentication failed/);
+    assert.match(weak.rows[3].detail, /Authentication failed – check the token/);
+    // git's whole error, with what usually causes it
+    assert.equal(gitFailure("Cloning…\nfatal: unable to access 'https://g/a.git/': SSL peer certificate or SSH remote key was not OK\n", 128), "Cloning… · fatal: unable to access 'https://g/a.git/': SSL peer certificate or SSH remote key was not OK – git does not trust the server certificate (an SSL-inspecting proxy or antivirus?): git config --global http.sslBackend schannel makes git use the Windows certificate store, like the browser");
+    assert.match(gitFailure('schannel: next InitializeSecurityContext failed: CRYPT_E_NO_REVOCATION_CHECK', 128), /http\.schannelCheckRevoke false/);
+    assert.match(gitFailure('fatal: Could not resolve host: g', 128), /cannot be resolved/);
+    assert.equal(gitFailure('', 5), 'exit code 5');
+    // Windows: git uses the Windows certificate store unless the user chose a backend
+    assert.deepEqual(await windowsTls('linux'), []);
+    assert.deepEqual(await windowsTls('win32', async () => 1), ['-c', 'http.sslBackend=schannel']);
+    assert.deepEqual(await windowsTls('win32', async () => 0), []);
     assert.match(weak.rows[4].detail, /dev: HTTP 404 – no such branch/);
     const expired = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x' }, {
       fetch: routes({ '/personal_access_tokens/self': { status: 200, body: { scopes: ['api'], expires_at: '2020-01-01' } }, '/api/v4/projects/': { status: 404 }, '/repository/files/.gitmodules': { status: 500 } }),
@@ -472,7 +500,7 @@ describe('desktop: checks', () => {
       git,
       timeoutMs: 1000,
     });
-    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'ok']);
+    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn']);
   });
 
   it('names the role of every model', () => {

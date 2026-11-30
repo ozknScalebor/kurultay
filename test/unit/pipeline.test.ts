@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { detectPipelineVerify, verifyFromPipeline } from '../../src/orchestrator/pipeline.js';
+import { detectPipelineVerify, variablesIn, verifyFromPipeline } from '../../src/orchestrator/pipeline.js';
+import { knownPipelineVars, loadPipelineVars, resolvePipelineVars, searchCode, settingFiles } from '../../src/analyze/pipeline-vars.js';
 import { detectVerifyCommands } from '../../src/orchestrator/verify.js';
 import { parseYaml } from '../../src/orchestrator/yaml.js';
 import { createApp } from '../../src/app.js';
@@ -149,9 +151,9 @@ steps:
   inputs:
     tasks: 'assemble'
 - script: ./gradlew compileJava -Pv=$(Build.BuildId)
-  displayName: needs a pipeline value
+  displayName: a value every pipeline run has
 `;
-    assert.deepEqual(verifyFromPipeline(az, 'azure-pipelines.yml', 'win32'), { build: 'gradlew assemble', test: 'mvn -f app/pom.xml verify', source: 'azure-pipelines.yml' });
+    assert.deepEqual(verifyFromPipeline(az, 'azure-pipelines.yml', 'win32'), { build: 'gradlew assemble && gradlew compileJava -Pv=0', test: 'mvn -f app/pom.xml verify', source: 'azure-pipelines.yml' });
     const bb = 'pipelines:\n  default:\n    - step:\n        name: Build and test\n        script:\n          - npm ci\n          - npm run build\n          - npm test\n          - npm publish\n';
     assert.deepEqual(verifyFromPipeline(bb, 'bitbucket-pipelines.yml', 'linux'), { build: 'npm run build', test: 'npm test', source: 'bitbucket-pipelines.yml' });
     const drone = 'kind: pipeline\nsteps:\n- name: test\n  commands:\n  - go build ./...\n  - go test ./...\n';
@@ -197,5 +199,89 @@ steps:
     // .gitlab/ and ci/ folders are looked at too
     const other = tmpProject({ '.gitlab/ci/pipeline.yml': 'test:\n  script:\n    - ./gradlew test\n' });
     assert.deepEqual(detectPipelineVerify(other, 'win32'), { build: '', test: 'gradlew test', source: '.gitlab/ci/pipeline.yml' });
+  });
+
+  it('variables the pipeline does not set: reported, filled from known values, ${X:-default}, GitLab inputs', () => {
+    const yml = 'spec:\n  inputs:\n    level:\n      default: O2\n---\nbuild:\n  script:\n    - cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DOPT=$[[ inputs.level ]]\n    - make -C build TARGET=${BOARD:-sim}\n    - $MAKE_TOOL test\n    - echo $NOT_A_BUILD\n';
+    const open = verifyFromPipeline(yml, '.gitlab-ci.yml', 'linux');
+    assert.deepEqual(open, { build: 'make -C build TARGET=sim', test: '', source: '.gitlab-ci.yml', missing: ['BUILD_TYPE', 'MAKE_TOOL'], waiting: ['cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DOPT=O2', '$MAKE_TOOL test'] });
+    assert.deepEqual(verifyFromPipeline(yml, '.gitlab-ci.yml', 'linux', { BUILD_TYPE: 'Release', MAKE_TOOL: 'make', BOARD: 'stm32' }), { build: 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPT=O2 && make -C build TARGET=stm32', test: 'make test', source: '.gitlab-ci.yml' });
+    assert.deepEqual(variablesIn('a $X ${Y} $(Z) ${{ env.W }} $[[ inputs.v ]] ${D:-1}'), ['X', 'Y', 'Z', 'W', 'v', 'D']);
+    // only open variables: the file still counts (the analysis looks for them)
+    assert.deepEqual(detectPipelineVerify(tmpProject({ '.gitlab-ci.yml': 'b:\n  script:\n    - make $T\n' }), 'linux'), { build: '', test: '', source: '.gitlab-ci.yml', missing: ['T'], waiting: ['make $T'] });
+  });
+
+  it('the values are looked for in the code, a model reads unclear ones, verify.variables wins; createApp uses them', async () => {
+    const root = tmpProject({
+      '.gitlab-ci.yml': 'build:\n  script:\n    - cmake -S . -B out -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DBOARD=$BOARD\n    - make -C out $JOBS\n    - ctest --test-dir out -L $LABEL\n',
+      'CMakeLists.txt': 'set(BUILD_TYPE Debug)\noption(BOARD "the board" ON)\n',
+      'scripts/env.sh': 'export LABEL=unit\nLABEL=unit # same\n',
+      'docs/a.txt': 'JOBS is -j4 on the build server, -j2 on laptops\n',
+      'conf/x.yml': 'JOBS: -j4\n',
+      'conf/y.json': '{"JOBS": "-j2"}\n',
+      'node_modules/z.sh': 'BUILD_TYPE=Wrong\n',
+    });
+    const names = ['BUILD_TYPE', 'BOARD', 'LABEL', 'JOBS', 'NOPE'];
+    const found = searchCode(root, names);
+    assert.deepEqual(found.get('BUILD_TYPE')!.candidates.map((c) => [c.value, c.file]), [['Debug', 'CMakeLists.txt']]);
+    assert.deepEqual(found.get('BOARD')!.candidates.map((c) => c.value), ['ON']);
+    assert.deepEqual(found.get('LABEL')!.candidates.map((c) => c.value), ['unit', 'unit']);
+    assert.deepEqual(new Set(found.get('JOBS')!.candidates.map((c) => c.value)), new Set(['-j4', '-j2']));
+    assert.equal(found.get('NOPE')!.mentions.length, 0);
+    assert.ok(settingFiles(root).every((f) => !f.startsWith('node_modules')));
+
+    // the analysis: clear values from the code, a model for JOBS (its answer must be in the code), NOPE-like ones stay open
+    const cfgFile = join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }] }) }), 'c.json');
+    const app = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
+    assert.equal(app.config.verify.build, '');
+    const asked: string[] = [];
+    const router = { size: 1, chat: async (req: { messages: Array<{ content: string }> }) => (asked.push(req.messages[0].content), { content: 'JOBS=-j4\nLABEL=invented', model: 'm' }) } as unknown as Parameters<typeof resolvePipelineVars>[0]['router'];
+    const lines: string[] = [];
+    const state = join(root, '.kurultay');
+    const r = await resolvePipelineVars({ root, stateDir: state, config: app.config, router, platform: 'linux', log: (l) => lines.push(l) });
+    assert.deepEqual(Object.fromEntries(Object.entries(r!.vars).map(([k, v]) => [k, [v.value, v.how]])), { BUILD_TYPE: ['Debug', 'code'], BOARD: ['ON', 'code'], LABEL: ['unit', 'code'], JOBS: ['-j4', 'model'] });
+    assert.deepEqual(r!.missing, []);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /make -C out \$JOBS/);
+    assert.ok(lines.some((l) => /\$JOBS = -j4 \(a model read it from/.test(l)));
+    // the same open variables again: the file is reused, no new search
+    await resolvePipelineVars({ root, stateDir: state, config: app.config, router, platform: 'linux' });
+    assert.equal(asked.length, 1);
+    assert.deepEqual(loadPipelineVars(state)!.asked, ['BUILD_TYPE', 'BOARD', 'JOBS', 'LABEL']);
+    // createApp now has the commands; verify.variables wins over the code
+    const again = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
+    assert.equal(again.config.verify.build, 'cmake -S . -B out -DCMAKE_BUILD_TYPE=Debug -DBOARD=ON && make -C out -j4');
+    assert.equal(again.config.verify.test, 'ctest --test-dir out -L unit');
+    assert.equal(knownPipelineVars(state, { verify: { variables: { BUILD_TYPE: 'Release' } } }).BUILD_TYPE, 'Release');
+    // nothing usable from the model or the code: reported, with how to set it
+    const bare = tmpProject({ '.gitlab-ci.yml': 'b:\n  script:\n    - make $TARGET_X\n', 'notes.txt': 'TARGET_X comes from the release team\n' });
+    const warn: string[] = [];
+    const none = await resolvePipelineVars({ root: bare, stateDir: join(bare, '.kurultay'), config: (await createApp({ root: bare, config: cfgFile, requireModels: false, learn: false })).config, router: { size: 1, chat: async () => ({ content: 'TARGET_X=?', model: 'm' }) } as never, platform: 'linux', log: (l, k) => k === 'warn' && warn.push(l) });
+    assert.deepEqual(none!.missing, ['TARGET_X']);
+    assert.match(warn.join('\n'), /no value for \$TARGET_X in the code.*"verify": \{ "variables": \{ "TARGET_X": "…" \} \}/);
+    // the configuration's own commands: nothing to look for
+    assert.equal(await resolvePipelineVars({ root: bare, stateDir: join(bare, '.kurultay'), config: { verify: { build: 'make' } } as never }), undefined);
+  });
+
+  it('a skill can give the build/test commands: it wins over the pipeline, the configuration wins over it', async () => {
+    const root = tmpProject({
+      '.gitlab-ci.yml': 'b:\n  script:\n    - make $T\n',
+      '.kurultay/skills/build/SKILL.md': '---\nname: build\ndescription: How this project is built\nbuild: cmake -S . -B out && cmake --build out\ntest: ctest --test-dir out\n---\nBuild with CMake.\n',
+    });
+    const cfg = (extra: Record<string, unknown> = {}) => join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false }, ...extra }) }), 'c.json');
+    const bus = new EventBus();
+    const app = await createApp({ root, config: cfg(), bus, requireModels: false, learn: false });
+    assert.deepEqual([app.config.verify.build, app.config.verify.test, app.verifyFrom], ['cmake -S . -B out && cmake --build out', 'ctest --test-dir out', 'skill build']);
+    assert.ok(bus.history.some((e) => /build\/test commands from the skill build/.test(e.message ?? '')));
+    // the pipeline is still examined: its open variables are looked for (its commands are the fallback)
+    assert.deepEqual((await resolvePipelineVars({ root, stateDir: join(root, '.kurultay'), config: app.config }))?.missing, ['T']);
+    assert.equal(app.config.verify.alternatives, undefined, 'no pipeline command can run yet');
+    // a pipeline with commands: they are tried when the skill's build fails
+    writeFileSync(join(root, '.gitlab-ci.yml'), 'b:\n  script:\n    - make all\n    - make check\n');
+    const both = await createApp({ root, config: cfg(), bus, requireModels: false, learn: false });
+    assert.deepEqual(both.config.verify.alternatives, [{ build: 'make all', test: 'make check', source: '.gitlab-ci.yml' }]);
+    assert.ok(bus.history.some((e) => /when its build fails: \.gitlab-ci\.yml's \(build `make all` · test `make check`\)/.test(e.message ?? '')));
+    const own = await createApp({ root, config: cfg({ verify: { build: 'make' } }), requireModels: false, learn: false });
+    assert.deepEqual([own.config.verify.build, own.verifyFrom], ['make', undefined]);
   });
 });

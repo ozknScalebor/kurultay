@@ -132,7 +132,7 @@ function resolveExisting(ctx: ToolContext, path: string): { path: string; note: 
 export interface ToolOutcome {
   output: string;
   /** set by finish */
-  finished?: { summary: string; status: 'done' | 'blocked' };
+  finished?: { summary: string; status: 'done' | 'blocked' | 'no_change' };
   isError?: boolean;
 }
 
@@ -634,12 +634,19 @@ const TOOLS: Record<string, ToolDef> = {
       type: 'function',
       function: {
         name: 'finish',
-        description: 'Call when the task is complete (or truly blocked). Give a concise summary of what you changed and how you verified it.',
-        parameters: { type: 'object', properties: { summary: { type: 'string' }, status: { type: 'string', enum: ['done', 'blocked'] } }, required: ['summary'] },
+        description:
+          'Call when the task is complete (or truly blocked). Give a concise summary of what you changed and how you verified it. status "no_change": the code already does what is asked (an earlier run or someone else did it) or the request does not fit this code – nothing is changed; say in summary what you checked and why.',
+        parameters: { type: 'object', properties: { summary: { type: 'string' }, status: { type: 'string', enum: ['done', 'blocked', 'no_change'] } }, required: ['summary'] },
       },
     },
     async run(a, ctx) {
-      const status = a.status === 'blocked' ? 'blocked' : 'done';
+      const status = a.status === 'blocked' ? 'blocked' : a.status === 'no_change' ? 'no_change' : 'done';
+      // nothing to do: said once, with the reason – no checklist to work through
+      if (status === 'no_change') {
+        const why = typeof a.summary === 'string' ? a.summary.trim() : '';
+        if (!why) return { output: 'no_change needs the reason in summary: what you checked and why nothing has to change', isError: true };
+        return { output: 'ok', finished: { summary: why, status } };
+      }
       // the todo list is the checklist of the task: "done" only with every item completed or dropped
       const open = status === 'done' ? (ctx.todos ?? []).filter((t) => t.status === 'pending' || t.status === 'in_progress') : [];
       if (open.length) {

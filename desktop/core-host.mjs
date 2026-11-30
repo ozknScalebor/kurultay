@@ -1,0 +1,36 @@
+// Kurultay's core in a process of its own (an Electron utility process). Indexing a repository,
+// reading and writing files, analysing and running git all happen here, so however long a step
+// takes, the window stays responsive. The main process forwards the window's calls and gets
+// the changes back as messages.
+import { createRequire } from 'node:module';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { browserNetwork } from './network.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const port = process.parentPort;
+const { net } = createRequire(import.meta.url)('electron');
+const network = browserNetwork(net);
+
+const core = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'service.js')).href);
+const service = new core.DesktopService();
+service.on('change', (c) => port.postMessage({ type: 'change', c }));
+service.on('notify', (n) => port.postMessage({ type: 'notify', n }));
+
+port.on('message', async (e) => {
+  const m = e.data ?? {};
+  if (m.type === 'call') {
+    try {
+      const value = m.method === 'host.info' ? { network, process: 'utility', pid: process.pid } : await service.call(String(m.method), m.params && typeof m.params === 'object' ? m.params : {});
+      port.postMessage({ type: 'reply', id: m.id, ok: true, value });
+    } catch (err) {
+      port.postMessage({ type: 'reply', id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  } else if (m.type === 'resumeWatch') service.resumeWatch();
+  else if (m.type === 'dispose') {
+    await service.dispose().catch(() => undefined);
+    port.postMessage({ type: 'disposed' });
+  }
+});
+
+port.postMessage({ type: 'ready' });

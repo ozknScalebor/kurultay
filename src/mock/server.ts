@@ -111,6 +111,8 @@ function agentStep(model: MockModel, messages: Msg[]): { text?: string; call?: {
       ? `export function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n`
       : `export function clamp(value, min, max) {\n  return value < min ? min : value;\n}\n`;
     const current = messages.slice().reverse().find((m) => m.role === 'tool' || (m.content ?? '').startsWith('<tool_result'))?.content ?? '';
+    // the work is there already (an earlier run did it): nothing to change
+    if (good && !fixing && /return Math\.min\(Math\.max\(value, min\), max\);/.test(current)) return { call: { name: 'finish', args: { summary: `${target} already clamps the value – nothing to change`, status: 'no_change' } } };
     if (/return value < min \? min : value;/.test(current) && good) {
       return { call: { name: 'edit_file', args: { path: target, old_text: 'return value < min ? min : value;', new_text: 'return Math.min(Math.max(value, min), max);' } } };
     }

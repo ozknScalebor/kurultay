@@ -23,27 +23,49 @@ export interface VerifyResult {
   /** 0..1 */
   score: number;
   steps: VerifyStep[];
+  /** the build failed with the first commands and passed with other ones (verify.alternatives): which */
+  fallback?: { from: string; to: string };
 }
 
 const WEIGHTS = { build: 0.5, test: 0.4, lint: 0.1 } as const;
 
 /** Run build → test → lint against an overlay (applied in place, serialised). */
 export async function verifyOverlay(overlay: Overlay, materializer: Materializer, cfg: KurultayConfig, signal?: AbortSignal): Promise<VerifyResult> {
-  const cmds = (['build', 'test', 'lint'] as const).map((name) => ({ name, command: (cfg.verify[name] ?? '').trim() })).filter((c) => c.command);
+  const commandsOf = (v: { build?: string; test?: string; lint?: string }) => (['build', 'test', 'lint'] as const).map((name) => ({ name, command: (v[name] ?? '').trim() })).filter((c) => c.command);
+  const cmds = commandsOf(cfg.verify);
   if (!cmds.length) return { skipped: true, ok: true, score: 0, steps: [] };
   return materializer.execute(
     overlay,
     async (cwd) => {
-      const steps: VerifyStep[] = [];
-      for (const c of cmds) {
-        const t0 = Date.now();
-        const r = await runShell(c.command, cwd, cfg.verify.timeoutMs ?? 15 * 60_000, signal);
-        steps.push({ name: c.name, command: c.command, ok: r.code === 0 && !r.timedOut, code: r.code, timedOut: r.timedOut, output: truncateMiddle(materializer.rewriteOutput(r.output), 8000), ms: Date.now() - t0 });
-        if (c.name === 'build' && !(r.code === 0 && !r.timedOut)) break; // no point testing a broken build
+      const run = async (list: typeof cmds) => {
+        const steps: VerifyStep[] = [];
+        for (const c of list) {
+          const t0 = Date.now();
+          const r = await runShell(c.command, cwd, cfg.verify.timeoutMs ?? 15 * 60_000, signal);
+          steps.push({ name: c.name, command: c.command, ok: r.code === 0 && !r.timedOut, code: r.code, timedOut: r.timedOut, output: truncateMiddle(materializer.rewriteOutput(r.output), 8000), ms: Date.now() - t0 });
+          if (c.name === 'build' && !(r.code === 0 && !r.timedOut)) break; // no point testing a broken build
+        }
+        const total = list.reduce((s, c) => s + WEIGHTS[c.name], 0);
+        const got = steps.filter((s) => s.ok).reduce((s, st) => s + WEIGHTS[st.name], 0);
+        return { skipped: false, ok: steps.length === list.length && steps.every((s) => s.ok), score: total ? got / total : 0, steps } as VerifyResult;
+      };
+      const first = await run(cmds);
+      const buildFailed = first.steps.some((s) => s.name === 'build' && !s.ok);
+      // the build fails with these commands: the other ones found for the project are tried (a
+      // skill's commands first, then the CI pipeline's); the ones that build are kept for the run
+      if (!buildFailed || !cfg.verify.alternatives?.length) return first;
+      for (const alt of cfg.verify.alternatives) {
+        const list = commandsOf({ build: alt.build, test: alt.test, lint: cfg.verify.lint });
+        if (!list.some((c) => c.name === 'build')) continue;
+        const r = await run(list);
+        if (r.steps.some((s) => s.name === 'build' && !s.ok)) continue;
+        const from = cfg.verify.build ?? '';
+        cfg.verify.alternatives = [...cfg.verify.alternatives.filter((a) => a !== alt), { build: cfg.verify.build, test: cfg.verify.test, source: 'the first commands' }];
+        cfg.verify.build = alt.build ?? '';
+        cfg.verify.test = alt.test ?? '';
+        return { ...r, fallback: { from, to: `${alt.source}: ${alt.build ?? ''}` } };
       }
-      const total = cmds.reduce((s, c) => s + WEIGHTS[c.name], 0);
-      const got = steps.filter((s) => s.ok).reduce((s, st) => s + WEIGHTS[st.name], 0);
-      return { skipped: false, ok: steps.length === cmds.length && steps.every((s) => s.ok), score: total ? got / total : 0, steps };
+      return first;
     },
     signal,
   );

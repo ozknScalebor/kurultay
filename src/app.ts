@@ -11,6 +11,8 @@ import { Router } from './llm/router.js';
 import { ModelStats } from './llm/stats.js';
 import { EventBus } from './util/events.js';
 import { detectPipelineVerify } from './orchestrator/pipeline.js';
+import { knownPipelineVars } from './analyze/pipeline-vars.js';
+import { SkillRegistry } from './skills/skills.js';
 
 export interface App {
   root: string;
@@ -26,21 +28,61 @@ export interface App {
   verifyFrom?: string;
 }
 
+/**
+ * Build and test commands when the configuration has none: a skill that gives them (frontmatter
+ * build: / test:), else the project's CI pipeline, with the values of its open variables found in
+ * the code (pipeline-vars.json) or set in verify.variables. Changes config.verify; returns where
+ * they came from ("skill <name>" or the pipeline file). Called again after an analysis.
+ */
+export function applyPipelineVerify(root: string, config: KurultayConfig, stateDir: string, bus?: EventBus, quiet = false): string | undefined {
+  const own = config.verify as typeof config.verify & { fromPipelineSet?: boolean };
+  // commands an earlier call found are replaced; the configuration's own stay
+  if (!own.fromPipelineSet && (config.verify.build?.trim() || config.verify.test?.trim())) return undefined;
+  const mark = (from: 'skill' | 'pipeline') => {
+    Object.defineProperty(config.verify, 'fromPipelineSet', { value: true, enumerable: false, configurable: true });
+    Object.defineProperty(config.verify, 'detectedFrom', { value: from, enumerable: false, configurable: true });
+  };
+  const skill = buildSkill(root, config);
+  const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
+  if (skill) {
+    // the skill's commands come first; when their build fails, the pipeline's are tried
+    const alt = p && (p.build || p.test) && (p.build !== (skill.build ?? '') || p.test !== (skill.test ?? '')) ? [{ build: p.build, test: p.test, source: p.source }] : undefined;
+    config.verify = { ...config.verify, build: skill.build ?? '', test: skill.test ?? '', ...(alt ? { alternatives: alt } : {}) };
+    mark('skill');
+    if (!quiet) bus?.info('verify', `build/test commands from the skill ${skill.name}: ${[skill.build && `build \`${skill.build}\``, skill.test && `test \`${skill.test}\``].filter(Boolean).join(' · ')}${alt ? ` – when its build fails: ${p!.source}'s (${[p!.build && `build \`${p!.build}\``, p!.test && `test \`${p!.test}\``].filter(Boolean).join(' · ')})` : ''}`, { source: `skill ${skill.name}`, build: skill.build, test: skill.test, ...(alt ? { fallback: alt[0] } : {}) });
+    return `skill ${skill.name}`;
+  }
+  if (!p || (!p.build && !p.test && !p.missing)) return undefined;
+  config.verify = { ...config.verify, build: p.build, test: p.test };
+  mark('pipeline');
+  if (!quiet) {
+    if (p.build || p.test) bus?.info('verify', `build/test commands from ${p.source}: ${[p.build && `build \`${p.build}\``, p.test && `test \`${p.test}\``].filter(Boolean).join(' · ')}`, { source: p.source, build: p.build, test: p.test });
+    if (p.missing?.length) bus?.warn('verify', `${p.source}: no value yet for ${p.missing.map((n) => `$${n}`).join(', ')} (pipeline inputs) – the commands that use ${p.missing.length > 1 ? 'them' : 'it'} are left out until the analysis finds the value in the code, or verify.variables sets it`);
+  }
+  return p.source;
+}
+
+/** The skill that gives the build/test commands: the project's own before the user's, then by name. */
+function buildSkill(root: string, config: KurultayConfig): { name: string; build?: string; test?: string } | undefined {
+  try {
+    const reg = SkillRegistry.discover(root, { extraPaths: config.skills.paths, disabled: config.skills.disabled, includeUser: config.skills.includeUser });
+    const order = { project: 0, config: 1, user: 2 } as const;
+    return reg
+      .visible()
+      .filter((s) => s.build || s.test)
+      .sort((a, b) => order[a.scope] - order[b.scope] || a.name.localeCompare(b.name))[0];
+  } catch {
+    return undefined;
+  }
+}
+
 export async function createApp(opts: { root?: string; config?: string; bus?: EventBus; requireModels?: boolean; discoverTimeoutMs?: number; learn?: boolean } = {}): Promise<App> {
   const root = resolve(opts.root ?? process.cwd());
   const { config, path } = loadConfig(root, opts.config);
   const stateDir = join(root, config.stateDir);
   const bus = opts.bus ?? new EventBus();
   // no build/test commands configured: the project's CI pipeline says how it is built and tested
-  let verifyFrom: string | undefined;
-  if (!config.verify.build?.trim() && !config.verify.test?.trim() && config.verify.fromPipeline !== false) {
-    const p = detectPipelineVerify(root, process.platform, config.verify.pipelineFile);
-    if (p) {
-      config.verify = { ...config.verify, build: p.build, test: p.test };
-      verifyFrom = p.source;
-      bus.info('verify', `build/test commands from ${p.source}: ${[p.build && `build \`${p.build}\``, p.test && `test \`${p.test}\``].filter(Boolean).join(' · ')}`, { source: p.source, build: p.build, test: p.test });
-    }
-  }
+  const verifyFrom = applyPipelineVerify(root, config, stateDir, bus);
   const router = new Router(config, bus);
   // learned per-role quality, shared by every project of this user
   if (opts.learn !== false) router.learned = new ModelStats(join(kurultayHome(), 'model-stats.json'));

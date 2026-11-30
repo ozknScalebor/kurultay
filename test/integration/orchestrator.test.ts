@@ -163,6 +163,51 @@ describe('Orchestrator', () => {
     assert.match(read(report.sessionDir, 'REPORT.md'), /\*\*Status:\*\* failed/);
   });
 
+  it('the work is already done: the agent says so once – no retry on other models, no fix loop, status completed', async () => {
+    const seen: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (id, step, _q, model) => {
+        seen.push(`${id}:${model}`);
+        if (step === 0) return call('read_file', { path: 'a.txt' });
+        return call('finish', { summary: 'a.txt already says "done" – nothing to change', status: 'no_change' });
+      },
+    };
+    // a red build without any change is not this work's to fix
+    const { run, root, bus } = await setup(brain, { 'a.txt': 'done' }, { cfg: { verify: { test: 'node -e "process.exit(1)"' }, orchestrator: { maxIterations: 4 } } });
+    const report = await run('make a.txt say done', { mode: 'race' });
+    assert.equal(report.status, 'completed');
+    assert.match(report.noChange ?? '', /already says "done"/);
+    assert.deepEqual(report.changedFiles, []);
+    assert.equal(report.iterations, 1, 'no fix-the-build round');
+    assert.ok(!seen.some((x) => /^V/.test(x)), seen.join(' '));
+    assert.ok(!bus.history.some((e) => /retrying with/.test(e.message ?? '')), 'no retry on other models');
+    assert.ok(bus.history.some((e) => /nothing to change: a\.txt already says/.test(e.message ?? '')));
+    assert.ok(bus.history.some((e) => /not fixed here/.test(e.message ?? '')));
+    assert.equal(read(root, 'a.txt'), 'done');
+  });
+
+  it('the build fails with the first commands (a skill\'s): the other ones found (the pipeline\'s) are tried and kept', async () => {
+    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (_id, step) => [call('write_file', { path: 'b.txt', content: 'b' })][step] };
+    const ok = 'node -e "process.exit(require(\'fs\').existsSync(\'b.txt\')?0:1)"';
+    const { run, bus, cfg } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "process.exit(3)"', alternatives: [{ build: 'node -e "process.exit(4)"', source: 'none' }, { build: ok, test: ok, source: '.gitlab-ci.yml' }] } } });
+    const report = await run('write b', { mode: 'single' });
+    assert.equal(report.status, 'completed');
+    assert.equal(cfg.verify.build, ok);
+    assert.ok(bus.history.some((e) => /the build failed with `node -e "process\.exit\(3\)"` – it builds with \.gitlab-ci\.yml/.test(e.message ?? '')));
+    assert.equal(bus.history.filter((e) => /it builds with/.test(e.message ?? '')).length, 1, 'said once');
+  });
+
+  it('no_change needs a reason', async () => {
+    const { executeTool } = await import('../../src/agent/tools.js');
+    const ctx = { root: tmpProject({}), config: config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] }), workerId: 'T1', todos: [{ id: '1', content: 'x', status: 'pending' }] } as never;
+    const out = await executeTool('finish', { summary: ' ', status: 'no_change' }, ctx);
+    assert.equal(out.isError, true, out.output);
+    const ok = await executeTool('finish', { summary: 'it is there', status: 'no_change' }, ctx);
+    assert.equal(ok.isError, undefined, ok.output);
+    assert.deepEqual(ok.finished, { summary: 'it is there', status: 'no_change' });
+  });
+
   it('flags conflicts when parallel subtasks edit the same lines', async () => {
     const brain: Brain = {
       plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }, { id: 'T2', title: 'y', description: 'y' }] },

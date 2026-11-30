@@ -29,6 +29,8 @@
     },
     "files": [
       "main.mjs",
+      "core-host.mjs",
+      "network.mjs",
       "preload.cjs",
       "renderer/**",
       "core/**",

@@ -18,6 +18,28 @@ export interface GitResult {
 
 export class GitError extends Error {}
 
+let tlsArgs: Promise<string[]> | undefined;
+
+/**
+ * On Windows git checks server certificates with OpenSSL and its own list by default, which does
+ * not have the company's certificate (an SSL-inspecting proxy or antivirus puts its own one in
+ * the Windows store): "SSL peer certificate or SSH remote key was not OK". Unless the user chose
+ * a backend (http.sslBackend), Kurultay's git commands use the Windows store (schannel), as the
+ * browser does. KURULTAY_GIT_SCHANNEL=0 turns it off.
+ */
+export function windowsTls(platform: NodeJS.Platform = process.platform, run: (args: string[]) => Promise<number> = gitConfigCode): Promise<string[]> {
+  if (platform !== 'win32' || process.env.KURULTAY_GIT_SCHANNEL === '0') return Promise.resolve([]);
+  if (run !== gitConfigCode) return run(['config', '--get', 'http.sslBackend']).then((c) => (c === 0 ? [] : ['-c', 'http.sslBackend=schannel']));
+  tlsArgs ??= run(['config', '--get', 'http.sslBackend']).then((c) => (c === 0 ? [] : ['-c', 'http.sslBackend=schannel']));
+  return tlsArgs;
+}
+
+function gitConfigCode(args: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    execFile('git', args, { timeout: 10_000 }, (err) => resolve(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0));
+  });
+}
+
 export class GitRepo {
   constructor(
     readonly dir: string,
@@ -36,10 +58,11 @@ export class GitRepo {
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
 
-  git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
+  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
     const { args: pre, env } = this.auth();
+    const tls = await windowsTls();
     return new Promise((resolve, reject) => {
-      execFile('git', [...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000 }, (err, stdout, stderr) => {
+      execFile('git', [...tls, ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000 }, (err, stdout, stderr) => {
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
         const r = { code, stdout: String(stdout), stderr: redact(String(stderr), env) };
         if (code && !opts.allowFail) reject(new GitError(`git ${args[0]} failed (${code}): ${r.stderr.trim().slice(0, 600)}`));
@@ -103,6 +126,7 @@ export class GitRepo {
   async startOf(branch: string): Promise<{ target: string; start: string; continued: boolean }> {
     // an empty targetBranch (as in config_template.json) means the default branch
     const target = this.cfg.targetBranch?.trim() || (await this.defaultBranch());
+    if ((await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${target}`], { allowFail: true })).code !== 0) throw new GitError(`the target branch "${target}" does not exist on the server`);
     const continued = (await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], { allowFail: true })).code === 0;
     return { target, start: continued ? `origin/${branch}` : `origin/${target}`, continued };
   }

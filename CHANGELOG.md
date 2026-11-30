@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.4
+
+- Desktop app: Kurultay runs in a process of its own (an Electron utility process) and the window only shows it – indexing, reading and writing files, the analysis and git no longer freeze the window ("Not responding"). A core that stops is started again. `KURULTAY_IN_PROCESS=1` keeps the old way.
+- Desktop app: Jira and GitLab each have their own mark in the sidebar – a failing GitLab test no longer paints Jira red; Jira's mark follows the newer of its last test and the last read of the issues. "offline" is gone from beside the name.
+- Desktop app: the stage headings of the work log fold and unfold; *Collapse all* / *Expand all*.
+- Desktop app: the todo list follows the agent at work – each agent (task, candidate, retry) has its own, its name is shown (`T1r-1` …), and a list the tool rejected no longer appears.
+- Jira: the description names the repository and the target branch – `@kurultay{repo:<url>,target_branch:dev}`. What it does not give is reported before the work starts (in the log, on the issue's screen, and as a comment when there is no repository); a target branch the server does not have stops the issue with that message. In the desktop app the GitLab settings are for the connection test only (repository, target branch); the token is used for the work. The branch prefix is no longer set there (branches are `kurultay/<KEY>-<words>`).
+- Build commands of the CI pipeline that use variables the pipeline does not set (pipeline inputs, CI/CD settings): the analysis looks for their values in the code, a model reads the unclear ones (only a value written in the code is taken), `${X:-default}`, GitLab `spec: inputs` defaults and the values every CI run has are filled in; `verify.variables` sets them by hand. Before, such commands were left out and the project could not be built.
+- Skills can give the build and test commands: `build:` and `test:` in the front matter. They come first (the configuration still wins); the CI pipeline is still examined, and when the skill's build fails its commands are tried and, if they build, used from then on. A skill folder may be called `build` or `dist`.
+- Work that is already done, or a request that does not fit the code: the agent finishes with status `no_change` and its reason instead of going round in circles – no retry on the other models, no "fix the build" rounds for a build this work did not break, the run counts as completed, and a Jira issue gets the reason as a comment. A resumed issue whose work turns out complete finishes the same way.
+- Desktop app, Jira: *Stop* is now *Pause* (it always paused; *Resume* goes on). *Clean* on an issue's screen deletes, after asking, the local copy of its repository: the work tree, and – when no other issue uses it – the clone and the project folder with the repository's skills and analysis (global skills stay).
+- GitLab test: "git over HTTPS" shows git's whole error with its likely cause. On Windows Kurultay's git commands use the Windows certificate store (schannel) unless a backend is configured – the company certificate of an SSL-inspecting proxy or antivirus is trusted as in the browser.
+
 ## v0.2.3
 
 - Desktop app: its requests to the models, Jira and the GitLab API go through the browser's network stack – the Windows proxy settings (also PAC) and the Windows certificate store (the company certificate) apply as in the browser. Before, the app used Node's own network access, which knows neither, and could not reach servers the browser reaches. `KURULTAY_NODE_FETCH=1` keeps the old way.

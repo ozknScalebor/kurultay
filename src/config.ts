@@ -127,6 +127,17 @@ export interface VerifyConfig {
   fromPipeline?: boolean;
   /** the pipeline file, when the project keeps it under another name (e.g. "ci/pipeline.yml") */
   pipelineFile?: string;
+  /**
+   * values for the variables the pipeline's build/test commands use but do not set (pipeline
+   * inputs, CI/CD settings), e.g. { "BUILD_TYPE": "Release" }; the analysis looks for the
+   * others in the code
+   */
+  variables?: Record<string, string>;
+  /**
+   * other build/test commands to try when the build fails with these (set at start: a skill's
+   * commands come first, the CI pipeline's are tried when they fail); not read from the file
+   */
+  alternatives?: Array<{ build?: string; test?: string; source: string }>;
 }
 
 /** auto = single: one model at a time; multi = several models (race/split chosen per task), opt-in */

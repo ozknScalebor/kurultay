@@ -1,11 +1,12 @@
 // Kurultay desktop: the Electron main process. It runs Kurultay itself (core/, a copy of the built
 // package) and shows the window (renderer/). The window asks through the preload bridge; nothing
 // in the window can reach Node, the file system or the network on its own.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, shell, utilityProcess } from 'electron';
+import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
-import tls from 'node:tls';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { browserNetwork } from './network.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const test = process.env.KURULTAY_DESKTOP_TEST === '1';
@@ -20,34 +21,117 @@ let win;
 let service;
 
 /**
- * The network as the browser has it. Kurultay's requests (models, Jira, GitLab API) go through
- * Chromium's network stack: the Windows proxy settings (also PAC and the proxy's sign-in) and the
- * certificates of the Windows store – the company certificate – apply as in the browser. Node's own
- * fetch knows neither. KURULTAY_NODE_FETCH=1 keeps Node's fetch; a port Chromium refuses to open
- * (ERR_UNSAFE_PORT) goes through Node's fetch too, which then trusts the system store as well.
+ * Kurultay's core runs in a utility process of its own (core-host.mjs): indexing, file reads and
+ * writes, analysis and git never hold up the window ("Not responding"). It is started again when
+ * it stops unexpectedly. KURULTAY_IN_PROCESS=1 runs it in this process, as before 0.2.4.
  */
-function browserNetwork() {
-  try {
-    tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]);
-  } catch {
-    /* older runtime: NODE_EXTRA_CA_CERTS still works */
+class CoreProcess extends EventEmitter {
+  constructor() {
+    super();
+    this.pending = new Map();
+    this.seq = 0;
+    this.restarts = [];
+    this.stopping = false;
   }
-  if (process.env.KURULTAY_NODE_FETCH === '1') return;
-  const nodeFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    try {
-      return await net.fetch(input instanceof URL ? input.href : input, init);
-    } catch (e) {
-      if (/ERR_UNSAFE_PORT/.test(e instanceof Error ? e.message : String(e))) return nodeFetch(input, init);
-      throw e;
+
+  start() {
+    this.child = utilityProcess.fork(join(here, 'core-host.mjs'), [], { serviceName: 'Kurultay core', stdio: 'inherit' });
+    this.ready = new Promise((resolve, reject) => {
+      this.child.on('message', (m) => {
+        if (m?.type === 'ready') resolve();
+        else if (m?.type === 'reply') {
+          const p = this.pending.get(m.id);
+          if (!p) return;
+          this.pending.delete(m.id);
+          if (m.ok) p.resolve(m.value);
+          else p.reject(new Error(m.error));
+        } else if (m?.type === 'change') this.emit('change', m.c);
+        else if (m?.type === 'notify') this.emit('notify', m.n);
+        else if (m?.type === 'disposed') this.emit('disposed');
+      });
+      this.child.once('exit', (code) => {
+        reject(new Error(`Kurultay's core could not start (exit code ${code})`));
+        this.exited(code);
+      });
+    });
+    return this.ready;
+  }
+
+  exited(code) {
+    for (const p of this.pending.values()) p.reject(new Error(`Kurultay's core stopped (exit code ${code}) – it is started again; try once more`));
+    this.pending.clear();
+    if (this.stopping) return this.emit('disposed');
+    const now = Date.now();
+    this.restarts = this.restarts.filter((t) => now - t < 60_000);
+    if (this.restarts.length >= 3) {
+      this.emit('dead', code);
+      return;
     }
+    this.restarts.push(now);
+    this.start()
+      .then(() => {
+        this.child.postMessage({ type: 'resumeWatch' });
+        this.emit('change', { topic: 'status' });
+        this.emit('change', { topic: 'jira' });
+        this.emit('change', { topic: 'projects' });
+      })
+      .catch(() => undefined);
+  }
+
+  async call(method, params) {
+    await this.ready;
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.child.postMessage({ type: 'call', id, method, params });
+    });
+  }
+
+  resumeWatch() {
+    this.child?.postMessage({ type: 'resumeWatch' });
+  }
+
+  /** a running task stops cleanly: its session can be continued later */
+  dispose() {
+    this.stopping = true;
+    return new Promise((resolve) => {
+      const done = () => {
+        globalThis.clearTimeout(timer);
+        resolve();
+      };
+      const timer = globalThis.setTimeout(() => {
+        this.child?.kill();
+        resolve();
+      }, 15_000);
+      this.once('disposed', done);
+      this.child?.postMessage({ type: 'dispose' });
+    });
+  }
+}
+
+/** The core in this process (KURULTAY_IN_PROCESS=1): the window may freeze during long steps. */
+async function inProcessCore() {
+  const network = browserNetwork(net);
+  const core = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'service.js')).href);
+  const s = new core.DesktopService();
+  return {
+    on: (ev, fn) => s.on(ev, fn),
+    call: (method, params) => (method === 'host.info' ? Promise.resolve({ network, process: 'main', pid: process.pid }) : s.call(method, params)),
+    resumeWatch: () => s.resumeWatch(),
+    dispose: () => s.dispose(),
   };
 }
 
 async function start() {
-  browserNetwork();
-  const core = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'service.js')).href);
-  service = new core.DesktopService();
+  if (process.env.KURULTAY_IN_PROCESS === '1') service = await inProcessCore();
+  else {
+    service = new CoreProcess();
+    service.on('dead', (code) => {
+      dialog.showErrorBox('Kurultay stopped', `Kurultay's core stopped three times within a minute (exit code ${code}). Start the app again; the sessions and issues go on from where they stopped.\n\n${readVersion()}`);
+      app.exit(1);
+    });
+    await service.start();
+  }
   service.on('change', (c) => {
     if (win && !win.isDestroyed()) win.webContents.send('change', c);
   });

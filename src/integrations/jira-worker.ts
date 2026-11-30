@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { safeRelPath } from '../agent/workspace.js';
-import { createApp, loadOrBuildIndex } from '../app.js';
+import { applyPipelineVerify, createApp, loadOrBuildIndex } from '../app.js';
+import { resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
 import { Orchestrator, type RunReport } from '../orchestrator/orchestrator.js';
@@ -17,7 +18,7 @@ import { ProjectIndex } from '../index/project-index.js';
 import { runProbe } from '../probe/profile.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { plainLine, RunNarrator, type JiraLineKind } from './jira-progress.js';
-import { descriptionChange, JiraClient, repoFor, requestOf, taskOf, type JiraComment, type JiraIssue } from './jira.js';
+import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
 
 /**
  * `kurultay jira`: the issues assigned to the user whose description mentions @kurultay are
@@ -65,10 +66,16 @@ export interface JiraRunOptions {
   /** the events of the run (the console shows them in its live activity block) */
   events?: (e: KEvent) => void;
   signal?: AbortSignal;
+  /**
+   * the repository and target branch come from the issue (@kurultay{repo:<url>, target_branch:<b>})
+   * or jira.repos only: gitlab.repo, gitlab.targetBranch and gitlab.branchPrefix are not used (the
+   * desktop app keeps them for its connection test)
+   */
+  fromIssueOnly?: boolean;
   /** for tests */
   fetch?: typeof fetch;
   home?: string;
-  run?: (root: string, task: string, ctx: IssueRunContext) => Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath'>>;
+  run?: (root: string, task: string, ctx: IssueRunContext) => Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>>;
 }
 
 type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting';
@@ -141,7 +148,8 @@ export class JiraWorker {
     const { config } = loadConfig(process.cwd(), opts.config);
     if (!config.jira?.url) throw new Error('no "jira" section in the configuration (url, username + password or token)');
     this.jira = config.jira;
-    this.gitlab = config.gitlab ?? {};
+    const gl = config.gitlab ?? {};
+    this.gitlab = opts.fromIssueOnly ? { ...gl, repo: undefined, targetBranch: undefined, branchPrefix: undefined } : gl;
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
     branchName('ABC-1', this.gitlab.branchPrefix);
@@ -257,14 +265,20 @@ export class JiraWorker {
     };
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
     const url = repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
+    const wanted = targetBranchFor(issue, this.client.mention);
+    const example = `${this.client.mention}{repo:<url>,target_branch:<branch>}`;
+    // what the description does not say, first of all (the desktop app takes both from the issue only)
+    const lacks = missingSettings(issue, this.client.mention);
+    if (this.opts.fromIssueOnly && url && lacks.length) this.log(`the description does not give ${lacks.join(' and ')} – write ${example}${lacks.includes('repo') ? `; the repository is ${url} (jira.repos)` : ''}${!wanted ? "; the target branch is the repository's default branch" : ''}`, 'warn');
     if (!url) {
       this.log(`no repository for project ${issue.project}`, 'fail');
-      await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project} (write it with the mention in the description: @kurultay{repo:<url>}, or set gitlab.repo / jira.repos in the Kurultay configuration).`);
+      if (this.opts.fromIssueOnly) this.log(`the description does not give repo – write ${example}`, 'warn');
+      await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it with the mention in the description: ${example} – for example ${this.client.mention}{repo:https://gitlab.company.local/group/project.git,target_branch:dev}.`);
       return finish({ status: 'no-repo' });
     }
     const slug = repoSlug(url);
     const work = resolve(this.gitlab.workDir ?? join(this.home, 'jira-work'));
-    const shared = new GitRepo(join(work, slug), this.gitlab);
+    const shared = new GitRepo(join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab);
     const project = projectFolder(url, this.home);
     const treeDir = join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     try {
@@ -313,6 +327,13 @@ export class JiraWorker {
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
+      if (!files.length && report.noChange) {
+        // the agent checked and found nothing to do: said once, with its reason – not tried again
+        this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
+        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        rmSync(this.progressPath(issue.key), { force: true });
+        return finish({ status: 'no-change' });
+      }
       if (!files.length) {
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
         await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
@@ -557,6 +578,8 @@ export class JiraWorker {
       await this.analyseProject(ctx.project, app, bus, ctx.signal);
       // the issue's work tree starts from the project's index and analysis (its own changes are indexed on top)
       copySharedState(ctx.project.dir, join(root, app.config.stateDir));
+      // values the analysis found for the pipeline's variables: the build/test commands again
+      applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
     }
     const { index } = loadOrBuildIndex(app);
     return new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(task, { signal: ctx.signal, inbox: ctx.inbox, onCheckpoint: ctx.onCheckpoint });
@@ -570,11 +593,20 @@ export class JiraWorker {
    * of an issue's own branch never go into it.
    */
   private async analyseProject(p: NonNullable<IssueRunContext['project']>, app: Awaited<ReturnType<typeof createApp>>, bus: EventBus, signal: AbortSignal): Promise<void> {
-    if (this.jira.analyze === false) return;
-    if (this.analysed.has(p.dir)) return;
+    const key = `${p.dir}@${p.target}`;
+    if (this.analysed.has(key)) return;
     const clone = new GitRepo(p.clone, this.gitlab);
     await clone.git(['checkout', '--quiet', '--detach', `origin/${p.target}`]);
     await clone.submodules();
+    // the build commands of the CI pipeline may need values it gets from outside (pipeline inputs): looked for in the code
+    await resolvePipelineVars({ root: p.clone, stateDir: p.dir, config: app.config, router: app.router, signal, log: (line, kind) => this.log(kind === 'warn' ? line : `verify\t${line}`, kind) }).catch((e: unknown) => {
+      if (signal.aborted) throw e;
+      this.log(`could not look for the pipeline's variables (${errorMessage(e)})`, 'warn');
+    });
+    if (this.jira.analyze === false) {
+      this.analysed.add(key);
+      return;
+    }
     const cfg = app.config.index;
     const index = ProjectIndex.load(p.clone, p.dir) ?? new ProjectIndex(p.clone, p.dir);
     index.build({ include: cfg.include, exclude: cfg.exclude, maxFileBytes: cfg.maxFileBytes });
@@ -591,10 +623,10 @@ export class JiraWorker {
         await analyzer.updateSummaries(signal);
       } else {
         this.log(`analysis\t${has ? `${plural(pending, 'file')} changed on ${p.target} – the analysis is made again` : `first issue of this repository: analysing the project at ${p.target} (${plural(pending, 'file')}) – once, for all its issues`}`, 'info');
-        const r = await analyzer.run({ signal });
+        const r = await analyzer.run({ signal, pipelineVars: false });
         this.log(`analysis\tdone in ${fmtWait(Date.now() - t0)} – ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}${r.failures ? `, ${plural(r.failures, 'failure')}` : ''}`, 'info');
       }
-      this.analysed.add(p.dir);
+      this.analysed.add(key);
     } catch (e) {
       if (signal.aborted) throw e;
       this.log(`the analysis failed (${errorMessage(e)}) – the work goes on with the index only`, 'warn');
@@ -614,6 +646,48 @@ export class JiraWorker {
       await sleep(minutes * 60_000, this.opts.signal).catch(() => undefined);
     }
   }
+}
+
+/** Where an issue's local copy lives: the repository's shared clone and the issue's work tree. */
+export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): { clone: string; tree: string; trees: string; progress: string } {
+  const work = resolve(gitlab.workDir ?? join(home, 'jira-work'));
+  const slug = repoSlug(url);
+  const safeKey = key.replace(/[^A-Za-z0-9._-]/g, '_');
+  return { clone: join(work, slug), trees: join(work, `${slug}.issues`), tree: join(work, `${slug}.issues`, safeKey), progress: join(home, 'jira-progress', `${safeKey}.json`) };
+}
+
+/**
+ * Delete the local copy of an issue's repository: its work tree and saved progress, and – when no
+ * other issue has a work tree in it – the repository's clone and its project folder (index,
+ * architecture analysis, the repository's skills and rules). Global skills stay. The branch and
+ * merge request on the server stay; the next run fetches and analyses again.
+ */
+export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome()): Promise<string[]> {
+  const p = issueWorkPaths(url, key, gitlab, home);
+  const removed: string[] = [];
+  if (existsSync(p.tree)) {
+    if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'remove', '--force', p.tree], { allowFail: true });
+    rmSync(p.tree, { recursive: true, force: true });
+    removed.push(p.tree);
+  }
+  if (existsSync(p.progress)) {
+    rmSync(p.progress, { force: true });
+    removed.push(p.progress);
+  }
+  const others = existsSync(p.trees) ? readdirSync(p.trees).length : 0;
+  if (!others) {
+    if (existsSync(p.clone)) {
+      rmSync(p.clone, { recursive: true, force: true });
+      removed.push(p.clone);
+    }
+    rmSync(p.trees, { recursive: true, force: true });
+    const project = projectFolder(url, home);
+    if (existsSync(project)) {
+      rmSync(project, { recursive: true, force: true });
+      removed.push(project);
+    }
+  } else if (others && existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
+  return removed;
 }
 
 /**
@@ -664,7 +738,7 @@ function taskText(issue: JiraIssue, mention: string, o: { followUp: boolean; req
     const files = Object.keys(o.resume.files ?? {});
     const todos = o.resume.todos?.length ? `\nTodo list at that point:\n${o.resume.todos.map((t) => `- [${t.status === 'completed' ? 'x' : t.status === 'in_progress' ? '~' : ' '}] ${t.content}`).join('\n')}` : '';
     parts.push(
-      `# Continue the interrupted work\nAn earlier attempt at this stopped${o.stopped ? ` (${o.stopped})` : ''} after ${o.resume.step} step(s). Its changes are already in the work tree${files.length ? `: ${files.slice(0, 30).join(', ')}` : ''}. Check them, keep what is right and go on from there – do not start over.${todos}${o.resume.note ? `\nIts last note: ${o.resume.note.slice(0, 800)}` : ''}`,
+      `# Continue the interrupted work\nAn earlier attempt at this stopped${o.stopped ? ` (${o.stopped})` : ''} after ${o.resume.step} step(s). Its changes are already in the work tree${files.length ? `: ${files.slice(0, 30).join(', ')}` : ''}. Check them, keep what is right and go on from there – do not start over. If the work turns out to be complete, run the checks and finish (status no_change when nothing is left to change).${todos}${o.resume.note ? `\nIts last note: ${o.resume.note.slice(0, 800)}` : ''}`,
     );
   }
   return parts.join('\n\n');

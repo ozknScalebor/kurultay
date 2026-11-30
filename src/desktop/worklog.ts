@@ -97,8 +97,11 @@ export class WorkLog {
   private analysisStep: LogStep | undefined;
   private steps = 0;
   private workers = new Set<string>();
-  /** latest todo list of the agent */
+  /** the todo list of the agent at work now (each agent – task, candidate, retry – has its own) */
   todos: Array<{ content: string; status: string }> = [];
+  /** the agent the shown list belongs to (T1, T1-2, T1r-1…) */
+  todoOwner: string | undefined;
+  private readonly todoBy = new Map<string, Array<{ content: string; status: string }>>();
   /** called after every change (the app throttles what it sends) */
   onChange?: () => void;
 
@@ -234,18 +237,33 @@ export class WorkLog {
       case 'subtask.start':
         this.step('info', `subtask ${src}: ${String(d.title ?? '')}`, [`models: ${((d.models as string[] | undefined) ?? []).map(short).join(', ')}`], { stage: 'agent' });
         break;
-      case 'worker.start':
-        this.workers.add(src);
-        this.lastOf.set(src, this.step('model', `${this.who(src)}the agent starts on ${short(d.model)}`, [], { stage: 'agent' }));
-        break;
       case 'worker.tool': {
         this.steps++;
         const tool = String(d.tool ?? '');
         const args = (d.args ?? {}) as Record<string, unknown>;
-        if (tool === 'todo_write' && Array.isArray(args.todos)) this.todos = (args.todos as Array<Record<string, unknown>>).map((t) => ({ content: String(t.content ?? t.title ?? ''), status: String(t.status ?? 'pending') }));
-        const what = tool === 'todo_write' ? plural(this.todos.length || 1, 'item') : describeTool(tool, args);
-        const logs = tool === 'todo_write' ? this.todos.map((t) => `${t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[>]' : '[ ]'} ${t.content}`) : /^(run_command|shell)$/.test(tool) ? [`$ ${String(args.command ?? args.cmd ?? '')}`] : [];
+        const written = tool === 'todo_write' && Array.isArray(args.todos) ? (args.todos as Array<Record<string, unknown>>).map((t) => ({ content: String(t.content ?? t.title ?? ''), status: String(t.status ?? 'pending') })) : [];
+        const what = tool === 'todo_write' ? plural(written.length || 1, 'item') : describeTool(tool, args);
+        const logs = tool === 'todo_write' ? written.map((t) => `${t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[>]' : '[ ]'} ${t.content}`) : /^(run_command|shell)$/.test(tool) ? [`$ ${String(args.command ?? args.cmd ?? '')}`] : [];
         this.lastOf.set(src, this.step(toolKind(tool), `${this.who(src)}${what}`, logs, { stage: 'agent' }));
+        break;
+      }
+      case 'worker.todos': {
+        const list = Array.isArray(d.todos) ? (d.todos as Array<Record<string, unknown>>).map((t) => ({ content: String(t.content ?? ''), status: String(t.status ?? 'pending') })) : [];
+        this.todoBy.set(src, list);
+        this.todos = list;
+        this.todoOwner = src;
+        this.onChange?.();
+        break;
+      }
+      case 'worker.start': {
+        // a new agent (another task, a retry, a candidate) shows its own list – none until it has one
+        this.workers.add(src);
+        this.lastOf.set(src, this.step('model', `${this.who(src)}the agent starts on ${short(d.model)}`, [], { stage: 'agent' }));
+        const own = this.todoBy.get(src);
+        if (this.todoOwner !== src) {
+          this.todos = own ?? [];
+          this.todoOwner = own ? src : undefined;
+        }
         break;
       }
       case 'worker.tool.done': {
@@ -274,7 +292,8 @@ export class WorkLog {
         break;
       case 'worker.end': {
         const files = Number(d.files ?? 0);
-        this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });
+        if (d.noChange) this.step('ok', `${this.who(src)}nothing to change – the agent checked and found the work already done, or not fitting this code`, String(d.summary ?? '').split('\n').filter(Boolean), { stage: 'agent' });
+        else this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });
         this.summary('agent', `${[...new Set([...this.workers].map((w) => w))].length > 1 ? `${plural(this.workers.size, 'agent')} · ` : ''}${plural(this.steps, 'step')}${files ? ` · ${plural(files, 'file')}` : ''}`);
         break;
       }
@@ -387,7 +406,7 @@ export class WorkLog {
           this.step(key === 'request' ? 'change' : key === 'resume' ? 'info' : 'git', `${key === 'submods' ? 'submodules' : key}: ${value}`, [], { stage: 'prepare' });
         } else {
           this.begin('project');
-          this.step(key === 'skills' ? 'skill' : key === 'analysis' ? 'analysis' : /^(build|test)$/.test(key) ? 'run' : key === 'models' ? 'model' : 'info', `${key}: ${value}`, [], { stage: 'project' });
+          this.step(key === 'skills' ? 'skill' : key === 'analysis' ? 'analysis' : /^(build|test|verify)$/.test(key) ? 'run' : key === 'models' ? 'model' : 'info', `${key}: ${value}`, [], { stage: 'project' });
         }
         return;
       }

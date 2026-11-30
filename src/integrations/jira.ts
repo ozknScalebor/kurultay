@@ -224,6 +224,22 @@ export function repoFor(issue: JiraIssue, repos: Record<string, string> = {}, fa
   return (own ? cleanUrl(own) : undefined) || repos[issue.project] || repos[issue.project.toUpperCase()] || repos['*'] || fallback;
 }
 
+/** The target branch written with the mention: @kurultay{repo:<url>, target_branch:dev} (also target-branch, targetBranch, target). */
+export function targetBranchFor(issue: Pick<JiraIssue, 'description'>, mention = '@kurultay'): string | undefined {
+  const set = mentionSettings(issue.description, mention);
+  const v = set.target_branch ?? set['target-branch'] ?? set.targetbranch ?? set.target;
+  return v ? cleanUrl(v).replace(/^refs\/heads\//, '') || undefined : undefined;
+}
+
+/** What the description does not say of repo and target_branch (warned about before the work starts). */
+export function missingSettings(issue: Pick<JiraIssue, 'description'>, mention = '@kurultay'): Array<'repo' | 'target_branch'> {
+  const out: Array<'repo' | 'target_branch'> = [];
+  const set = mentionSettings(issue.description, mention);
+  if (!set.repo && !/(?:^|\n)\s*repo\s*[:=]\s*\S+/i.test(issue.description)) out.push('repo');
+  if (!targetBranchFor(issue, mention)) out.push('target_branch');
+  return out;
+}
+
 /** The task Kurultay gets: summary and description, without the mention (and its settings) and the repo line. */
 export function taskOf(issue: JiraIssue, mention: string): string {
   const body = issue.description.replace(mentionRe(mention), '').replace(/(?:^|\n)\s*repo\s*[:=]\s*\S+/gi, '');

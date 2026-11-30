@@ -16,7 +16,7 @@ export interface AccessForm {
   models: string[];
   helper: { baseUrl: string; models: string[] };
   jira: { url: string; token: string; username: string; mention: string };
-  gitlab: { repo: string; token: string; targetBranch: string; branchPrefix: string };
+  gitlab: { repo: string; token: string; targetBranch: string };
 }
 
 /** The General tab: the settings a user changes, in the units the screen shows. */
@@ -121,7 +121,7 @@ export function readSettingsView(): SettingsView {
       models: strings(raw.models ?? ep0.models).map(filled).filter(Boolean),
       helper: { baseUrl: filled(str(helper.baseUrl)), models: strings(helper.models).map(filled).filter(Boolean) },
       jira: { url: filled(str(jira.url)), token: filled(str(jira.token)), username: filled(str(jira.username)), mention: str(jira.mention) },
-      gitlab: { repo: filled(str(gitlab.repo)), token: filled(str(gitlab.token)), targetBranch: str(gitlab.targetBranch), branchPrefix: str(gitlab.branchPrefix) },
+      gitlab: { repo: filled(str(gitlab.repo)), token: filled(str(gitlab.token)), targetBranch: str(gitlab.targetBranch) },
     },
     general,
     theme,
@@ -174,7 +174,8 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
   else delete out.helper;
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;
-  section('gitlab', { repo: a.gitlab.repo, token: a.gitlab.token, branchPrefix: a.gitlab.branchPrefix });
+  // the branch prefix is no longer set on the screen: an old one is dropped (branches are kurultay/<KEY>-<words>)
+  section('gitlab', { repo: a.gitlab.repo, token: a.gitlab.token, branchPrefix: '' });
   // an empty target branch means "the default branch": kept as "" when the section exists
   if (out.gitlab) (out.gitlab as Record<string, unknown>).targetBranch = a.gitlab.targetBranch.trim();
   return out;

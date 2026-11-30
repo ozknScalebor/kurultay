@@ -42,6 +42,9 @@ export interface Skill {
   allowedTools: string[];
   /** supporting files relative to dir (folder skills only) */
   files: string[];
+  /** build / test commands the skill gives (frontmatter build: / test:) – used when the configuration has none */
+  build?: string;
+  test?: string;
 }
 
 export interface SkillDiagnostic {
@@ -146,6 +149,8 @@ function loadSkillFile(file: string, source: string, scope: Skill['scope'], diag
     argumentHint: fmString(d['argument-hint']),
     allowedTools: fmList(d['allowed-tools']).flatMap((t) => t.split(/\s+/)).filter(Boolean),
     files: isFolder ? listFiles(dir) : [],
+    ...(fmString(d.build)?.trim() ? { build: fmString(d.build)!.trim() } : {}),
+    ...(fmString(d.test)?.trim() ? { test: fmString(d.test)!.trim() } : {}),
   };
 }
 
@@ -166,8 +171,9 @@ function scanRoot(root: string, source: string, scope: Skill['scope'], diagnosti
       return;
     }
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
       const p = join(dir, e.name);
+      // a skill may well be called "build" or "dist": skipped only when it is not one
+      if (e.name.startsWith('.') || (SKIP_DIRS.has(e.name) && !existsSync(join(p, 'SKILL.md')))) continue;
       let isDir = e.isDirectory();
       let isFile = e.isFile();
       if (e.isSymbolicLink()) {
@@ -376,6 +382,8 @@ description: ${description}
 # paths: ["src/drivers/**"]          # suggested only when working on these files
 # always: false                      # preload for every worker
 # disable-model-invocation: false    # true → only with --skill or $${name}
+# build: make                        # the build command Kurultay checks every change with
+# test: make test                    # the test command (both win over the CI pipeline)
 ---
 # ${name}
 
