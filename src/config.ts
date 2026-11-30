@@ -128,6 +128,11 @@ export interface VerifyConfig {
   /** the pipeline file, when the project keeps it under another name (e.g. "ci/pipeline.yml") */
   pipelineFile?: string;
   /**
+   * when neither the configuration, a build skill nor the CI pipeline gives runnable commands,
+   * take them from the project's build system (CMakeLists.txt, pom.xml, build.gradle…; default true)
+   */
+  fromBuildSystem?: boolean;
+  /**
    * values for the variables the pipeline's build/test commands use but do not set (pipeline
    * inputs, CI/CD settings), e.g. { "BUILD_TYPE": "Release" }; the analysis looks for the
    * others in the code

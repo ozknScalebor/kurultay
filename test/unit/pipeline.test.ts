@@ -178,8 +178,11 @@ steps:
     // configured commands win; fromPipeline: false keeps them empty
     const own = await createApp({ root, config: join(tmpProject({ 'c.json': cfg({ verify: { test: 'ctest' } }) }), 'c.json'), requireModels: false, learn: false });
     assert.deepEqual([own.config.verify.build ?? '', own.config.verify.test, own.verifyFrom], ['', 'ctest', undefined]);
+    // fromPipeline: false – the build system (pom.xml) still gives them; fromBuildSystem: false too – none
     const off = await createApp({ root, config: join(tmpProject({ 'c.json': cfg({ verify: { fromPipeline: false } }) }), 'c.json'), requireModels: false, learn: false });
-    assert.equal(off.verifyFrom, undefined);
+    assert.deepEqual([off.verifyFrom, off.config.verify.build], ['pom.xml', 'mvn -B -q -DskipTests package']);
+    const none = await createApp({ root, config: join(tmpProject({ 'c.json': cfg({ verify: { fromPipeline: false, fromBuildSystem: false } }) }), 'c.json'), requireModels: false, learn: false });
+    assert.equal(none.verifyFrom, undefined);
   });
 
   it('GitLab includes: local files (also with a pattern and nested), their variables; other projects and URLs are skipped; pipelineFile', () => {
@@ -243,7 +246,9 @@ steps:
     // the analysis: clear values from the code, a model for JOBS (its answer must be in the code), NOPE-like ones stay open
     const cfgFile = join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }] }) }), 'c.json');
     const app = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
-    assert.equal(app.config.verify.build, '');
+    // the pipeline's commands wait for their values: the build system (CMakeLists.txt) builds meanwhile
+    assert.equal(app.config.verify.build, 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j 4');
+    assert.equal(app.verifyFrom, 'CMakeLists.txt');
     const asked: string[] = [];
     const router = { size: 1, chat: async (req: { messages: Array<{ content: string }> }) => (asked.push(req.messages[0].content), { content: 'JOBS=-j4\nLABEL=invented', model: 'm' }) } as unknown as Parameters<typeof resolvePipelineVars>[0]['router'];
     const lines: string[] = [];

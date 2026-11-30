@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.8
+
+- The build step's last source: the project's build system itself, when neither the configuration, a build skill nor the CI pipeline gives runnable commands – CMake (the configure preset of `CMakePresets.json` for this OS with its build and test presets, else `cmake -S . -B build` and `ctest` when the project has tests), Maven (`mvn -B -q -DskipTests package` / `test`, `mvnw`), Gradle, Meson, .NET, Cargo, Go, npm, pytest, Make. `verify.fromBuildSystem: false` turns it off; `kurultay init` writes the same commands.
+- A test on demand (not part of every release): "Build commands found by themselves" builds sample C++ (CMake, presets) and Java (Maven) projects without any build command, also with a CI pipeline whose command needs a value from outside, on Linux and Windows. A new sample: `samples/java-maven`.
+
 ## v0.2.7
 
 - Build commands' variables from the build files of every common build system, by where they go in the command: Maven (`pom.xml` profiles and properties), Gradle (`gradle.properties`), CMake (presets by host, cache variables and options of `CMakeLists.txt`, the build type), Make/Ninja targets, Meson options and build type, .NET/MSBuild (solution configurations and platforms, project properties), npm scripts, Cargo profiles and features, tox envs. The value for this OS, the project's default or the usual one is taken; else a model chooses among the values the project offers. A failed build's error is read with them once.

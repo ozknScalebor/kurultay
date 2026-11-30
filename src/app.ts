@@ -12,6 +12,7 @@ import { ModelStats } from './llm/stats.js';
 import { EventBus } from './util/events.js';
 import { detectPipelineVerify } from './orchestrator/pipeline.js';
 import { knownPipelineVars } from './analyze/pipeline-vars.js';
+import { detectBuildSystem } from './analyze/build-files.js';
 import { SkillRegistry } from './skills/skills.js';
 
 export interface App {
@@ -38,7 +39,7 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
   const own = config.verify as typeof config.verify & { fromPipelineSet?: boolean };
   // commands an earlier call found are replaced; the configuration's own stay
   if (!own.fromPipelineSet && (config.verify.build?.trim() || config.verify.test?.trim())) return undefined;
-  const mark = (from: 'skill' | 'pipeline') => {
+  const mark = (from: 'skill' | 'pipeline' | 'build-system') => {
     Object.defineProperty(config.verify, 'fromPipelineSet', { value: true, enumerable: false, configurable: true });
     Object.defineProperty(config.verify, 'detectedFrom', { value: from, enumerable: false, configurable: true });
   };
@@ -50,14 +51,27 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
   };
   const skill = buildSkill(root, config);
   const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
+  // last: the project's build system itself (CMakeLists.txt, pom.xml, build.gradle…), when the
+  // pipeline gives nothing runnable
+  const runnable = p && (p.build || p.test) ? p : undefined;
+  const system = !runnable && config.verify.fromBuildSystem !== false ? detectBuildSystem(root) : undefined;
   if (skill) {
-    // the skill's commands come first; when their build fails, the pipeline's are tried
-    const alt = p && (p.build || p.test) && (p.build !== (skill.build ?? '') || p.test !== (skill.test ?? '')) ? [{ build: p.build, test: p.test, source: p.source }] : undefined;
+    // the skill's commands come first; when their build fails, the pipeline's (else the build system's) are tried
+    const other = runnable ?? system;
+    const alt = other && (other.build !== (skill.build ?? '') || other.test !== (skill.test ?? '')) ? [{ build: other.build, test: other.test, source: other.source }] : undefined;
     config.verify = { ...config.verify, build: skill.build ?? '', test: skill.test ?? '', ...(alt ? { alternatives: alt } : {}) };
     mark('skill');
     announce(`skill ${skill.name}\n${skill.build}\n${skill.test}\n${alt?.[0]?.build ?? ''}`);
-    if (!quiet) bus?.info('verify', `build/test commands from the skill ${skill.name}: ${[skill.build && `build \`${skill.build}\``, skill.test && `test \`${skill.test}\``].filter(Boolean).join(' · ')}${alt ? ` – when its build fails: ${p!.source}'s (${[p!.build && `build \`${p!.build}\``, p!.test && `test \`${p!.test}\``].filter(Boolean).join(' · ')})` : ''}`, { source: `skill ${skill.name}`, build: skill.build, test: skill.test, ...(alt ? { fallback: alt[0] } : {}) });
+    if (!quiet) bus?.info('verify', `build/test commands from the skill ${skill.name}: ${[skill.build && `build \`${skill.build}\``, skill.test && `test \`${skill.test}\``].filter(Boolean).join(' · ')}${alt ? ` – when its build fails: ${alt[0].source}'s (${[alt[0].build && `build \`${alt[0].build}\``, alt[0].test && `test \`${alt[0].test}\``].filter(Boolean).join(' · ')})` : ''}`, { source: `skill ${skill.name}`, build: skill.build, test: skill.test, ...(alt ? { fallback: alt[0] } : {}) });
     return `skill ${skill.name}`;
+  }
+  if (system) {
+    const { alternatives: _none, ...base } = config.verify;
+    config.verify = { ...base, build: system.build, test: system.test };
+    mark('build-system');
+    announce(`${system.source}\n${system.build}\n${system.test}\n${(p?.missing ?? []).join(',')}`);
+    if (!quiet) bus?.info('verify', `build/test commands from the project's build system (${system.source}): ${[system.build && `build \`${system.build}\``, system.test && `test \`${system.test}\``].filter(Boolean).join(' · ')}${p?.missing?.length ? ` – ${p.source}'s need ${p.missing.map((n) => `$${n}`).join(', ')}, which has no value yet` : ''}; when it does not build here, the step is skipped`, { source: system.source, build: system.build, test: system.test });
+    return system.source;
   }
   if (!p || (!p.build && !p.test && !p.missing)) return undefined;
   const { alternatives: _old, ...rest } = config.verify;

@@ -411,3 +411,94 @@ export const KIND_TEXT: Record<VarKind, string> = {
   'cargo-features': 'the Cargo features',
   'tox-env': 'the tox environment',
 };
+
+// ---------- the build system itself (no command given anywhere) ----------
+
+export interface DetectedBuild {
+  build: string;
+  test: string;
+  /** the build file the commands come from */
+  source: string;
+}
+
+/**
+ * Build and test commands from the project's build system when nothing else gives them (no
+ * configuration, no build skill, nothing runnable in the CI pipeline): CMake (with its presets
+ * when it has them: the one for this OS), Maven, Gradle, Meson, .NET, Cargo, Go, npm, pytest,
+ * Make. The commands are only a starting point: when they do not build the project here (also
+ * without any change), the build/test step is skipped.
+ */
+export function detectBuildSystem(root: string, platform: NodeJS.Platform = process.platform): DetectedBuild | undefined {
+  const has = (f: string) => {
+    try {
+      return statSync(join(root, f)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const win = platform === 'win32';
+  if (has('CMakeLists.txt')) {
+    const lists = read(root, 'CMakeLists.txt');
+    const tests = /\b(enable_testing|add_test|include\s*\(\s*CTest|gtest_discover_tests|catch_discover_tests)\b/i.test(lists);
+    // presets: the configure preset for this OS, with a build / test preset that belongs to it
+    const presets = cmakePresets(root);
+    const configure = presets.filter((p) => p.kind === 'configurePresets');
+    if (configure.length) {
+      const c = choicesFor(root, { kind: 'cmake-preset', command: 'cmake --preset x' }, platform);
+      const name = c && pickChoice(c);
+      if (name) {
+        const file = JSON.parse(read(root, configure.find((p) => p.name === name)!.file) || '{}') as Record<string, Array<Record<string, unknown>>>;
+        const buildPreset = (file.buildPresets ?? []).find((b) => b.configurePreset === name && b.hidden !== true)?.name as string | undefined;
+        const testPreset = (file.testPresets ?? []).find((b) => b.configurePreset === name && b.hidden !== true)?.name as string | undefined;
+        if (buildPreset) return { build: `cmake --preset ${name} && cmake --build --preset ${buildPreset}`, test: tests && testPreset ? `ctest --preset ${testPreset} --output-on-failure` : '', source: 'CMakePresets.json' };
+      }
+    }
+    return {
+      build: 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j 4',
+      test: tests ? 'ctest --test-dir build -C Debug --output-on-failure' : '',
+      source: 'CMakeLists.txt',
+    };
+  }
+  if (has('meson.build')) return { build: 'meson setup build --reconfigure || meson setup build && meson compile -C build', test: 'meson test -C build', source: 'meson.build' };
+  if (has('pom.xml')) {
+    const mvn = has('mvnw') || has('mvnw.cmd') ? (win ? 'mvnw' : './mvnw') : 'mvn';
+    const tests = findFiles(root, /^test$/, 3).some((t) => /(^|\/)src\/test$/.test(t)) || existsDir(join(root, 'src', 'test'));
+    return { build: `${mvn} -B -q -DskipTests package`, test: tests ? `${mvn} -B -q test` : '', source: 'pom.xml' };
+  }
+  if (has('build.gradle') || has('build.gradle.kts') || has('settings.gradle') || has('settings.gradle.kts')) {
+    const gradle = has('gradlew') || has('gradlew.bat') ? (win ? 'gradlew' : './gradlew') : 'gradle';
+    return { build: `${gradle} -q assemble`, test: `${gradle} -q test`, source: has('build.gradle.kts') ? 'build.gradle.kts' : 'build.gradle' };
+  }
+  const sln = findFiles(root, /\.(sln|csproj|fsproj|vbproj)$/, 1);
+  if (sln.length) {
+    const target = sln.find((f) => f.endsWith('.sln')) ?? sln[0];
+    return { build: `dotnet build "${target}" -c Release`, test: `dotnet test "${target}" -c Release`, source: target };
+  }
+  if (has('Cargo.toml')) return { build: 'cargo build', test: 'cargo test', source: 'Cargo.toml' };
+  if (has('go.mod')) return { build: 'go build ./...', test: 'go test ./...', source: 'go.mod' };
+  if (has('package.json')) {
+    try {
+      const pkg = JSON.parse(read(root, 'package.json')) as { scripts?: Record<string, string> };
+      const build = pkg.scripts?.build ? 'npm run build' : '';
+      const test = pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test) ? 'npm test' : '';
+      if (build || test) return { build, test, source: 'package.json' };
+    } catch {
+      /* not JSON */
+    }
+  }
+  if (has('pyproject.toml') || has('setup.py') || has('pytest.ini') || has('tox.ini')) return { build: '', test: 'python -m pytest -q', source: has('pyproject.toml') ? 'pyproject.toml' : has('setup.py') ? 'setup.py' : has('pytest.ini') ? 'pytest.ini' : 'tox.ini' };
+  for (const mk of ['GNUmakefile', 'Makefile', 'makefile']) {
+    if (!has(mk)) continue;
+    const text = read(root, mk);
+    return { build: 'make -j 4', test: /^(test|check)\s*:/m.test(text) ? `make ${/^check\s*:/m.test(text) && !/^test\s*:/m.test(text) ? 'check' : 'test'}` : '', source: mk };
+  }
+  return undefined;
+}
+
+function existsDir(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}

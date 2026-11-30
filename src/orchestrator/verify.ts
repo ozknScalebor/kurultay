@@ -1,10 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { KurultayConfig, VerifyConfig } from '../config.js';
 import { runShell } from '../agent/tools.js';
 import type { Materializer, Overlay } from '../agent/workspace.js';
 import { truncateMiddle } from '../util/text.js';
 import { detectPipelineVerify } from './pipeline.js';
+import { detectBuildSystem } from '../analyze/build-files.js';
 
 export interface VerifyStep {
   name: 'build' | 'test' | 'lint';
@@ -85,53 +84,10 @@ export function verifyFailureText(v: VerifyResult): string {
     .join('\n\n');
 }
 
-/** Verification commands for `kurultay init`: the CI pipeline's, else a guess from the build system. */
+/** Verification commands for `kurultay init`: the CI pipeline's, else the project's build system. */
 export function detectVerifyCommands(root: string): VerifyConfig {
-  const has = (f: string) => existsSync(join(root, f));
-  const v: VerifyConfig = { build: '', test: '', lint: '' };
   const p = detectPipelineVerify(root);
-  if (p) {
-    v.build = p.build;
-    v.test = p.test;
-  } else if (has('CMakeLists.txt')) {
-    v.build = 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j';
-    v.test = 'ctest --test-dir build -C Debug --output-on-failure';
-  } else if (has('meson.build')) {
-    v.build = 'meson setup build --reconfigure >/dev/null 2>&1 || meson setup build; meson compile -C build';
-    v.test = 'meson test -C build';
-  } else if (has('pom.xml')) {
-    v.build = 'mvn -o -q compile';
-    v.test = 'mvn -o -q test';
-  } else if (has('gradlew')) {
-    v.build = './gradlew --offline -q compileJava';
-    v.test = './gradlew --offline -q test';
-  } else if (has('build.gradle') || has('build.gradle.kts')) {
-    v.build = 'gradle --offline -q compileJava';
-    v.test = 'gradle --offline -q test';
-  } else if (has('Cargo.toml')) {
-    v.build = 'cargo build --offline';
-    v.test = 'cargo test --offline';
-  } else if (has('go.mod')) {
-    v.build = 'go build ./...';
-    v.test = 'go test ./...';
-  } else if (has('package.json')) {
-    try {
-      const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
-      if (pkg.scripts?.build) v.build = 'npm run build';
-      if (pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test)) v.test = 'npm test';
-      if (pkg.scripts?.lint) v.lint = 'npm run lint';
-    } catch {
-      /* ignore */
-    }
-  } else if (has('pyproject.toml') || has('setup.py') || has('pytest.ini')) {
-    v.test = 'python -m pytest -q';
-  } else if (has('Makefile') || has('makefile')) {
-    v.build = 'make -j';
-    try {
-      if (/^test\s*:/m.test(readFileSync(join(root, has('Makefile') ? 'Makefile' : 'makefile'), 'utf8'))) v.test = 'make test';
-    } catch {
-      /* ignore */
-    }
-  }
-  return v;
+  if (p && (p.build || p.test)) return { build: p.build, test: p.test, lint: '' };
+  const d = detectBuildSystem(root);
+  return { build: d?.build ?? '', test: d?.test ?? '', lint: '' };
 }

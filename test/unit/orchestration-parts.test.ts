@@ -147,16 +147,20 @@ describe('verification', () => {
 
   it('detects build systems for kurultay init', () => {
     const cases: Array<[Record<string, string>, RegExp, RegExp | null]> = [
-      [{ 'CMakeLists.txt': '' }, /cmake --build/, /ctest/],
+      [{ 'CMakeLists.txt': 'enable_testing()\nadd_test(NAME t COMMAND t)' }, /cmake --build/, /ctest/],
+      [{ 'CMakeLists.txt': 'project(x)' }, /cmake --build/, null],
       [{ 'meson.build': '' }, /meson compile/, /meson test/],
-      [{ 'pom.xml': '' }, /mvn -o -q compile/, /mvn -o -q test/],
-      [{ gradlew: '', 'build.gradle': '' }, /gradlew --offline/, /test/],
-      [{ 'build.gradle.kts': '' }, /gradle --offline/, /test/],
-      [{ 'Cargo.toml': '' }, /cargo build --offline/, /cargo test/],
+      [{ 'pom.xml': '', 'src/test/A.java': '' }, /mvn -B -q -DskipTests package/, /mvn -B -q test/],
+      [{ 'pom.xml': '' }, /mvn -B/, null],
+      [{ gradlew: '', 'build.gradle': '' }, /\.\/gradlew -q assemble|gradlew -q assemble/, /test/],
+      [{ 'build.gradle.kts': '' }, /gradle -q assemble/, /test/],
+      [{ 'app.sln': '' }, /dotnet build "app.sln" -c Release/, /dotnet test/],
+      [{ 'Cargo.toml': '' }, /cargo build/, /cargo test/],
       [{ 'go.mod': '' }, /go build/, /go test/],
       [{ 'package.json': '{"scripts":{"build":"tsc","test":"node --test","lint":"eslint ."}}' }, /npm run build/, /npm test/],
       [{ 'pyproject.toml': '' }, /^$/, /pytest/],
       [{ Makefile: 'all:\n\ntest:\n\techo\n' }, /make -j/, /make test/],
+      [{ Makefile: 'all:\n\ncheck:\n\techo\n' }, /make -j/, /make check/],
       [{ 'README.md': '' }, /^$/, null],
     ];
     for (const [files, build, test] of cases) {

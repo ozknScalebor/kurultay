@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { allowed, choicesFor, contextOf, findFiles, pickChoice } from '../../src/analyze/build-files.js';
+import { allowed, choicesFor, contextOf, detectBuildSystem, findFiles, pickChoice } from '../../src/analyze/build-files.js';
 import { resolvePipelineVars } from '../../src/analyze/pipeline-vars.js';
 import { createApp } from '../../src/app.js';
 import { tmpProject } from '../helpers.js';
@@ -123,4 +123,26 @@ describe('build files: what they say about a build command\'s variables', () => 
     const r2 = await resolvePipelineVars({ root: root2, stateDir: join(root2, '.kurultay'), config: (await createApp({ root: root2, config: cfgFile, requireModels: false, learn: false })).config, router: { size: 1, chat: async () => ({ content: 'PRESET=three', model: 'm' }) } as never, platform: 'linux' });
     assert.deepEqual(r2!.missing, ['PRESET']);
   });
+
+  it('the build system itself: CMake presets for this OS, mvnw, gradlew, Make check', () => {
+    const presets = JSON.stringify({
+      configurePresets: [
+        { name: 'l', condition: { type: 'equals', lhs: '${hostSystemName}', rhs: 'Linux' } },
+        { name: 'w', condition: { type: 'equals', lhs: '${hostSystemName}', rhs: 'Windows' } },
+      ],
+      buildPresets: [{ name: 'l-b', configurePreset: 'l' }, { name: 'w-b', configurePreset: 'w' }],
+      testPresets: [{ name: 'l-t', configurePreset: 'l' }],
+    });
+    const root = tmpProject({ 'CMakeLists.txt': 'enable_testing()\nadd_test(NAME a COMMAND a)', 'CMakePresets.json': presets });
+    assert.deepEqual(detectBuildSystem(root, 'linux'), { build: 'cmake --preset l && cmake --build --preset l-b', test: 'ctest --preset l-t --output-on-failure', source: 'CMakePresets.json' });
+    assert.deepEqual(detectBuildSystem(root, 'win32'), { build: 'cmake --preset w && cmake --build --preset w-b', test: '', source: 'CMakePresets.json' });
+    // presets without a build preset: the plain build
+    const noBuild = tmpProject({ 'CMakeLists.txt': 'project(x)', 'CMakePresets.json': JSON.stringify({ configurePresets: [{ name: 'only' }] }) });
+    assert.equal(detectBuildSystem(noBuild, 'linux')?.source, 'CMakeLists.txt');
+    assert.deepEqual(detectBuildSystem(tmpProject({ 'pom.xml': '', mvnw: '', 'src/test/x/A.java': '' }), 'win32'), { build: 'mvnw -B -q -DskipTests package', test: 'mvnw -B -q test', source: 'pom.xml' });
+    assert.equal(detectBuildSystem(tmpProject({ 'settings.gradle': '', gradlew: '' }), 'linux')?.build, './gradlew -q assemble');
+    assert.equal(detectBuildSystem(tmpProject({ 'package.json': '{' }), 'linux'), undefined);
+    assert.equal(detectBuildSystem(tmpProject({ 'tox.ini': '' }), 'linux')?.test, 'python -m pytest -q');
+  });
 });
+

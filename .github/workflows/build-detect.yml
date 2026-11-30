@@ -1,0 +1,40 @@
+# On demand only (Actions › "Build commands found by themselves" › Run workflow): sample projects
+# without any build command – C++ with CMake (with and without presets), Java with Maven – each
+# also with a CI pipeline whose command takes a value from outside. Kurultay must find the build
+# (the build system, the pipeline, the build files) and the project must build and pass its tests.
+name: Build commands found by themselves
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: 'Only the cases whose name matches (a regular expression; empty: all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Build detection (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17', cache: maven }
+      - name: Tools
+        shell: bash
+        run: cmake --version && mvn -v && java -version
+      - run: npm ci
+      - run: npm run build
+      - name: Find the build and build the samples
+        shell: bash
+        run: node scripts/build-detect-check.mjs "${{ github.event.inputs.cases }}"
