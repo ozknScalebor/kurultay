@@ -641,7 +641,8 @@ function issueScreen(key) {
           const kept = L.shared ? '\n\nOther issues still use this repository: its clone and project folder (skills, analysis) stay.' : '';
           if (!(await api.confirm(`Delete the repository Kurultay fetched for ${key}?\n\nOn this computer:\n${what}${kept}\n\nGlobal skills stay. The branch and the merge request on the server stay; the next run fetches and analyses again.`))) return;
           const r = await call('jira.clean', { key });
-          toast(r.removed.length ? `Deleted: ${r.removed.length} folder${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to delete.');
+          const done = r.removed.length ? `Deleted: ${r.removed.length} folder${r.removed.length === 1 ? '' : 's'}.` : 'Nothing deleted.';
+          toast(r.failed?.length ? `${done} Could not delete (a program may have a file open – close it and Clean again): ${r.failed.join('; ')}` : done);
           await refresh();
         }) }, 'Clean')
       : null;

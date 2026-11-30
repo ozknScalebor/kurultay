@@ -662,34 +662,31 @@ export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConf
  * architecture analysis, the repository's skills and rules). Global skills stay. The branch and
  * merge request on the server stay; the next run fetches and analyses again.
  */
-export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome()): Promise<string[]> {
+export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome()): Promise<{ removed: string[]; failed: string[] }> {
   const p = issueWorkPaths(url, key, gitlab, home);
   const removed: string[] = [];
-  // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few times
-  const rm = (f: string) => rmSync(f, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-  if (existsSync(p.tree)) {
-    if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'remove', '--force', p.tree], { allowFail: true });
-    rm(p.tree);
-    removed.push(p.tree);
-  }
-  if (existsSync(p.progress)) {
-    rm(p.progress);
-    removed.push(p.progress);
-  }
+  const failed: string[] = [];
+  // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few
+  // times; what still cannot be deleted (a program has a file open) is reported, not waited for
+  const rm = (f: string) => {
+    if (!existsSync(f)) return;
+    try {
+      rmSync(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      removed.push(f);
+    } catch (e) {
+      failed.push(`${f} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
+    }
+  };
+  // the folders go directly (git worktree remove would ask "try again?" on Windows when a file is held); git forgets the tree after
+  rm(p.tree);
+  rm(p.progress);
   const others = existsSync(p.trees) ? readdirSync(p.trees).length : 0;
   if (!others) {
-    if (existsSync(p.clone)) {
-      rm(p.clone);
-      removed.push(p.clone);
-    }
-    rm(p.trees);
-    const project = projectFolder(url, home);
-    if (existsSync(project)) {
-      rm(project);
-      removed.push(project);
-    }
-  } else if (others && existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
-  return removed;
+    rm(p.clone);
+    if (existsSync(p.trees)) rmSync(p.trees, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rm(projectFolder(url, home));
+  } else if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
+  return { removed, failed };
 }
 
 /**

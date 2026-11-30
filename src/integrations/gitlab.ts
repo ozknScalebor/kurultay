@@ -50,7 +50,8 @@ export class GitRepo {
   private auth(): { args: string[]; env: NodeJS.ProcessEnv } {
     const user = this.cfg.username ?? (this.cfg.token ? 'oauth2' : undefined);
     const pass = this.cfg.password ?? this.cfg.token;
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+    // GIT_ASK_YESNO: git for Windows never waits for an answer ("Unlink of file failed. Should I try again?")
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASK_YESNO: 'false' };
     if (!user || !pass) return { args: [], env };
     env.KURULTAY_GIT_USER = user;
     env.KURULTAY_GIT_PASS = pass;

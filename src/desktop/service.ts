@@ -1012,10 +1012,10 @@ export class DesktopService extends EventEmitter {
     if (!this.jiraIssues.some((i) => i.key === key)) await this.jiraList(true);
     const copy = this.issueCopy(key);
     if (!copy) throw new Error(`no repository is known for ${key}`);
-    const removed = await cleanIssueWork(copy.url, key, this.userConfig().gitlab ?? {});
+    const r = await cleanIssueWork(copy.url, key, this.userConfig().gitlab ?? {});
     this.changed('issue', key);
     this.changed('jira', '');
-    return { removed };
+    return r;
   }
 
   private saveJiraLog(key: string, log: WorkLog): void {

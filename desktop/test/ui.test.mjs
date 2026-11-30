@@ -403,11 +403,6 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
   assert.ok(opened.includes('https://gitlab.local/team/app/-/merge_requests/7'));
   // an issue whose description does not give the target branch: warned about before it runs
-  // Clean: the local copy of ABC-7's repository goes, after asking
-  await w.getByRole('button', { name: 'Clean' }).click();
-  await toast(/Deleted: \d folders?\./);
-  assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
-  await w.getByRole('button', { name: 'Clean' }).waitFor({ state: 'detached' });
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
   await w.getByRole('link', { name: '← Jira Issues' }).click();
@@ -438,7 +433,15 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await row9.getByRole('button', { name: /Run|Resume/ }).waitFor({ timeout: 30_000 });
   await w.getByRole('button', { name: 'Run all waiting' }).click();
   await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
-  await row9.getByRole('button', { name: /Open MR|Resume|Retry/ }).waitFor({ timeout: 90_000 });
+  await row9.getByRole('button', { name: /Open MR|Resume|Retry|Run again/ }).waitFor({ timeout: 90_000 });
+  // Clean: the local copy of ABC-7's repository goes, after asking
+  await go('#/jira/ABC-7');
+  await w.getByRole('button', { name: 'Clean' }).click();
+  await toast(/Deleted: \d folders?\./);
+  assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
+  // ABC-9 still uses the repository: its clone and project folder stay
+  const left = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-7' }))).value.local;
+  assert.ok(left && !left.tree && left.clone && left.project && left.shared === true, JSON.stringify(left));
   await shot('12-jira-after');
 });
 

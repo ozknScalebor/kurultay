@@ -392,13 +392,13 @@ describe('desktop service', () => {
     // a global skill stays
     mkdirSync(join(home, 'skills', 'mine'), { recursive: true });
     writeFileSync(join(home, 'skills', 'mine', 'SKILL.md'), '---\ndescription: mine\n---\n');
-    const cleaned = (await svc.call('jira.clean', { key: 'ABC-7' })) as { removed: string[] };
+    const cleaned = (await svc.call('jira.clean', { key: 'ABC-7' })) as { removed: string[]; failed: string[] };
     assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json')), [copy.local.tree, copy.local.clone, copy.local.project]);
     assert.ok(!existsSync(copy.local.tree) && !existsSync(copy.local.clone) && !existsSync(copy.local.project));
     assert.ok(existsSync(join(home, 'skills', 'mine', 'SKILL.md')));
     rmSync(join(home, 'skills', 'mine'), { recursive: true });
     assert.equal(((await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: unknown }).local, undefined);
-    assert.deepEqual(await svc.call('jira.clean', { key: 'ABC-7' }), { removed: [] });
+    assert.deepEqual(await svc.call('jira.clean', { key: 'ABC-7' }), { removed: [], failed: [] });
     await assert.rejects(() => svc.call('jira.clean', { key: '' }), /which issue/);
     await assert.rejects(() => svc.call('jira.clean', { key: 'NOPE-1' }), /no repository is known/);
   });
