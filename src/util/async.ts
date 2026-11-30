@@ -161,8 +161,37 @@ export function withTimeout(signal: AbortSignal | undefined, ms: number): { sign
 }
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof Error) return e.message;
+  if (e instanceof Error) {
+    // "fetch failed" says nothing: the reason is in its cause (a certificate, a refused connection…)
+    const why = causeText((e as { cause?: unknown }).cause);
+    return why && !e.message.includes(why) ? `${e.message} (${why})` : e.message;
+  }
   return String(e);
+}
+
+function causeText(c: unknown, depth = 0): string | undefined {
+  if (!c || depth > 3) return undefined;
+  if (c instanceof AggregateError && c.errors.length) return causeText(c.errors[0], depth + 1);
+  if (c instanceof Error) {
+    const code = (c as { code?: unknown }).code;
+    const inner = causeText((c as { cause?: unknown }).cause, depth + 1);
+    const own = typeof code === 'string' && !c.message.includes(code) ? `${code}: ${c.message}` : c.message;
+    return inner && !own.includes(inner) ? `${own} – ${inner}` : own;
+  }
+  return typeof c === 'string' ? c : undefined;
+}
+
+/**
+ * What a connection error usually means on a company network, for the person who has to fix it.
+ * undefined when the message is not a connection problem.
+ */
+export function networkHint(message: string): string | undefined {
+  if (/CERT|certificate|self[- ]signed|issuer|ERR_SSL|SSL routines/i.test(message)) return 'the server\'s certificate is not trusted – the company certificate is missing (Windows certificate store, or NODE_EXTRA_CA_CERTS)';
+  if (/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|getaddrinfo/i.test(message)) return 'the server name is not found – check the address (DNS, VPN)';
+  if (/PROXY|TUNNEL/i.test(message)) return 'the proxy refused the connection – check the proxy settings of Windows';
+  if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(message)) return 'nothing answers at this address and port – is the server running, is the port right?';
+  if (/ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_CONNECTION_(TIMED_OUT|RESET|CLOSED)|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK|timed? ?out/i.test(message)) return 'no connection – a firewall, a proxy or the VPN may be in the way';
+  return undefined;
 }
 
 export interface QuorumOptions {

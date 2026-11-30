@@ -144,6 +144,8 @@ test('first start: the settings ask for the model server', async () => {
   const modelsRight = await width();
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
   await w.getByText('no model set up').waitFor();
+  // the requests of the app go through the browser's network stack (Windows proxy and certificate store)
+  assert.equal(await app.evaluate(() => /net\.fetch/.test(String(globalThis.fetch))), !process.env.KURULTAY_NODE_FETCH);
   await shot('01-first-start');
 });
 

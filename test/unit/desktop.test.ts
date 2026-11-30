@@ -508,3 +508,44 @@ describe('Jira: branch words and the Conventional Commits header', () => {
     assert.equal(commitHeader('ABC-12', 'Add CSV export'), 'feat(ABC-12): Add CSV export');
   });
 });
+
+describe('connection errors say why', () => {
+  it('names the cause of "fetch failed" and what it usually means', async () => {
+    const { errorMessage, networkHint } = await import('../../src/util/async.js');
+    const tlsErr = Object.assign(new Error('unable to get local issuer certificate'), { code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' });
+    const failed = new TypeError('fetch failed', { cause: tlsErr });
+    assert.equal(errorMessage(failed), 'fetch failed (UNABLE_TO_GET_ISSUER_CERT_LOCALLY: unable to get local issuer certificate)');
+    assert.match(networkHint(errorMessage(failed))!, /company certificate/);
+    const refused = new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:8000'), { code: 'ECONNREFUSED' })]) });
+    assert.equal(errorMessage(refused), 'fetch failed (connect ECONNREFUSED 10.0.0.5:8000)');
+    assert.match(networkHint(errorMessage(refused))!, /nothing answers/);
+    assert.equal(errorMessage(new Error('outer', { cause: new Error('inner', { cause: 'root' }) })), 'outer (inner – root)');
+    assert.equal(errorMessage(new Error('same', { cause: new Error('same') })), 'same');
+    assert.equal(errorMessage(new Error('x', { cause: 42 })), 'x');
+    assert.equal(errorMessage('plain'), 'plain');
+    assert.match(networkHint('net::ERR_NAME_NOT_RESOLVED')!, /name is not found/);
+    assert.match(networkHint('net::ERR_PROXY_CONNECTION_FAILED')!, /proxy/);
+    assert.match(networkHint('net::ERR_CONNECTION_TIMED_OUT')!, /firewall/);
+    assert.match(networkHint('net::ERR_CERT_AUTHORITY_INVALID')!, /certificate/);
+    assert.equal(networkHint('HTTP 401'), undefined);
+  });
+
+  it('a test row and an unreachable model carry the hint', async () => {
+    const { testJira, modelRows } = await import('../../src/desktop/checks.js');
+    const { parseConfig } = await import('../../src/config.js');
+    const cert = (async () => {
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }) });
+    }) as unknown as typeof fetch;
+    const r = await testJira({ url: 'https://jira.local', token: 't' }, { fetch: cert });
+    assert.match(r.rows[0].detail, /SELF_SIGNED_CERT_IN_CHAIN.*– the server's certificate is not trusted/);
+    const quiet = (async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }) as unknown as typeof fetch;
+    assert.match((await testJira({ url: 'https://jira.local', token: 't' }, { fetch: quiet, timeoutMs: 1000 })).rows[0].detail, /no answer within 1 s – no connection – a firewall/);
+    const cfg = parseConfig({ baseUrl: 'http://a/v1', models: ['m'] });
+    const rows = modelRows(cfg, [{ key: 'm@main', model: 'm', reachable: false, notes: ['unreachable: connection error (m@main): fetch failed (connect ECONNREFUSED 10.0.0.5:8000)'] } as never, { key: 'n@main', model: 'n', reachable: false, notes: ['unreachable: HTTP 401'] } as never, { key: 'o@main', model: 'o', reachable: false, notes: [] } as never]);
+    assert.match(rows[0].error!, /ECONNREFUSED.*– nothing answers at this address/);
+    assert.equal(rows[1].error, 'HTTP 401');
+    assert.equal(rows[2].error, undefined);
+  });
+});

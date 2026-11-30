@@ -742,6 +742,7 @@ kurultay eval samples/evals/cpp-telemetri --validate
 
 - The symbol extractor is regex/heuristic based so that no native build is needed (C, C++, Java, Kotlin, C#, Python, JS/TS, Go, Rust). An LSP server can be connected for precise diagnostics; optional `web-tree-sitter` (WASM) is on the roadmap.
 - **No IDE plug-in** (VS Code/JetBrains). Kurultay works as a desktop app, terminal console, CLI, web dashboard and library; IDE integration was deliberately left out of scope.
+- The desktop app reaches the models, Jira and the GitLab API like the browser does: through the Windows proxy settings and certificate store. Git (clone, push) uses git's own settings (`git config --global http.proxy …`, `http.sslBackend schannel` for the Windows certificate store).
 - The desktop app's exe is not code-signed: Windows SmartScreen asks once (*More info → Run anyway*); a company signing certificate removes the question.
 - The MCP client supports only the stdio transport and tools (`tools/*`); no resources, prompts or HTTP transport.
 - OS-level command isolation (bubblewrap) is Linux-only; on Windows/macOS sandbox copies + the command policy are used.

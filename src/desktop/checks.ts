@@ -7,7 +7,7 @@ import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
 import { runProbe } from '../probe/profile.js';
-import { errorMessage } from '../util/async.js';
+import { errorMessage, networkHint } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -33,7 +33,12 @@ export interface CheckResult {
 
 const row = (st: CheckState, label: string, detail: string): CheckRow => ({ st, label, detail });
 
-const why = (e: unknown, timeoutMs: number) => (/abort|timeout/i.test(errorMessage(e)) ? `no answer within ${Math.round(timeoutMs / 1000)} s` : errorMessage(e).replace(/^jira GET \S+: /, ''));
+const why = (e: unknown, timeoutMs: number) => {
+  const m = errorMessage(e);
+  const text = /abort|timeout/i.test(m) && !/ERR_|E[A-Z]{4,}/.test(m) ? `no answer within ${Math.round(timeoutMs / 1000)} s` : m.replace(/^jira GET \S+: /, '');
+  const hint = networkHint(m) ?? (text.startsWith('no answer') ? networkHint('timed out') : undefined);
+  return hint ? `${text} – ${hint}` : text;
+};
 
 export async function testJira(jira: JiraConfig | undefined, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<CheckResult> {
   const at = new Date().toISOString();
@@ -49,7 +54,7 @@ export async function testJira(jira: JiraConfig | undefined, opts: { fetch?: typ
     version = `Jira ${(info.version ?? '?').split('.').slice(0, 2).join('.')}`;
     rows.push(row('ok', 'Server answers', `Jira ${info.version ?? '?'}${info.deploymentType ? ` (${info.deploymentType})` : ''} · ${Date.now() - t0} ms`));
   } catch (e) {
-    rows.push(row('fail', 'Server answers', `${why(e, timeout)} – check the address (and the company certificate)`));
+    rows.push(row('fail', 'Server answers', why(e, timeout)));
     return { at, rows };
   }
   try {
@@ -113,7 +118,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
       head.push(row('ok', 'GitLab answers', `GitLab ${String(v.json?.version ?? '?')} · ${Date.now() - t0} ms`));
     } else head.push(row(v.status === 401 ? 'fail' : 'warn', 'GitLab answers', `HTTP ${v.status}${v.status === 401 ? ' – check the token' : ''}`));
   } catch (e) {
-    head.push(row('fail', 'GitLab answers', `${why(e, timeout)} – check the address (and the company certificate)`));
+    head.push(row('fail', 'GitLab answers', why(e, timeout)));
     rows.unshift(...head);
     return { at, rows };
   }
@@ -194,6 +199,8 @@ export interface ModelRow {
   key: string;
   role: 'primary' | 'backup' | 'helper';
   reachable: boolean;
+  /** why it could not be reached, with what it usually means */
+  error?: string;
   ttftMs?: number;
   tokensPerSec?: number;
   nativeTools?: boolean;
@@ -219,6 +226,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     key: m.key,
     role: modelRole(cfg, m.key),
     reachable: m.reachable,
+    ...(m.reachable ? {} : unreachable(m.notes)),
     ...(m.reachable ? { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec, nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
   }));
@@ -237,4 +245,12 @@ export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bu
   }
   const run = await runProbe(cfg, bus, { scope: 'all', signal: opts.signal, onStep: opts.onStep });
   return { at, rows: modelRows(cfg, run?.measured.models ?? []) };
+}
+
+function unreachable(notes: string[]): { error?: string } {
+  const n = notes.find((x) => x.startsWith('unreachable:'));
+  if (!n) return {};
+  const text = n.replace(/^unreachable:\s*/, '');
+  const hint = networkHint(text);
+  return { error: hint ? `${text} – ${hint}` : text };
 }
