@@ -665,25 +665,27 @@ export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConf
 export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome()): Promise<string[]> {
   const p = issueWorkPaths(url, key, gitlab, home);
   const removed: string[] = [];
+  // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few times
+  const rm = (f: string) => rmSync(f, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   if (existsSync(p.tree)) {
     if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'remove', '--force', p.tree], { allowFail: true });
-    rmSync(p.tree, { recursive: true, force: true });
+    rm(p.tree);
     removed.push(p.tree);
   }
   if (existsSync(p.progress)) {
-    rmSync(p.progress, { force: true });
+    rm(p.progress);
     removed.push(p.progress);
   }
   const others = existsSync(p.trees) ? readdirSync(p.trees).length : 0;
   if (!others) {
     if (existsSync(p.clone)) {
-      rmSync(p.clone, { recursive: true, force: true });
+      rm(p.clone);
       removed.push(p.clone);
     }
-    rmSync(p.trees, { recursive: true, force: true });
+    rm(p.trees);
     const project = projectFolder(url, home);
     if (existsSync(project)) {
-      rmSync(project, { recursive: true, force: true });
+      rm(project);
       removed.push(project);
     }
   } else if (others && existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });

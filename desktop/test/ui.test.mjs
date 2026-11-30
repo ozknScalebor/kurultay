@@ -100,7 +100,14 @@ const bare = remote();
 
 const shot = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
 const pick = (p) => app.evaluate((_, path) => (globalThis.__kurultayPick = path), p);
-const toast = async (re) => assert.match(await w.locator('.toast').last().textContent({ timeout: 30_000 }), re);
+// the toast that matches (an earlier one may still be on screen); on a timeout the last one says what happened
+const toast = async (re) => {
+  try {
+    await w.locator('.toast', { hasText: re }).last().waitFor({ timeout: 30_000 });
+  } catch {
+    assert.match(await w.locator('.toast').last().textContent({ timeout: 1000 }).catch(() => '(no toast)'), re);
+  }
+};
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
 
 before(async () => {
@@ -398,7 +405,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // an issue whose description does not give the target branch: warned about before it runs
   // Clean: the local copy of ABC-7's repository goes, after asking
   await w.getByRole('button', { name: 'Clean' }).click();
-  await w.locator('.toast', { hasText: /Deleted: \d folders?\./ }).waitFor({ timeout: 30_000 });
+  await toast(/Deleted: \d folders?\./);
   assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
   await w.getByRole('button', { name: 'Clean' }).waitFor({ state: 'detached' });
   await go('#/jira/ABC-9');
