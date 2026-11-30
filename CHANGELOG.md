@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.3
 
 - Desktop app: its requests to the models, Jira and the GitLab API go through the browser's network stack – the Windows proxy settings (also PAC) and the Windows certificate store (the company certificate) apply as in the browser. Before, the app used Node's own network access, which knows neither, and could not reach servers the browser reaches. `KURULTAY_NODE_FETCH=1` keeps the old way.
 - Connection errors say why: "fetch failed" now carries its cause (a certificate, a refused connection, a name not found…), and the tests of the settings screen add what it usually means (company certificate missing, proxy or firewall, DNS/VPN). A model the quick test cannot reach shows the reason under its row.
