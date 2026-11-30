@@ -48,6 +48,16 @@ export interface RunOptions {
   inbox?: Inbox;
   /** called after every agent step with what is done so far (to go on after an interruption) */
   onCheckpoint?: (s: WorkSnapshot) => void;
+  /**
+   * called before every build/test: may change config.verify (a build skill written while the run
+   * was going counts at once)
+   */
+  beforeVerify?: () => void;
+  /**
+   * the build failed after the work: may change the build command (true = changed, the build is
+   * tried once more); called once per run
+   */
+  onBuildFailure?: (failure: { command: string; output: string }) => Promise<boolean>;
 }
 
 /** Per-model consumption (REPORT.md table, /stats). */
@@ -80,6 +90,12 @@ export interface RunUsage {
 /** What is written to session.json after every subtask – enough to resume. */
 export interface SessionState {
   version: 2;
+  /** the build error was looked at once for wrong build values */
+  repairTried?: boolean;
+  /** the build was tried once without the changes (after it failed with them) */
+  baselineChecked?: boolean;
+  /** it failed the same way: the environment's problem, not this work's */
+  envFailure?: string;
   sessionId: string;
   task: string;
   fullTask: string;
@@ -116,6 +132,28 @@ export function sameFinding(a: string, b: string): boolean {
   let common = 0;
   for (const w of x) if (y.has(w)) common++;
   return common / Math.min(x.size, y.size) >= 0.6;
+}
+
+/** The error lines of a build/test output, without what changes between runs (paths, times, numbers). */
+export function firstErrors(out: string): string[] {
+  return out
+    .split('\n')
+    .filter((l) => /\b(error|ERROR|FAILURE|FAILED|fatal|not recognized|not found|could not|cannot)\b/i.test(l))
+    .map((l) => l.replace(/\[[\d:.,\s]+\]|\d+(\.\d+)?\s*(ms|s|sec)\b|[A-Za-z]:\\\S+|\/\S+\/|\b\d+\b/g, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+/** Do two verifications fail in the same step with (mostly) the same errors? */
+export function sameFailure(a: VerifyResult, b: VerifyResult): boolean {
+  const sa = a.steps.find((x) => !x.ok);
+  const sb = b.steps.find((x) => !x.ok);
+  if (!sa || !sb || sa.name !== sb.name || sa.command !== sb.command) return false;
+  const ea = firstErrors(sa.output);
+  const eb = new Set(firstErrors(sb.output));
+  if (!ea.length && !eb.size) return sa.code === sb.code;
+  const common = ea.filter((l) => eb.has(l)).length;
+  return common >= Math.max(1, Math.ceil(Math.min(ea.length, eb.size) / 2));
 }
 
 export interface SubtaskReport {
@@ -158,6 +196,8 @@ export interface RunReport {
   status: 'completed' | 'incomplete' | 'failed' | 'dry-run' | 'cancelled';
   /** nothing was changed because the agent found nothing to change: its reason */
   noChange?: string;
+  /** the build/tests fail the same way without the changes (environment, dependencies): what */
+  envFailure?: string;
   /** why the run stopped early (budget); continue with `kurultay run --resume <id>` */
   stopReason?: string;
   resumed?: boolean;
@@ -287,6 +327,7 @@ export class Orchestrator {
 
   /** Shared start-up of run() and resume(). */
   private begin(sessionId: string, opts: RunOptions, task: string): void {
+    this.beforeVerify = opts.beforeVerify;
     this.requestedMode = opts.mode ?? this.cfg.orchestrator.defaultMode;
     this.router.speedBand = this.cfg.orchestrator.speedBand ?? 3;
     const slow = this.router.list().filter((h) => this.router.allows(h, 'coder') && !this.router.inSpeedBand(h, 'coder'));
@@ -600,8 +641,15 @@ export class Orchestrator {
     return undefined;
   }
 
+  private beforeVerify?: () => void;
+
   /** Build and test an overlay; a switch to other build commands (their build passes) is said once. */
   private async verify(overlay: Overlay, signal?: AbortSignal): Promise<VerifyResult> {
+    try {
+      this.beforeVerify?.();
+    } catch (e) {
+      this.bus.warn('verify', `could not look for the build/test commands again: ${errorMessage(e)}`);
+    }
     const v = await verifyOverlay(overlay, this.materializer, this.cfg, signal);
     if (v.fallback) this.bus.warn('verify', `the build failed with \`${v.fallback.from}\` – it builds with ${v.fallback.to}, which is used from now on`);
     return v;
@@ -629,13 +677,48 @@ export class Orchestrator {
         });
         if (signal?.aborted) throw signal.reason ?? new Error('cancelled');
 
-        const finalVerify = await this.verify(integration, signal);
+        let finalVerify = await this.verify(integration, signal);
+        // the build failed with values guessed for the build command (pipeline variables): they are
+        // looked at once more with the error, and the build tried again when they change
+        const failed = finalVerify.steps.find((x) => !x.ok);
+        if (failed?.name === 'build' && opts.onBuildFailure && !st.repairTried) {
+          st.repairTried = true;
+          const changed = await opts.onBuildFailure({ command: failed.command, output: failed.output }).catch((e: unknown) => {
+            if (signal?.aborted) throw e;
+            this.bus.warn('verify', `could not look at the build error: ${errorMessage(e)}`);
+            return false;
+          });
+          if (changed) finalVerify = await this.verify(integration, signal);
+        }
         st.finalVerify = finalVerify;
         this.bus.emitEvent('run.verify', { data: { ok: finalVerify.ok, skipped: finalVerify.skipped, steps: finalVerify.steps.map((v) => ({ name: v.name, command: v.command, ok: v.ok, ms: v.ms, tail: v.output.trimEnd().split('\n').slice(-12).join('\n') })) } });
         st.inProgress = false;
         // the build and tests decide (Qwen Code has no separate judge either): green → done,
         // red → one coder gets the failures in the next round
         if (finalVerify.skipped || finalVerify.ok) {
+          st.queue = [];
+          save();
+          break;
+        }
+        // the same failure without this work's changes: the environment or the project (dependencies
+        // that cannot be downloaded, a setting, a missing tool) – not this work's to fix, no loop
+        if (!st.baselineChecked) {
+          st.baselineChecked = true;
+          const base = await this.verify(new Overlay('baseline', this.root), signal);
+          if (!base.skipped && !base.ok && sameFailure(base, finalVerify)) {
+            const step = finalVerify.steps.find((x) => !x.ok);
+            const why = firstErrors(step?.output ?? '').slice(0, 3).join(' · ');
+            st.envFailure = `\`${step?.command ?? ''}\` fails the same way without the changes${why ? `: ${why}` : ''}`;
+            this.bus.warn('verify', `${st.envFailure} – a problem of the environment or the project (dependencies, network, settings), not of this work; it is not "fixed" here`);
+            st.queue = [];
+            save();
+            break;
+          }
+        }
+        // no separate rounds that try to fix a red build unless asked for (verify.fixFailures)
+        if (this.cfg.verify.fixFailures !== true) {
+          const step = finalVerify.steps.find((x) => !x.ok);
+          this.bus.warn('verify', `\`${step?.command ?? ''}\` failed after the work – reported, not fixed by further rounds (verify.fixFailures: true turns them on)`);
           st.queue = [];
           save();
           break;
@@ -718,6 +801,7 @@ export class Orchestrator {
       checkpointPath,
       changedFiles,
       ...(noChange && !forced ? { noChange } : {}),
+      ...(st.envFailure ? { envFailure: st.envFailure } : {}),
       diffPath,
       reportPath: join(this.sessionDir, 'REPORT.md'),
       iterations: st.iteration,
@@ -1028,7 +1112,8 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     // ---- fix rounds: failing verification or blocking review issues
     let wv = verifies.get(winner.overlay.id)!;
     let blocking = (verdict?.winnerIssues ?? []).filter((i) => i.blocking);
-    for (let round = 1; round <= 2 && ((!wv.skipped && !wv.ok) || blocking.length); round++) {
+    const fixBuild = this.cfg.verify.fixFailures === true;
+    for (let round = 1; round <= 2 && ((fixBuild && !wv.skipped && !wv.ok) || blocking.length); round++) {
       const before = { blocking: blocking.map((b) => b.text), score: wv.skipped ? undefined : wv.score };
       const fixOverlay = winner.overlay.fork(`${winner.overlay.id}-fix${round}`);
       const problems = [

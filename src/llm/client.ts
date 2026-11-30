@@ -1,3 +1,4 @@
+import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { withTimeout } from '../util/async.js';
 import { stripThinking } from '../util/text.js';
@@ -100,7 +101,9 @@ export class OpenAICompatClient {
       t.activity();
       // non-streaming (or server ignored stream=true)
       const json = (await res.json()) as OpenAIResponse;
-      return fromNonStream(json, started, modelKey, req.onToken);
+      const out = fromNonStream(json, started, modelKey, req.onToken);
+      recordTokens(modelKey, out.usage.completionTokens);
+      return out;
     } catch (e) {
       if (req.signal?.aborted) throw new LlmError('aborted', 'aborted', undefined, modelKey);
       if (t.fired) throw new LlmError(`timeout (${modelKey}): ${t.fired}`, 'timeout', undefined, modelKey);
@@ -307,6 +310,7 @@ export async function readStream(
     const choice = chunk.choices?.[0];
     if (!choice) return;
     const d = choice.delta ?? {};
+    if (d.content || d.reasoning_content || d.reasoning || d.tool_calls?.length) recordTokens(model);
     const r = d.reasoning_content ?? d.reasoning;
     if (r) {
       if (ttft < 0) ttft = Date.now() - started;

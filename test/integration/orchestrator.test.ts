@@ -145,7 +145,8 @@ describe('Orchestrator', () => {
       plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
       agent: (id, step) => (step === 0 ? call('write_file', { path: `out-${id}.txt`, content: id }) : undefined),
     };
-    const { run } = await setup(brain, { 'README.md': '#' }, { models: ['solo'], cfg: { verify: { test: 'false' }, orchestrator: { maxIterations: 2 } } });
+    // fails only with the work's changes (the same failure without them would be the environment's)
+    const { run } = await setup(brain, { 'README.md': '#' }, { models: ['solo'], cfg: { verify: { test: 'node -e "process.exit(require(\'fs\').readdirSync(\'.\').some((f)=>f.startsWith(\'out-\'))?1:0)"' }, orchestrator: { maxIterations: 2 } } });
     const report = await run('impossible', { mode: 'single' });
     assert.equal(report.status, 'incomplete');
     assert.equal(report.iterations, 2);
@@ -183,7 +184,7 @@ describe('Orchestrator', () => {
     assert.ok(!seen.some((x) => /^V/.test(x)), seen.join(' '));
     assert.ok(!bus.history.some((e) => /retrying with/.test(e.message ?? '')), 'no retry on other models');
     assert.ok(bus.history.some((e) => /nothing to change: a\.txt already says/.test(e.message ?? '')));
-    assert.ok(bus.history.some((e) => /not fixed here/.test(e.message ?? '')));
+    assert.ok(bus.history.some((e) => /not of this work|not fixed here/.test(e.message ?? '')));
     assert.equal(read(root, 'a.txt'), 'done');
   });
 
@@ -196,6 +197,61 @@ describe('Orchestrator', () => {
     assert.equal(cfg.verify.build, ok);
     assert.ok(bus.history.some((e) => /the build failed with `node -e "process\.exit\(3\)"` – it builds with \.gitlab-ci\.yml/.test(e.message ?? '')));
     assert.equal(bus.history.filter((e) => /it builds with/.test(e.message ?? '')).length, 1, 'said once');
+  });
+
+  it('by default a red build after the work is reported, not fixed by further rounds', async () => {
+    const seen: string[] = [];
+    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
+    const red = 'node -e "process.exit(require(\'fs\').existsSync(\'b.txt\')?1:0)"';
+    const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: red, fixFailures: false }, orchestrator: { maxIterations: 4 } } });
+    const report = await run('write b', { mode: 'single' });
+    assert.equal(report.status, 'incomplete');
+    assert.equal(report.iterations, 1);
+    assert.ok(!seen.some((x) => /^V|fix/.test(x)), seen.join(' '));
+    assert.ok(bus.history.some((e) => /failed after the work – reported, not fixed/.test(e.message ?? '')));
+  });
+
+  it('the build fails the same way without the changes: the environment\'s problem – no fix rounds', async () => {
+    const seen: string[] = [];
+    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
+    const failing = 'node -e "console.error(\'[ERROR] Could not resolve dependencies: nexus unreachable\');process.exit(1)"';
+    const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing }, orchestrator: { maxIterations: 4 } } });
+    const report = await run('write b', { mode: 'single' });
+    assert.equal(report.iterations, 1);
+    assert.ok(!seen.some((x) => /^V/.test(x)), seen.join(' '));
+    assert.match(report.envFailure ?? '', /fails the same way without the changes: \[ERROR\] Could not resolve dependencies/);
+    assert.ok(bus.history.some((e) => /not of this work/.test(e.message ?? '')));
+  });
+
+  it('a different failure with the changes is still fixed; a build skill written meanwhile counts at the next build', async () => {
+    const wrote = new Set<string>();
+    const once = (key: string, content: string) => (wrote.has(key) ? undefined : (wrote.add(key), call('write_file', { path: 'b.txt', content })));
+    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step, _q, model) => (id !== 'T1' && step === 0 ? call('read_file', { path: 'b.txt' }) : once(`${id}@${model}`, id === 'T1' ? 'broken' : 'ok')) };
+    const check = 'node -e "const t=require(\'fs\').existsSync(\'b.txt\')&&require(\'fs\').readFileSync(\'b.txt\',\'utf8\');if(t===\'broken\'){console.error(\'error: b is broken\');process.exit(1)}"';
+    const { run, cfg } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "process.exit(0)"' }, orchestrator: { maxIterations: 3 } } });
+    let calls = 0;
+    const report = await run('write b', {
+      mode: 'single',
+      // what a build skill found before the build would do: the command changes
+      beforeVerify: () => {
+        calls++;
+        cfg.verify.build = check;
+      },
+    });
+    assert.ok(calls >= 2);
+    assert.equal(report.status, 'completed', JSON.stringify(report.subtasks.map((r) => [r.subtask.id, r.status, r.candidates.map((c) => c.summary)])) + JSON.stringify(report.finalVerify?.steps.map((x) => x.output)));
+    assert.equal(report.envFailure, undefined);
+    assert.ok(report.subtasks.some((r) => /^V/.test(r.subtask.id)), 'the fix round ran');
+  });
+
+  it('firstErrors and sameFailure', async () => {
+    const { firstErrors, sameFailure } = await import('../../src/orchestrator/orchestrator.js');
+    assert.deepEqual(firstErrors('[INFO] ok\n[ERROR] Failed at 12:01:02 in C:\\x\\y.java line 7\nall good'), ['[ERROR] Failed at :: in line']);
+    const v = (out: string, cmd = 'mvn') => ({ skipped: false, ok: false, score: 0, steps: [{ name: 'build' as const, command: cmd, ok: false, code: 1, timedOut: false, output: out, ms: 1 }] });
+    assert.equal(sameFailure(v('[ERROR] x 1'), v('[ERROR] x 2')), true);
+    assert.equal(sameFailure(v('[ERROR] x'), v('[ERROR] y')), false);
+    assert.equal(sameFailure(v('[ERROR] x'), v('[ERROR] x', 'make')), false);
+    assert.equal(sameFailure(v('nothing'), v('nothing')), true);
   });
 
   it('no_change needs a reason', async () => {

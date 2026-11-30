@@ -220,7 +220,8 @@ export class AgentWorker {
     const verify = [this.cfg.verify.build, this.cfg.verify.test, this.cfg.verify.lint].filter(Boolean);
     const parts = [BASE_SYSTEM];
     if (this.spec.roleInstructions) parts.push(this.spec.roleInstructions);
-    if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}`);
+    if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}\nFix what your change breaks. When they fail for reasons outside your change (dependencies or plugins cannot be downloaded, a tool, a variable or a setting is missing), do not try to repair the build or its environment: say so in finish.`);
+    else parts.push('No build or test commands are given for this project: do not build it or run its tests yourself, and do not try to set up a build – check your change by reading it.');
     const sk = this.spec.skills;
     if (sk && this.hasSkills) {
       const files = sk.files?.length ? sk.files : undefined;

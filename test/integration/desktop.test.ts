@@ -264,9 +264,9 @@ describe('desktop service', () => {
     assert.match(stopped.turns[0].result?.error ?? '', /stopped by you/);
     assert.ok(stopped.turns[0].log.stages.some((s) => s.lines.some((l) => /you wrote: also keep the comment/.test(l.what))));
     // a run that was going when the app closed: shown as stopped
-    const file = join(home, 'desktop', 'sessions', 'crash.json');
+    const file = join(home, 'sessions', 'crash.json');
     writeFileSync(file, JSON.stringify({ id: 'crash', project: slowProject, title: 't', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', status: 'running', waitingApply: true, turns: [{ id: '1', text: 't', mode: 'task', at: '', log: { kind: 'session', startedAt: 0, stages: [] }, todos: [] }] }));
-    writeFileSync(join(home, 'desktop', 'sessions', 'junk.json'), '{');
+    writeFileSync(join(home, 'sessions', 'junk.json'), '{');
     const again = new DesktopService();
     const crashed = (await again.call('sessions.get', { id: 'crash' })) as SessionData;
     assert.equal(crashed.status, 'stopped');
@@ -318,7 +318,7 @@ describe('desktop service', () => {
     assert.equal((fake.mrs[0] as { title: string }).title, 'feat(ABC-7): implement clamp function', 'a Conventional Commits title');
     assert.ok(stage(issue.log, 'agent').lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))));
     assert.ok(stage(issue.log, 'deliver').lines.some((l) => l.logs.includes('https://gitlab.local/team/app/-/merge_requests/7')));
-    assert.ok(existsSync(join(home, 'desktop', 'jira', 'ABC-7.json')), 'the log is kept');
+    assert.ok(existsSync(join(home, 'jira-logs', 'ABC-7.json')), 'the log is kept');
     assert.deepEqual(await svc.call('jira.stop'), { ok: false });
     // the issue changes: it waits again
     fake.issue.fields.description += '\nAlso handle min > max.';
@@ -326,7 +326,7 @@ describe('desktop service', () => {
     assert.deepEqual([changed.issues[0].state, changed.issues[0].detail], ['waiting', 'the description changed']);
     // watching: the setting is kept
     assert.deepEqual(await svc.call('jira.watch', { on: true }), { watching: true });
-    assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
+    assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, true);
     await until(async () => ((await svc.call('jira.list')) as { busy: boolean }).busy, 10_000, 'the watched run');
     await svc.call('jira.stop');
     await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 60_000, 'the stop');
@@ -393,11 +393,17 @@ describe('desktop service', () => {
     mkdirSync(join(home, 'skills', 'mine'), { recursive: true });
     writeFileSync(join(home, 'skills', 'mine', 'SKILL.md'), '---\ndescription: mine\n---\n');
     const cleaned = (await svc.call('jira.clean', { key: 'ABC-7' })) as { removed: string[]; failed: string[] };
-    assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json')), [copy.local.tree, copy.local.clone, copy.local.project]);
+    assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json')).slice(0, 3), [copy.local.tree, copy.local.clone, copy.local.project]);
+    assert.ok(!existsSync(join(home, 'jira-work')), 'the empty jira-work folder goes too');
     assert.ok(!existsSync(copy.local.tree) && !existsSync(copy.local.clone) && !existsSync(copy.local.project));
     assert.ok(existsSync(join(home, 'skills', 'mine', 'SKILL.md')));
     rmSync(join(home, 'skills', 'mine'), { recursive: true });
     assert.equal(((await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: unknown }).local, undefined);
+    // it can be run again from the start (not resumed); the watch does not start it by itself
+    const row = (((await svc.call('jira.list')) as { issues: Array<{ key: string; state: string; detail: string }> }).issues.find((i) => i.key === 'ABC-7'))!;
+    assert.deepEqual([row.state, row.detail], ['waiting', 'cleaned – Run starts it again from the start']);
+    assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['ABC-7'].status, 'cleaned');
+    assert.ok(!existsSync(join(home, 'jira-logs', 'ABC-7.json')), 'the old work log is gone');
     assert.deepEqual(await svc.call('jira.clean', { key: 'ABC-7' }), { removed: [], failed: [] });
     await assert.rejects(() => svc.call('jira.clean', { key: '' }), /which issue/);
     await assert.rejects(() => svc.call('jira.clean', { key: 'NOPE-1' }), /no repository is known/);
@@ -411,6 +417,12 @@ describe('desktop service: the Jira work keeps its model', () => {
   };
 
   it('lists the models with their usage, and lets a session choose one', async () => {
+    // when the app opens: Jira, GitLab and the models' quick test run by themselves
+    const before = (await svc.call('settings.get')) as { checks: Record<string, { at: string } | undefined> };
+    await svc.startupChecks();
+    const after = (await svc.call('settings.get')) as typeof before;
+    for (const k of ['jira', 'gitlab', 'models']) assert.ok(after.checks[k] && after.checks[k]!.at !== before.checks[k]?.at, k);
+    await new DesktopService().startupChecks();
     // both mock models for the project sessions
     const cfgFile = join(home, 'config.json');
     const raw = JSON.parse(readFileSync(cfgFile, 'utf8'));
@@ -484,7 +496,18 @@ describe('desktop service: the Jira work keeps its model', () => {
     const weak = () => st.models.find((m) => m.name === 'mock-coder-weak')!.usage;
     assert.equal(weak().active, 2);
     assert.deepEqual(weak().by, ['proj: task']);
-    assert.ok(weak().pct > 0);
+    // the bar: the tokens the model produces now, of its measured speed (the quick test's)
+    const { recordTokens, resetThroughput } = await import('../../src/llm/throughput.js');
+    resetThroughput();
+    const u0 = weak() as { measured?: number; tps?: number; pct: number };
+    assert.ok(u0.measured && u0.measured > 0, JSON.stringify(u0));
+    assert.ok(u0.pct >= 0 && u0.pct <= 100);
+    recordTokens('mock-coder-weak@main', Math.ceil(u0.measured * 3 * 2));
+    st = (await svc.call('status.get')) as typeof st;
+    const u1 = weak() as { measured?: number; tps?: number; pct: number };
+    assert.equal(u1.pct, 100);
+    assert.ok((u1.tps ?? 0) > 0);
+    resetThroughput();
     ev({ ts: 0, type: 'llm.response', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });

@@ -69,11 +69,20 @@ export function commandSegments(cmd: string): string[] {
   return out.map((s) => s.trim().replace(/^(\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '').trim()).filter(Boolean);
 }
 
-export function checkCommand(cmd: string, tools: Pick<ToolsConfig, 'denyPatterns' | 'commandPolicy' | 'allowPatterns'>): PolicyResult {
+/** Programs that reach servers on their own, as a command (not as a word inside one: grep curl is fine). */
+const NETWORK = /(?:^|[;&|(]\s*|\b(?:sudo|exec|start|cmd\s+\/c)\s+)(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm|telnet|ncat|nc|ftp|tftp|scp|sftp|ssh|bitsadmin|certutil\s+-urlcache|test-netconnection|ping)(?:\.exe)?(?=\s|$)/i;
+
+export function checkCommand(cmd: string, tools: Pick<ToolsConfig, 'denyPatterns' | 'commandPolicy' | 'allowPatterns' | 'allowNetworkCommands'>): PolicyResult {
   for (const pat of tools.denyPatterns) {
     if (new RegExp(pat, 'i').test(cmd)) return { ok: false, reason: `safety rule (${pat})` };
   }
-  if ((tools.commandPolicy ?? 'deny') !== 'allow') return { ok: true };
+  if ((tools.commandPolicy ?? 'deny') !== 'allow') {
+    // the agent does not probe servers (repositories, proxies…) itself; a build tool may reach them
+    if (!tools.allowNetworkCommands && commandSegments(cmd).some((seg) => NETWORK.test(seg))) {
+      return { ok: false, reason: 'the agent may not reach servers with its own commands (curl, wget, ssh…); when the build cannot download its dependencies, that is a problem of the environment: say so in finish instead (tools.allowNetworkCommands allows it)' };
+    }
+    return { ok: true };
+  }
   if (/\$\(|`|<\(|>\(/.test(cmd)) return { ok: false, reason: 'command substitution ($(…), `…`) is not allowed in allow-list mode' };
   if (/(^|[^<>&\d])>{1,2}\s*\/(?!dev\/null|tmp\/)/.test(cmd)) return { ok: false, reason: 'redirecting outside the project is not allowed in allow-list mode' };
   const allow = [...DEFAULT_ALLOW, ...(tools.allowPatterns ?? [])].map((p) => new RegExp(p));

@@ -22,7 +22,7 @@ export interface FoundVar {
   value: string;
   /** file:line the value was read from (or "configuration") */
   from: string;
-  how: 'code' | 'model' | 'config';
+  how: 'code' | 'model' | 'config' | 'pom';
 }
 
 export interface PipelineVarsFile {
@@ -96,6 +96,7 @@ function candidatesIn(file: string, text: string, name: string): Candidate[] {
   const isJson = /\.json$/i.test(file);
   const pats: Array<[RegExp, number]> = [
     [new RegExp(`\\$\\{${n}:?[-=]([^}\\s][^}]*)\\}`), 1],
+    [new RegExp(`^\\s*set\\s+"${n}=([^"]+)"`, 'i'), 3],
     [new RegExp(`^\\s*(?:export\\s+|set\\s+|SET\\s+)?${n}\\s*[:?]?=\\s*(.+)$`), isEnv ? 2 : 3],
     [new RegExp(`^\\s*(?:ARG|ENV)\\s+${n}(?:=|\\s+)(\\S.*)$`), 4],
     [new RegExp(`\\bset\\s*\\(\\s*${n}\\s+"?([^)"\\s]+)`, 'i'), 3],
@@ -243,14 +244,190 @@ export async function resolvePipelineVars(o: ResolveOptions): Promise<PipelineVa
     const p = pick(search.get(n)?.candidates ?? []);
     if (p) found[n] = { value: p.value, from: p.from, how: 'code' };
   }
+  // Maven: a variable the code does not set may be a profile (-P$X) or a property (-Dp=$X) of pom.xml
+  const open = names.filter((n) => !found[n]);
+  if (open.length) {
+    try {
+      Object.assign(found, await fromPom(o, first, open));
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      say(`pom.xml could not be read for the variables (${errorMessage(e).slice(0, 120)})`, 'warn');
+    }
+  }
   const values = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.value]));
   const after = detectPipelineVerify(o.root, o.platform ?? process.platform, config.verify.pipelineFile, values);
   const missing = after?.missing ?? [];
   const file: PipelineVarsFile = { at: new Date().toISOString(), source: first.source, vars: found, missing, asked: names };
   write(o.stateDir, file);
-  for (const [n, v] of Object.entries(found)) if (names.includes(n)) say(`$${n} = ${v.value} (${v.how === 'model' ? `a model read it from ${v.from}` : v.how === 'config' ? 'verify.variables in the configuration' : `from ${v.from}`})`, 'info');
+  for (const [n, v] of Object.entries(found)) if (names.includes(n)) say(`$${n} = ${v.value} (${v.how === 'model' ? `a model read it from ${v.from}` : v.how === 'config' ? 'verify.variables in the configuration' : v.how === 'pom' ? `the Maven ${v.from}` : `from ${v.from}`})`, 'info');
   if (missing.length) say(`no value for ${missing.map((n) => `$${n}`).join(', ')} in the code – the commands that need ${missing.length > 1 ? 'them' : 'it'} are not run; set ${missing.length > 1 ? 'them' : 'it'} in kurultay.config.json: "verify": { "variables": { "${missing[0]}": "…" } }`, 'warn');
   return file;
+}
+
+// ---------- Maven: pom.xml ----------
+
+export interface MavenProfile {
+  id: string;
+  file: string;
+  /** its <activation> block, made one line (os family, property…) */
+  activation: string;
+}
+
+const POM_SKIP = new Set(['node_modules', '.git', 'target', '.kurultay', 'build', 'out', 'bin']);
+
+/** pom.xml files of the project: the root one and those of its modules (up to three levels, at most 40). */
+export function pomFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (out.length >= 40 || depth > 3) return;
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    if (names.includes('pom.xml')) out.push(relative(root, join(dir, 'pom.xml')).replace(/\\/g, '/'));
+    for (const n of names.sort()) {
+      if (n.startsWith('.') || POM_SKIP.has(n)) continue;
+      try {
+        if (statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
+      } catch {
+        /* gone */
+      }
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+
+/** The profiles of the project's pom.xml files (id, activation). */
+export function mavenProfiles(root: string, files = pomFiles(root)): MavenProfile[] {
+  const out: MavenProfile[] = [];
+  for (const f of files) {
+    let text: string;
+    try {
+      text = readFileSync(join(root, f), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const m of text.matchAll(/<profile>([\s\S]*?)<\/profile>/g)) {
+      const id = /<id>\s*([^<\s]+)\s*<\/id>/.exec(m[1])?.[1];
+      if (!id || out.some((p) => p.id === id)) continue;
+      out.push({ id, file: f, activation: (/<activation>([\s\S]*?)<\/activation>/.exec(m[1])?.[1] ?? '').replace(/\s+/g, ' ').trim() });
+    }
+  }
+  return out;
+}
+
+/** The property a variable is given to (-Dname=$X), from the commands. */
+function propertyOf(name: string, commands: string[]): string | undefined {
+  const re = new RegExp(`-D([\\w.-]+)=["']?(?:\\$\\{?|%|\\$env:)${esc(name)}\\b`);
+  for (const c of commands) {
+    const m = re.exec(c);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+const isProfileVar = (name: string, commands: string[]) => commands.some((c) => new RegExp(`(?:^|\\s)-P\\s*["']?[\\w,-]*(?:\\$\\{?|%|\\$env:)${esc(name)}\\b`).test(c));
+
+const PLATFORM_WORDS: Record<string, RegExp> = { win32: /win|windows|x64|msvc/i, linux: /linux|lnx|unix|gcc/i, darwin: /mac|darwin|osx/i };
+
+/**
+ * Values from pom.xml for variables of Maven commands: a profile variable (-P$X) takes the one
+ * profile activated for this OS, or the one named for it; a property (-Dp=$X) takes the pom's own
+ * value of p. When more than one fits, a model chooses among the profiles.
+ */
+async function fromPom(o: ResolveOptions, p: PipelineVerify, names: string[]): Promise<Record<string, FoundVar>> {
+  const commands = (p.waiting ?? []).filter((c) => /(^|\s|&&\s*)(?:\.\/)?mvnw?(\.cmd)?\s/.test(c));
+  if (!commands.length) return {};
+  const files = pomFiles(o.root);
+  if (!files.length) return {};
+  const platform = o.platform ?? process.platform;
+  const profiles = mavenProfiles(o.root, files);
+  const out: Record<string, FoundVar> = {};
+  const ask: string[] = [];
+  for (const n of names) {
+    const prop = propertyOf(n, commands);
+    if (prop) {
+      for (const f of files) {
+        const v = new RegExp(`<${esc(prop)}>([^<]+)</${esc(prop)}>`).exec(readFileSync(join(o.root, f), 'utf8'))?.[1]?.trim();
+        if (v && !v.startsWith('$')) {
+          out[n] = { value: v, from: `property ${prop} in ${f}`, how: 'pom' };
+          break;
+        }
+      }
+      continue;
+    }
+    if (!isProfileVar(n, commands) || !profiles.length) continue;
+    const family = platform === 'win32' ? /<family>\s*windows\s*<\/family>/i : platform === 'darwin' ? /<family>\s*mac\s*<\/family>/i : /<family>\s*(unix|linux)\s*<\/family>/i;
+    const byOs = profiles.filter((x) => family.test(x.activation));
+    const byName = profiles.filter((x) => PLATFORM_WORDS[platform]?.test(x.id));
+    const one = byOs.length === 1 ? byOs[0] : byName.length === 1 ? byName[0] : profiles.length === 1 ? profiles[0] : undefined;
+    if (one) out[n] = { value: one.id, from: `profile ${one.id} in ${one.file}`, how: 'pom' };
+    else ask.push(n);
+  }
+  if (ask.length && o.router?.size) {
+    const list = profiles.map((x) => `- ${x.id} (${x.file})${x.activation ? ` activation: ${x.activation.slice(0, 200)}` : ''}`).join('\n');
+    const prompt = `A Maven build is run with:\n${commands.map((c) => `  ${c}`).join('\n')}\n\n${ask.join(', ')} ${ask.length > 1 ? 'are' : 'is'} the Maven profile to build with; the CI pipeline gets it from outside. The project's profiles:\n${list}\n\nWhich profile builds the project on this computer (${platform === 'win32' ? 'Windows' : platform})? Answer one line per variable, nothing else:\nNAME=profile-id\nWrite NAME=? when none fits.`;
+    const r = await o.router.chat(
+      { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 300, purpose: 'pipeline.profile', signal: o.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000) },
+      { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
+    );
+    for (const [n, v] of answers(r.content, ask)) {
+      const prof = profiles.find((x) => x.id === v);
+      if (prof) out[n] = { value: prof.id, from: `profile ${prof.id} in ${prof.file}`, how: 'model' };
+    }
+  }
+  return out;
+}
+
+/** NAME=value lines of a model's answer, for the asked names ("?" and empty left out). */
+function answers(text: string, names: string[]): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const line of text.split('\n')) {
+    const m = /^\s*[`*-]*\s*\$?([A-Za-z_][\w.-]*)\s*`?\s*=\s*(.*?)\s*`?\s*$/.exec(line);
+    if (!m || !names.includes(m[1])) continue;
+    const value = m[2].replace(/^(["'])(.*)\1$/, '$2').trim();
+    if (value && value !== '?' && value.length <= 200) out.push([m[1], value]);
+  }
+  return out;
+}
+
+/**
+ * After a build that failed with values found for the pipeline's variables: a model reads the
+ * error, the values and the pom.xml profiles, and names other values when the error says they
+ * are wrong (only profile ids of the project, or values written in the code). Returns true when
+ * the values changed (the build is tried once more with them).
+ */
+export async function repairPipelineVars(o: ResolveOptions & { failure: string; command: string }): Promise<boolean> {
+  const file = loadPipelineVars(o.stateDir);
+  const guessed = Object.entries(file?.vars ?? {}).filter(([, v]) => v.how !== 'config');
+  if (!file || !guessed.length || !o.router?.size) return false;
+  const names = guessed.map(([n]) => n);
+  const profiles = mavenProfiles(o.root);
+  const search = searchCode(o.root, names);
+  const context = names.map((n) => `## ${n} (now ${file.vars[n].value}, from ${file.vars[n].from})\n${(search.get(n)?.mentions ?? []).slice(0, 4).join('\n---\n')}`).join('\n\n');
+  const prompt = `The build command\n  ${o.command}\nfailed:\n${o.failure.slice(-3500)}\n\nThe values of its variables were found in the project and may be wrong:\n${context.slice(0, 5000)}\n${profiles.length ? `\nMaven profiles of the project:\n${profiles.map((x) => `- ${x.id}${x.activation ? ` (activation: ${x.activation.slice(0, 160)})` : ''}`).join('\n')}\n` : ''}\nIf the error is caused by one of these values, answer the right value, one line per variable to change:\nNAME=value\nOnly a profile id above or a value written in the code. If the values are not the cause (code errors, dependencies that cannot be downloaded…), answer NONE.`;
+  const r = await o.router.chat(
+    { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 300, purpose: 'pipeline.repair', signal: o.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000) },
+    { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
+  );
+  let changed = false;
+  for (const [n, v] of answers(r.content, names)) {
+    if (v === file.vars[n].value) continue;
+    const ok = profiles.some((x) => x.id === v) || (search.get(n)?.mentions ?? []).some((m) => m.includes(v));
+    if (!ok) continue;
+    file.vars[n] = { value: v, from: `the build error (was ${file.vars[n].value})`, how: 'model' };
+    changed = true;
+  }
+  if (changed) {
+    write(o.stateDir, { ...file, at: new Date().toISOString() });
+    const line = `the build failed with the values found – a model read the error and changed ${Object.entries(file.vars).filter(([, v]) => v.from.startsWith('the build error')).map(([k, v]) => `$${k} to ${v.value}`).join(', ')}; built once more`;
+    o.log?.(line, 'info');
+    o.bus?.info('verify', line);
+  }
+  return changed;
 }
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));

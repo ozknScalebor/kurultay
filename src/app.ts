@@ -42,6 +42,12 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
     Object.defineProperty(config.verify, 'fromPipelineSet', { value: true, enumerable: false, configurable: true });
     Object.defineProperty(config.verify, 'detectedFrom', { value: from, enumerable: false, configurable: true });
   };
+  // the same commands as before are not announced again (called before every build)
+  const said = (config.verify as { announced?: string }).announced;
+  const announce = (key: string) => {
+    if (said === key) quiet = true;
+    Object.defineProperty(config.verify, 'announced', { value: key, enumerable: false, configurable: true });
+  };
   const skill = buildSkill(root, config);
   const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
   if (skill) {
@@ -49,12 +55,15 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
     const alt = p && (p.build || p.test) && (p.build !== (skill.build ?? '') || p.test !== (skill.test ?? '')) ? [{ build: p.build, test: p.test, source: p.source }] : undefined;
     config.verify = { ...config.verify, build: skill.build ?? '', test: skill.test ?? '', ...(alt ? { alternatives: alt } : {}) };
     mark('skill');
+    announce(`skill ${skill.name}\n${skill.build}\n${skill.test}\n${alt?.[0]?.build ?? ''}`);
     if (!quiet) bus?.info('verify', `build/test commands from the skill ${skill.name}: ${[skill.build && `build \`${skill.build}\``, skill.test && `test \`${skill.test}\``].filter(Boolean).join(' · ')}${alt ? ` – when its build fails: ${p!.source}'s (${[p!.build && `build \`${p!.build}\``, p!.test && `test \`${p!.test}\``].filter(Boolean).join(' · ')})` : ''}`, { source: `skill ${skill.name}`, build: skill.build, test: skill.test, ...(alt ? { fallback: alt[0] } : {}) });
     return `skill ${skill.name}`;
   }
   if (!p || (!p.build && !p.test && !p.missing)) return undefined;
-  config.verify = { ...config.verify, build: p.build, test: p.test };
+  const { alternatives: _old, ...rest } = config.verify;
+  config.verify = { ...rest, build: p.build, test: p.test };
   mark('pipeline');
+  announce(`${p.source}\n${p.build}\n${p.test}\n${(p.missing ?? []).join(',')}`);
   if (!quiet) {
     if (p.build || p.test) bus?.info('verify', `build/test commands from ${p.source}: ${[p.build && `build \`${p.build}\``, p.test && `test \`${p.test}\``].filter(Boolean).join(' · ')}`, { source: p.source, build: p.build, test: p.test });
     if (p.missing?.length) bus?.warn('verify', `${p.source}: no value yet for ${p.missing.map((n) => `$${n}`).join(', ')} (pipeline inputs) – the commands that use ${p.missing.length > 1 ? 'them' : 'it'} are left out until the analysis finds the value in the code, or verify.variables sets it`);

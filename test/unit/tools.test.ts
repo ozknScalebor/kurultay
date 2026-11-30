@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ALL_TOOLS, READ_ONLY_TOOLS, executeTool, runShell, spillOutput, toolCatalogue, toolSpecs, toolTokens, type ToolContext } from '../../src/agent/tools.js';
@@ -144,6 +144,28 @@ describe('agent tools', () => {
     const e = await runShell('node -e "console.error(\'oops\'); process.exit(2)"', root, 5000);
     assert.equal(e.code, 2);
     assert.match(e.output, /oops/);
+  });
+
+  it('a stopped command ends with everything it started', { skip: process.platform === 'win32' }, async () => {
+    const root = tmpProject({});
+    const ctl = new AbortController();
+    const p = runShell('sleep 30 & echo $! > child.pid; wait', root, 20_000, ctl.signal);
+    const t0 = Date.now();
+    while (!existsSync(join(root, 'child.pid')) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
+    const pid = Number(readFileSync(join(root, 'child.pid'), 'utf8'));
+    ctl.abort();
+    await p;
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const t1 = Date.now();
+    while (alive() && Date.now() - t1 < 3000) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(alive(), false, 'the background child was ended too');
   });
 
   it('finish, unknown tools and read-only restrictions', async () => {

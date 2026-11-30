@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.5
+
+- The build step in order: the configuration's commands, a build skill, the CI pipeline's commands – with their variables found in the code and, for Maven, in `pom.xml` (the profile for this OS, `-Dp=$X` from the pom's properties, a model choosing among the profiles). Nothing found: the build is skipped – the agent does not build on its own either. Skills are looked at again before every build: a build skill written while an issue runs counts at once.
+- Windows batch (`%PLATFORM%`) and PowerShell (`$env:X`) variables in pipeline commands are variables: never run unfilled. An empty pipeline variable, Azure `parameters` and list-form `variables` are understood.
+- A failed build is reported, not "repaired": no separate fix rounds by default (`verify.fixFailures: true`); the build is tried once without the changes, and the same failure is reported as the environment's. When it failed with values Kurultay found, a model reads the error with the values and the pom's profiles once and the build is tried once more. The agent's own commands may not reach servers (curl, wget, ssh…); a stopped command ends with every process it started.
+- Desktop app: Jira, GitLab and the models' quick test run by themselves when the app opens. The model bar shows the tokens per second it produces now against its measured speed. Every question is asked in the app's own dialog. Clean also removes an emptied `jira-work`, stops git's file monitor before deleting, names what it could not delete, and leaves the issue ready to *Run* again from the start. The issue's project folder exists from the first look at Jira, so its skills can be written before it runs.
+- One layout in `~/.kurultay` for the app, the console and the command line: `sessions/`, `jira-logs/`, `checks.json`, the watch flag in `jira-state.json`; the old `~/.kurultay/desktop/` is moved once.
+
 ## v0.2.4
 
 - Desktop app: Kurultay runs in a process of its own (an Electron utility process) and the window only shows it – indexing, reading and writing files, the analysis and git no longer freeze the window ("Not responding"). A core that stops is started again. `KURULTAY_IN_PROCESS=1` keeps the old way.

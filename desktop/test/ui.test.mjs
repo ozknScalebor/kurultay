@@ -181,7 +181,9 @@ test('settings: models, save, quick test, full probe', async () => {
   await w.locator('[data-model="mock-coder-strong"]').waitFor({ timeout: 60_000 });
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
   assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /backup.*yes.*text/);
-  await w.locator('.side .status').getByText(/mock-coder-strong · \d+ tok\/s/).waitFor();
+  // the sidebar: the model's role, and how much of its measured speed it gives now
+  await w.locator('.side .status').getByText('mock-coder-strong · primary').waitFor();
+  await w.locator('.side .status .model[data-usage="mock-coder-strong"] .mval', { hasText: /^\d+\/\d+ t\/s$/ }).waitFor();
   await w.getByRole('button', { name: /Full probe/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
@@ -421,12 +423,12 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.locator('.side .status .model[data-usage="mock-coder-strong"] .jtag', { hasText: 'ABC-9' }).waitFor();
   const reserved = await w.evaluate(() => window.kurultay.call('models.list'));
   assert.equal(reserved.value.models.find((m) => m.name === 'mock-coder-strong').jira, 'ABC-9');
-  assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
+  assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, true);
   await row9.getByRole('button', { name: 'Pause' }).click();
   await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });
   await w.getByLabel('Watch every 7 min').uncheck();
   await w.waitForTimeout(300);
-  assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, false);
+  assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, false);
   // the issue changes: it waits again, and Run all waiting does it
   fake.issues[1].fields.description += '\nAnd one more thing.';
   await w.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -437,7 +439,19 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // Clean: the local copy of ABC-7's repository goes, after asking
   await go('#/jira/ABC-7');
   await w.getByRole('button', { name: 'Clean' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Clean ABC-7?' });
+  assert.match(await dlg.textContent(), /the work tree of ABC-7.*Other issues still use this repository/s);
+  // Cancel (or Esc) keeps everything
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await w.getByRole('button', { name: 'Clean' }).click();
+  await w.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  await w.getByRole('button', { name: 'Clean' }).click();
+  await dlg.getByRole('button', { name: 'Delete' }).click();
   await toast(/Deleted: \d folders?\./);
+  // it can be run again from the start
+  await w.locator('.issueheader, .issuehead').getByRole('button', { name: 'Run' }).waitFor();
   assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
   // ABC-9 still uses the repository: its clone and project folder stay
   const left = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-7' }))).value.local;
@@ -466,6 +480,8 @@ test('skills: none at first; write, switch off, delete; per project; import; rep
   await w.getByRole('button', { name: 'Save' }).click();
   await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('off').waitFor();
   await w.getByRole('button', { name: 'Delete' }).click();
+  // the question is asked in the app's own dialog
+  await w.getByRole('alertdialog', { name: 'Delete the skill "commit-style"?' }).getByRole('button', { name: 'Delete' }).click();
   await toast(/Deleted commit-style/);
   assert.ok(!existsSync(join(home, 'skills', 'commit-style')));
   // a project: its own skills, the repository's (read-only), an imported one

@@ -138,6 +138,12 @@ export interface VerifyConfig {
    * commands come first, the CI pipeline's are tried when they fail); not read from the file
    */
   alternatives?: Array<{ build?: string; test?: string; source: string }>;
+  /**
+   * when the build or tests fail after the work, let further rounds try to fix them (default
+   * false: the failure is reported, the run ends – the agent still fixes what its own change breaks
+   * while it works)
+   */
+  fixFailures?: boolean;
 }
 
 /** auto = single: one model at a time; multi = several models (race/split chosen per task), opt-in */
@@ -270,6 +276,11 @@ export interface ToolsConfig {
   commandPolicy?: 'deny' | 'allow';
   /** extra allow-list regexes for commandPolicy "allow" */
   allowPatterns?: string[];
+  /**
+   * let the agent's own commands reach servers (curl, wget, Invoke-WebRequest, ssh, telnet…;
+   * default false) – the build and test commands and their build tools are not affected
+   */
+  allowNetworkCommands?: boolean;
   /** remove KEY/TOKEN/SECRET/PASSWORD… variables from model commands' environment (default true) */
   scrubEnv?: boolean;
   /** environment variable names to keep even though they look secret */

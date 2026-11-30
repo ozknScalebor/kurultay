@@ -117,7 +117,10 @@ async function inProcessCore() {
   return {
     on: (ev, fn) => s.on(ev, fn),
     call: (method, params) => (method === 'host.info' ? Promise.resolve({ network, process: 'main', pid: process.pid }) : s.call(method, params)),
-    resumeWatch: () => s.resumeWatch(),
+    resumeWatch: () => {
+      s.resumeWatch();
+      if (process.env.KURULTAY_NO_STARTUP_CHECKS !== '1') void s.startupChecks();
+    },
     dispose: () => s.dispose(),
   };
 }

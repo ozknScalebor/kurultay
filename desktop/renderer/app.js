@@ -175,8 +175,9 @@ function renderSide() {
       status.models.length
         ? status.models.map((m) => {
             const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
-            return h('div', { class: 'model', 'data-usage': m.name, title: u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle' },
-              h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.tps ? `${m.tps} tok/s` : m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, `${u.active}/${u.capacity}`)),
+            const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (measured)` : `${u.active} of ${u.capacity} parallel requests`;
+            return h('div', { class: 'model', 'data-usage': m.name, title: `${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
+              h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
           })
         : h('div', {}, h('i', {}), 'no model set up'),
@@ -221,6 +222,31 @@ function todoSection(todos, owner) {
   return h('section', { 'data-todos': owner ?? '' },
     h('h2', { class: 'cap' }, 'TODO', owner ? h('span', { class: 'owner', title: 'the agent this list belongs to (T1 = task 1, r = retry on another model, c = more candidates, -1 = candidate 1)' }, ` · ${owner}`) : null),
     todos.length ? todos.map((t) => h('div', { class: `todo ${cls(t)}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.'));
+}
+
+/** A question in the app's own look (light/dark theme); resolves true for the main button. Esc or the backdrop: false. */
+function ask(title, body, { ok = 'OK', danger = false } = {}) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const done = (v) => {
+      back.remove();
+      document.removeEventListener('keydown', key, true);
+      prev?.focus?.();
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    };
+    const yes = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, ok);
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && done(false) },
+      h('div', { class: 'modal ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+        h('header', {}, h('b', {}, title)),
+        h('div', { class: 'askbody' }, body),
+        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, 'Cancel'), yes)));
+    document.body.append(back);
+    document.addEventListener('keydown', key, true);
+    yes.focus();
+  });
 }
 
 function workLog(maxHeight) {
@@ -637,9 +663,14 @@ function issueScreen(key) {
     const clean = d.local && !d.running
       ? h('button', { class: 'btn small', title: 'Delete the local copy of the repository for this issue', onclick: (e) => act(e.currentTarget, async () => {
           const L = d.local;
-          const what = [L.tree && `• the work tree of ${key}`, ...(L.shared ? [] : [L.clone && '• the clone of the repository', L.project && "• the repository's project folder: its skills, rules, index and architecture analysis"])].filter(Boolean).join('\n');
-          const kept = L.shared ? '\n\nOther issues still use this repository: its clone and project folder (skills, analysis) stay.' : '';
-          if (!(await api.confirm(`Delete the repository Kurultay fetched for ${key}?\n\nOn this computer:\n${what}${kept}\n\nGlobal skills stay. The branch and the merge request on the server stay; the next run fetches and analyses again.`))) return;
+          const items = [L.tree && `the work tree of ${key}`, ...(L.shared ? [] : [L.clone && 'the clone of the repository', L.project && "the repository's project folder: its skills, rules, index and architecture analysis"])].filter(Boolean);
+          const sure = await ask(`Clean ${key}?`, [
+            h('p', {}, 'This deletes on this computer:'),
+            h('ul', {}, items.map((x) => h('li', {}, x))),
+            L.shared ? h('p', { class: 'muted' }, 'Other issues still use this repository: its clone and project folder (skills, analysis) stay.') : null,
+            h('p', { class: 'muted' }, 'Global skills, the branch and the merge request on the server stay. The issue can be run again from the start.'),
+          ], { ok: 'Delete', danger: true });
+          if (!sure) return;
           const r = await call('jira.clean', { key });
           const done = r.removed.length ? `Deleted: ${r.removed.length} folder${r.removed.length === 1 ? '' : 's'}.` : 'Nothing deleted.';
           toast(r.failed?.length ? `${done} Could not delete (a program may have a file open – close it and Clean again): ${r.failed.join('; ')}` : done);
@@ -936,7 +967,7 @@ function skillsScreen() {
       h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), body,
       ro ? null : h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end' },
         k.isNew ? h('button', { class: 'btn small', onclick: () => { draft = null; renderList(); renderEditor(); } }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
-          if (!(await api.confirm(`Delete the skill "${k.name}"? Its folder is removed.`))) return;
+          if (!(await ask(`Delete the skill "${k.name}"?`, h('p', {}, 'Its folder is removed.'), { ok: 'Delete', danger: true }))) return;
           await call('skills.delete', { scope, project, name: k.name });
           pick = 0;
           await refresh();

@@ -25,7 +25,7 @@ export interface PipelineVerify {
 
 /** Variables the CI system sets for every run: a value that builds the same locally. */
 const PREDEFINED: Array<[RegExp, string]> = [
-  [/^(?:CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|Build\.Repository\.LocalPath|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/, '.'],
+  [/^(?:CD|WORKSPACE|CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|Build\.Repository\.LocalPath|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/, '.'],
   [/^(?:CI_PIPELINE_I?ID|CI_JOB_ID|CI_CONCURRENT_ID|Build\.BuildId|Build\.BuildNumber|GITHUB_RUN_NUMBER|GITHUB_RUN_ID|BITBUCKET_BUILD_NUMBER|DRONE_BUILD_NUMBER|CI_PIPELINE_NUMBER|BUILD_NUMBER)$/, '0'],
   [/^(?:CI_COMMIT_SHORT_SHA|CI_COMMIT_SHA|GITHUB_SHA|Build\.SourceVersion|BITBUCKET_COMMIT|DRONE_COMMIT_SHA|CI_COMMIT_REF_SLUG|CI_COMMIT_REF_NAME|CI_COMMIT_BRANCH|GITHUB_REF_NAME|Build\.SourceBranchName|BITBUCKET_BRANCH|DRONE_BRANCH)$/, 'local'],
 ];
@@ -35,7 +35,7 @@ const predefined = (n: string) => PREDEFINED.find(([re]) => re.test(n))?.[1];
 /** The names of the variables a command still uses: $X, ${X}, $(X), ${{ env.X }}, $[[ inputs.X ]]. */
 export function variablesIn(cmd: string): string[] {
   const out = new Set<string>();
-  for (const m of cmd.matchAll(/\$\{\{\s*(?:env|vars|inputs)\.([A-Za-z_][\w.]*)\s*\}\}|\$\[\[\s*inputs\.([A-Za-z_][\w-]*)[^\]]*\]\]|\$\{([A-Za-z_][\w.]*)(?:[:]?[-=+?][^}]*)?\}|\$\(([A-Za-z_][\w.]*)\)|\$([A-Za-z_]\w*)/g)) out.add(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);
+  for (const m of cmd.matchAll(/\$\{\{\s*(?:env|vars|inputs|parameters)\.([A-Za-z_][\w.]*)\s*\}\}|\$\[\[\s*inputs\.([A-Za-z_][\w-]*)[^\]]*\]\]|\$\{([A-Za-z_][\w.]*)(?:[:]?[-=+?][^}]*)?\}|\$\(([A-Za-z_][\w.]*)\)|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%/g)) out.add(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7]);
   return [...out];
 }
 
@@ -81,11 +81,20 @@ function collect(doc: Yaml, vars: Record<string, string>): Script[] {
     const names = ['name', 'stage', 'displayName', 'job', 'task'].map((k) => node[k]).filter((x): x is string => typeof x === 'string');
     const here = [...context, ...names];
     const dir = typeof node['working-directory'] === 'string' ? node['working-directory'] : typeof node.workingDirectory === 'string' ? node.workingDirectory : cwd;
+    // an empty value ("" – filled in when the pipeline is started) counts as not set
+    const put = (n: string, val: Yaml | undefined) => {
+      if ((typeof val === 'string' && val.trim()) || typeof val === 'number' || typeof val === 'boolean') vars[n] ??= String(val);
+    };
     for (const [k, v] of Object.entries(node)) {
       if (VAR_KEYS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-        for (const [n, x] of Object.entries(v)) {
-          const val = x && typeof x === 'object' && !Array.isArray(x) ? (x as { value?: Yaml }).value : x;
-          if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') vars[n] ??= String(val);
+        for (const [n, x] of Object.entries(v)) put(n, x && typeof x === 'object' && !Array.isArray(x) ? (x as { value?: Yaml }).value : x);
+      }
+      // Azure: variables as a list (- name: X / value: Y), parameters with their default (${{ parameters.X }})
+      if ((VAR_KEYS.has(k) || k === 'parameters') && Array.isArray(v)) {
+        for (const x of v) {
+          if (!x || typeof x !== 'object' || Array.isArray(x) || typeof x.name !== 'string') continue;
+          if (k === 'parameters') put(`parameters.${x.name}`, x.default);
+          else put(x.name, x.value);
         }
       }
     }
@@ -124,9 +133,13 @@ function expand(cmd: string, vars: Record<string, string>): string {
     s = s
       .replace(/\$\{\{\s*(?:env|vars)\.([A-Za-z_][\w.]*)\s*\}\}/g, (m, n: string) => get(n) ?? m)
       .replace(/\$\{\{\s*inputs\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
+      .replace(/\$\{\{\s*parameters\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`parameters.${n}`] ?? get(n) ?? m)
       .replace(/\$\[\[\s*inputs\.([A-Za-z_][\w-]*)\s*\]\]/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
       .replace(/\$\{([A-Za-z_]\w*):?[-=]([^}]*)\}/g, (_m, n: string, d: string) => get(n) ?? d)
-      .replace(/\$\{([A-Za-z_][\w.]*)\}|\$\(([A-Za-z_][\w.]*)\)|\$([A-Za-z_]\w*)/g, (m, a?: string, b?: string, c?: string) => get(a ?? b ?? c ?? '') ?? m);
+      .replace(/\$env:([A-Za-z_]\w*)/g, (m, n: string) => get(n) ?? m)
+      .replace(/\$\{([A-Za-z_][\w.]*)\}|\$\(([A-Za-z_][\w.]*)\)|\$([A-Za-z_]\w*)/g, (m, a?: string, b?: string, c?: string) => get(a ?? b ?? c ?? '') ?? m)
+      // Windows batch (%PLATFORM%), as in Azure / Jenkins scripts on Windows agents
+      .replace(/%([A-Za-z_]\w*)%/g, (m, n: string) => get(n) ?? m);
   }
   return s;
 }
@@ -185,6 +198,7 @@ function verifyFromDoc(doc: Yaml, source: string, platform: NodeJS.Platform, kno
   for (const [n, v] of Object.entries(known)) {
     if (vars[n] === undefined || vars[n] === '') vars[n] = v;
     if (vars[`inputs.${n}`] === undefined) vars[`inputs.${n}`] = v;
+    if (vars[`parameters.${n}`] === undefined) vars[`parameters.${n}`] = v;
   }
   const build: string[] = [];
   const test: string[] = [];

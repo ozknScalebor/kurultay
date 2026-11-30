@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -222,6 +222,20 @@ export interface ShellOptions {
   bwrap?: { network?: boolean; writable?: string[] };
 }
 
+/**
+ * End a command with everything it started: a build tool's JVM or compiler would otherwise keep
+ * running (and keep the work tree's files open on Windows, so it cannot be deleted).
+ */
+export function killTree(child: ChildProcess): void {
+  if (child.pid === undefined || child.exitCode !== null) return;
+  try {
+    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill('SIGKILL'));
+    else process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
 export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal, opts: ShellOptions = {}): Promise<{ code: number | null; output: string; timedOut: boolean }> {
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
@@ -230,6 +244,8 @@ export function runShell(command: string, cwd: string, timeoutMs: number, signal
     const child = spawn(bin, argv, {
       shell: isWin ? true : false,
       windowsHide: true,
+      // its own process group on Linux/macOS: a stop ends the command with everything it started
+      detached: !isWin,
       cwd,
       env: { ...(opts.env ?? process.env), CI: '1', TERM: 'dumb', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -244,9 +260,9 @@ export function runShell(command: string, cwd: string, timeoutMs: number, signal
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      killTree(child);
     }, timeoutMs);
-    const onAbort = () => child.kill('SIGKILL');
+    const onAbort = () => killTree(child);
     signal?.addEventListener('abort', onAbort, { once: true });
     child.on('close', (code) => {
       clearTimeout(timer);

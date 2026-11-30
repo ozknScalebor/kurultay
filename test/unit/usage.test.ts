@@ -73,3 +73,21 @@ describe('console usage meter', () => {
     assert.ok(u.last && u.last.fill > 0 && u.last.window === 32768);
   });
 });
+
+describe('live throughput per model', () => {
+  it('counts tokens per model over a window, by key or by id', async () => {
+    const { recordTokens, tokensPerSecond, resetThroughput } = await import('../../src/llm/throughput.js');
+    resetThroughput();
+    const t0 = 1_000_000;
+    for (let i = 0; i < 30; i++) recordTokens('qwen@e', 1, t0 + i * 100);
+    recordTokens('qwen@e', 0, t0);
+    recordTokens('', 5, t0);
+    assert.equal(tokensPerSecond('qwen@e', 3000, t0 + 3000), 10);
+    assert.equal(tokensPerSecond('qwen', 3000, t0 + 3000), 10);
+    assert.equal(tokensPerSecond('other', 3000, t0 + 3000), 0);
+    assert.equal(tokensPerSecond('qwen', 3000, t0 + 60_000), 0);
+    for (let i = 0; i < 40; i++) recordTokens('qwen@e', 1, t0 + 100_000 + i * 600);
+    assert.ok(tokensPerSecond('qwen', 3000, t0 + 100_000 + 39 * 600) > 0);
+    resetThroughput();
+  });
+});

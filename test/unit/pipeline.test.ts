@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { detectPipelineVerify, variablesIn, verifyFromPipeline } from '../../src/orchestrator/pipeline.js';
-import { knownPipelineVars, loadPipelineVars, resolvePipelineVars, searchCode, settingFiles } from '../../src/analyze/pipeline-vars.js';
+import { knownPipelineVars, loadPipelineVars, mavenProfiles, repairPipelineVars, resolvePipelineVars, searchCode, settingFiles } from '../../src/analyze/pipeline-vars.js';
 import { detectVerifyCommands } from '../../src/orchestrator/verify.js';
 import { parseYaml } from '../../src/orchestrator/yaml.js';
 import { createApp } from '../../src/app.js';
@@ -207,6 +207,14 @@ steps:
     assert.deepEqual(open, { build: 'make -C build TARGET=sim', test: '', source: '.gitlab-ci.yml', missing: ['BUILD_TYPE', 'MAKE_TOOL'], waiting: ['cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DOPT=O2', '$MAKE_TOOL test'] });
     assert.deepEqual(verifyFromPipeline(yml, '.gitlab-ci.yml', 'linux', { BUILD_TYPE: 'Release', MAKE_TOOL: 'make', BOARD: 'stm32' }), { build: 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPT=O2 && make -C build TARGET=stm32', test: 'make test', source: '.gitlab-ci.yml' });
     assert.deepEqual(variablesIn('a $X ${Y} $(Z) ${{ env.W }} $[[ inputs.v ]] ${D:-1}'), ['X', 'Y', 'Z', 'W', 'v', 'D']);
+    // Windows batch and PowerShell variables are variables too: never run with %PLATFORM% unfilled
+    const win = 'build:\n  script:\n    - mvn clean package -P%PLATFORM%\n    - mvn test -Dx=$env:OPT\n';
+    assert.deepEqual(verifyFromPipeline(win, '.gitlab-ci.yml', 'win32')?.missing, ['PLATFORM', 'OPT']);
+    assert.equal(verifyFromPipeline(win, '.gitlab-ci.yml', 'win32', { PLATFORM: 'win64', OPT: '1' })?.build, 'mvn clean package -Pwin64');
+    // an empty value (given when the pipeline starts) is not a value; Azure parameters and list variables
+    assert.deepEqual(verifyFromPipeline('variables:\n  PLATFORM: ""\nb:\n  script:\n    - make $PLATFORM\n', 'x.yml', 'linux')?.missing, ['PLATFORM']);
+    const az = 'parameters:\n- name: platform\n  default: linux64\nvariables:\n- name: JOBS\n  value: -j4\nsteps:\n- script: make ${{ parameters.platform }} $(JOBS)\n';
+    assert.equal(verifyFromPipeline(az, 'azure-pipelines.yml', 'linux')?.build, 'make linux64 -j4');
     // only open variables: the file still counts (the analysis looks for them)
     assert.deepEqual(detectPipelineVerify(tmpProject({ '.gitlab-ci.yml': 'b:\n  script:\n    - make $T\n' }), 'linux'), { build: '', test: '', source: '.gitlab-ci.yml', missing: ['T'], waiting: ['make $T'] });
   });
@@ -216,11 +224,13 @@ steps:
       '.gitlab-ci.yml': 'build:\n  script:\n    - cmake -S . -B out -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DBOARD=$BOARD\n    - make -C out $JOBS\n    - ctest --test-dir out -L $LABEL\n',
       'CMakeLists.txt': 'set(BUILD_TYPE Debug)\noption(BOARD "the board" ON)\n',
       'scripts/env.sh': 'export LABEL=unit\nLABEL=unit # same\n',
+      'build.bat': 'set "WINVAR=x64"\n',
       'docs/a.txt': 'JOBS is -j4 on the build server, -j2 on laptops\n',
       'conf/x.yml': 'JOBS: -j4\n',
       'conf/y.json': '{"JOBS": "-j2"}\n',
       'node_modules/z.sh': 'BUILD_TYPE=Wrong\n',
     });
+    assert.deepEqual(searchCode(root, ['WINVAR']).get('WINVAR')!.candidates.map((c) => c.value), ['x64']);
     const names = ['BUILD_TYPE', 'BOARD', 'LABEL', 'JOBS', 'NOPE'];
     const found = searchCode(root, names);
     assert.deepEqual(found.get('BUILD_TYPE')!.candidates.map((c) => [c.value, c.file]), [['Debug', 'CMakeLists.txt']]);
@@ -283,5 +293,40 @@ steps:
     assert.ok(bus.history.some((e) => /when its build fails: \.gitlab-ci\.yml's \(build `make all` · test `make check`\)/.test(e.message ?? '')));
     const own = await createApp({ root, config: cfg({ verify: { build: 'make' } }), requireModels: false, learn: false });
     assert.deepEqual([own.config.verify.build, own.verifyFrom], ['make', undefined]);
+  });
+
+  it('Maven: a profile variable from pom.xml (by OS activation, by name, by a model), a property, and one repair after a failed build', async () => {
+    const pom = (profiles: string, props = '') => `<project><properties>${props}</properties><profiles>${profiles}</profiles></project>`;
+    const prof = (id: string, act = '') => `<profile><id>${id}</id>${act ? `<activation>${act}</activation>` : ''}</profile>`;
+    const yml = '.gitlab-ci.yml';
+    const ci = 'build:\n  script:\n    - mvn clean package -P%PLATFORM% -Drev=$REV\n';
+    const cfg = async (root: string) => (await createApp({ root, config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false } }) }), 'c.json'), requireModels: false, learn: false })).config;
+    // by the OS activation, and the property from the pom
+    const a = tmpProject({ [yml]: ci, 'pom.xml': pom(prof('lnx', '<os><family>unix</family></os>') + prof('w64', '<os><family>windows</family></os>'), '<rev>1.2.0</rev>') });
+    const ra = await resolvePipelineVars({ root: a, stateDir: join(a, '.kurultay'), config: await cfg(a), platform: 'win32' });
+    assert.deepEqual([ra!.vars.PLATFORM.value, ra!.vars.PLATFORM.how, ra!.vars.REV.value, ra!.vars.REV.how, ra!.missing], ['w64', 'pom', '1.2.0', 'pom', []]);
+    assert.deepEqual(mavenProfiles(a).map((x) => x.id), ['lnx', 'w64']);
+    // by its name, in a module's pom
+    const b = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': '<project/>', 'app/pom.xml': pom(prof('linux64') + prof('win64')) });
+    assert.equal((await resolvePipelineVars({ root: b, stateDir: join(b, '.kurultay'), config: await cfg(b), platform: 'linux' }))!.vars.PLATFORM.value, 'linux64');
+    // several fit: a model chooses among the profiles (an id the pom does not have is not taken)
+    const c = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': pom(prof('alpha') + prof('beta')) });
+    const pick = (answer: string) => ({ size: 1, chat: async () => ({ content: answer, model: 'm' }) }) as never;
+    assert.equal((await resolvePipelineVars({ root: c, stateDir: join(c, '.kurultay'), config: await cfg(c), platform: 'linux', router: pick('PLATFORM=beta') }))!.vars.PLATFORM.value, 'beta');
+    const c2 = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': pom(prof('alpha') + prof('beta')) });
+    assert.deepEqual((await resolvePipelineVars({ root: c2, stateDir: join(c2, '.kurultay'), config: await cfg(c2), platform: 'linux', router: pick('PLATFORM=gamma') }))!.missing, ['PLATFORM']);
+    // not found anywhere: the build is not run (no command)
+    const d = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n' });
+    const appD = await createApp({ root: d, config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false } }) }), 'c.json'), requireModels: false, learn: false });
+    assert.deepEqual([appD.config.verify.build, appD.config.verify.test], ['', '']);
+    // a failed build: a model reads the error and names another profile, once
+    const st = join(c, '.kurultay');
+    const logs: string[] = [];
+    assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('PLATFORM=alpha'), failure: '[WARNING] The requested profile "beta" could not be activated', command: 'mvn package -Pbeta', log: (l) => logs.push(l) }), true);
+    assert.equal(loadPipelineVars(st)!.vars.PLATFORM.value, 'alpha');
+    assert.match(logs.join('\n'), /changed \$PLATFORM to alpha; built once more/);
+    assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('NONE'), failure: 'x', command: 'mvn' }), false);
+    assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('PLATFORM=zeta'), failure: 'x', command: 'mvn' }), false, 'only a profile of the pom');
+    assert.equal(await repairPipelineVars({ root: d, stateDir: join(d, '.kurultay'), config: await cfg(d), router: pick('PLATFORM=x'), failure: 'x', command: 'mvn' }), false, 'nothing guessed');
   });
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndex, type App } from '../app.js';
-import { resolvePipelineVars } from '../analyze/pipeline-vars.js';
+import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { ConfigError, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
@@ -14,6 +14,7 @@ import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } 
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { askProject } from '../ops.js';
 import { unprofiledModels } from '../probe/probe.js';
+import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile, runProbe } from '../probe/profile.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
@@ -101,10 +102,54 @@ export interface DesktopOptions {
 
 const short = (m: string) => m.split('@')[0];
 const NO_MODELS: ReadonlySet<string> = new Set();
-const desktopDir = () => join(kurultayHome(), 'desktop');
-const sessionsDir = () => join(desktopDir(), 'sessions');
-const jiraLogDir = () => join(desktopDir(), 'jira');
+// one layout with the console and the command line, all in ~/.kurultay:
+//   sessions/        the app's sessions (conversations with their work logs)
+//   jira-logs/       the work log of every Jira issue (next to jira.log, jira-state.json, jira-progress/)
+//   checks.json      the last connection tests (Jira, GitLab, models)
+//   jira-state.json  also says whether Jira is watched ("watch")
+const sessionsDir = () => join(kurultayHome(), 'sessions');
+const jiraLogDir = () => join(kurultayHome(), 'jira-logs');
+const checksFile = () => join(kurultayHome(), 'checks.json');
+const jiraStateFile = () => join(kurultayHome(), 'jira-state.json');
+
+/** Versions up to 0.2.4 kept the app's files in ~/.kurultay/desktop: moved to the common places once. */
+export function migrateDesktopFolder(home = kurultayHome()): void {
+  const old = join(home, 'desktop');
+  if (!existsSync(old)) return;
+  const move = (from: string, to: string) => {
+    if (!existsSync(from)) return;
+    try {
+      if (statSync(from).isDirectory()) {
+        mkdirSync(to, { recursive: true });
+        for (const f of readdirSync(from)) if (!existsSync(join(to, f))) renameSync(join(from, f), join(to, f));
+        rmSync(from, { recursive: true, force: true });
+      } else if (!existsSync(to)) renameSync(from, to);
+      else rmSync(from, { force: true });
+    } catch {
+      /* left where it is */
+    }
+  };
+  move(join(old, 'sessions'), join(home, 'sessions'));
+  move(join(old, 'jira'), join(home, 'jira-logs'));
+  move(join(old, 'checks.json'), join(home, 'checks.json'));
+  const st = readJson<{ jiraWatch?: boolean }>(join(old, 'state.json'));
+  if (st?.jiraWatch !== undefined) {
+    const js = readJson<Record<string, unknown>>(join(home, 'jira-state.json')) ?? { issues: {} };
+    if (js.watch === undefined) writeJson(join(home, 'jira-state.json'), { ...js, watch: st.jiraWatch });
+  }
+  rmSync(join(old, 'state.json'), { force: true });
+  try {
+    if (!readdirSync(old).length) rmSync(old, { recursive: true, force: true });
+  } catch {
+    /* kept */
+  }
+}
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+
+/** The fields of an object that have a value. */
+function pickDefined<T extends object>(o: T, keys: string[]): Partial<T> {
+  return Object.fromEntries(keys.filter((k) => (o as Record<string, unknown>)[k] !== undefined).map((k) => [k, (o as Record<string, unknown>)[k]])) as Partial<T>;
+}
 
 function writeJson(file: string, v: unknown): void {
   mkdirSync(join(file, '..'), { recursive: true });
@@ -177,7 +222,27 @@ export class DesktopService extends EventEmitter {
 
   constructor(private readonly opts: DesktopOptions = {}) {
     super();
+    migrateDesktopFolder();
     this.loadSessions();
+    // the usage bars follow the tokens the models produce: refreshed every second while any works
+    this.meter = setInterval(() => {
+      const busy = [...this.usage.values()].some((u) => u.models.size) || this.knownModels().some((m) => tokensPerSecond(m) > 0);
+      if (busy || this.meterBusy) this.changed('usage', '', 0);
+      this.meterBusy = busy;
+    }, 1000);
+    this.meter.unref?.();
+  }
+
+  private meter: ReturnType<typeof setInterval>;
+  private meterBusy = false;
+
+  /** the models of the configuration (short names), for the usage meter */
+  private knownModels(): string[] {
+    try {
+      return this.userConfig().endpoints.flatMap((e) => e.models ?? []);
+    } catch {
+      return [];
+    }
   }
 
   // ---------- plumbing ----------
@@ -274,6 +339,7 @@ export class DesktopService extends EventEmitter {
 
   /** Stop everything (the window closes). */
   async dispose(): Promise<void> {
+    clearInterval(this.meter);
     for (const r of this.running.values()) {
       r.apply?.(false);
       r.ctl.abort(new Error('Kurultay was closed'));
@@ -298,22 +364,26 @@ export class DesktopService extends EventEmitter {
     return { version: pkg?.version ?? '?', home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
   }
 
+  /** whether Jira is watched: kept in jira-state.json with the issues */
   private desktopState(): { jiraWatch?: boolean } {
-    return readJson(join(desktopDir(), 'state.json')) ?? {};
+    const w = readJson<{ watch?: boolean }>(jiraStateFile())?.watch;
+    return w === undefined ? {} : { jiraWatch: w };
   }
 
   private setDesktopState(s: { jiraWatch?: boolean }): void {
-    writeJson(join(desktopDir(), 'state.json'), { ...this.desktopState(), ...s });
+    if (s.jiraWatch === undefined) return;
+    const cur = readJson<Record<string, unknown>>(jiraStateFile()) ?? { issues: {} };
+    writeJson(jiraStateFile(), { ...cur, watch: s.jiraWatch });
   }
 
   // ---------- status and settings ----------
 
   private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] } } {
-    return readJson(join(desktopDir(), 'checks.json')) ?? {};
+    return readJson(checksFile()) ?? {};
   }
 
   private saveCheck(kind: 'jira' | 'gitlab' | 'models', r: unknown): void {
-    writeJson(join(desktopDir(), 'checks.json'), { ...this.checks(), [kind]: r });
+    writeJson(checksFile(), { ...this.checks(), [kind]: r });
   }
 
   /** The saved capability profile of the configured models, as rows of the model table. */
@@ -546,7 +616,12 @@ export class DesktopService extends EventEmitter {
     const prof = loadProfile()?.models.find((m) => m.model === model);
     const ep = cfg?.endpoints.find((e) => (e.models ?? []).includes(model));
     const capacity = Math.max(1, prof?.maxConcurrency || ep?.maxConcurrency || 1);
-    return { active, capacity, pct: Math.min(100, Math.round((active / capacity) * 100)), by };
+    // the measured speed (the profile, else the last quick test) is 100 %: how much of it the
+    // model gives now, over every request of the app; without a measurement, requests in flight
+    const measured = prof?.tokensPerSec || this.checks().models?.rows.find((r) => short(r.key) === model)?.tokensPerSec || 0;
+    const live = tokensPerSecond(model);
+    const pct = measured > 0 ? Math.min(100, Math.round((live / measured) * 100)) : Math.min(100, Math.round((active / capacity) * 100));
+    return { active, capacity, pct, by, tps: Math.round(live), measured: measured > 0 ? Math.round(measured) : undefined };
   }
 
   /** The model the Jira work runs on now: its agent's model, or – before the agent starts – the best one. */
@@ -741,6 +816,13 @@ export class DesktopService extends EventEmitter {
       app.config.orchestrator.confirmMerge = true;
       const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text), {
         signal: ctl.signal,
+        // a build skill written while the task runs counts from the next build on
+        beforeVerify: () => void applyPipelineVerify(root, app.config, app.stateDir, bus),
+        onBuildFailure: async (f) => {
+          const changed = await repairPipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, bus, signal: ctl.signal, failure: f.output, command: f.command });
+          if (changed) applyPipelineVerify(root, app.config, app.stateDir, bus);
+          return changed;
+        },
         inbox: live.inbox,
         sessionId: `desktop-${safe(t.id)}`,
         confirm: (summary) => {
@@ -829,6 +911,18 @@ export class DesktopService extends EventEmitter {
     if (refresh || Date.now() - this.jiraFetchedAt > 60_000) {
       try {
         this.jiraIssues = await new JiraClient(cfg.jira, this.opts.fetch).pending();
+        // the project folder of every issue's repository exists from the first look: its skills (a
+        // build skill…) can be written before the issue runs (Skills › Project)
+        for (const i of this.jiraIssues) {
+          const repo = repoFor(i, cfg.jira.repos, undefined, cfg.jira.mention ?? '@kurultay');
+          if (repo) {
+            try {
+              mkdirSync(join(projectFolder(repo), 'skills'), { recursive: true });
+            } catch {
+              /* best effort */
+            }
+          }
+        }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
       } catch (e) {
@@ -859,6 +953,7 @@ export class DesktopService extends EventEmitter {
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
     const repo = repoFor(i, cfg.jira?.repos, undefined, mention);
     if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ` · no repository – write ${mention}{repo:<url>,target_branch:<branch>} in the description`}` };
+    if (st.status === 'cleaned') return { ...base, state: 'waiting', detail: 'cleaned – Run starts it again from the start' };
     if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
@@ -982,6 +1077,29 @@ export class DesktopService extends EventEmitter {
     return { watching: on };
   }
 
+  /**
+   * When the app opens: Jira, GitLab and the models' quick test run by themselves, one after the
+   * other in the background (what is not set up is skipped); the sidebar marks follow the results.
+   */
+  async startupChecks(): Promise<void> {
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch {
+      return; // not set up yet
+    }
+    const run = async (method: string, params: Record<string, unknown> = {}) => {
+      try {
+        await this.call(method, params);
+      } catch {
+        /* the result (or the error) is shown on the Settings tab and in the sidebar */
+      }
+    };
+    if (cfg.jira?.url) await run('test.jira');
+    if (cfg.gitlab?.repo) await run('test.gitlab');
+    if (cfg.endpoints.some((e) => !e.disabled)) await run('test.models', { kind: 'quick' });
+  }
+
   /** Start watching when the app opens, if it was on when it closed. */
   resumeWatch(): void {
     if (this.desktopState().jiraWatch) this.jiraWatch(true);
@@ -1013,6 +1131,16 @@ export class DesktopService extends EventEmitter {
     const copy = this.issueCopy(key);
     if (!copy) throw new Error(`no repository is known for ${key}`);
     const r = await cleanIssueWork(copy.url, key, this.userConfig().gitlab ?? {});
+    // the issue starts again from the start (Run): its branch name, merge request and the
+    // comments already read are kept; its old work log goes
+    const file = join(kurultayHome(), 'jira-state.json');
+    const all = this.issueState();
+    const prev = all.issues[key];
+    if (prev) {
+      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr']) } as IssueStateFile['issues'][string];
+      writeJson(file, all);
+    }
+    rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
     this.changed('issue', key);
     this.changed('jira', '');
     return r;

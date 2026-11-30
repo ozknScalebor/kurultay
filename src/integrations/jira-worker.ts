@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { safeRelPath } from '../agent/workspace.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndex } from '../app.js';
-import { resolvePipelineVars } from '../analyze/pipeline-vars.js';
+import { PIPELINE_VARS_FILE, repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
 import { Orchestrator, type RunReport } from '../orchestrator/orchestrator.js';
@@ -78,7 +78,7 @@ export interface JiraRunOptions {
   run?: (root: string, task: string, ctx: IssueRunContext) => Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>>;
 }
 
-type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting';
+type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned';
 
 interface IssueState {
   hash: string;
@@ -211,6 +211,8 @@ export class JiraWorker {
   /** Why an issue needs work now (undefined: it does not). */
   private reason(issue: JiraIssue, st?: IssueState): string | undefined {
     if (!st) return 'new';
+    // its local copy was deleted (Clean): starts again when asked (Run, Run all waiting), not by the watch
+    if (st.status === 'cleaned') return this.watching ? undefined : 'cleaned – starts again';
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
     if (st.hash !== issueHash(issue)) return 'description changed';
     if (this.newRequests(issue, st).length) return 'new comment';
@@ -582,7 +584,29 @@ export class JiraWorker {
       applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
     }
     const { index } = loadOrBuildIndex(app);
-    return new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(task, { signal: ctx.signal, inbox: ctx.inbox, onCheckpoint: ctx.onCheckpoint });
+    // before every build: the project folder's skills as they are now (a build skill written while
+    // the issue runs counts at once), then the build/test commands again
+    const project = ctx.project;
+    const beforeVerify = () => {
+      if (project) syncSkills(join(project.dir, 'skills'), join(root, app.config.stateDir, 'skills'));
+      applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
+    };
+    // a failed build with guessed values: a model reads the error and pom.xml once
+    const onBuildFailure = async (f: { command: string; output: string }) => {
+      const stateDir = join(root, app.config.stateDir);
+      const changed = await repairPipelineVars({ root, stateDir, config: app.config, router: app.router, bus, signal: ctx.signal, failure: f.output, command: f.command, log: (line, kind) => this.log(kind === 'warn' ? line : `verify\t${line}`, kind) });
+      if (changed) {
+        applyPipelineVerify(root, app.config, stateDir, bus);
+        // kept for the repository's next issues
+        try {
+          if (project) copyFileSync(join(stateDir, PIPELINE_VARS_FILE), join(project.dir, PIPELINE_VARS_FILE));
+        } catch {
+          /* best effort */
+        }
+      }
+      return changed;
+    };
+    return new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(task, { signal: ctx.signal, inbox: ctx.inbox, onCheckpoint: ctx.onCheckpoint, beforeVerify, onBuildFailure });
   }
 
   /**
@@ -634,7 +658,10 @@ export class JiraWorker {
   }
 
   /** Look at Jira every few minutes until stopped; network or server errors only skip one round. */
+  private watching = false;
+
   async watch(): Promise<void> {
+    this.watching = true;
     const minutes = this.opts.intervalMinutes ?? this.jira.intervalMinutes ?? 5;
     this.log(`watching ${this.jira.url} every ${minutes} min for issues assigned to you that mention ${this.client.mention}`, 'pass');
     while (!this.opts.signal?.aborted) {
@@ -645,6 +672,16 @@ export class JiraWorker {
       }
       await sleep(minutes * 60_000, this.opts.signal).catch(() => undefined);
     }
+  }
+}
+
+/** The work tree's copy of the project folder's skills, made the same (written, changed and deleted ones). */
+function syncSkills(from: string, to: string): void {
+  try {
+    rmSync(to, { recursive: true, force: true });
+    if (existsSync(from)) cpSync(from, to, { recursive: true });
+  } catch {
+    /* best effort: the copy made at the start stays */
   }
 }
 
@@ -677,6 +714,8 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
       failed.push(`${f} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
     }
   };
+  // a git file-system monitor (core.fsmonitor) keeps the folder open on Windows: stopped first
+  for (const dir of [p.tree, p.clone]) if (existsSync(join(dir, '.git'))) await new GitRepo(dir, gitlab).git(['fsmonitor--daemon', 'stop'], { allowFail: true, timeoutMs: 15_000 }).catch(() => undefined);
   // the folders go directly (git worktree remove would ask "try again?" on Windows when a file is held); git forgets the tree after
   rm(p.tree);
   rm(p.progress);
@@ -686,6 +725,17 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
     if (existsSync(p.trees)) rmSync(p.trees, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     rm(projectFolder(url, home));
   } else if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
+  // the folders that held them go when nothing else is left in them (jira-work, jira-progress)
+  for (const dir of [dirname(p.clone), dirname(p.progress)]) {
+    try {
+      if (existsSync(dir) && !readdirSync(dir).length) {
+        rmSync(dir, { recursive: true, force: true });
+        removed.push(dir);
+      }
+    } catch {
+      /* kept */
+    }
+  }
   return { removed, failed };
 }
 

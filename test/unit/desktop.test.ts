@@ -577,3 +577,26 @@ describe('connection errors say why', () => {
     assert.equal(rows[2].error, undefined);
   });
 });
+
+describe('desktop: one layout with the console', () => {
+  it('moves the files of ~/.kurultay/desktop (up to 0.2.4) to the common places', async () => {
+    const { migrateDesktopFolder } = await import('../../src/desktop/service.js');
+    const home = tmpProject({
+      'desktop/sessions/s1.json': '{"id":"s1"}',
+      'desktop/jira/ABC-1.json': '{}',
+      'desktop/checks.json': '{"jira":{}}',
+      'desktop/state.json': '{"jiraWatch":true}',
+      'jira-state.json': '{"issues":{"ABC-1":{"status":"merge-request"}}}',
+      'sessions/kept.json': '{}',
+    });
+    migrateDesktopFolder(home);
+    assert.ok(!existsSync(join(home, 'desktop')));
+    assert.ok(existsSync(join(home, 'sessions', 's1.json')) && existsSync(join(home, 'sessions', 'kept.json')));
+    assert.ok(existsSync(join(home, 'jira-logs', 'ABC-1.json')));
+    assert.ok(existsSync(join(home, 'checks.json')));
+    const js = JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8'));
+    assert.deepEqual([js.watch, js.issues['ABC-1'].status], [true, 'merge-request']);
+    migrateDesktopFolder(home); // nothing left to move
+    migrateDesktopFolder(tmpProject({}));
+  });
+});
