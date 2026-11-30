@@ -28,9 +28,7 @@ export function tmpProject(files: Record<string, string>, opts: { git?: boolean;
 export function config(raw: Record<string, unknown>): KurultayConfig {
   // tests must not pick up skills from the developer's home directory
   const skills = { includeUser: false, ...((raw.skills as Record<string, unknown> | undefined) ?? {}) };
-  // the fix rounds for a red build are off by default; the tests of those rounds expect them
-  const verify = { fixFailures: true, ...((raw.verify as Record<string, unknown> | undefined) ?? {}) };
-  return parseConfig({ ...raw, skills, verify });
+  return parseConfig({ ...raw, skills });
 }
 
 /** Capabilities with sensible test defaults; override anything. */

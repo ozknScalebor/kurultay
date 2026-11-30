@@ -327,7 +327,7 @@ export class JiraWorker {
       const files = all.filter((f) => !inSub(f));
       const subChanged = submodules.paths.filter((p) => all.some((f) => f === p || f.startsWith(`${p}/`)));
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
-      const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
+      const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
       if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again

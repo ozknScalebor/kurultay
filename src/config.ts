@@ -139,9 +139,9 @@ export interface VerifyConfig {
    */
   alternatives?: Array<{ build?: string; test?: string; source: string }>;
   /**
-   * when the build or tests fail after the work, let further rounds try to fix them (default
-   * false: the failure is reported, the run ends – the agent still fixes what its own change breaks
-   * while it works)
+   * when the build or tests fail because of the work, further rounds fix the errors (default
+   * true; false: the failure is only reported). A build that cannot run here at all – it fails
+   * also without the changes – is never "fixed": the build/test step is skipped
    */
   fixFailures?: boolean;
 }

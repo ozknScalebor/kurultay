@@ -23,6 +23,8 @@ export interface VerifyResult {
   /** 0..1 */
   score: number;
   steps: VerifyStep[];
+  /** why the build/test step was skipped although commands exist (the build cannot run here) */
+  note?: string;
   /** the build failed with the first commands and passed with other ones (verify.alternatives): which */
   fallback?: { from: string; to: string };
 }

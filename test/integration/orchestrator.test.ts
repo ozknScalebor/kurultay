@@ -199,7 +199,7 @@ describe('Orchestrator', () => {
     assert.equal(bus.history.filter((e) => /it builds with/.test(e.message ?? '')).length, 1, 'said once');
   });
 
-  it('by default a red build after the work is reported, not fixed by further rounds', async () => {
+  it('fixFailures: false – a red build after the work is only reported', async () => {
     const seen: string[] = [];
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
     const red = 'node -e "process.exit(require(\'fs\').existsSync(\'b.txt\')?1:0)"';
@@ -208,7 +208,7 @@ describe('Orchestrator', () => {
     assert.equal(report.status, 'incomplete');
     assert.equal(report.iterations, 1);
     assert.ok(!seen.some((x) => /^V|fix/.test(x)), seen.join(' '));
-    assert.ok(bus.history.some((e) => /failed after the work – reported, not fixed/.test(e.message ?? '')));
+    assert.ok(bus.history.some((e) => /failed after the work – reported, not fixed by further rounds \(verify\.fixFailures is false\)/.test(e.message ?? '')));
   });
 
   it('the build fails the same way without the changes: the environment\'s problem – no fix rounds', async () => {
@@ -219,8 +219,12 @@ describe('Orchestrator', () => {
     const report = await run('write b', { mode: 'single' });
     assert.equal(report.iterations, 1);
     assert.ok(!seen.some((x) => /^V/.test(x)), seen.join(' '));
-    assert.match(report.envFailure ?? '', /fails the same way without the changes: \[ERROR\] Could not resolve dependencies/);
-    assert.ok(bus.history.some((e) => /not of this work/.test(e.message ?? '')));
+    assert.match(report.envFailure ?? '', /does not build the project here, also without the changes: \[ERROR\] Could not resolve dependencies/);
+    assert.ok(bus.history.some((e) => /the build\/test step is skipped/.test(e.message ?? '')));
+    // the step is skipped: the work itself is done
+    assert.equal(report.status, 'completed');
+    assert.equal(report.finalVerify?.skipped, true);
+    assert.match(report.finalVerify?.note ?? '', /does not build/);
   });
 
   it('a different failure with the changes is still fixed; a build skill written meanwhile counts at the next build', async () => {
@@ -252,6 +256,16 @@ describe('Orchestrator', () => {
     assert.equal(sameFailure(v('[ERROR] x'), v('[ERROR] y')), false);
     assert.equal(sameFailure(v('[ERROR] x'), v('[ERROR] x', 'make')), false);
     assert.equal(sameFailure(v('nothing'), v('nothing')), true);
+  });
+
+  it('tests that fail the same way without the changes are skipped, not fixed', async () => {
+    const seen: string[] = [];
+    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
+    const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "0"', test: 'node -e "console.error(\'FAILED old_test\');process.exit(1)"' } } });
+    const report = await run('write b', { mode: 'single' });
+    assert.equal(report.status, 'completed');
+    assert.match(report.envFailure ?? '', /fails the same way without the changes: FAILED old_test/);
+    assert.ok(!seen.some((x) => /^V/.test(x)));
   });
 
   it('no_change needs a reason', async () => {

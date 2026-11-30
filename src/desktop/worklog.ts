@@ -316,8 +316,8 @@ export class WorkLog {
         break;
       case 'run.verify': {
         const steps = (d.steps as Array<{ name: string; command: string; ok: boolean; ms: number; tail?: string }> | undefined) ?? [];
-        this.begin('verify', steps.map((s) => s.command).join(' · ') || 'no build/test commands');
-        if (d.skipped) this.step('warn', 'no build/test commands – the changes are not compiled or tested', [], { stage: 'verify' });
+        this.begin('verify', steps.map((s) => s.command).join(' · ') || (d.note ? 'skipped – the build cannot run here' : 'no build/test commands'));
+        if (d.skipped) this.step('warn', d.note ? `skipped – ${String(d.note)}` : 'no build/test commands – the changes are not compiled or tested', [], { stage: 'verify' });
         for (const s of steps) this.step(s.ok ? 'run' : 'fail', `${s.name}: ${s.command} – ${s.ok ? 'passed' : 'FAILED'} in ${Math.round(s.ms / 100) / 10} s`, [`$ ${s.command}`, ...(s.tail ? s.tail.split('\n') : [])], { stage: 'verify' });
         this.end('verify', d.ok || d.skipped ? 'done' : 'failed');
         // a failed build goes back to the agent (next round)

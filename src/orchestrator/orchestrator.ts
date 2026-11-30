@@ -92,8 +92,6 @@ export interface SessionState {
   version: 2;
   /** the build error was looked at once for wrong build values */
   repairTried?: boolean;
-  /** the build was tried once without the changes (after it failed with them) */
-  baselineChecked?: boolean;
   /** it failed the same way: the environment's problem, not this work's */
   envFailure?: string;
   sessionId: string;
@@ -642,6 +640,28 @@ export class Orchestrator {
   }
 
   private beforeVerify?: () => void;
+  /** the build without the changes, per build command (made once, when a build first fails) */
+  private readonly baselines = new Map<string, Promise<VerifyResult>>();
+
+  /**
+   * Why the build cannot serve as a check here (undefined: it can): without this work's changes
+   * it does not build either, or fails the same way – the environment, a dependency, the build
+   * command. The errors this work causes are fixed; these are not.
+   */
+  private async cannotBuild(v: VerifyResult, signal?: AbortSignal): Promise<string | undefined> {
+    const step = v.steps.find((x) => !x.ok);
+    if (!step) return undefined;
+    const key = `${this.cfg.verify.build ?? ''}\n${this.cfg.verify.test ?? ''}`;
+    let p = this.baselines.get(key);
+    if (!p) this.baselines.set(key, (p = this.verify(new Overlay('baseline', this.root), signal)));
+    const base = await p;
+    if (base.skipped || base.ok) return undefined;
+    const bs = base.steps.find((x) => !x.ok)!;
+    const why = firstErrors(bs.output).slice(0, 3).join(' · ');
+    if (bs.name === 'build') return `\`${bs.command}\` does not build the project here, also without the changes${why ? `: ${why}` : ''}`;
+    if (sameFailure(base, v)) return `\`${bs.command}\` fails the same way without the changes${why ? `: ${why}` : ''}`;
+    return undefined;
+  }
 
   /** Build and test an overlay; a switch to other build commands (their build passes) is said once. */
   private async verify(overlay: Overlay, signal?: AbortSignal): Promise<VerifyResult> {
@@ -700,25 +720,24 @@ export class Orchestrator {
           save();
           break;
         }
-        // the same failure without this work's changes: the environment or the project (dependencies
-        // that cannot be downloaded, a setting, a missing tool) – not this work's to fix, no loop
-        if (!st.baselineChecked) {
-          st.baselineChecked = true;
-          const base = await this.verify(new Overlay('baseline', this.root), signal);
-          if (!base.skipped && !base.ok && sameFailure(base, finalVerify)) {
-            const step = finalVerify.steps.find((x) => !x.ok);
-            const why = firstErrors(step?.output ?? '').slice(0, 3).join(' · ');
-            st.envFailure = `\`${step?.command ?? ''}\` fails the same way without the changes${why ? `: ${why}` : ''}`;
-            this.bus.warn('verify', `${st.envFailure} – a problem of the environment or the project (dependencies, network, settings), not of this work; it is not "fixed" here`);
-            st.queue = [];
-            save();
-            break;
-          }
+        // the build cannot run here at all (the same failure, or no build, without this work's
+        // changes – after the skill's, the pipeline's and the corrected commands were tried): the
+        // build/test step is skipped, not "repaired"
+        const cannot = await this.cannotBuild(finalVerify, signal);
+        if (cannot) {
+          st.envFailure = cannot;
+          this.bus.warn('verify', `${cannot} – the build/test step is skipped (a problem of the environment or the build command, not of this work)`);
+          finalVerify = { skipped: true, ok: true, score: 0, steps: [], note: cannot };
+          st.finalVerify = finalVerify;
+          this.bus.emitEvent('run.verify', { data: { ok: true, skipped: true, note: cannot, steps: [] } });
+          st.queue = [];
+          save();
+          break;
         }
-        // no separate rounds that try to fix a red build unless asked for (verify.fixFailures)
-        if (this.cfg.verify.fixFailures !== true) {
+        // errors the work causes are fixed in further rounds (verify.fixFailures: false turns them off)
+        if (this.cfg.verify.fixFailures === false) {
           const step = finalVerify.steps.find((x) => !x.ok);
-          this.bus.warn('verify', `\`${step?.command ?? ''}\` failed after the work – reported, not fixed by further rounds (verify.fixFailures: true turns them on)`);
+          this.bus.warn('verify', `\`${step?.command ?? ''}\` failed after the work – reported, not fixed by further rounds (verify.fixFailures is false)`);
           st.queue = [];
           save();
           break;
@@ -1112,7 +1131,8 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     // ---- fix rounds: failing verification or blocking review issues
     let wv = verifies.get(winner.overlay.id)!;
     let blocking = (verdict?.winnerIssues ?? []).filter((i) => i.blocking);
-    const fixBuild = this.cfg.verify.fixFailures === true;
+    // the errors the work causes are fixed; a build that cannot run here is not
+    const fixBuild = this.cfg.verify.fixFailures !== false && !(!wv.skipped && !wv.ok && (await this.cannotBuild(wv, signal)));
     for (let round = 1; round <= 2 && ((fixBuild && !wv.skipped && !wv.ok) || blocking.length); round++) {
       const before = { blocking: blocking.map((b) => b.text), score: wv.skipped ? undefined : wv.score };
       const fixOverlay = winner.overlay.fork(`${winner.overlay.id}-fix${round}`);
