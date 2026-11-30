@@ -259,16 +259,21 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
+  // the sidebar: a green mark for the finished session, a usage bar per model, and the legend
+  await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).locator('.smark.done').waitFor();
+  assert.equal(await w.locator('.side .status .ubar').count(), 2);
+  assert.deepEqual(await w.locator('.side .legend').allTextContents(), ['donerunningfailedwaiting']);
+  assert.match(await w.locator('.turn .meta .mode').nth(1).textContent(), /mock-coder/, 'each turn names the model it worked on');
   await shot('08-applied');
 });
 
 test('the same session: a question, then a task that is discarded', async () => {
-  await w.getByLabel('Mode').selectOption('question');
+  await w.getByLabel('Mode', { exact: true }).selectOption('question');
   await w.getByLabel('Task or question').fill('Where is clamp defined?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
   writeFileSync(join(project, 'src/mathutil.js'), TODO);
-  await w.getByLabel('Mode').selectOption('task');
+  await w.getByLabel('Mode', { exact: true }).selectOption('task');
   await w.getByLabel('Task or question').fill('Implement clamp once more');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
@@ -277,6 +282,31 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.locator('.turn').count(), 3);
   await shot('09-question-and-discard');
+});
+
+test('a session chooses its model; the picker shows the usage and the performance', async () => {
+  await w.getByRole('button', { name: 'Model' }).click();
+  const dlg = w.getByRole('dialog', { name: 'Choose the model' });
+  await dlg.locator('.pickrow[data-model="mock-coder-weak"]').waitFor();
+  assert.equal(await dlg.locator('.pickrow').count(), 3, 'Auto and the two models');
+  assert.match(await dlg.locator('.pickrow[data-model="mock-coder-strong"]').textContent(), /primary.*\/\d.*tok\/s.*native.*K/);
+  await shot('09b-model-picker');
+  await dlg.locator('.pickrow[data-model="mock-coder-weak"]').click();
+  await toast(/From the next task on: mock-coder-weak/);
+  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: mock-coder-weak');
+  await w.getByRole('button', { name: 'Model' }).click();
+  await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="auto"]').click();
+  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: Auto');
+  // a new session takes the choice with it
+  await w.getByRole('button', { name: 'New session' }).click();
+  await w.getByRole('button', { name: 'Model' }).click();
+  await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
+  await w.getByLabel('Mode', { exact: true }).selectOption('question');
+  await w.getByLabel('Task or question').fill('Which file has clamp?');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
+  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: mock-coder-weak');
+  await w.locator('.worklog .what', { hasText: 'works on mock-coder-weak (your choice)' }).first().waitFor();
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
@@ -335,6 +365,8 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   assert.ok(opened.includes('https://gitlab.local/team/app/-/merge_requests/7'));
   await w.getByRole('link', { name: '← Jira Issues' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
+  await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
+  assert.equal(await w.locator('.side .item', { hasText: 'ABC-9' }).locator('.smark.waiting').count(), 1);
   await w.getByRole('tab', { name: /^Merge request/ }).click();
   assert.equal(await w.locator('.table .tr:not(.th)').count(), 1);
   await w.getByRole('tab', { name: /^All/ }).click();
@@ -342,6 +374,11 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
   await w.getByLabel('Watch every 7 min').check();
   await row9.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 60_000 });
+  // while it runs: an orange mark, and its model is kept for it – no session may choose it
+  assert.equal(await row9.locator('.smark.running').count(), 1);
+  await w.locator('.side .status .model[data-usage="mock-coder-strong"] .jtag', { hasText: 'ABC-9' }).waitFor();
+  const reserved = await w.evaluate(() => window.kurultay.call('models.list'));
+  assert.equal(reserved.value.models.find((m) => m.name === 'mock-coder-strong').jira, 'ABC-9');
   assert.equal(JSON.parse(readFileSync(join(home, 'desktop', 'state.json'), 'utf8')).jiraWatch, true);
   await row9.getByRole('button', { name: 'Stop' }).click();
   await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });

@@ -294,7 +294,7 @@ describe('desktop service', () => {
     assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'waiting', 'new']]);
     const before = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown; details: Array<{ k: string; v: string }> };
     assert.equal(before.log, undefined);
-    assert.match(before.details[0].v, /^kurultay\/ABC-7 → /);
+    assert.match(before.details[0].v, /^kurultay\/ABC-7-<words of the work> → /, 'before the first run the words are not known yet');
     await svc.call('jira.run', { key: 'ABC-7' });
     await assert.rejects(() => svc.call('jira.run'), /being worked on/);
     const running = (await svc.call('jira.list')) as { issues: Array<{ state: string }>; busy: boolean };
@@ -309,9 +309,11 @@ describe('desktop service', () => {
     assert.ok(notes.some((n) => /ABC-7/.test(n.title)));
     const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot; row: { state: string }; todos: unknown[]; running: boolean };
     assert.equal(issue.running, false);
+    assert.match((issue as unknown as { details: Array<{ v: string }> }).details[0].v, /^kurultay\/ABC-7-implement-clamp-function → /);
     assert.equal(issue.row.state, 'mr');
     assert.deepEqual(issue.log.stages.map((s) => [s.id, s.st]), [['prepare', 'done'], ['project', 'done'], ['agent', 'done'], ['verify', 'done'], ['deliver', 'done']]);
-    assert.ok(stage(issue.log, 'prepare').lines.some((l) => /^branch: kurultay\/ABC-7/.test(l.what)));
+    assert.ok(stage(issue.log, 'prepare').lines.some((l) => /^branch: kurultay\/ABC-7-implement-clamp-function → /.test(l.what)), 'the branch ends with the words of the work');
+    assert.equal((fake.mrs[0] as { title: string }).title, 'feat(ABC-7): implement clamp function', 'a Conventional Commits title');
     assert.ok(stage(issue.log, 'agent').lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))));
     assert.ok(stage(issue.log, 'deliver').lines.some((l) => l.logs.includes('https://gitlab.local/team/app/-/merge_requests/7')));
     assert.ok(existsSync(join(home, 'desktop', 'jira', 'ABC-7.json')), 'the log is kept');
@@ -379,5 +381,99 @@ describe('desktop service', () => {
     // the first project is picked when none is named
     const first = (await svc.call('skills.list', { scope: 'project' })) as { project?: { path: string } };
     assert.ok(first.project);
+  });
+});
+
+describe('desktop service: the Jira work keeps its model', () => {
+  type Internal = { jira?: { ctl: AbortController; key?: string; done: Promise<void>; model?: string } };
+  const hold = (model: string | undefined) => {
+    (svc as unknown as Internal).jira = model === undefined ? undefined : { ctl: new AbortController(), key: 'ABC-1', done: Promise.resolve(), model };
+  };
+
+  it('lists the models with their usage, and lets a session choose one', async () => {
+    // both mock models for the project sessions
+    const cfgFile = join(home, 'config.json');
+    const raw = JSON.parse(readFileSync(cfgFile, 'utf8'));
+    raw.models = ['mock-coder-strong', 'mock-coder-weak'];
+    writeFileSync(cfgFile, JSON.stringify(raw));
+    const list = (await svc.call('models.list')) as { models: Array<{ name: string; usage: { active: number; capacity: number; pct: number }; jira?: string; tokensPerSec?: number }>; best?: string; jiraModel?: string };
+    assert.deepEqual(list.models.map((m) => m.name), ['mock-coder-strong', 'mock-coder-weak']);
+    assert.ok(list.models.every((m) => m.usage.active === 0 && m.usage.capacity >= 1 && !m.jira));
+    assert.equal(list.jiraModel, undefined);
+    const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?', mode: 'question', model: 'mock-coder-weak' })) as { id: string };
+    const s = await until(async () => {
+      const x = await session(id);
+      return !x.running ? x : undefined;
+    }, 60_000, 'the answer');
+    assert.equal(s.model, 'mock-coder-weak');
+    assert.ok(stage(s.turns[0].log, 'project').lines.some((l) => l.k === 'model' && l.what === 'works on mock-coder-weak (your choice)'));
+    assert.deepEqual(await svc.call('sessions.setModel', { id, model: '' }), { model: '' });
+    assert.equal((await session(id)).model, undefined);
+  });
+
+  it('never gives a project session the model the Jira work runs on', async () => {
+    hold('mock-coder-strong');
+    try {
+      const st = (await svc.call('status.get')) as { jiraModel: string; jiraKey: string; models: Array<{ name: string; jira?: string }> };
+      assert.deepEqual([st.jiraModel, st.jiraKey], ['mock-coder-strong', 'ABC-1']);
+      assert.equal(st.models.find((m) => m.name === 'mock-coder-strong')?.jira, 'ABC-1');
+      const list = (await svc.call('models.list')) as { models: Array<{ name: string; jira?: string }> };
+      assert.equal(list.models.find((m) => m.name === 'mock-coder-strong')?.jira, 'ABC-1');
+      await assert.rejects(() => svc.call('sessions.start', { project, text: 'x', model: 'mock-coder-strong' }), /works for Jira ABC-1 now – pick another model, or Auto/);
+      // Auto: the best free model
+      const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+      await assert.rejects(() => svc.call('sessions.setModel', { id, model: 'mock-coder-strong' }), /works for Jira/);
+      const s = await until(async () => {
+        const x = await session(id);
+        return !x.running ? x : undefined;
+      }, 60_000, 'the answer');
+      const step = stage(s.turns[0].log, 'project').lines.find((l) => l.k === 'model')!;
+      assert.equal(step.what, 'works on mock-coder-weak (the best free model)');
+      assert.deepEqual(step.logs, ['mock-coder-strong works for Jira ABC-1']);
+      assert.match(s.turns[0].answer ?? '', /mock-coder-weak/, 'answered by the free model only');
+      // a project with only the Jira model: it waits until the model is free
+      const only = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: mock.url, endpointName: 'own', models: ['mock-coder-strong'], skills: { includeUser: false } }) });
+      const waiting = new DesktopService({ reservedPollMs: 20 });
+      (waiting as unknown as Internal).jira = (svc as unknown as Internal).jira;
+      const r = (await waiting.call('sessions.start', { project: only, text: 'Where is clamp?', mode: 'question' })) as { id: string };
+      const get = () => waiting.call('sessions.get', { id: r.id }) as Promise<SessionData & { running: boolean; turns: Array<{ log: WorkLogSnapshot; answer?: string }> }>;
+      await until(async () => stage((await get()).turns[0].log, 'project').lines.some((l) => l.k === 'wait' && /waiting for a free model – mock-coder-strong works for Jira ABC-1/.test(l.what)), 30_000, 'the wait');
+      assert.equal((await get()).running, true);
+      (waiting as unknown as Internal).jira = undefined;
+      const done = await until(async () => {
+        const x = await get();
+        return !x.running ? x : undefined;
+      }, 60_000, 'the answer after the wait');
+      assert.ok(stage(done.turns[0].log, 'project').lines.some((l) => l.logs.includes('a model is free again')));
+      assert.match(done.turns[0].answer ?? '', /mock-coder-strong/);
+      await waiting.dispose();
+    } finally {
+      hold(undefined);
+    }
+  });
+
+  it('counts the requests of every run per model', async () => {
+    type Track = { track: (o: string, l: string, k: string) => (e: { type: string; source?: string; ts: number }) => void; endUsage: (o: string) => void };
+    const t = svc as unknown as Track;
+    const ev = t.track('s1', 'proj: task', 'session');
+    ev({ ts: 0, type: 'llm.request', source: 'mock-coder-weak@main' });
+    ev({ ts: 0, type: 'llm.request', source: 'mock-coder-weak@main' });
+    ev({ ts: 0, type: 'log.info' });
+    ev({ ts: 0, type: 'llm.request' });
+    let st = (await svc.call('status.get')) as { models: Array<{ name: string; usage: { active: number; pct: number; by: string[] } }> };
+    const weak = () => st.models.find((m) => m.name === 'mock-coder-weak')!.usage;
+    assert.equal(weak().active, 2);
+    assert.deepEqual(weak().by, ['proj: task']);
+    assert.ok(weak().pct > 0);
+    ev({ ts: 0, type: 'llm.response', source: 'mock-coder-weak@main' });
+    ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
+    ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
+    st = (await svc.call('status.get')) as typeof st;
+    assert.equal(weak().active, 0);
+    ev({ ts: 0, type: 'llm.request', source: 'mock-coder-weak@main' });
+    t.endUsage('s1');
+    t.endUsage('nobody');
+    st = (await svc.call('status.get')) as typeof st;
+    assert.equal(weak().active, 0, 'a run that ends leaves nothing behind');
   });
 });

@@ -219,3 +219,43 @@ describe('Router – output budget of reasoning models', () => {
     assert.equal(sent.find((b) => b.model === 'plain')!.max_tokens, 3000);
   });
 });
+
+describe('Router – a model kept for other work, a model chosen by the user', () => {
+  it('ranks the chosen model first and never picks a reserved one', async () => {
+    const s = await mock([
+      { id: 'm1', quality: 'good', tools: true, ctx: 32_768, latencyMs: 1 },
+      { id: 'm2', quality: 'good', tools: true, ctx: 32_768, latencyMs: 1 },
+    ]);
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
+    const bus = recordingBus();
+    const r = routerFor(cfg, [caps('m1', 'e', { roleScores: { planner: 0.9, coder: 0.9, summarizer: 0.9, reviewer: 0.9, judge: 0.9, fast: 0.9 } }), caps('m2', 'e', { roleScores: { planner: 0.2, coder: 0.2, summarizer: 0.2, reviewer: 0.2, judge: 0.2, fast: 0.2 } })], bus);
+    assert.equal(r.rank('coder')[0].caps.key, 'm1@e');
+    r.pinned = 'm2';
+    assert.equal(r.rank('coder')[0].caps.key, 'm2@e', 'the chosen model goes first, by name');
+    assert.equal(r.rank('summarizer')[0].caps.key, 'm2@e');
+    r.pinned = undefined;
+    // m1 works for the Jira issue: this router does not use it
+    let held = new Set(['m1@e']);
+    r.reserved = () => held;
+    assert.deepEqual(r.rank('coder').map((h) => h.caps.key), ['m2@e']);
+    assert.equal(r.best('coder')!.caps.key, 'm2@e');
+    assert.equal((await r.chat(PING, { prefer: ['m1@e'], role: 'coder' })).model, 'm2@e', 'a preferred reserved model is skipped');
+    // a worker sticking to one model gets an error at once: it moves to another model
+    await assert.rejects(() => r.chat(PING, { only: ['m1@e'], fallback: false, role: 'coder', recoveryWaitMs: 0 }), (e: LlmError) => /kept for other work/.test(e.message) && e.kind === 'circuit_open');
+    // every model reserved: chat waits until one is free (not an outage, no deadline)
+    held = new Set(['m1@e', 'm2@e']);
+    r.reservedPollMs = 20;
+    r.recoveryWaitMs = 1;
+    setTimeout(() => (held = new Set(['m1@e'])), 120);
+    const t0 = Date.now();
+    const res = await r.chat(PING, { role: 'coder' });
+    assert.equal(res.model, 'm2@e');
+    assert.ok(Date.now() - t0 >= 100);
+    assert.ok(bus.ofType('log.info').some((e) => /waiting for a free model: m1@e, m2@e work for a Jira issue/.test(e.message ?? '')));
+    // waiting stops with the request
+    held = new Set(['m1@e', 'm2@e']);
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 60);
+    await assert.rejects(() => r.chat({ ...PING, signal: ctl.signal }, { role: 'coder' }));
+  });
+});

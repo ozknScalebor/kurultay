@@ -142,6 +142,8 @@ Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub re
 **Kurultay-<version>-desktop-portable.exe** (Windows, portable – no setup: copy it anywhere and start it) and **Kurultay-<version>-desktop-x86_64.AppImage** (Linux) are attached to every release. They carry Kurultay and everything it needs; the target computer needs no internet and no Node.js. The app uses the same `~/.kurultay/config.json`, `settings.json`, capability profile, Jira state and skills as the console, so both can be used side by side.
 
 - **Sessions.** Open a project folder, describe a task or ask a question. Every run is shown as a work log: the stages (*Project* – index, analysis, skills, test command; *Agent*; *Build & tests*; *Apply*) as headings, the agent's steps (search, read, edit, run…) under them, and under every step what it did – the command and its output, the lines read, the diff of an edit. When the work is done Kurultay asks before it changes your folder: **View diff**, **Apply to project** or **Discard**. A message written while the agent works reaches it at its next step; **Stop** ends the run. The sessions of each project are listed under it in the sidebar.
+- **At a glance.** Every Jira issue and every session in the sidebar has a mark: green – done, orange – running, red – failed, hollow – waiting (to run, for you to apply, paused or stopped). Under the models: how busy each one is – the requests in flight from every run of the app out of its parallel capacity, as a bar (green, orange from 60 %, red from 90 %), with who uses it on hover and the issue the Jira work runs on it.
+- **Models: the Jira work first.** Jira issues are done one at a time, on the best model of the measured profile. A project session never uses the model the Jira work runs on: *Auto* takes the best free one; **Model** in the composer chooses one for the session (with its usage, speed, first token, tool calls, code edit and context, like the Settings table) – the Jira work's model cannot be chosen while it runs. When the Jira work needs a session's model later, the session moves to another one; when there is no other model, it waits until the Jira work is done.
 - **Jira Issues.** The issues assigned to you that mention `@kurultay`, with their state (waiting, running, paused, merge request, failed), a refresh button, *Watch every N min* and *Run all waiting*. An issue opens its work log – *Prepare* (fetch, work tree, submodules), *Project*, *Agent*, *Build & tests*, *Deliver* (commit, push, merge request, comment) – next to its description, todo list and details.
 - **Skills.** Global skills (every project) and the skills of one project: write, switch off, load always, keywords, delete, import a folder. Skills a repository carries itself (`.agents/skills`, `.claude/skills`…) are shown read-only. Kurultay ships none.
 - **Settings**, each with a test: the model server and the models (*Quick test* – every model once: answers, first token, speed, tool calls, context – and *Full probe*, the capability profile the agent works with), Jira (server, sign-in, the query, comment permission, transition) and GitLab (server, token scope and expiry, repository access, git over HTTPS, target branch, branch name, submodules); the general values of `settings.json`; a dark and a light theme.
@@ -491,9 +493,11 @@ Issues **assigned to you** whose **description mentions `@kurultay`** (optionall
   "repo": "https://gitlab.company.local/team/app.git",   // optional when issues say @kurultay{repo:<url>}
   "username": "user.name",
   "token": "${GITLAB_TOKEN}",          // scope "api": push and merge request through the API
-  "branchPrefix": "feature/"           // branch = prefix + issue key → feature/ABC-12
+  "branchPrefix": "feature/"           // branch = prefix + issue key + the words of the work
 }
 ```
+
+**Branch, commit and merge request names.** Before the first run of an issue a model (the helper model when there is one) reads the issue and names the work: a Conventional Commits type and a few simple English words. The branch is the prefix, the issue key and the words – `feature/ABC-12-show-threat-id-column`; the commit and the merge request are titled `feat(ABC-12): show threat id column`, with the issue's own summary and link in the body. The name is kept: follow-ups go on on the same branch, and issues worked on before keep their `prefix + key` branch. Without an answer from a model the branch is `prefix + key` and the title `feat(ABC-12): <summary>` (`fix` when the summary speaks of a bug). `jira.describeBranch: false` turns the words off.
 
 | Command | What it does |
 |---|---|
@@ -512,7 +516,7 @@ Issues **assigned to you** whose **description mentions `@kurultay`** (optionall
 ── YNAVYS-3883 ──────────────────────────────────────────────────────────
 Silah Muhimmat > Atesleme Bilgileri ekranindaki SARP-35 bilgileri ...
   repo     https://gitlab.company.local/yna/gui/vys-gui-krh.git
-  branch   kurultay/YNAVYS-3883 → dev (new)
+  branch   kurultay/YNAVYS-3883-show-sarp-35-values → dev (new)
   project  C:\Users\me\.kurultay\projects\yna_gui_vys-gui-krh
   skills   ekran-tablosu
   test     mvn -B verify (from .gitlab-ci.yml)

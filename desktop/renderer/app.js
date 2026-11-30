@@ -101,7 +101,14 @@ const STATE = {
   nochange: ['No change', 's-nochange'],
 };
 const DOT = { running: 'var(--cyan)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
-const SESSION_DOT = { running: 'var(--cyan)', waiting: 'var(--yellow)', failed: 'var(--red)', stopped: 'var(--dim)' };
+
+/** One look at the state of a piece of work: green done, orange running, red failed, hollow waiting. */
+const MARKS = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
+const MARK_WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
+const jiraMark = (state) => ({ running: 'running', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
+const sessionMark = (x) => (x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting');
+const mark = (m, what) => h('span', { class: `smark ${MARKS[m]}`, role: 'img', 'aria-label': MARK_WORD[m], title: `${what}: ${MARK_WORD[m]}` });
+const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orange)' : 'var(--green)');
 
 // ---------- app state ----------
 
@@ -150,7 +157,7 @@ function renderSide() {
         ? [
             h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
             jira.error ? h('div', { class: 'note', style: 'color:var(--red)' }, jira.error.slice(0, 140)) : null,
-            jira.issues.slice(0, 8).map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'dot', style: `background:${DOT[i.state]}` }), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state))),
+            jira.issues.slice(0, 8).map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state))),
             jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
           ]
         : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
@@ -158,13 +165,21 @@ function renderSide() {
       projects.map((p) =>
         h('div', {},
           h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name), h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus'))),
-          p.sessions.slice(0, 12).map((x) => h('a', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}`, href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, SESSION_DOT[x.status] ? h('i', { style: `background:${SESSION_DOT[x.status]}` }) : null, h('span', {}, x.title))),
+          p.sessions.slice(0, 12).map((x) => h('a', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}`, href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title))),
         ),
       ),
       h('button', { class: 'open', onclick: (e) => act(e.currentTarget, openFolder) }, '+ Open a project folder'),
+      h('div', { class: 'legend', 'aria-label': 'What the marks mean' }, ...['done', 'running', 'failed', 'waiting'].map((m) => h('span', {}, h('span', { class: `smark ${m}`, 'aria-hidden': 'true' }), MARK_WORD[m]))),
     ),
     h('div', { class: 'status' },
-      status.models.length ? status.models.map((m) => h('div', {}, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), `${m.name} · ${m.tps ? `${m.tps} tok/s` : m.role}`)) : h('div', {}, h('i', {}), 'no model set up'),
+      status.models.length
+        ? status.models.map((m) => {
+            const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
+            return h('div', { class: 'model', 'data-usage': m.name, title: u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle' },
+              h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.tps ? `${m.tps} tok/s` : m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, `${u.active}/${u.capacity}`)),
+              h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
+          })
+        : h('div', {}, h('i', {}), 'no model set up'),
       status.jira || status.gitlab ? h('div', {}, h('i', { style: status.jiraOk === false || status.gitlabOk === false ? 'background:var(--red)' : status.jiraOk ? 'background:var(--green)' : '' }), [status.jira, status.gitlab].filter(Boolean).join(' · ')) : null,
     ),
     h('div', { class: 'bottom' },
@@ -264,6 +279,7 @@ function renderAnswer(text) {
 
 function sessionScreen(id, projectArg) {
   let data;
+  let picker;
   const logs = new Map();
   const titleEl = h('h1', {}, id ? '' : 'New session');
   const projEl = h('span', { class: 'muted', style: 'font-size:12px' });
@@ -276,7 +292,54 @@ function sessionScreen(id, projectArg) {
   const mode = h('select', { 'aria-label': 'Mode' }, h('option', { value: 'task' }, 'task'), h('option', { value: 'question' }, 'question'));
   const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), h('label', { class: 'muted', style: 'font-size:12px' }, 'Mode'), mode, sendBtn));
+  // the model of the session: Auto (the best free one) or one the user picks
+  let chosen = '';
+  const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
+  const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, h('label', { class: 'muted', style: 'font-size:12px' }, 'Mode'), mode, sendBtn));
+
+  async function pickModel() {
+    const close = () => back.remove();
+    const body = h('div', { class: 'picker' });
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+      h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Choose the model' },
+        h('header', {}, h('b', {}, 'Choose the model of this session'), h('button', { class: 'btn small', onclick: close }, 'Close')), body));
+    document.body.append(back);
+    const choose = async (name) => {
+      if (id) await call('sessions.setModel', { id, model: name });
+      chosen = name;
+      showChoice();
+      close();
+      if (id) toast(`From the next task on: ${name || 'Auto'}.`);
+    };
+    const fill = async () => {
+      const d = await call('models.list');
+      const cell = (st, text) => h('span', { class: `c-${st}` }, text);
+      set(body,
+        d.jiraModel ? h('div', { class: 'banner info', style: 'margin:12px 18px 0' }, `${d.jiraModel} works for Jira ${d.jiraKey ?? ''} – the Jira work comes first, so it cannot be chosen while it runs.`) : null,
+        h('div', { class: 'modelgrid pick' },
+          h('div', { class: 'tr th' }, ...['MODEL', 'ROLE', 'IN USE', 'SPEED', 'FIRST TOKEN', 'TOOL CALLS', 'CODE EDIT', 'CONTEXT'].map((x) => h('span', {}, x))),
+          h('button', { class: `tr pickrow${chosen ? '' : ' on'}`, 'data-model': 'auto', onclick: () => act(null, () => choose('')) }, h('b', {}, 'Auto'), h('span', { class: 'muted', style: 'grid-column:2/-1' }, `the best free model${d.best ? ` – now ${d.best}` : ''}; it changes to another one when the Jira work needs it`)),
+          d.models.map((m) => {
+            const u = m.usage;
+            const busy = !!m.jira;
+            return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, disabled: busy, title: busy ? `works for Jira ${m.jira}` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
+              h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.name, busy ? h('span', { class: 'jtag', style: 'margin-left:8px' }, `Jira ${m.jira}`) : null),
+              h('span', { style: 'color:var(--text2)' }, m.role),
+              h('span', { class: 'inuse' }, h('span', { class: 'ubar' }, h('span', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })), h('span', { class: 'muted', style: 'font-size:12px' }, `${u.active}/${u.capacity}`)),
+              m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
+              m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
+              m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
+              m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
+              m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'));
+          })),
+        h('p', { class: 'muted', style: 'margin:0;padding:12px 18px 16px;font-size:12px;line-height:1.6' }, 'The Jira work runs on the best model and comes first: the model it works on is never used by a project session. A model you choose here is used from the next task on; if the Jira work needs it later, the session moves to another model and comes back to it in the next task. Numbers from the last Quick test or Full probe (Settings › Models).'),
+      );
+    };
+    picker = fill;
+    back.addEventListener('remove', () => (picker = undefined));
+    await fill().catch((e) => toast(e.message, true));
+  }
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -294,7 +357,7 @@ function sessionScreen(id, projectArg) {
       if (!id) {
         const project = projSelect.value;
         if (!project) throw new Error('Open a project folder first.');
-        const r = await call('sessions.start', { project, text, mode: mode.value });
+        const r = await call('sessions.start', { project, text, mode: mode.value, model: chosen });
         input.value = '';
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
@@ -381,7 +444,7 @@ function sessionScreen(id, projectArg) {
         logs.set(t.id, wl);
       }
       wl.update(t.log);
-      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, t.mode), relTime(t.at)), wl.el, t.answer ? renderAnswer(t.answer) : null, resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, t.mode), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), wl.el, t.answer ? renderAnswer(t.answer) : null, resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -410,6 +473,8 @@ function sessionScreen(id, projectArg) {
     pill.style.display = '';
     pill.lastChild.textContent = label;
     stop.style.display = data.running ? '' : 'none';
+    chosen = data.model ?? '';
+    showChoice();
     hint.textContent = data.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
     renderTurns();
     renderAside();
@@ -418,6 +483,7 @@ function sessionScreen(id, projectArg) {
   return {
     el,
     refresh: (topic, cid) => {
+      if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
     },
@@ -479,7 +545,7 @@ function jiraScreen() {
       h('div', { class: 'table', role: 'table', 'aria-label': 'Jira issues' },
         h('div', { class: 'tr th', role: 'row' }, ...['ISSUE', 'SUMMARY', 'PROJECT', 'STATE', 'LAST', ''].map((x) => h('span', { role: 'columnheader' }, x))),
         rows.length ? rows.map((r) => h('div', { class: 'tr', role: 'row', tabindex: '0', onclick: () => (location.hash = `#/jira/${encodeURIComponent(r.key)}`), onkeydown: (e) => e.key === 'Enter' && (location.hash = `#/jira/${encodeURIComponent(r.key)}`) },
-          h('span', { class: 'k' }, r.key),
+          h('span', { class: 'k', style: 'display:flex;align-items:center;gap:8px' }, mark(jiraMark(r.state), r.key), r.key),
           h('span', { class: 'sum' }, h('span', {}, r.title), h('small', {}, r.detail)),
           h('span', { class: 'ell' }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
@@ -858,8 +924,14 @@ function show() {
 }
 
 const refreshSide = debounce(() => void loadSide(), 250);
+// the usage bars change often: only the status is read again
+const refreshStatus = debounce(async () => {
+  S.status = await call('status.get').catch(() => S.status);
+  renderSide();
+}, 300);
 api.onChange((c) => {
   if (['projects', 'status', 'jira', 'session', 'settings'].includes(c.topic)) refreshSide();
+  else if (c.topic === 'usage') refreshStatus();
   S.screen?.refresh?.(c.topic, c.id);
 });
 window.addEventListener('hashchange', show);

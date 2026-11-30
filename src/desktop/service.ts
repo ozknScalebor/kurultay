@@ -17,7 +17,9 @@ import { loadProfile, runProbe } from '../probe/profile.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
 import { errorMessage, sleep } from '../util/async.js';
-import { EventBus } from '../util/events.js';
+import { EventBus, type KEvent } from '../util/events.js';
+import { Router } from '../llm/router.js';
+import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
@@ -46,6 +48,8 @@ export interface Turn {
   log: WorkLogSnapshot;
   answer?: string;
   todos: Array<{ content: string; status: string }>;
+  /** the model the agent worked on (the last one, after a change) */
+  model?: string;
   result?: { status: string; files: FileChange[]; verify?: string; applied?: boolean; error?: string; diffPath?: string; tokens?: number; requests?: number; skills?: string[] };
 }
 
@@ -59,6 +63,8 @@ export interface SessionData {
   turns: Turn[];
   /** the work waits for "Apply to project" / "Discard" */
   waitingApply?: boolean;
+  /** the model chosen for this session (a model name); none: the best free model */
+  model?: string;
 }
 
 export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
@@ -75,7 +81,7 @@ export interface JiraRow {
 }
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[] }>;
+  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string }>;
 }
 
 export interface DesktopOptions {
@@ -86,9 +92,12 @@ export interface DesktopOptions {
   quietMs?: number;
   /** discovery timeout of a run without a capability profile (default 20 s) */
   discoverTimeoutMs?: number;
+  /** how often a session waiting for a free model looks again (default 2 s; tests) */
+  reservedPollMs?: number;
 }
 
 const short = (m: string) => m.split('@')[0];
+const NO_MODELS: ReadonlySet<string> = new Set();
 const desktopDir = () => join(kurultayHome(), 'desktop');
 const sessionsDir = () => join(desktopDir(), 'sessions');
 const jiraLogDir = () => join(desktopDir(), 'jira');
@@ -149,7 +158,10 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void> };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string };
+  /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
+  private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
+  private best?: { at: number; model?: string };
   private readonly jiraLogs = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
   private jiraFetchedAt = 0;
@@ -174,6 +186,8 @@ export class DesktopService extends EventEmitter {
         return this.info();
       case 'status.get':
         return this.status();
+      case 'models.list':
+        return this.modelList();
       case 'settings.get':
         return { ...readSettingsView(), checks: this.checks(), profile: this.profileRows() };
       case 'settings.save':
@@ -194,9 +208,11 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(s('path'));
       case 'sessions.start':
-        return this.startSession(s('project'), s('text'), s('mode') === 'question' ? 'question' : 'task');
+        return this.startSession(s('project'), s('text'), s('mode') === 'question' ? 'question' : 'task', s('model'));
       case 'sessions.send':
-        return this.send(s('id'), s('text'), s('mode') === 'question' ? 'question' : 'task');
+        return this.send(s('id'), s('text'), s('mode') === 'question' ? 'question' : 'task', typeof p.model === 'string' ? (p.model as string) : undefined);
+      case 'sessions.setModel':
+        return this.setModel(s('id'), s('model'));
       case 'sessions.get':
         return this.session(s('id'));
       case 'sessions.stop':
@@ -320,11 +336,12 @@ export class DesktopService extends EventEmitter {
     const c = this.checks();
     // the last quick test knows models the profile does not (yet)
     const quick = c.models?.rows ?? [];
+    const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
       const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
-      return { name: short(key), role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined };
+      return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: c.jira ? !c.jira.rows.some((r) => r.st === 'fail') : undefined, gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
+    return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: c.jira ? !c.jira.rows.some((r) => r.st === 'fail') : undefined, gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -355,13 +372,16 @@ export class DesktopService extends EventEmitter {
     this.modelTest = ctl;
     try {
       const cfg = this.userConfig();
-      const r = await testModels(cfg, kind, undefined, { signal: ctl.signal, onStep: (key, step, i, n) => this.emit('change', { topic: 'test', id: `${short(key)}: ${step} (${i}/${n})` }) });
+      const bus = new EventBus();
+      bus.on('event', this.track('test', 'model test', 'test'));
+      const r = await testModels(cfg, kind, bus, { signal: ctl.signal, onStep: (key, step, i, n) => this.emit('change', { topic: 'test', id: `${short(key)}: ${step} (${i}/${n})` }) });
       this.saveCheck('models', r);
       this.changed('status');
       return r;
     } catch (e) {
       return { at: new Date().toISOString(), rows: [], error: errorMessage(e) };
     } finally {
+      this.endUsage('test');
       this.modelTest = undefined;
     }
   }
@@ -434,12 +454,13 @@ export class DesktopService extends EventEmitter {
     return { ...s, turns, running: !!live, name: basename(s.project) };
   }
 
-  private startSession(project: string, text: string, mode: Turn['mode']) {
+  private startSession(project: string, text: string, mode: Turn['mode'], model = '') {
     if (!text.trim()) throw new Error('write what to do');
+    this.checkChoice(model);
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
     const now = new Date().toISOString();
-    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [] };
+    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}) };
     this.sessions.set(s.id, s);
     const st = loadState();
     rememberWorkspace(st, root);
@@ -449,9 +470,10 @@ export class DesktopService extends EventEmitter {
     return { id: s.id };
   }
 
-  private send(id: string, text: string, mode: Turn['mode']) {
+  private send(id: string, text: string, mode: Turn['mode'], model?: string) {
     const s = this.get(id);
     if (!text.trim()) throw new Error('write what to do');
+    if (model !== undefined) this.setModel(id, model);
     const live = this.running.get(id);
     if (live) {
       // the running agent reads it at its next step
@@ -461,6 +483,116 @@ export class DesktopService extends EventEmitter {
     }
     this.turn(s, text.trim(), mode);
     return { queued: false };
+  }
+
+  /** The model of a session: a model name, or '' for the best free model (used from the next turn on). */
+  private setModel(id: string, model: string) {
+    const s = this.get(id);
+    this.checkChoice(model);
+    if (model) s.model = model;
+    else delete s.model;
+    this.save(s);
+    this.changed('session', id);
+    return { model: s.model ?? '' };
+  }
+
+  /** A model the Jira work uses cannot be chosen for a project (the Jira work comes first). */
+  private checkChoice(model: string): void {
+    if (!model) return;
+    const jm = this.jiraModel();
+    if (jm && model === jm) throw new Error(`${model} works for Jira ${this.jira?.key ?? ''} now – pick another model, or Auto`.replace('  ', ' '));
+  }
+
+  // ---------- models: who uses which, and which one the Jira work keeps ----------
+
+  /** Count the model requests of one owner (a session, the Jira work, a test) for the usage bars. */
+  private track(owner: string, label: string | (() => string), kind: 'jira' | 'session' | 'test'): (e: KEvent) => void {
+    return (e) => {
+      if (!e.source || (e.type !== 'llm.request' && e.type !== 'llm.response' && e.type !== 'llm.error')) return;
+      let u = this.usage.get(owner);
+      const name = typeof label === 'function' ? label() : label;
+      if (!u) this.usage.set(owner, (u = { label: name, kind, models: new Map() }));
+      u.label = name;
+      const m = short(e.source);
+      const n = (u.models.get(m) ?? 0) + (e.type === 'llm.request' ? 1 : -1);
+      if (n > 0) u.models.set(m, n);
+      else u.models.delete(m);
+      this.changed('usage', '', 400);
+    };
+  }
+
+  private endUsage(owner: string): void {
+    if (this.usage.delete(owner)) this.changed('usage', '', 400);
+  }
+
+  /** How busy a model is: requests in flight from every run of the app, of its parallel capacity. */
+  private usageOf(model: string, cfg?: KurultayConfig) {
+    let active = 0;
+    const by: string[] = [];
+    for (const u of this.usage.values()) {
+      const n = u.models.get(model) ?? 0;
+      if (n) {
+        active += n;
+        by.push(u.label);
+      }
+    }
+    const prof = loadProfile()?.models.find((m) => m.model === model);
+    const ep = cfg?.endpoints.find((e) => (e.models ?? []).includes(model));
+    const capacity = Math.max(1, prof?.maxConcurrency || ep?.maxConcurrency || 1);
+    return { active, capacity, pct: Math.min(100, Math.round((active / capacity) * 100)), by };
+  }
+
+  /** The model the Jira work runs on now: its agent's model, or – before the agent starts – the best one. */
+  private jiraModel(): string | undefined {
+    if (!this.jira) return undefined;
+    return this.jira.model ?? this.bestModel();
+  }
+
+  /** The best coder of the configuration by the measured profile (what a Jira run starts on). */
+  private bestModel(): string | undefined {
+    if (this.best && Date.now() - this.best.at < 30_000) return this.best.model;
+    let model: string | undefined;
+    try {
+      const cfg = this.userConfig();
+      const router = new Router(cfg);
+      const eps = cfg.endpoints.filter((e) => !e.disabled);
+      const profile = (loadProfile()?.models ?? []).filter((m) => m.reachable && eps.some((e) => e.name === m.endpoint && (!e.models?.length || e.models.includes(m.model))));
+      router.register(profile.length ? profile : eps.flatMap((e) => (e.models ?? []).map((m) => defaultCapabilities(m, e.name))));
+      model = router.rank('coder')[0]?.caps.model;
+    } catch {
+      /* not configured */
+    }
+    this.best = { at: Date.now(), model };
+    return model;
+  }
+
+  /** The models of a project's router the Jira work keeps for itself (matched by model name). */
+  private reservedIn(router: Router): ReadonlySet<string> {
+    const jm = this.jiraModel();
+    if (!jm) return NO_MODELS;
+    return new Set(router.list().filter((h) => h.caps.model === jm).map((h) => h.caps.key));
+  }
+
+  /** Models for the picker of a session: performance, usage, and which one the Jira work keeps. */
+  private modelList() {
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch {
+      return { models: [], jiraModel: undefined, best: undefined };
+    }
+    const rows = this.profileRows();
+    const quick = this.checks().models?.rows ?? [];
+    const jm = this.jiraModel();
+    const models = cfg.endpoints
+      .filter((e) => !e.disabled && !e.rolesOnly)
+      .flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`))
+      .map((key) => {
+        const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
+        const name = short(key);
+        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined };
+      });
+    return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel() };
   }
 
   private stopSession(id: string) {
@@ -532,13 +664,18 @@ export class DesktopService extends EventEmitter {
     const { log, ctl } = live;
     const bus = new EventBus();
     bus.on('event', (e) => log.onEvent(e));
+    bus.on('event', this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session'));
+    bus.on('event', (e) => {
+      if (e.type === 'worker.start') t.model = short(String(e.data?.model ?? ''));
+      else if (e.type === 'worker.failover') t.model = short(String(e.data?.to ?? ''));
+    });
     const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     const root = s.project;
     try {
       log.begin('project');
       log.step('info', `folder ${root}`, [], { stage: 'project' });
-      let app = await this.openProject(root, bus);
+      let app = await this.openProject(root, bus, s);
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       // models without a capability profile are measured once (saved for every project)
       const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
@@ -548,8 +685,9 @@ export class DesktopService extends EventEmitter {
           if (ctl.signal.aborted) throw e;
           log.add(step, [`! the probe failed: ${errorMessage(e)} – going on with what is known`]);
         });
-        app = await this.openProject(root, bus);
+        app = await this.openProject(root, bus, s);
       }
+      await this.waitForModel(app, s, log, ctl.signal);
       const { index, stats } = loadOrBuildIndex(app);
       log.step('analysis', `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`, [], { stage: 'project' });
       const pending = filesToSummarise(index).length;
@@ -625,11 +763,33 @@ export class DesktopService extends EventEmitter {
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
       clearInterval(beat);
+      this.endUsage(s.id);
     }
   }
 
-  private openProject(root: string, bus: EventBus): Promise<App> {
-    return createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
+  /** A project's app: it never uses the model the Jira work keeps, and runs on the session's model when one is chosen. */
+  private async openProject(root: string, bus: EventBus, s?: SessionData): Promise<App> {
+    const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
+    app.router.reserved = () => this.reservedIn(app.router);
+    app.router.pinned = s?.model;
+    if (this.opts.reservedPollMs) app.router.reservedPollMs = this.opts.reservedPollMs;
+    return app;
+  }
+
+  /** Say which model the work runs on; with every model kept by the Jira work, wait for one. */
+  private async waitForModel(app: App, s: SessionData, log: WorkLog, signal: AbortSignal): Promise<void> {
+    const free = () => app.router.rank('coder');
+    if (!free().length && app.router.reserved().size) {
+      const step = log.step('wait', `waiting for a free model – ${this.jiraModel()} works for Jira ${this.jira?.key ?? ''}`.trim(), ['The Jira work comes first; this session starts when it is done or moves to another model.'], { stage: 'project' });
+      while (!free().length) await sleep(this.opts.reservedPollMs ?? 2000, signal);
+      log.add(step, ['a model is free again']);
+    }
+    const best = free()[0]?.caps.model;
+    const jm = this.jiraModel();
+    const jira = jm ? `${jm} works for Jira ${this.jira?.key ?? ''}`.trim() : '';
+    if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
+    else if (s.model) log.step('model', `works on ${s.model} (your choice)`, jira ? [jira] : [], { stage: 'project' });
+    else log.step('model', `works on ${best} (the best free model)`, jira ? [jira] : [], { stage: 'project' });
   }
 
   // ---------- Jira ----------
@@ -699,6 +859,7 @@ export class DesktopService extends EventEmitter {
       if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
       this.saveJiraLog(run.key, run.log);
     };
+    const trackJira = this.track('jira', () => `Jira ${run.key ?? ''}`.trim(), 'jira');
     const worker = new JiraWorker({
       config: userConfigPath(),
       issue: key,
@@ -708,6 +869,7 @@ export class DesktopService extends EventEmitter {
         if (kind === 'issue') {
           finishLog('done');
           run.key = line.split('\t')[0];
+          run.model = undefined;
           run.log = new WorkLog('jira');
           run.log.onChange = () => {
             this.changed('issue', run.key, 150);
@@ -720,7 +882,15 @@ export class DesktopService extends EventEmitter {
         }
         run.log?.onJiraLine(line, kind);
       },
-      events: (e) => run.log?.onEvent(e),
+      events: (e) => {
+        run.log?.onEvent(e);
+        trackJira(e);
+        // the model the agent works on: the project sessions keep off it
+        if (e.type === 'worker.start' || e.type === 'worker.failover') {
+          run.model = short(String((e.type === 'worker.start' ? e.data?.model : e.data?.to) ?? ''));
+          this.changed('usage', '', 0);
+        }
+      },
     });
     const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
@@ -739,7 +909,9 @@ export class DesktopService extends EventEmitter {
       })
       .finally(() => {
         clearInterval(beat);
+        this.endUsage('jira');
         if (this.jira === run) this.jira = undefined;
+        this.changed('usage', '', 0);
         this.jiraFetchedAt = 0;
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
@@ -813,7 +985,7 @@ export class DesktopService extends EventEmitter {
     const repo = repoFor(issue, cfg.jira.repos, cfg.gitlab?.repo, mention);
     let branch = '';
     try {
-      branch = branchName(key, cfg.gitlab?.branchPrefix);
+      branch = st?.branch ?? `${branchName(key, cfg.gitlab?.branchPrefix)}${cfg.jira.describeBranch === false ? '' : '-<words of the work>'}`;
     } catch (e) {
       branch = errorMessage(e);
     }

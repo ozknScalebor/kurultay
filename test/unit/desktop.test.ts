@@ -487,3 +487,24 @@ describe('desktop: checks', () => {
     assert.deepEqual(rows[0], { name: 'big', key: 'big@main', role: 'primary', reachable: false, notes: ['down'] });
   });
 });
+
+describe('Jira: branch words and the Conventional Commits header', () => {
+  it('turns a model answer into a type and branch words', async () => {
+    const { branchName, branchWords, commitHeader, describeWork } = await import('../../src/integrations/gitlab.js');
+    assert.deepEqual(describeWork('feat/show-threat-id-column'), { type: 'feat', words: 'show-threat-id-column' });
+    assert.deepEqual(describeWork('Fix: Login Timeout!'), { type: 'fix', words: 'login-timeout' });
+    assert.deepEqual(describeWork('refactor(ui): Table Model'), { type: 'refactor', words: 'table-model' });
+    assert.deepEqual(describeWork('<think>hmm</think>\nBranch name:\n`fix-crash-on-empty-name`'), { type: 'fix', words: 'fix-crash-on-empty-name' }, 'no type given: fix when the words say so');
+    assert.deepEqual(describeWork('Göster Çizelge Sütunu'), { type: 'feat', words: 'goster-cizelge-sutunu' });
+    assert.equal(describeWork('one two three four five six seven eight')!.words, 'one-two-three-four-five-six');
+    assert.equal(describeWork('averyveryverylongwordthatgoeson-andanotherlongwordhere')!.words, 'averyveryverylongwordthatgoeson');
+    assert.equal(describeWork('  \n***\n'), undefined);
+    assert.equal(describeWork('feat/!!!'), undefined);
+    assert.equal(branchWords('docs/readme-table'), 'readme-table');
+    assert.equal(branchName('ABC-12', 'kurultay/', 'show-threat-id'), 'kurultay/ABC-12-show-threat-id');
+    assert.equal(branchName('ABC-12', 'feature/{key}/x', 'w'), 'feature/ABC-12/x-w');
+    assert.equal(commitHeader('ABC-12', 'Tehdit ID göster', { type: 'feat', words: 'show-threat-id-column' }), 'feat(ABC-12): show threat id column');
+    assert.equal(commitHeader('ABC-12', 'Kayıt butonu hatası düzelt.'), 'fix(ABC-12): Kayıt butonu hatası düzelt');
+    assert.equal(commitHeader('ABC-12', 'Add CSV export'), 'feat(ABC-12): Add CSV export');
+  });
+});

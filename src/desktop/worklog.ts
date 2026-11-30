@@ -263,7 +263,8 @@ export class WorkLog {
         break;
       }
       case 'worker.failover':
-        this.step('warn', `${short(d.from)} stopped answering – continuing on ${short(d.to)}`, [], { stage: 'agent' });
+        if (/kept for other work/.test(String(d.reason ?? ''))) this.step('model', `${short(d.from)} works for a Jira issue now – continuing on ${short(d.to)}`, [], { stage: 'agent' });
+        else this.step('warn', `${short(d.from)} stopped answering – continuing on ${short(d.to)}`, [], { stage: 'agent' });
         break;
       case 'worker.inbox':
         this.step('change', 'the agent read the change and follows it from now on', [], { stage: 'agent' });
@@ -328,6 +329,13 @@ export class WorkLog {
         this.step('fail', (e.message ?? '').split('\n')[0]);
         break;
       case 'log.info':
+        // every allowed model works for the Jira issue: one waiting step, not one per look
+        if (e.source === 'router' && /^waiting for a free model/.test(e.message ?? '')) {
+          const s = this.current ? this.stage(this.current) : undefined;
+          const last = s?.lines[s.lines.length - 1];
+          if (last?.k !== 'wait' || last.what !== e.message) this.step('wait', e.message ?? '', ['The Jira work comes first; this work goes on when a model is free.']);
+          break;
+        }
         if (e.source === 'verify' && typeof d.source === 'string') {
           this.step('run', `build/test commands from ${d.source}`, [d.build ? `build: ${String(d.build)}` : '', d.test ? `test: ${String(d.test)}` : ''].filter(Boolean), { stage: 'project' });
         }

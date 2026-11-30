@@ -459,7 +459,7 @@ describe('Kurultay console', () => {
       assert.match(out, /── Jira ─+\n {2}1 issue to do: YN-7 \(new\)\n {2}YN-7 {5}clamp returns the value unchanged – in\s+file:/, 'a long path goes on in the next line');
       assert.match(out, /\/jira run does them all/);
       // the run: a heading for the issue, labelled lines, numbered steps, the result
-      assert.match(out, /── YN-7 ─+\nclamp returns the value unchanged\n {2}repo {5}file:.*\n {2}branch {3}kurultay\/YN-7 → main \(new\)/);
+      assert.match(out, /── YN-7 ─+\nclamp returns the value unchanged\n {2}repo {5}file:.*\n {2}branch {3}kurultay\/YN-7-implement-clamp-function → main \(new\)/, 'the branch ends with the words of the work');
       assert.equal(out.match(/ {2}test {5}npm test \(from \.gitlab-ci\.yml\)/g)?.length, 1, 'the commands are told once');
       assert.match(out, /build\/tests: passed/);
       assert.doesNotMatch(out, /no build\/test commands/);

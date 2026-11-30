@@ -239,8 +239,9 @@ function redact(text: string, env: NodeJS.ProcessEnv): string {
  * feature/ABC-12; a "{key}" in the prefix marks where the key goes). Names git would refuse
  * are reported before anything is cloned.
  */
-export function branchName(key: string, prefix = 'kurultay/'): string {
-  const name = prefix.includes('{key}') ? prefix.split('{key}').join(key) : `${prefix}${key}`;
+export function branchName(key: string, prefix = 'kurultay/', words?: string): string {
+  const base = prefix.includes('{key}') ? prefix.split('{key}').join(key) : `${prefix}${key}`;
+  const name = words ? `${base}-${words}` : base;
   const bad =
     !name ||
     /[\s~^:?*[\\\x00-\x1f\x7f]/.test(name) ||
@@ -260,4 +261,61 @@ export function repoSlug(url: string): string {
     .replace(/\.git\/?$/, '')
     .replace(/[^A-Za-z0-9._-]+/g, '_')
     .slice(0, 120);
+}
+
+/**
+ * A model's short name for the work, as branch words: lowercase English words joined by hyphens,
+ * at most 6 words and 48 characters ("Show the Threat-ID column!" → show-the-threat-id-column).
+ * undefined when nothing usable is left.
+ */
+export function branchWords(answer: string): string | undefined {
+  return describeWork(answer)?.words;
+}
+
+export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'style', 'chore'] as const;
+export type CommitType = (typeof COMMIT_TYPES)[number];
+
+/**
+ * A model's answer "fix/show-threat-id-column" (or "fix: Show the Threat-ID column!") as a
+ * Conventional Commits type and branch words. Without a known type: feat, or fix when the words
+ * say so. undefined when no words are left.
+ */
+export function describeWork(answer: string): { type: CommitType; words: string } | undefined {
+  const line = answer
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .split('\n')
+    .map((l) => l.trim().replace(/^[`"'*\s-]+|[`"'*\s.]+$/g, ''))
+    .find((l) => l && !/^(branch( name)?|name)\s*:?$/i.test(l));
+  if (!line) return undefined;
+  const typed = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\([^)]*\\))?\\s*[/:]\\s*`, 'i').exec(line.replace(/^(branch( name)?|name)\s*:\s*/i, ''));
+  const words = line
+    .replace(/^(branch( name)?|name)\s*:\s*/i, '')
+    .replace(typed ? typed[0] : /^$/, '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ı/g, 'i')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .slice(0, 6);
+  let out = '';
+  for (const w of words) {
+    const next = out ? `${out}-${w}` : w;
+    if (next.length > 48) break;
+    out = next;
+  }
+  if (!out) return undefined;
+  const type = (typed?.[1].toLowerCase() as CommitType | undefined) ?? (/(^|-)(fix|bug|crash|error|wrong|broken)(-|$)/.test(out) ? 'fix' : 'feat');
+  return { type, words: out };
+}
+
+/**
+ * The Conventional Commits header of a Jira issue's work – the commit and the merge request title:
+ * "feat(ABC-12): show threat id column". Without the model's words: the type guessed from the
+ * summary, and the summary as the description.
+ */
+export function commitHeader(key: string, summary: string, work?: { type: string; words: string }): string {
+  if (work) return `${work.type}(${key}): ${work.words.split('-').join(' ')}`;
+  const type = /\b(fix|bug|crash|error|wrong|broken|hata|düzelt|yanlış|çök|bozuk)/i.test(summary) ? 'fix' : 'feat';
+  return `${type}(${key}): ${summary.trim().replace(/\.$/, '')}`;
 }

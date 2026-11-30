@@ -11,7 +11,7 @@ import { copySharedState } from '../tui/worktree.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
-import { branchName, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
+import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
 import { ProjectIndex } from '../index/project-index.js';
 import { runProbe } from '../probe/profile.js';
@@ -84,6 +84,12 @@ interface IssueState {
   summary?: string;
   /** newest comment already handed over */
   lastComment?: string;
+  /** the issue's branch (kept: follow-ups go on on it) */
+  branch?: string;
+  /** the model's short English name of the work (branch words, commit and merge request title) */
+  words?: string;
+  /** its Conventional Commits type (feat, fix…) */
+  type?: string;
   /** comments Kurultay wrote (never read as requests) */
   own?: string[];
   /** requests of the unfinished work (follow-ups, changes) – kept across interruptions */
@@ -262,7 +268,11 @@ export class JiraWorker {
     const project = projectFolder(url, this.home);
     const treeDir = join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     try {
-      const branch = branchName(issue.key, this.gitlab.branchPrefix);
+      // the branch: kept from the first run; a new issue gets a few English words from a model
+      // (issues worked on before this existed keep their plain kurultay/<KEY>)
+      const work = prev?.branch ? (prev.words && prev.type ? { words: prev.words, type: prev.type } : undefined) : prev ? undefined : await this.describe(issue);
+      const branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
+      write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
       await shared.sync(url);
       const { tree, target, continued, submodules } = await shared.issueTree(treeDir, branch, resuming);
       this.log(`repo\t${url}`, 'info');
@@ -309,9 +319,9 @@ export class JiraWorker {
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
-      await tree.commit(`${issue.key}: ${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.`, submodules.paths);
+      await tree.commit(`${commitHeader(issue.key, issue.summary, work)}\n\n${work ? `${issue.summary}\n\n` : ''}${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.`, submodules.paths);
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${files.map((f) => `- ${f}`).join('\n')}`;
-      const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: `${issue.key}: ${issue.summary}`.slice(0, 250), description }, this.opts.fetch);
+      const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: commitHeader(issue.key, issue.summary, work).slice(0, 250), description }, this.opts.fetch);
       const link = mr?.url ?? `branch ${branch} (the server did not return a merge request link)`;
       rmSync(this.progressPath(issue.key), { force: true });
       this.log(`${mr?.existed ? 'merge request updated' : 'merge request opened'}: ${link}`, 'ok');
@@ -450,6 +460,37 @@ export class JiraWorker {
       return snap;
     } catch (e) {
       this.log(`could not read the saved progress (${errorMessage(e)}); the work tree is used as it is`, 'warn');
+      return undefined;
+    }
+  }
+
+  /**
+   * A few English words for the work, from a model (the fast/helper one when there is one): the
+   * end of the branch name and the merge request title. No model, or no usable answer: undefined
+   * (the branch is the plain kurultay/<KEY>).
+   */
+  private async describe(issue: JiraIssue): Promise<{ type: string; words: string } | undefined> {
+    if (this.jira.describeBranch === false) return undefined;
+    try {
+      const app = await createApp({ root: this.home, config: this.opts.config, requireModels: true, discoverTimeoutMs: 15_000, learn: false });
+      if (!app.router.size) return undefined;
+      const text = taskOf(issue, this.client.mention).slice(0, 2500);
+      const r = await app.router.chat(
+        {
+          messages: [{ role: 'user', content: `Name this piece of work for a git branch and a Conventional Commits message: its type (one of ${COMMIT_TYPES.join(', ')}), a slash, then 2 to 5 simple lowercase English words joined by hyphens that say what changes. Examples: feat/show-threat-id-column, fix/login-timeout. Answer with that one line only.\n\n# BRANCH NAME\n${text}` }],
+          temperature: 0,
+          maxTokens: 400,
+          purpose: 'branch.name',
+          signal: this.opts.signal ? AbortSignal.any([this.opts.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
+        },
+        { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
+      );
+      const work = describeWork(r.content);
+      if (work) branchName(issue.key, this.gitlab.branchPrefix, work.words); // a name git would refuse is not used
+      return work;
+    } catch (e) {
+      if (this.opts.signal?.aborted) throw e;
+      this.log(`no model could name the branch (${errorMessage(e).slice(0, 120)}) – it is ${branchName(issue.key, this.gitlab.branchPrefix)}`, 'warn');
       return undefined;
     }
   }

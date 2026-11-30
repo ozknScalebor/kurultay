@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.2
+
+- Desktop app: a mark for every Jira issue and every session in the sidebar (and in the Jira list) – green done, orange running, red failed, hollow waiting – with a legend.
+- Desktop app: a usage bar under every model in the sidebar – requests in flight from all runs of the app out of the model's parallel capacity, coloured green / orange / red; who uses it on hover; a tag on the model the Jira work runs on.
+- Desktop app: a model per session. **Model** in the composer: *Auto* (the best free model) or a chosen one, in a table with each model's usage and its measured speed, first token, tool calls, code edit and context. The model of a turn is shown next to it.
+- The Jira work comes first and runs on the best model. A project session never uses the model the Jira work runs on: it cannot be chosen while the Jira work runs, a session using it moves to another model when the Jira work starts, and with no other model the session waits until the Jira work is done.
+- Jira: branch, commit and merge request names say what the work is. Before an issue's first run a model names it – a Conventional Commits type and a few English words: branch `kurultay/ABC-12-show-threat-id-column`, commit and merge request title `feat(ABC-12): show threat id column` (summary and link in the body). The name is kept for follow-ups; issues worked on before keep their branch. Without a model's answer: `kurultay/ABC-12` and `feat(ABC-12): <summary>` (`fix` for a bug). `jira.describeBranch: false` turns it off.
+- Router: `reserved` (models kept for other work: skipped, a worker on one moves to another, with every model reserved it waits) and `pinned` (the model chosen for the work). Both are unset outside the desktop app.
+
 ## v0.2.1
 
 - Desktop app, Settings: the welcome note is shown only on the Models tab, and only until the model server is entered.

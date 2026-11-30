@@ -24,6 +24,7 @@ interface Health {
 
 /** Roles the main model is preferred for; reviews and judging stay with the other models. */
 const PRIMARY_ROLES = new Set<Role>(['coder', 'planner']);
+const NO_MODELS: ReadonlySet<string> = new Set();
 
 /** Short structured answers that do not need hidden reasoning (see Router.quickThinking). */
 const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$)/;
@@ -215,8 +216,19 @@ export class Router {
   }
 
   private available(h: ModelHandle, now = Date.now()): boolean {
-    return h.caps.reachable && h.health.circuitOpenUntil <= now;
+    return h.caps.reachable && h.health.circuitOpenUntil <= now && !this.reserved().has(h.caps.key);
   }
+
+  /**
+   * Models kept for other work: never chosen here while they are in the set (the desktop app keeps
+   * the model a Jira issue works on for it). A model that becomes reserved while it is used is left
+   * like a failed one – the work goes on on another model; when every allowed model is reserved,
+   * chat() waits until one is free again.
+   */
+  reserved: () => ReadonlySet<string> = () => NO_MODELS;
+
+  /** The model this work runs on, chosen by the user: first for every role, the others only as backups. */
+  pinned: string | undefined;
 
   /**
    * A model that keeps answering only after others did (hedged requests won by the backup):
@@ -247,7 +259,8 @@ export class Router {
     const s = this.slotsFor(h.caps.endpoint);
     const load = (s.inUse + s.queued) / Math.max(1, s.limit);
     const reliability = (h.health.successes + 1) / (h.health.successes + h.health.failures + 2);
-    return base * (0.55 + 0.45 * reliability) * (1 / (1 + 0.6 * load)) * (this.isPrimary(h) && role && PRIMARY_ROLES.has(role) ? 1.6 : 1);
+    const pinned = this.pinned && (h.caps.key === this.pinned || h.caps.model === this.pinned) ? 100 : 1;
+    return base * (0.55 + 0.45 * reliability) * (1 / (1 + 0.6 * load)) * (this.isPrimary(h) && role && PRIMARY_ROLES.has(role) ? 1.6 : 1) * pinned;
   }
 
   /** The configured main model (ModelOverride.primary or orchestrator.primaryModel). */
@@ -295,6 +308,8 @@ export class Router {
   recoveryWaitMs = 10 * 60_000;
   /** longest wait between two recovery rounds (default 60 s) */
   recoveryMaxIntervalMs = 60_000;
+  /** how often chat() looks again while every allowed model is reserved */
+  reservedPollMs = 3000;
   /** since when no model has answered (set when every model failed, cleared by the next answer) */
   outageSince: number | undefined;
 
@@ -624,7 +639,11 @@ export class Router {
           }
         }
       }
-      const candidates = ordered.filter((h) => !opts.exclude?.includes(h.caps.key) && (!opts.only || opts.only.includes(h.caps.key)) && !tried.has(h.caps.key));
+      const reserved = this.reserved();
+      const held = reserved.size ? [...new Set([...ordered, ...this.rank(opts.role, { exclude: opts.exclude, only: opts.only, includeUnavailable: true })].filter((h) => reserved.has(h.caps.key)).map((h) => h.caps.key))] : [];
+      const candidates = ordered.filter((h) => !opts.exclude?.includes(h.caps.key) && (!opts.only || opts.only.includes(h.caps.key)) && !tried.has(h.caps.key) && !reserved.has(h.caps.key));
+      // the models asked for are kept for other work: like a model that does not answer
+      if (!candidates.length && held.length && !lastErr) lastErr = new LlmError(`${held.join(', ')} ${held.length === 1 ? 'is' : 'are'} kept for other work (a Jira issue) – not used here`, 'circuit_open');
       if (!candidates.length && !lastErr && !this.rank(opts.role, { exclude: opts.exclude, only: opts.only, includeUnavailable: true }).length) {
         throw new LlmError('No model matches the requested constraints', 'not_found');
       }
@@ -645,6 +664,15 @@ export class Router {
       }
 
       const connectionTrouble = !lastErr || ['network', 'timeout', 'server', 'rate_limit', 'circuit_open'].includes(lastErr.kind);
+      // every allowed model is reserved: wait for one as long as it takes (not an outage) – unless
+      // the caller asked not to wait at all (a worker on one model fails over at once)
+      const onlyReserved = !candidates.length && held.length > 0 && tried.size === 0;
+      if (onlyReserved && (opts.recoveryWaitMs ?? this.recoveryWaitMs) > 0) {
+        this.bus?.info('router', `waiting for a free model: ${held.join(', ')} ${held.length === 1 ? 'works' : 'work'} for a Jira issue`);
+        await sleep(this.reservedPollMs, req.signal);
+        lastErr = undefined;
+        continue;
+      }
       if (!connectionTrouble || Date.now() >= deadline) break;
       round++;
       this.outageSince ??= Date.now();

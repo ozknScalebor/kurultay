@@ -193,11 +193,11 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(tasks[0], /^ABC-1: add\(\) subtracts\n\nadd returns a-b\.\s+fix it/);
     // the branch is on the remote with the change
     assert.match(git(bare, 'show', 'feature/ABC-1:calc.c'), /return a \+ b/);
-    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'ABC-1: add() subtracts');
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat(ABC-1): add() subtracts', 'Conventional Commits; no model to name the work: the summary');
     // merge request through the API, with the token
     const mr = fake.calls.find((c) => c.url.includes('/merge_requests'))!;
     assert.equal(mr.auth, 'gl-token');
-    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'ABC-1: add() subtracts', description: undefined, remove_source_branch: true });
+    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat(ABC-1): add() subtracts', description: undefined, remove_source_branch: true });
     // the merge request link goes under the issue as a comment
     const comment = fake.calls.find((c) => c.url === '/rest/api/2/issue/ABC-1/comment')!;
     assert.equal(comment.auth, 'Bearer jira-pat');
@@ -508,8 +508,12 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       clearInterval(t);
     }
     assert.ok(mock.log.some((e) => JSON.stringify(e.body.messages).includes('also keep min <= max')), 'the change went to the model');
-    assert.ok(git(bare, 'diff', '--name-only', 'main', 'kurultay/RR-1').trim(), 'the work was pushed');
-    assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', 'kurultay/RR-1'), /\.kurultay/, 'the state folder is never committed');
+    // a model named the work: the branch ends with its words, the commit is a Conventional Commit
+    const branch = 'kurultay/RR-1-implement-clamp-function';
+    assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['RR-1'].branch, branch);
+    assert.ok(git(bare, 'diff', '--name-only', 'main', branch).trim(), 'the work was pushed');
+    assert.equal(git(bare, 'log', '-1', '--format=%s', branch).trim(), 'feat(RR-1): implement clamp function');
+    assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay/, 'the state folder is never committed');
     // a second issue of the same repository: no new analysis, no new probe; a skill put in the
     // project folder is there for it
     const { projectFolder } = await import('../../src/integrations/jira-worker.js');

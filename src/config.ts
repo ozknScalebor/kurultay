@@ -330,6 +330,11 @@ export interface JiraConfig {
   repos?: Record<string, string>;
   /** write the result (merge request, summary, tests) as a comment on the issue (default true) */
   comment?: boolean;
+  /**
+   * end the branch name with a few English words for the work, written by a model from the issue
+   * (kurultay/ABC-12-show-threat-id-column); the merge request is titled with them too (default true)
+   */
+  describeBranch?: boolean;
   /** move the issue to this status after the merge request was opened (e.g. "In Review"; default: leave it) */
   transition?: string;
 }
@@ -472,6 +477,7 @@ export const SETTINGS_TEMPLATE = {
     analyze: true,
     reanalyzeFiles: 30,
     comment: true,
+    describeBranch: true,
     transition: '',
   },
   verify: { $comment: 'Build/test: time limit per command; take them from the CI pipeline when a project has none.', timeoutMs: 900_000, fromPipeline: true },

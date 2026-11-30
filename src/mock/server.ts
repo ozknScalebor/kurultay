@@ -207,6 +207,7 @@ function respond(model: MockModel, body: { messages: Msg[]; tools?: unknown[]; r
     return { content: `<details><summary>Source files</summary>\n\n- src/mathutil.js\n</details>\n\n# ${title}\n\n## Step by Step\n1. clamp is called (\`src/mathutil.js:2\`)\n\n\`\`\`mermaid\nsequenceDiagram\n  test->>clamp: call\n\`\`\`\n\n## Errors and Edge Cases\n- none\n## When Changing\n- bounds (${model.id})` };
   }
   if (/You chair a council of experts/.test(u)) return { content: `Final answer (${model.id}): clamp is defined in src/mathutil.js.` };
+  if (/# BRANCH NAME/.test(u)) return { content: /clamp/i.test(u) ? 'feat/Implement Clamp function.' : 'fix-the-issue' };
   if (/# QUESTION/.test(u)) return { content: `Answer (${model.id}): the clamp function is in src/mathutil.js.` };
   void text;
   return { content: `mock(${model.id}) reply` };
