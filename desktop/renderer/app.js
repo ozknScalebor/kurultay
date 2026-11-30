@@ -624,7 +624,7 @@ function jiraScreen() {
 
 function highlightMention(text, mention) {
   const out = h('div', { class: 'desc' });
-  const re = new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*\\{[^}]*\\})?`, 'gi');
+  const re = new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi');
   let last = 0;
   for (const m of text.matchAll(re)) {
     out.append(text.slice(last, m.index));

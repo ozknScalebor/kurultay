@@ -170,47 +170,89 @@ export class JiraClient {
 
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The mention with its optional settings: "@kurultay" or "@kurultay{repo: <url>}". */
+/** The mention with its optional settings: "@kurultay", "@kurultay{repo: <url>}" or "@kurultay(repo: <url>)". */
 function mentionRe(mention: string): RegExp {
-  return new RegExp(`${esc(mention)}(?:\\s*\\{([^}]*)\\})?`, 'gi');
+  return new RegExp(`${esc(mention)}(?:\\s*(?:\\{((?:\\{\\{[^}]*\\}\\}|[^}])*)\\}|\\(([^)]*)\\)))?`, 'gi');
+}
+
+/** Names a setting may be written with, by the name Kurultay uses (case, spaces, - and _ do not matter). */
+const KEY_ALIASES: Record<string, string> = {
+  repo: 'repo',
+  repository: 'repo',
+  repourl: 'repo',
+  git: 'repo',
+  url: 'repo',
+  targetbranch: 'targetbranch',
+  target: 'targetbranch',
+  branch: 'targetbranch',
+  basebranch: 'targetbranch',
+  base: 'targetbranch',
+  mergeto: 'targetbranch',
+  into: 'targetbranch',
+};
+
+const keyOf = (k: string) => {
+  const n = k.toLowerCase().replace(/[\s_-]+/g, '');
+  return KEY_ALIASES[n] ?? n;
+};
+
+const QUOTES = /^["'`\u201c\u201d\u2018\u2019\u00ab\u00bb]+|["'`\u201c\u201d\u2018\u2019\u00ab\u00bb]+$/g;
+
+/**
+ * "key: value" pairs of a settings text, written in any of the usual ways: separated by commas,
+ * semicolons, new lines or only spaces; ":" or "="; keys and values in straight or curly quotes,
+ * JSON-like ({"repo": "…", "target_branch": "dev"}); a URL's "https:" is not a key.
+ */
+export function settingPairs(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const keyRe = /(^|[\s,;{(])["'\u201c\u201d\u2018\u2019]?([A-Za-z][A-Za-z0-9]*(?:[ _-][A-Za-z0-9]+)?)["'\u201c\u201d\u2018\u2019]?\s*[:=](?!\/\/)/g;
+  const keys = [...text.matchAll(keyRe)].map((m) => ({ key: keyOf(m[2]), start: m.index! + m[1].length, end: m.index! + m[0].length }));
+  keys.forEach((k, i) => {
+    const raw = text.slice(k.end, i + 1 < keys.length ? keys[i + 1].start : text.length);
+    const v = raw.trim().replace(/[\s,;]+$/, '').trim();
+    if (v && out[k.key] === undefined) out[k.key] = v;
+  });
+  return out;
 }
 
 /**
- * The settings written with the mention: @kurultay{repo:<url>} (several as key: value, separated
- * by commas or semicolons). The first mention that has them counts.
+ * The settings written with the mention: @kurultay{repo:<url>, target_branch:dev} – see
+ * settingPairs for the ways of writing them. The first mention that has them counts. Keys come
+ * back by Kurultay's name: repo, targetbranch.
  */
 export function mentionSettings(text: string, mention = '@kurultay'): Record<string, string> {
   for (const m of text.matchAll(mentionRe(mention))) {
-    if (!m[1]) continue;
-    const out: Record<string, string> = {};
-    // "repo: [https://x|https://x]" – a Jira link may hold "|"; split at , or ; outside brackets
-    let depth = 0;
-    let cur = '';
-    const parts: string[] = [];
-    for (const c of m[1]) {
-      if (c === '[' || c === '<') depth++;
-      else if (c === ']' || c === '>') depth = Math.max(0, depth - 1);
-      if ((c === ',' || c === ';') && depth === 0) {
-        parts.push(cur);
-        cur = '';
-      } else cur += c;
-    }
-    parts.push(cur);
-    for (const part of parts) {
-      const kv = /^\s*([A-Za-z][\w-]*)\s*[:=]\s*(.+?)\s*$/.exec(part);
-      if (kv) out[kv[1].toLowerCase()] = kv[2];
-    }
+    const inner = m[1] ?? m[2];
+    if (!inner) continue;
+    const out = settingPairs(inner);
     if (Object.keys(out).length) return out;
   }
   return {};
 }
 
-/** A URL as written in Jira: plain, in <…> or quotes, or as a wiki link [url] / [text|url]. */
+/** A value as written in Jira: plain, in quotes, <…>, {{…}} or a wiki link [url] / [text|url]. */
 export function cleanUrl(v: string): string {
   let u = v.trim();
-  const link = /^\[(?:[^|\]]*\|)?([^\]]+)\]$/.exec(u);
-  if (link) u = link[1].trim();
-  return u.replace(/^<(.*)>$/, '$1').replace(/^["'](.*)["']$/, '$1').trim();
+  for (let i = 0; i < 3; i++) {
+    const before = u;
+    u = u.replace(QUOTES, '').trim();
+    const link = /^\[(?:[^|\]]*\|)?([^\]]+)\]$/.exec(u);
+    if (link) u = link[1].trim();
+    u = u.replace(/^<(.*)>$/, '$1').replace(/^\{\{(.*)\}\}$/, '$1').trim();
+    if (u === before) break;
+  }
+  return u;
+}
+
+/** A setting written on a line of its own ("repo: <url>", "Target branch = dev"), outside the mention. */
+function lineSetting(description: string, key: 'repo' | 'targetbranch'): string | undefined {
+  for (const line of description.split('\n')) {
+    const m = /^\s*[*#-]*\s*["'\u201c\u201d]?([A-Za-z][A-Za-z ]*?(?:[_-][A-Za-z]+)?)["'\u201c\u201d]?\s*[:=](?!\/\/)\s*(\S.*)$/.exec(line);
+    if (!m || keyOf(m[1]) !== key || !['repo', 'repository', 'targetbranch', 'target'].includes(m[1].toLowerCase().replace(/[\s_-]+/g, ''))) continue;
+    const v = cleanUrl(m[2].trim().split(/\s+/)[0]);
+    if (v) return v;
+  }
+  return undefined;
 }
 
 /**
@@ -219,30 +261,33 @@ export function cleanUrl(v: string): string {
  */
 export function repoFor(issue: JiraIssue, repos: Record<string, string> = {}, fallback?: string, mention = '@kurultay'): string | undefined {
   const set = mentionSettings(issue.description, mention).repo;
-  const line = /(?:^|\n)\s*repo\s*[:=]\s*(\S+)/i.exec(issue.description)?.[1];
-  const own = set ?? line;
-  return (own ? cleanUrl(own) : undefined) || repos[issue.project] || repos[issue.project.toUpperCase()] || repos['*'] || fallback;
+  const own = set ? cleanUrl(set) : lineSetting(issue.description, 'repo');
+  return own || repos[issue.project] || repos[issue.project.toUpperCase()] || repos['*'] || fallback;
 }
 
-/** The target branch written with the mention: @kurultay{repo:<url>, target_branch:dev} (also target-branch, targetBranch, target). */
+/** The target branch: @kurultay{repo:<url>, target_branch:dev} (also target-branch, "Target Branch", target, branch…) or a "target_branch: dev" line. */
 export function targetBranchFor(issue: Pick<JiraIssue, 'description'>, mention = '@kurultay'): string | undefined {
-  const set = mentionSettings(issue.description, mention);
-  const v = set.target_branch ?? set['target-branch'] ?? set.targetbranch ?? set.target;
-  return v ? cleanUrl(v).replace(/^refs\/heads\//, '') || undefined : undefined;
+  const v = mentionSettings(issue.description, mention).targetbranch;
+  const b = v ? cleanUrl(v) : lineSetting(issue.description, 'targetbranch');
+  return b ? b.replace(/^refs\/heads\//, '').replace(/^origin\//, '') || undefined : undefined;
 }
 
 /** What the description does not say of repo and target_branch (warned about before the work starts). */
 export function missingSettings(issue: Pick<JiraIssue, 'description'>, mention = '@kurultay'): Array<'repo' | 'target_branch'> {
   const out: Array<'repo' | 'target_branch'> = [];
-  const set = mentionSettings(issue.description, mention);
-  if (!set.repo && !/(?:^|\n)\s*repo\s*[:=]\s*\S+/i.test(issue.description)) out.push('repo');
+  if (!mentionSettings(issue.description, mention).repo && !lineSetting(issue.description, 'repo')) out.push('repo');
   if (!targetBranchFor(issue, mention)) out.push('target_branch');
   return out;
 }
 
 /** The task Kurultay gets: summary and description, without the mention (and its settings) and the repo line. */
 export function taskOf(issue: JiraIssue, mention: string): string {
-  const body = issue.description.replace(mentionRe(mention), '').replace(/(?:^|\n)\s*repo\s*[:=]\s*\S+/gi, '');
+  // the mention, its settings and the lines that only give the repository or the target branch
+  const body = issue.description
+    .replace(mentionRe(mention), '')
+    .split('\n')
+    .filter((l) => !/^\s*[*#-]*\s*["'\u201c\u201d]?(repo|repository|target[ _-]?branch)["'\u201c\u201d]?\s*[:=](?!\/\/)\s*\S+\s*$/i.test(l))
+    .join('\n');
   // Jira wiki markup that only gets in the way
   return `${issue.key}: ${issue.summary}\n\n${cleanWiki(body).trim()}`.trim();
 }

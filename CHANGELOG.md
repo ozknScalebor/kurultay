@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Jira: the repository and the target branch are read however they are written – spaces after the commas, `;` or new lines, `:` or `=`, straight or curly quotes, JSON-like keys, `<…>`, `{{…}}`, Jira links, `( … )` instead of `{ … }`, `Target Branch` / `targetBranch` / `target` / `branch`, `origin/dev`; also as `repo:` and `target_branch:` lines of their own.
+
 ## v0.2.5
 
 - The build step in order: the configuration's commands, a build skill, the CI pipeline's commands – with their variables found in the code and, for Maven, in `pom.xml` (the profile for this OS, `-Dp=$X` from the pom's properties, a model choosing among the profiles). Nothing found: the build is skipped – the agent does not build on its own either. Skills are looked at again before every build: a build skill written while an issue runs counts at once.

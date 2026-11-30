@@ -760,7 +760,7 @@ const firstLine = (t: string) => t.split('\n').find((l) => l.trim() && !/^(The d
 /** A changed description as a request: what is new, what is gone, the whole text. */
 function changeText(before: string, after: string, mention: string): string {
   // the mention and its settings ({repo: …}) are not part of the request
-  const strip = (t: string) => t.replace(new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*\\{[^}]*\\})?`, 'gi'), '');
+  const strip = (t: string) => t.replace(new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi'), '');
   const { added, removed } = descriptionChange(strip(before), strip(after));
   return [
     'The description of the issue was changed.',

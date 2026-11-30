@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
-import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, targetBranchFor, requestOf, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
+import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/agent/inbox.js';
 import { installStartup, JiraWorker } from '../../src/integrations/jira-worker.js';
 import { jiraStatus } from '../../src/integrations/jira-status.js';
@@ -142,10 +142,39 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(missingSettings(withRepo('@kurultay{repo:https://g/a.git}')), ['target_branch']);
     assert.deepEqual(missingSettings(withRepo('@kurultay fix it')), ['repo', 'target_branch']);
     assert.deepEqual(missingSettings(withRepo('@kurultay\nrepo: https://g/a.git')), ['target_branch']);
+    // the usual ways of writing them
+    const R = 'https://gitlab.local/yna/gui.git';
+    for (const d of [
+      `@kurultay{repo:${R},target_branch:dev}`,
+      `@kurultay{repo: ${R}, target_branch: dev}`,
+      `@kurultay{ repo : ${R} ; target_branch = dev }`,
+      `@kurultay{repo:"${R}",target_branch:"dev"}`,
+      `@kurultay{repo: '${R}', target_branch: 'dev'}`,
+      `@kurultay{"repo": "${R}", "target_branch": "dev"}`,
+      `@kurultay{repo: \u201c${R}\u201d, target_branch: \u201cdev\u201d}`,
+      `@kurultay {repo: ${R} target_branch: dev}`,
+      `@kurultay{\n  repo: ${R}\n  target_branch: dev\n}`,
+      `@kurultay{Repo: ${R}, Target Branch: dev}`,
+      `@kurultay{repository=${R}; targetBranch=dev}`,
+      `@kurultay{repo: <${R}>, target-branch: {{dev}}}`.replace('{{dev}}}', '{{dev}}') + '}',
+      `@kurultay(repo: ${R}, target_branch: dev)`,
+      `@kurultay{repo: [${R}|${R}], branch: origin/dev}`,
+      `Fix it.\n@kurultay\nrepo: ${R}\nTarget branch: dev`,
+    ]) {
+      const issue = withRepo(d);
+      assert.equal(repoFor(issue, {}), R, d);
+      assert.equal(targetBranchFor(issue), 'dev', d);
+      assert.deepEqual(missingSettings(issue), [], d);
+      assert.doesNotMatch(taskOf({ ...issue, key: 'K-1', summary: 's' }, '@kurultay'), /gui\.git|target|dev\b/i, d);
+    }
+    // a URL with a port and https: is not a key
+    assert.equal(repoFor(withRepo('@kurultay{repo: https://gitlab.local:8443/a/b.git, target_branch: main}'), {}), 'https://gitlab.local:8443/a/b.git');
+    assert.equal(targetBranchFor(withRepo('@kurultay{repo: https://gitlab.local:8443/a/b.git, target_branch: main}')), 'main');
     assert.equal(repoFor(withRepo('@kurultay{repo:"https://gitlab.local/a/e.git"}'), { ABC: 'https://g/abc.git' }), 'https://gitlab.local/a/e.git');
     assert.equal(repoFor(withRepo('@kurultay{} only'), { ABC: 'https://g/abc.git' }), 'https://g/abc.git', 'empty settings: the configured repository');
     assert.equal(repoFor(withRepo('@kurultay{repo:<x@other>}'), {}, undefined, '@bot'), undefined, 'another mention word');
-    assert.deepEqual(mentionSettings('a @kurultay b @kurultay{repo: u, branch: dev}'), { repo: 'u', branch: 'dev' });
+    assert.deepEqual(mentionSettings('a @kurultay b @kurultay{repo: u, branch: dev}'), { repo: 'u', targetbranch: 'dev' });
+    assert.deepEqual(settingPairs('"repo": "a", "Target-Branch": "b", other = c'), { repo: '"a"', targetbranch: '"b"', other: 'c' });
     const tr = taskOf(withRepo('Fix the table @kurultay{repo:https://gitlab.local/yna/gui.git} please'), '@kurultay');
     assert.match(tr, /^ABC-1: Fix add\n\nFix the table\s+please$/);
     assert.equal(requestOf({ id: '3', body: '@kurultay{repo:x} also y', created: '' }, '@kurultay'), 'also y');
