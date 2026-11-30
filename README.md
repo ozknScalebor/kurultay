@@ -8,6 +8,9 @@ Give it your OpenAI-compatible endpoints and API keys. Kurultay:
 2. **Indexes the project.** Symbols, the dependency graph, PageRank and a BM25 search index are built without any model. A map-reduce summarisation spread over all models in parallel then writes `ARCHITECTURE.md`, module documents, end-to-end **flow documents** (with source line references and Mermaid diagrams) and `PROJECT_NOTES.md`, which the agent reads on every task.
 3. **Does the work.** One agent with **one model at a time** works the whole task through: it explores the code, edits, runs the build and tests itself and keeps the task's requirements as a **todo list**. The build and tests decide when it is done; when they fail, the failures go to a coder in the next round. There is no separate judge or reviewer model.
 4. **Keeps going when a model stops answering.** A model that hangs, fails or becomes much slower than usual is quarantined, and the same conversation continues on another model from the step where it stopped.
+5. **Takes Jira issues to merge requests.** Issues assigned to you that mention `@kurultay` are done one after another in a work tree of their own, on a branch named after the work (`kurultay/ABC-12-show-threat-id-column`), built and tested, and come back as a merge request with a Conventional Commits title and a comment on the issue.
+
+Use it as a **desktop app** (a portable `.exe` for Windows, an AppImage for Linux – sessions per project, Jira issues, skills and settings with tests, every run as a step-by-step work log; see [Desktop app](#desktop-app)), as an interactive **console**, from the **command line**, or as a **library**.
 
 There are **no npm runtime dependencies**. All it needs is Node.js ≥ 20: no native builds, Python, Docker, CDN or telemetry.
 
@@ -126,7 +129,7 @@ On a machine with internet access:
 git clone https://github.com/ozknScalebor/kurultay.git
 cd kurultay
 npm ci            # build tools only (typescript, eslint)
-npm test          # ≈380 tests – unit, integration and CLI against mock LLM servers
+npm test          # ≈430 tests – unit, integration and CLI against mock LLM servers
 npm run pack:offline
 ```
 
@@ -135,7 +138,7 @@ This creates a `release/` folder:
 - `kurultay-<version>-cli.tgz`: install on the target with `npm install -g ./kurultay-<version>-cli.tgz`. No internet needed, there are no runtime dependencies.
 - `kurultay-<version>-cli-portable-<os>-<arch>/`: for machines **without Node.js**. It contains a Node runtime; run `./kurultay` (`kurultay.cmd` on Windows). Build it on the same OS and architecture as the target.
 
-Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub release](https://github.com/ozknScalebor/kurultay/releases). Copy the folder to the closed network on a USB stick and you are done.
+Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub release](https://github.com/ozknScalebor/kurultay/releases) – the command-line packages (`…-cli…`) and the desktop app (`…-desktop…`, below). Copy them to the closed network on a USB stick and you are done.
 
 ## Desktop app
 
@@ -143,7 +146,7 @@ Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub re
 
 - **Sessions.** Open a project folder, describe a task or ask a question. Every run is shown as a work log: the stages (*Project* – index, analysis, skills, test command; *Agent*; *Build & tests*; *Apply*) as headings, the agent's steps (search, read, edit, run…) under them, and under every step what it did – the command and its output, the lines read, the diff of an edit. When the work is done Kurultay asks before it changes your folder: **View diff**, **Apply to project** or **Discard**. A message written while the agent works reaches it at its next step; **Stop** ends the run. The sessions of each project are listed under it in the sidebar.
 - **At a glance.** Every Jira issue and every session in the sidebar has a mark: green – done, orange – running, red – failed, hollow – waiting (to run, for you to apply, paused or stopped). Under the models: how busy each one is – the requests in flight from every run of the app out of its parallel capacity, as a bar (green, orange from 60 %, red from 90 %), with who uses it on hover and the issue the Jira work runs on it.
-- **Models: the Jira work first.** Jira issues are done one at a time, on the best model of the measured profile. A project session never uses the model the Jira work runs on: *Auto* takes the best free one; **Model** in the composer chooses one for the session (with its usage, speed, first token, tool calls, code edit and context, like the Settings table) – the Jira work's model cannot be chosen while it runs. When the Jira work needs a session's model later, the session moves to another one; when there is no other model, it waits until the Jira work is done.
+- **Models: the Jira work first.** Jira issues are done one at a time, on the best model of the measured profile. A project session never uses the model the Jira work runs on: *Auto* takes the best free one; **Model** in the composer chooses one for the session (with its usage, speed, first token, tool calls, code edit and context, like the Settings table) – the Jira work's model cannot be chosen while it runs. When the Jira work needs a session's model later, the session moves to another one and says so in its log; a chosen model is tried again from the next task on. With a single model, project sessions wait until the Jira work is done. Two things to know: the first analysis of a Jira repository spreads its file summaries over all models for a while, the session's model too (the Jira work comes first); and the models are kept apart only between the runs of the app – a `kurultay jira` started in a console at the same time does not know about them.
 - **Jira Issues.** The issues assigned to you that mention `@kurultay`, with their state (waiting, running, paused, merge request, failed), a refresh button, *Watch every N min* and *Run all waiting*. An issue opens its work log – *Prepare* (fetch, work tree, submodules), *Project*, *Agent*, *Build & tests*, *Deliver* (commit, push, merge request, comment) – next to its description, todo list and details.
 - **Skills.** Global skills (every project) and the skills of one project: write, switch off, load always, keywords, delete, import a folder. Skills a repository carries itself (`.agents/skills`, `.claude/skills`…) are shown read-only. Kurultay ships none.
 - **Settings**, each with a test: the model server and the models (*Quick test* – every model once: answers, first token, speed, tool calls, context – and *Full probe*, the capability profile the agent works with), Jira (server, sign-in, the query, comment permission, transition) and GitLab (server, token scope and expiry, repository access, git over HTTPS, target branch, branch name, submodules); the general values of `settings.json`; a dark and a light theme.
@@ -282,6 +285,7 @@ No GPU yet, or want to try it first? Use the mock LLM server: `kurultay mock --p
 | `~/.kurultay/config.json` | What has to be entered: the models and keys, Jira and GitLab access – for every project. The console writes it on the first start (it asks for the endpoint URL, the API key and the model names), or copy [`config_template.json`](config_template.json) there and fill it in. `KURULTAY_HOME` moves the folder |
 | `<project>/kurultay.config.json` (or `<project>/.kurultay/config.json`) | Project settings: build/test commands, rules, tool options. **Without endpoints it extends the user file** – the project only carries what is its own. With endpoints it replaces the user file |
 | `--config <file>` | An explicit file (CI, the bench); the project's own file is still merged on top of it |
+| `~/.kurultay/desktop/` | The desktop app's own state: its sessions, the work logs of the Jira issues, the last test results, whether Jira is watched. The app reads and writes the files above like the console |
 
 The files are plain JSON (the `//` comments below are explanations only – leave them out). Any string can use environment variables: `"${JIRA_TOKEN}"` or `"${KURULTAY_API_KEY:-none}"` with a default, so keys and passwords need not be written into the file. `kurultay init` writes a project file with the build/test commands it guesses (CMake, Meson, Maven, Gradle, Cargo, Go, npm, pytest, Make).
 
@@ -537,10 +541,10 @@ Headings and labels are cyan, times gray, step numbers magenta, warnings yellow 
 
 1. **Find.** The built-in query is `assignee = currentUser() AND description ~ "kurultay" AND statusCategory != Done`; only issues whose description really contains `@kurultay` are taken.
 2. **Repository.** Written with the mention in the description – `@kurultay{repo:<url>}` (also `@kurultay{repo: https://…}`, in quotes, or a pasted Jira link `[…|https://…]`) – or as a line `repo: <url>`; else `jira.repos` by project key, else `gitlab.repo`. With every issue naming its repository, `gitlab.repo` is not needed at all; an issue without one gets a comment saying how to name it. The setting is not part of the task text. It is cloned once into `~/.kurultay/jira-work/<repo>` and fetched later. Submodules are checked out in every issue's work tree at the commits its branch wants (recursively, with the same credentials – submodules on the same server need nothing more); one that cannot be fetched is reported and the work goes on without it. Changes the agent makes inside a submodule are not committed (they belong to the submodule's own repository) and are reported. Every issue gets a **work tree of its own** next to it (`~/.kurultay/jira-work/<repo>.issues/ABC-12`, a git worktree – the clone's objects are shared): its changes, session and todo list stay there while other issues are worked on. The index, the analysis, skills and rules come from the repository's project folder (step 4).
-3. **Branch.** `gitlab.branchPrefix` + the issue key (`kurultay/ABC-12` by default, `feature/ABC-12` with `"feature/"`; a `{key}` in the prefix marks where the key goes, e.g. `"feature/{key}-ai"`). A new issue starts from the target branch (`gitlab.targetBranch`, default the repository's default branch); an issue whose branch is already on the server goes on from there. A prefix git would refuse is reported at start.
+3. **Branch.** `gitlab.branchPrefix` + the issue key + the words of the work (`kurultay/ABC-12-show-threat-id-column` by default, `feature/ABC-12-…` with `"feature/"`; a `{key}` in the prefix marks where the key goes, e.g. `"feature/{key}-ai"`). Before the first run a model names the work from the issue – see [Branch, commit and merge request names](#jira--merge-request); the name is kept for follow-ups. A new issue starts from the target branch (`gitlab.targetBranch`, default the repository's default branch); an issue whose branch is already on the server goes on from there. A prefix git would refuse is reported at start.
 4. **Analysis – per repository, not per issue.** The repository's analysis (file summaries, `ARCHITECTURE.md`, flows, project notes) is made in the shared clone at the target branch and kept in its **project folder** `~/.kurultay/projects/<group_project>/`, with the index, skills and rules. The first issue of a repository analyses it once. Every later issue fetches first: when files changed on the target branch, only their summaries are made again (`reanalyzeFiles`, default 30 changed files, makes the whole analysis again); with nothing changed the analysis is used as it is. What an issue changes on its own branch never goes into it. Every issue's work tree starts from the project folder.
 5. **Work.** Kurultay works on the summary and description of the issue, and on the comments that mention `@kurultay`, with the project's own `kurultay.config.json` (build/test commands, rules). Meanwhile it reads the issue again every `pollSeconds` (30 s): see [Changing the request](#changing-the-request).
-6. **Merge request.** Commit, push and a merge request from the branch to the target branch – through the API with `gitlab.token`, otherwise with GitLab push options (git access is enough). A failing build or test still opens the merge request; its description and the comment say `FAILED`.
+6. **Merge request.** Commit (`feat(ABC-12): show threat id column`, the issue's summary and link in the body), push and a merge request with the same title from the branch to the target branch – through the API with `gitlab.token`, otherwise with GitLab push options (git access is enough). A failing build or test still opens the merge request; its description and the comment say `FAILED`.
 7. **Comment** (and, with `jira.transition`, the issue is moved, e.g. to `"In Review"`).
 
 | Outcome | Comment under the issue |
@@ -588,12 +592,13 @@ Paused work goes on **from where it stopped**, not from the beginning. After eve
 | `reanalyzeFiles` | `30` | Make the whole analysis again when this many files changed on the target branch (fewer: only their summaries) |
 | `repos` | – | Project key → repository URL, `"*"` for any other project |
 | `comment` | `true` | Write the result as a comment |
+| `describeBranch` | `true` | Let a model name the work before the first run: the end of the branch name and the Conventional Commits title of the commit and the merge request |
 | `transition` | – | Move the issue to this status or transition after the merge request |
 
 | `gitlab.` | Default | Meaning |
 |---|---|---|
 | `repo` | – | Repository the work is done in – optional: an issue's `@kurultay{repo:<url>}` (or `jira.repos`) comes first |
-| `branchPrefix` | `kurultay/` | Prefix of the branch, joined with the issue key; `{key}` marks where the key goes |
+| `branchPrefix` | `kurultay/` | Prefix of the branch, joined with the issue key and the words of the work; `{key}` marks where the key goes |
 | `targetBranch` | default branch | Branch the merge request targets |
 | `token` | – | Personal access token (scope `api`): used for git over HTTPS and for the merge request API |
 | `username`, `password` | – | Git over HTTPS without a token (accounts with 2FA or SSO need a token) |
@@ -736,7 +741,8 @@ kurultay eval samples/evals/cpp-telemetri --validate
 ## Limitations and roadmap
 
 - The symbol extractor is regex/heuristic based so that no native build is needed (C, C++, Java, Kotlin, C#, Python, JS/TS, Go, Rust). An LSP server can be connected for precise diagnostics; optional `web-tree-sitter` (WASM) is on the roadmap.
-- **No IDE plug-in** (VS Code/JetBrains). Kurultay works as a terminal console, CLI, web dashboard and library; IDE integration was deliberately left out of scope.
+- **No IDE plug-in** (VS Code/JetBrains). Kurultay works as a desktop app, terminal console, CLI, web dashboard and library; IDE integration was deliberately left out of scope.
+- The desktop app's exe is not code-signed: Windows SmartScreen asks once (*More info → Run anyway*); a company signing certificate removes the question.
 - The MCP client supports only the stdio transport and tools (`tools/*`); no resources, prompts or HTTP transport.
 - OS-level command isolation (bubblewrap) is Linux-only; on Windows/macOS sandbox copies + the command policy are used.
 - With local models, quality is bounded by the models themselves: Kurultay keeps the work going and checks it with your build and tests, but it cannot make a weak model solve a task it cannot solve. A red result is `incomplete` and the report shows the failing checks. `kurultay eval` measures your models (and `--mode multi` against the default) on your own task suites.
@@ -745,7 +751,7 @@ kurultay eval samples/evals/cpp-telemetri --validate
 
 ```bash
 npm ci
-npm test                  # unit + integration + CLI (≈380 tests)
+npm test                  # unit + integration + CLI (≈430 tests)
 npm run lint              # ESLint (floating promises, unused code, unsafe patterns)
 npm run test:unit         # unit tests only
 npm run test:integration  # integration against mock multi-model LLM servers
@@ -760,6 +766,9 @@ npm run test:coverage     # coverage thresholds: lines ≥ 96%, branches ≥ 88%
 | `test/integration` | Evaluation harness, plan approval / budget / resume, MCP and LSP (with fake servers), semantic search (fake embeddings), context budget and truncation recovery; interactive console (session storage, resume, branching, rewind, git worktree; LLM panel, start without a workspace and `/workspace`, automatic index/probe/analysis, the Jira display, question vs. task, confirmation, settings and endpoint editing, completion, Ctrl+C, token/context display), agent loop (native/text/XML tool calls, rejected tools, toolshim, permanent failover from a hung model with history conversion, idling, step limit, loop/error stop, skill preloading and tool loading, condenser and its fallback, model dropouts), orchestrator (split + dependencies, iterations, build fixing, independent re-review of fixes, conflicts, confirmation, rules, crash recovery, cancellation), probe (ladder, embedding filter, unreachable endpoints), analysis (batches, fault tolerance, incrementality), dashboard and terminal |
 | `test/cli` | console (over a pipe), `init`, `probe`, `index`, `analyze` (flow documents, project notes), `skills`, `run` (`--skill`, `--req`, `--approve-plan`, `--max-tokens`, `--resume`), `ask`, `map`, `search`, `status`, `stats`; exit codes and error messages |
 | `test/package` | `npm pack` contents, installation without a registry, portable bundle with an embedded Node |
+| `desktop/test` | The desktop app in its real window (Electron, Playwright): every screen and button against mock models, a fake Jira and GitLab and a local repository – settings and their tests, theme, sessions (diff, apply, discard, question, stop, model choice), status marks and usage bars, Jira issues run to the merge request, the Jira work keeping its model, skills. In CI it runs on the packaged app on Linux and Windows |
+
+The desktop app's service (`src/desktop`: work log, settings, checks, skills, sessions, Jira, model usage and the model kept for the Jira work) is covered by `test/unit/desktop.test.ts` and `test/integration/desktop.test.ts`; the window test runs with `npm run build`, then `cd desktop && npm ci && npm test` (Linux without a display: `xvfb-run -a npm test`).
 
 ### CI pipeline (`.github/workflows/ci.yml`)
 
@@ -768,12 +777,14 @@ static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Wi
                                                  ├─ integration  (Linux/Windows × Node 20/22)
                                                  ├─ CLI          (Linux/Windows)     
                                                  └─ sample projects (JDK 8 + GCC: 20 tasks --validate)
+                                                 └─ desktop app (Linux/Windows: package, window tests on the packaged app,
+                                                    portable exe / AppImage)
                                                         └─┬─ coverage gate
                                                           └─ offline packages (Linux/Windows → artifacts)
-                                                                └─ release (GitHub Release)
+                                                                └─ release (GitHub Release: cli + desktop files)
 ```
 
-**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once all tests pass, the Linux/Windows offline packages are attached to the GitHub Release.
+**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once all tests pass, the Linux/Windows command-line packages and the desktop app are attached to the GitHub Release.
 
 Failing tests show up on GitHub as error annotations; result and coverage tables appear in the job summary.
 
