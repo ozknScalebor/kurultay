@@ -207,6 +207,10 @@ export interface OrchestratorConfig {
   maxStepsPerWorker: number;
   /** stop a worker after this many failing tool calls in a row */
   maxConsecutiveErrors?: number;
+  /** the explore tool: a read-only helper agent with a fresh context answers broad questions (default true) */
+  subagents?: boolean;
+  /** steps of an explore helper, at most (default 15) */
+  subagentSteps?: number;
   /** ask before merging results into the working tree */
   confirmMerge: boolean;
   /** tell workers to reproduce bugs with a failing test first and to leave tests behind (default true) */

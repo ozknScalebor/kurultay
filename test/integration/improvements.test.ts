@@ -107,3 +107,47 @@ describe('v0.3.0 – edit format per model', () => {
     assert.ok(tools[0].includes('replace_lines') && tools[0].includes('edit_file'));
   });
 });
+
+describe('v0.3.0 – explore helper and language-server tools', () => {
+  const names = (q: MockRequest) => ((q.body.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
+  const isHelper = (q: MockRequest) => /helper of another agent/.test(String(q.messages[0]?.content ?? ''));
+
+  it('a broad question goes to a helper with a fresh context; only its answer comes back', async () => {
+    let main = 0;
+    let helper = 0;
+    const helperTools: string[][] = [];
+    const { w, overlay, bus } = await worker((_n, q) => {
+      if (isHelper(q)) {
+        helperTools.push(names(q));
+        return [call('read_file', { path: 'src/a.c' }), call('finish', { summary: 'a is defined in src/a.c:1 and set to one.' })][helper++];
+      }
+      return [
+        call('explore', { question: 'Where is a defined and what is its value?' }),
+        call('edit_file', { path: 'src/a.c', old_text: 'int a = 1;', new_text: 'int a = 2;' }),
+        call('finish', { summary: 'done' }),
+      ][main++];
+    });
+    const r = await w.run();
+    assert.equal(r.status, 'done');
+    assert.equal(overlay.read('src/a.c'), 'int a = 2;\n');
+    const answer = (r.transcript ?? []).find((m) => m.role === 'tool' && /Helper's answer/.test(m.content ?? ''));
+    assert.match(answer!.content!, /Helper's answer \(2 steps\):\na is defined in src\/a\.c:1/);
+    assert.ok(!(r.transcript ?? []).some((m) => /1│ int a = 1;/.test(m.content ?? '')), 'what the helper read stays out of the agent\'s context');
+    assert.ok(!helperTools[0].includes('explore') && !helperTools[0].includes('edit_file'), 'the helper reads only and cannot nest');
+    assert.ok(r.interventions.includes('explore'));
+    assert.ok(bus.ofType('worker.start').some((e) => e.source === 'w1.explore1'));
+  });
+
+  it('turned off with orchestrator.subagents false; the language-server tools only with a server', async () => {
+    const seen: string[][] = [];
+    const { w } = await worker((n, q) => (seen.push(names(q)), [call('finish', { summary: 'ok' })][n]), undefined, { orchestrator: { maxStepsPerWorker: 12, subagents: false } });
+    await w.run();
+    assert.ok(!seen[0].includes('explore'));
+    assert.ok(!seen[0].includes('find_definition') && !seen[0].includes('rename_symbol'));
+    const seen2: string[][] = [];
+    const { w: w2 } = await worker((n, q) => (seen2.push(names(q)), [call('finish', { summary: 'ok' })][n]), undefined, { lsp: { servers: { clangd: { command: 'clangd', extensions: ['.c'] } } } });
+    await w2.run();
+    assert.ok(seen2[0].includes('explore'));
+    assert.ok(['find_definition', 'find_references', 'rename_symbol'].every((t) => seen2[0].includes(t)));
+  });
+});

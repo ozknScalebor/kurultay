@@ -15,6 +15,7 @@ import type { ExternalTools } from '../mcp/manager.js';
 import { bwrapArgs, checkCommand, osSandboxFor, scrubEnv } from './command-policy.js';
 import { gateEdit, type EditGate } from './compile-check.js';
 import { safeRelPath, type Materializer, type Overlay } from './workspace.js';
+import { lspClientFor, type LspClient, type LspLocation } from '../lsp/client.js';
 
 export interface ToolContext {
   workerId: string;
@@ -59,6 +60,8 @@ export interface ToolContext {
   readCache?: Map<string, { hash: string; step: number }>;
   /** current agent step (for the read cache note) */
   step?: number;
+  /** runs a read-only helper agent with a fresh context (the explore tool) */
+  subagent?: (question: string) => Promise<ToolOutcome>;
   /** outputs spilled to disk by this worker so far */
   spills?: number;
 }
@@ -429,6 +432,64 @@ const TOOLS: Record<string, ToolDef> = {
       };
     },
   },
+  explore: {
+    readOnly: true,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'explore',
+        description:
+          'Hand a broad question about the code to a helper agent with a fresh context: it reads and searches on its own and answers with the facts and file:line places. Use it for questions that need many files (how does X flow from A to B, where is Y configured and used); read one file yourself.',
+        parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] },
+      },
+    },
+    async run(a, ctx) {
+      if (!ctx.subagent) return { output: 'explore is not available here; search and read yourself.', isError: true };
+      return ctx.subagent(str(a.question, 'question'));
+    },
+  },
+  find_definition: {
+    readOnly: true,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'find_definition',
+        description: 'Language server: where the symbol used at a line of a file is defined (follows types, overloads, includes and imports precisely). Give the file, the line and the symbol as written there.',
+        parameters: { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, symbol: { type: 'string' } }, required: ['path', 'line', 'symbol'] },
+      },
+    },
+    async run(a, ctx) {
+      return lspNavigate('definition', a, ctx);
+    },
+  },
+  find_references: {
+    readOnly: true,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'find_references',
+        description: 'Language server: every place that uses the symbol at a line of a file (call sites, overrides, reads and writes). Give the file, the line and the symbol as written there.',
+        parameters: { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, symbol: { type: 'string' } }, required: ['path', 'line', 'symbol'] },
+      },
+    },
+    async run(a, ctx) {
+      return lspNavigate('references', a, ctx);
+    },
+  },
+  rename_symbol: {
+    readOnly: false,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'rename_symbol',
+        description: 'Language server: rename the symbol at a line of a file everywhere it is used, in every file (safer than editing each use by hand).',
+        parameters: { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, symbol: { type: 'string' }, new_name: { type: 'string' } }, required: ['path', 'line', 'symbol', 'new_name'] },
+      },
+    },
+    async run(a, ctx) {
+      return lspRename(a, ctx);
+    },
+  },
   repo_map: {
     readOnly: true,
     spec: {
@@ -769,6 +830,109 @@ function deferredMcpSpecs(ext: ToolSpec[]): ToolSpec[] {
       },
     },
   ];
+}
+
+/** the language-server tools: shown only when a server is configured (lsp.servers) */
+export const LSP_TOOLS = ['find_definition', 'find_references', 'rename_symbol'];
+
+/** Line and column (1-based) of `symbol` at or near `line` of a file: the model names the symbol, not a column. */
+export function symbolPosition(content: string, line: number, symbol: string): { line: number; col: number } | undefined {
+  const lines = content.split('\n');
+  const word = new RegExp(`(^|[^\\w$])(${symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\w$])`);
+  for (const d of [0, -1, 1, -2, 2, -3, 3]) {
+    const n = line + d;
+    if (n < 1 || n > lines.length) continue;
+    const m = word.exec(lines[n - 1]);
+    if (m) return { line: n, col: m.index + m[1].length + 1 };
+  }
+  return undefined;
+}
+
+async function lspTarget(a: Record<string, unknown>, ctx: ToolContext): Promise<{ client: LspClient; path: string; content: string; pos: { line: number; col: number }; symbol: string } | ToolOutcome> {
+  const path = resolveExisting(ctx, safeRelPath(ctx.root, str(a.path, 'path'))).path;
+  const content = ctx.overlay.read(path);
+  if (content === undefined) return { output: `No such file: ${path}`, isError: true };
+  const symbol = str(a.symbol, 'symbol').trim();
+  const pos = symbolPosition(content, Number(a.line), symbol);
+  if (!pos) return { output: `"${symbol}" is not on line ${a.line} of ${path} (or the 3 lines around it). Read the file and give the line where the symbol is written.`, isError: true };
+  let client: LspClient | undefined;
+  try {
+    client = await lspClientFor(ctx.config.lsp, ctx.root, path);
+  } catch (e) {
+    return { output: `The language server could not start (${e instanceof Error ? e.message : String(e)}). Use find_symbol or grep instead.`, isError: true };
+  }
+  if (!client) return { output: `No language server is configured for ${path} (lsp.servers). Use find_symbol or grep instead.`, isError: true };
+  return { client, path, content, pos, symbol };
+}
+
+async function lspNavigate(kind: 'definition' | 'references', a: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
+  const t = await lspTarget(a, ctx);
+  if ('output' in t) return t;
+  try {
+    const locs = kind === 'definition' ? await t.client.definition(t.path, t.content, t.pos.line, t.pos.col) : await t.client.references(t.path, t.content, t.pos.line, t.pos.col);
+    if (!locs.length) return { output: `The language server found no ${kind === 'definition' ? 'definition' : 'use'} of "${t.symbol}" (${t.path}:${t.pos.line}).` };
+    const shown = locs.slice(0, 60).map((l: LspLocation) => {
+      const text = ctx.overlay.read(l.path)?.split('\n')[l.line - 1]?.trim();
+      return `${l.path}:${l.line}:${l.col}${text ? `  ${text.slice(0, 200)}` : ''}`;
+    });
+    return { output: `${kind === 'definition' ? 'Defined at' : `${locs.length} use${locs.length === 1 ? '' : 's'}`}:\n${shown.join('\n')}${locs.length > 60 ? `\n… ${locs.length - 60} more` : ''}` };
+  } catch (e) {
+    return { output: `The language server failed: ${e instanceof Error ? e.message : String(e)}. Use find_symbol or grep instead.`, isError: true };
+  }
+}
+
+/**
+ * Rename through the language server: its edits go into the overlay, all or none. Every edit
+ * must replace exactly the old name in the file as the agent sees it – files changed since the
+ * server read them would otherwise get edits at the wrong places.
+ */
+async function lspRename(a: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
+  const newName = str(a.new_name, 'new_name').trim();
+  if (!/^[A-Za-z_$][\w$]*$/.test(newName)) return { output: `"${newName}" is not a valid identifier.`, isError: true };
+  const t = await lspTarget(a, ctx);
+  if ('output' in t) return t;
+  let edits;
+  try {
+    edits = await t.client.rename(t.path, t.content, t.pos.line, t.pos.col, newName);
+  } catch (e) {
+    return { output: `The language server could not rename: ${e instanceof Error ? e.message : String(e)}`, isError: true };
+  }
+  if (!edits.length) return { output: `The language server has nothing to rename for "${t.symbol}".`, isError: true };
+  const byFile = new Map<string, typeof edits>();
+  for (const e of edits) {
+    if (isAbsolutePath(e.path)) return { output: `The rename reaches outside the project (${e.path}) – not done.`, isError: true };
+    byFile.set(e.path, [...(byFile.get(e.path) ?? []), e]);
+  }
+  const next = new Map<string, string>();
+  for (const [file, list] of byFile) {
+    const text = ctx.overlay.read(file);
+    if (text === undefined) return { output: `The rename touches ${file}, which does not exist – not done.`, isError: true };
+    const lines = text.split('\n');
+    const offset = (line: number, col: number) => lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0) + col - 1;
+    let out = text;
+    for (const e of [...list].sort((x, y) => y.line - x.line || y.col - x.col)) {
+      const from = offset(e.line, e.col);
+      const to = offset(e.endLine, e.endCol);
+      if (text.slice(from, to) !== t.symbol) return { output: `${file} changed since the language server read it (${file}:${e.line} is not "${t.symbol}") – nothing was renamed. Rename by hand with edit_file.`, isError: true };
+      out = out.slice(0, from) + e.newText + out.slice(to);
+    }
+    next.set(file, out);
+  }
+  for (const [file, text] of next) {
+    const before = ctx.overlay.read(file);
+    ctx.overlay.write(file, text);
+    ctx.writtenFiles?.add(file);
+    ctx.bus?.emitEvent('tool.edit', { source: ctx.workerId, data: { path: file, diff: diffPreview(file, before, text) } });
+  }
+  return { output: `Renamed "${t.symbol}" to "${newName}": ${plural(edits.length, 'place')} in ${plural(next.size, 'file')} (${[...next.keys()].join(', ')}).` };
+}
+
+function isAbsolutePath(p: string): boolean {
+  return /^([A-Za-z]:[\\/]|\/)/.test(p);
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
 /**

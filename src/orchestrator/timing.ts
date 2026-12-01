@@ -62,6 +62,8 @@ export class TimingTracker {
         }
         break;
       case 'worker.start':
+        // an explore helper's time is part of its agent's
+        if (/\.explore\d+$/.test(e.source ?? '')) break;
         this.workers.set(e.source ?? '?', { start: e.ts, fix: /-fix\d+$/.test(e.source ?? '') });
         break;
       case 'worker.end': {

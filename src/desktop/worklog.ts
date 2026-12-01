@@ -3,6 +3,9 @@ import { describePurpose, describeTool } from '../tui/activity.js';
 import type { KEvent } from '../util/events.js';
 import { plural } from '../util/text.js';
 
+/** the source of an explore helper (w1.explore2) */
+const HELPER = /\.explore\d+$/;
+
 /**
  * The work log of the desktop app: one run told as stages (Prepare, Project, Agent, Build &
  * tests, Apply / Deliver), every stage as steps (search, read, edit, run…) and every step with the
@@ -68,7 +71,7 @@ const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string;
 export function toolKind(tool: string): string {
   if (/^(read_file|skill_file)$/.test(tool)) return 'read';
   if (/^(search_code|grep|find_symbol|list_dir|list_files|repo_map|search)$/.test(tool)) return 'search';
-  if (/^(edit_file|replace_lines|apply_patch|replace_in_file|delete_file)$/.test(tool)) return 'edit';
+  if (/^(edit_file|replace_lines|rename_symbol|apply_patch|replace_in_file|delete_file)$/.test(tool)) return 'edit';
   if (tool === 'write_file') return 'write';
   if (/^(run_command|shell|run_tests|build)$/.test(tool)) return 'run';
   if (tool === 'todo_write') return 'todo';
@@ -256,6 +259,11 @@ export class WorkLog {
         break;
       }
       case 'worker.start': {
+        // a helper (explore) answers one question for the agent: it keeps the agent's list
+        if (HELPER.test(src)) {
+          this.lastOf.set(src, this.step('model', `a helper agent looks into: ${String(d.task ?? '').split('\n')[0].slice(0, 160)}`, [], { stage: 'agent' }));
+          break;
+        }
         // a new agent (another task, a retry, a candidate) shows its own list – none until it has one
         this.workers.add(src);
         this.lastOf.set(src, this.step('model', `${this.who(src)}the agent starts on ${short(d.model)}`, [], { stage: 'agent' }));
@@ -291,6 +299,10 @@ export class WorkLog {
         this.step('warn', `${this.who(src)}${e.message ?? 'the agent repeats itself'}`, [], { stage: 'agent' });
         break;
       case 'worker.end': {
+        if (HELPER.test(src)) {
+          this.step(d.status === 'done' ? 'ok' : 'warn', `the helper ${d.status === 'done' ? 'answered' : `stopped (${String(d.status)})`} after ${plural(Number(d.steps ?? 0), 'step')}`, [], { stage: 'agent' });
+          break;
+        }
         const files = Number(d.files ?? 0);
         if (d.noChange) this.step('ok', `${this.who(src)}nothing to change – the agent checked and found the work already done, or not fitting this code`, String(d.summary ?? '').split('\n').filter(Boolean), { stage: 'agent' });
         else this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });

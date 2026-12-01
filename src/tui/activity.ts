@@ -57,6 +57,7 @@ export function describeTool(tool: string, args: Record<string, unknown> = {}): 
       return `writing ${path || 'a file'}`;
     case 'edit_file':
     case 'replace_lines':
+    case 'rename_symbol':
     case 'apply_patch':
     case 'replace_in_file':
       return `editing ${path || 'a file'}`;
@@ -69,7 +70,9 @@ export function describeTool(tool: string, args: Record<string, unknown> = {}): 
     case 'grep':
     case 'search_code':
     case 'find_symbol':
-      return `searching "${clip(String(args.query ?? args.pattern ?? args.name ?? ''), 30)}"`;
+    case 'find_definition':
+    case 'find_references':
+      return `searching "${clip(String(args.query ?? args.pattern ?? args.name ?? args.symbol ?? ''), 30)}"`;
     case 'run_command':
     case 'shell':
       return `running \`${clip(String(args.command ?? args.cmd ?? ''), 40)}\``;
@@ -131,6 +134,7 @@ export class ActivityTracker {
         this.phase = `${src}: looking for the code to change`;
         break;
       case 'worker.start':
+        if (/\.explore\d+$/.test(src)) break;
         this.workers.set(src, { model: String(d.model ?? '?'), step: 0, doing: 'starting' });
         this.phase = `${src.replace(/-\d+$/, '')}: ${this.workers.size > 1 ? `${this.workers.size} candidates are coding in separate sandboxes` : 'coding in a sandbox'}`;
         break;

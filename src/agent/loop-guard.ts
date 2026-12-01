@@ -38,7 +38,7 @@ export function callKey(name: string, args: Record<string, unknown>): string {
   return createHash('sha256').update(name).update('\u0000').update(JSON.stringify(sortKeys(args))).digest('hex').slice(0, 16);
 }
 
-const READ_ONLY = new Set(['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'repo_map', 'skill', 'skill_file']);
+const READ_ONLY = new Set(['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'find_definition', 'find_references', 'explore', 'repo_map', 'skill', 'skill_file']);
 
 export class LoopGuard {
   private readonly o: Required<LoopGuardOptions>;

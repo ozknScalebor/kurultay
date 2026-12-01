@@ -39,6 +39,16 @@ rl.on('line', (line) => {
 /** A tiny language server: lines containing ERROR are errors, WARN warnings; publishes twice. */
 export const FAKE_LSP = String.raw`
 let buf = Buffer.alloc(0);
+const fs = require('fs'); const path = require('path'); const url = require('url');
+let root = '.';
+const docs = new Map();
+const files = () => {
+  const out = new Map();
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== '.kurultay') walk(p); } else if (/\.(c|h|foo)$/.test(e.name)) out.set(url.pathToFileURL(p).href, fs.readFileSync(p, 'utf8')); } };
+  walk(root);
+  for (const [u, t] of docs) out.set(u, t);
+  return [...out];
+};
 const send = (m) => { const b = Buffer.from(JSON.stringify(m)); process.stdout.write('Content-Length: ' + b.length + '\r\n\r\n'); process.stdout.write(b); };
 const publish = (uri, text) => {
   send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [] } });
@@ -58,9 +68,25 @@ process.stdin.on('data', (d) => {
     const len = Number(/Content-Length: (\d+)/.exec(buf.subarray(0, sep).toString())[1]);
     if (buf.length < sep + 4 + len) return;
     const m = JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString()); buf = buf.subarray(sep + 4 + len);
-    if (m.method === 'initialize') { send({ jsonrpc: '2.0', id: 50, method: 'workspace/configuration', params: { items: [] } }); send({ jsonrpc: '2.0', id: m.id, result: { capabilities: { textDocumentSync: 1 } } }); }
-    else if (m.method === 'textDocument/didOpen') publish(m.params.textDocument.uri, m.params.textDocument.text);
-    else if (m.method === 'textDocument/didChange') publish(m.params.textDocument.uri, m.params.contentChanges[0].text);
+    if (m.method === 'initialize') { root = m.params.rootPath; send({ jsonrpc: '2.0', id: 50, method: 'workspace/configuration', params: { items: [] } }); send({ jsonrpc: '2.0', id: m.id, result: { capabilities: { textDocumentSync: 1 } } }); }
+    else if (m.method === 'textDocument/didOpen') { docs.set(m.params.textDocument.uri, m.params.textDocument.text); publish(m.params.textDocument.uri, m.params.textDocument.text); }
+    else if (m.method === 'textDocument/didChange') { docs.set(m.params.textDocument.uri, m.params.contentChanges[0].text); publish(m.params.textDocument.uri, m.params.contentChanges[0].text); }
+    else if (m.method === 'textDocument/definition' || m.method === 'textDocument/references' || m.method === 'textDocument/rename') {
+      // words, not a language: the word at the position; its definition is a line "int|void|struct <word>"
+      const text = docs.get(m.params.textDocument.uri) ?? '';
+      const line = text.split('\n')[m.params.position.line] ?? '';
+      const c = m.params.position.character;
+      const word = (/[A-Za-z_]\w*/.exec(line.slice(c)) ?? [''])[0];
+      const all = files().flatMap(([uri, t]) => t.split('\n').flatMap((l, i) => [...l.matchAll(new RegExp('\\b' + word + '\\b', 'g'))].map((x) => ({ uri, line: i, ch: x.index, def: new RegExp('\\b(int|void|struct)\\s+' + word + '\\b').test(l) }))));
+      const range = (o) => ({ start: { line: o.line, character: o.ch }, end: { line: o.line, character: o.ch + word.length } });
+      if (m.method === 'textDocument/definition') send({ jsonrpc: '2.0', id: m.id, result: all.filter((o) => o.def).map((o) => ({ uri: o.uri, range: range(o) })) });
+      else if (m.method === 'textDocument/references') send({ jsonrpc: '2.0', id: m.id, result: all.map((o) => ({ uri: o.uri, range: range(o) })) });
+      else {
+        const changes = {};
+        for (const o of all) (changes[o.uri] ??= []).push({ range: range(o), newText: m.params.newName });
+        send({ jsonrpc: '2.0', id: m.id, result: { changes } });
+      }
+    }
     else if (m.method === 'shutdown') send({ jsonrpc: '2.0', id: m.id, result: null });
     else if (m.method === 'exit') process.exit(0);
   }

@@ -155,3 +155,49 @@ describe('LSP diagnostics', () => {
     await closeLspServers();
   });
 });
+
+describe('LSP code navigation tools', () => {
+  const lspCfg = { servers: { fake: { command: process.execPath, args: [LSP_JS], extensions: ['.c'], settleMs: 50 } } };
+  const files = {
+    'src/a.c': 'int total_count(void) { return 1; }\nint use(void) { return total_count() + total_count(); }\n',
+    'src/b.c': 'int other(void) {\n  return total_count();\n}\n',
+    'notes.txt': 'total_count\n',
+  };
+
+  it('finds the definition and the uses of a symbol named on a line', async () => {
+    const root = tmpProject(files);
+    const ctx = ctxFor(root);
+    ctx.config.lsp = lspCfg;
+    const def = await executeTool('find_definition', { path: 'src/b.c', line: 2, symbol: 'total_count' }, ctx);
+    assert.match(def.output, /Defined at:\nsrc\/a\.c:1:5 {2}int total_count\(void\)/);
+    const refs = await executeTool('find_references', { path: 'src/b.c', line: 1, symbol: 'total_count' }, ctx);
+    assert.match(refs.output, /^4 uses:/, 'found one line off (the line named is near enough)');
+    assert.match(refs.output, /src\/b\.c:2:10/);
+    const missing = await executeTool('find_definition', { path: 'src/b.c', line: 2, symbol: 'nowhere' }, ctx);
+    assert.equal(missing.isError, true);
+    const noServer = await executeTool('find_definition', { path: 'notes.txt', line: 1, symbol: 'total_count' }, ctx);
+    assert.match(noServer.output, /No language server is configured for notes\.txt/);
+    await closeLspServers();
+  });
+
+  it('renames everywhere through the overlay – or not at all when a file changed meanwhile', async () => {
+    const root = tmpProject(files);
+    const ctx = ctxFor(root);
+    ctx.config.lsp = lspCfg;
+    const bad = await executeTool('rename_symbol', { path: 'src/a.c', line: 1, symbol: 'total_count', new_name: '9x' }, ctx);
+    assert.match(bad.output, /not a valid identifier/);
+    // b.c changed in the overlay only: the server's positions for it are off – nothing is renamed
+    ctx.overlay.write('src/b.c', '// moved\nint other(void) {\n  return total_count();\n}\n');
+    const stale = await executeTool('rename_symbol', { path: 'src/a.c', line: 1, symbol: 'total_count', new_name: 'count_all' }, ctx);
+    assert.equal(stale.isError, true);
+    assert.match(stale.output, /changed since the language server read it/);
+    assert.match(ctx.overlay.read('src/a.c')!, /total_count/);
+    ctx.overlay.write('src/b.c', files['src/b.c']);
+    const ok = await executeTool('rename_symbol', { path: 'src/a.c', line: 1, symbol: 'total_count', new_name: 'count_all' }, ctx);
+    assert.match(ok.output, /Renamed "total_count" to "count_all": 4 places in 2 files/);
+    assert.equal(ctx.overlay.read('src/a.c'), files['src/a.c'].split('total_count').join('count_all'));
+    assert.equal(ctx.overlay.read('src/b.c'), files['src/b.c'].split('total_count').join('count_all'));
+    assert.ok(ctx.writtenFiles!.has('src/b.c'));
+    await closeLspServers();
+  });
+});

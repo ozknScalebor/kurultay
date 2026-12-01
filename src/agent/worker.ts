@@ -11,8 +11,8 @@ import { normalizeModelId } from '../llm/known-windows.js';
 import { TOOLSHIM_SCHEMA } from '../llm/schemas.js';
 import { parseTextToolCalls, textToolInstructions, type ParsedCall } from './text-tools.js';
 import type { ExternalTools } from '../mcp/manager.js';
-import { executeTool, renderTodos, toolTokens, toolCatalogue, toolSpecs, type ToolContext } from './tools.js';
-import type { Materializer, Overlay } from './workspace.js';
+import { executeTool, LSP_TOOLS, renderTodos, toolTokens, toolCatalogue, toolSpecs, type ToolContext } from './tools.js';
+import { Overlay, type Materializer } from './workspace.js';
 import type { Inbox, WorkSnapshot } from './inbox.js';
 
 export interface WorkerSkills {
@@ -90,7 +90,10 @@ Principles:
 /** families whose reasoning is sent back with their tool calls */
 const REASONING_ROUND_TRIP = /^(?:kimi-|k3[.-]|deepseek|glm-|minimax-)/;
 
-const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'repo_map', 'skill', 'skill_file', 'finish'];
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'find_definition', 'find_references', 'repo_map', 'skill', 'skill_file', 'finish'];
+
+/** what an explore helper is told */
+const EXPLORE_ROLE = `You are a helper of another agent: answer its question about the code base. Search and read as needed (you cannot change files). When you know the answer, call finish: its summary is all the other agent sees – give the facts it asked for with the file:line places and short code excerpts where they matter, no advice and no plan. When something cannot be found, say what you looked at.`;
 
 /** Structured hand-off summary (Pi compaction + Codex checkpoint), updated incrementally. */
 const CONDENSE_PROMPT = `You are compacting the work log of an autonomous coding agent so it can continue with a smaller context.
@@ -106,6 +109,9 @@ Write a structured hand-off summary in Markdown with EXACTLY these sections:
 ## Next Steps
 ## Critical Context
 Rules: keep exact file paths, function names, error messages and commands that still matter; drop raw tool output; be concise.`;
+
+/** explore calls of one worker, at most */
+const MAX_EXPLORES = 4;
 
 /** edit_file misses of one model before it is offered replace_lines */
 const EDIT_MISSES_FOR_LINES = 2;
@@ -190,8 +196,46 @@ export class AgentWorker {
       // the acceptance criteria are the checklist (Qwen Code todo_write); one-rule tasks need none
       todos: (spec.acceptance?.length ?? 0) >= 3 && !spec.readOnly ? spec.acceptance!.map((c, i) => ({ id: String(i + 1), content: c, status: 'pending' as const })) : undefined,
     };
+    // a read-only helper with a fresh context (not for helpers themselves: no nesting)
+    if (!spec.readOnly && cfg.orchestrator.subagents !== false) this.toolCtx.subagent = (q) => this.explore(q, deps);
     this.applyEditFormat();
     this.guard = new LoopGuard({ maxConsecutiveErrors: cfg.orchestrator.maxConsecutiveErrors ?? 6 });
+  }
+
+  private explores = 0;
+
+  /**
+   * The explore tool: a read-only worker on the same model, with a fresh context and the changes
+   * made so far in view, answers one question. Only its answer comes back – the files it read
+   * stay out of this worker's context.
+   */
+  private async explore(question: string, deps: ConstructorParameters<typeof AgentWorker>[3]): Promise<{ output: string; isError?: boolean }> {
+    const n = ++this.explores;
+    if (n > MAX_EXPLORES) return { output: `explore was used ${MAX_EXPLORES} times already in this task; search and read yourself now.`, isError: true };
+    const helper = new AgentWorker(
+      {
+        id: `${this.spec.id}.explore${n}`,
+        task: question,
+        context: this.spec.context,
+        model: this.currentModel,
+        overlay: new Overlay(`${this.spec.id}.explore${n}`, deps.root, this.spec.overlay),
+        readOnly: true,
+        maxSteps: this.cfg.orchestrator.subagentSteps ?? 15,
+        roleInstructions: EXPLORE_ROLE,
+        temperature: this.spec.temperature,
+      },
+      this.router,
+      this.cfg,
+      { index: deps.index, materializer: deps.materializer, root: deps.root, bus: deps.bus, signal: deps.signal, external: deps.external },
+    );
+    this.interventions.push('explore');
+    const r = await helper.run();
+    this.tokens.in += r.tokens.in;
+    this.tokens.out += r.tokens.out;
+    for (const m of r.models) this.usedModels.add(m);
+    const answer = (r.status === 'done' ? r.summary : r.summary || r.finalText).trim();
+    if (!answer) return { output: `The helper found no answer (${r.status}${r.error ? `: ${r.error}` : ''}). Search and read yourself.`, isError: true };
+    return { output: `Helper's answer (${r.steps} step${r.steps === 1 ? '' : 's'}${r.status === 'done' ? '' : `, ${r.status}`}):\n${truncateMiddle(answer, 6000)}` };
   }
 
   /** Edit format measured by the probe for the current model (aider: the format can matter more than the model). */
@@ -212,6 +256,9 @@ export class AgentWorker {
     const hidden = new Set<string>();
     if (fmt === 'whole' && !this.spec.readOnly) hidden.add('edit_file');
     if (fmt !== 'lines' && !this.linesUnlocked.has(this.currentModel)) hidden.add('replace_lines');
+    // code navigation through a language server: only when one is configured
+    if (!Object.values(this.cfg.lsp?.servers ?? {}).some((x) => x.enabled !== false)) for (const t of LSP_TOOLS) hidden.add(t);
+    if (!this.toolCtx.subagent) hidden.add('explore');
     this.toolCtx.hidden = hidden.size ? hidden : undefined;
   }
 

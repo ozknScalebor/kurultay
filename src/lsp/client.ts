@@ -1,12 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
- * Minimal Language Server Protocol client used only for diagnostics
- * (Serena / Crush / OpenCode style): initialize → didOpen/didChange →
- * textDocument/publishDiagnostics. Works with clangd, jdtls, pyright,
- * typescript-language-server, rust-analyzer… whatever is installed offline.
+ * Minimal Language Server Protocol client (Serena / Crush / OpenCode style): initialize →
+ * didOpen/didChange → textDocument/publishDiagnostics for the post-edit check, and definition,
+ * references and rename for the agent's code navigation tools. Works with clangd, jdtls,
+ * pyright, typescript-language-server, rust-analyzer… whatever is installed offline.
  */
 
 export interface LspServerConfig {
@@ -26,6 +26,30 @@ export interface LspServerConfig {
 
 export interface LspConfig {
   servers: Record<string, LspServerConfig>;
+}
+
+/** A place in a file: 1-based line and column. */
+export interface LspLocation {
+  path: string;
+  line: number;
+  col: number;
+  endLine?: number;
+  endCol?: number;
+}
+
+/** One text change of a rename: 1-based start, end exclusive. */
+export interface LspTextEdit {
+  path: string;
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+  newText: string;
+}
+
+interface RawRange {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
 }
 
 export interface Diagnostic {
@@ -81,7 +105,16 @@ export class LspClient {
         rootUri,
         rootPath: this.root,
         workspaceFolders: [{ uri: rootUri, name: 'project' }],
-        capabilities: { textDocument: { publishDiagnostics: { relatedInformation: false }, synchronization: { didSave: false } }, workspace: { workspaceFolders: true } },
+        capabilities: {
+          textDocument: {
+            publishDiagnostics: { relatedInformation: false },
+            synchronization: { didSave: false },
+            definition: { linkSupport: false },
+            references: {},
+            rename: { prepareSupport: false },
+          },
+          workspace: { workspaceFolders: true, workspaceEdit: { documentChanges: true } },
+        },
         initializationOptions: this.cfg.initializationOptions,
       }),
       timeoutMs,
@@ -110,6 +143,76 @@ export class LspClient {
     // servers often publish twice (fast syntax pass, then semantic pass): settle briefly
     await new Promise((r) => setTimeout(r, this.cfg.settleMs ?? 400));
     return this.latest.get(uri) ?? [];
+  }
+
+  /** Make the server see `text` as the content of `path` (unsaved edits of the agent). */
+  private sync(path: string, text: string): string {
+    if (this.dead) throw this.dead;
+    const abs = isAbsolute(path) ? path : resolve(this.root, path);
+    const uri = pathToFileURL(abs).href;
+    const ext = extname(abs).toLowerCase();
+    const version = (this.versions.get(uri) ?? 0) + 1;
+    this.versions.set(uri, version);
+    if (version === 1) this.notify('textDocument/didOpen', { textDocument: { uri, languageId: this.cfg.languageIds?.[ext] ?? LANG[ext] ?? ext.slice(1), version, text } });
+    else this.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [{ text }] });
+    return uri;
+  }
+
+  private toPath(uri: string): string {
+    try {
+      const abs = fileURLToPath(uri);
+      const rel = relative(this.root, abs);
+      return rel.startsWith('..') || isAbsolute(rel) ? abs : rel.split('\\').join('/');
+    } catch {
+      return uri;
+    }
+  }
+
+  private locations(result: unknown): LspLocation[] {
+    const list = Array.isArray(result) ? result : result ? [result] : [];
+    return list
+      .map((l: { uri?: string; targetUri?: string; range?: RawRange; targetSelectionRange?: RawRange }): LspLocation | undefined => {
+        const uri = l.uri ?? l.targetUri;
+        const r = l.range ?? l.targetSelectionRange;
+        if (!uri || !r) return undefined;
+        return { path: this.toPath(uri), line: r.start.line + 1, col: r.start.character + 1, endLine: r.end.line + 1, endCol: r.end.character + 1 };
+      })
+      .filter((x): x is LspLocation => !!x);
+  }
+
+  /** Where the symbol at (line, col) of `path` is defined (1-based position). */
+  async definition(path: string, text: string, line: number, col: number): Promise<LspLocation[]> {
+    const uri = this.sync(path, text);
+    const r = await withTimeout(this.request('textDocument/definition', { textDocument: { uri }, position: { line: line - 1, character: col - 1 } }), this.cfg.timeoutMs ?? 20_000, `LSP ${this.name} definition`);
+    return this.locations(r);
+  }
+
+  /** Every use of the symbol at (line, col), its declaration included. */
+  async references(path: string, text: string, line: number, col: number): Promise<LspLocation[]> {
+    const uri = this.sync(path, text);
+    const r = await withTimeout(this.request('textDocument/references', { textDocument: { uri }, position: { line: line - 1, character: col - 1 }, context: { includeDeclaration: true } }), this.cfg.timeoutMs ?? 20_000, `LSP ${this.name} references`);
+    return this.locations(r);
+  }
+
+  /** The text edits that rename the symbol at (line, col) everywhere (nothing is applied). */
+  async rename(path: string, text: string, line: number, col: number, newName: string): Promise<LspTextEdit[]> {
+    const uri = this.sync(path, text);
+    const r = (await withTimeout(this.request('textDocument/rename', { textDocument: { uri }, position: { line: line - 1, character: col - 1 }, newName }), this.cfg.timeoutMs ?? 30_000, `LSP ${this.name} rename`)) as {
+      changes?: Record<string, Array<{ range: RawRange; newText: string }>>;
+      documentChanges?: Array<{ kind?: string; textDocument?: { uri: string }; edits?: Array<{ range: RawRange; newText: string }> }>;
+    } | null;
+    if (!r) return [];
+    const out: LspTextEdit[] = [];
+    const add = (u: string, edits: Array<{ range: RawRange; newText: string }>) => {
+      for (const e of edits) out.push({ path: this.toPath(u), line: e.range.start.line + 1, col: e.range.start.character + 1, endLine: e.range.end.line + 1, endCol: e.range.end.character + 1, newText: e.newText });
+    };
+    for (const d of r.documentChanges ?? []) {
+      // creating, renaming or deleting files is not part of a symbol rename here
+      if (d.kind) throw new Error(`LSP ${this.name}: the rename would ${d.kind} files – not done`);
+      if (d.textDocument && d.edits) add(d.textDocument.uri, d.edits);
+    }
+    if (!r.documentChanges) for (const [u, edits] of Object.entries(r.changes ?? {})) add(u, edits);
+    return out;
   }
 
   close(): void {
@@ -210,6 +313,26 @@ export function lspFor(cfg: LspConfig | undefined, root: string, path: string): 
     if (server.enabled !== false && server.extensions.map((e) => e.toLowerCase()).includes(ext)) return { name, server };
   }
   return undefined;
+}
+
+/** The pooled server for a file of the project (started on first use). */
+export async function lspClientFor(cfg: LspConfig | undefined, root: string, path: string): Promise<LspClient | undefined> {
+  const hit = lspFor(cfg, root, path);
+  if (!hit) return undefined;
+  const key = `${hit.name}\0${root}`;
+  let p = pool.get(key);
+  if (!p) {
+    const c = new LspClient(hit.name, hit.server, root);
+    p = c.start().then(() => c);
+    pool.set(key, p);
+    p.catch(() => pool.delete(key));
+  }
+  const client = await p;
+  if (!client.alive) {
+    pool.delete(key); // crashed since the last use: start a fresh one
+    return lspClientFor(cfg, root, path);
+  }
+  return client;
 }
 
 export async function lspDiagnostics(cfg: LspConfig | undefined, root: string, path: string, text: string): Promise<{ server: string; diagnostics: Diagnostic[] } | undefined> {
