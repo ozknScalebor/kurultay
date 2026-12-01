@@ -13,6 +13,7 @@ import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
+import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
 import { ProjectIndex } from '../index/project-index.js';
 import { runProbe } from '../probe/profile.js';
@@ -105,6 +106,23 @@ interface IssueState {
   stopped?: string;
   /** the "no model answers" comment was written for this pause */
   notified?: boolean;
+  /** the merge request's pipeline being followed (gitlab.followPipeline) */
+  ci?: CiFollow;
+  /** the run now is a fix for a failed pipeline: its round */
+  ciFixRound?: number;
+}
+
+interface CiFollow {
+  /** the commit pushed */
+  sha: string;
+  repo: string;
+  target: string;
+  since: string;
+  /** fix rounds done before this commit */
+  round: number;
+  /** the pipeline and its state seen last */
+  pipeline?: number;
+  status?: string;
 }
 
 interface StateFile {
@@ -115,6 +133,9 @@ export interface JiraPassResult {
   seen: number;
   done: Array<{ key: string; status: Status; mr?: string; error?: string }>;
 }
+
+/** a commit without a pipeline after this long: the project starts none for it */
+const NO_PIPELINE_MS = 15 * 60_000;
 
 /** No model answered for jira.maxWaitMinutes. */
 export class ModelsDownError extends Error {}
@@ -241,7 +262,113 @@ export class JiraWorker {
         this.current = undefined;
       }
     }
+    if (!this.opts.dryRun) await this.followPipelines(out);
     return out;
+  }
+
+  /**
+   * The pipelines of the merge requests opened before: how did they end? Looked at once per pass
+   * (no waiting). Passed: said on the issue. Failed: when the change caused it – not the
+   * environment, and not a job that fails on the target branch too – one fix round on the same
+   * branch (gitlab.pipelineFixRounds, default 2), otherwise it is reported and left to a person.
+   */
+  private async followPipelines(out: JiraPassResult): Promise<void> {
+    for (const [key, st] of Object.entries(this.state().issues)) {
+      if ((this.opts.issue && key !== this.opts.issue) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
+      // a fix round that was interrupted: goes on (the issue may have left the Jira query)
+      const interrupted = (st.status === 'working' || st.status === 'waiting') && !!st.ciFixRound;
+      if (!interrupted && (!st.ci || st.status !== 'merge-request')) continue;
+      this.current = key;
+      try {
+        const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followPipeline(key, st, st.ci!);
+        if (r) out.done.push({ key, ...r });
+      } catch (e) {
+        this.log(`pipeline\tcould not be read (${errorMessage(e).slice(0, 200)}) – the next pass looks again`, 'warn');
+      } finally {
+        this.current = undefined;
+      }
+    }
+  }
+
+  private async followPipeline(key: string, st: IssueState, ci: CiFollow): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | undefined> {
+    const stop = (s: Partial<IssueState> = {}) => this.save(key, { ...st, ...s, ci: undefined });
+    const issueRef = { key } as JiraIssue;
+    const gl = new GitLabCi(ci.repo, this.gitlab, this.opts.fetch);
+    const waited = Date.now() - Date.parse(ci.since);
+    let p;
+    try {
+      p = await gl.pipelineFor(ci.sha);
+    } catch (e) {
+      if (!(e instanceof CiUnavailable)) throw e;
+      this.log(`pipeline\tnot followed – ${e.message}`, 'info');
+      stop();
+      return undefined;
+    }
+    if (!p) {
+      // no pipeline for the commit after a while: the project has no CI for it
+      if (waited > NO_PIPELINE_MS) {
+        this.log('pipeline\tnone was started for the merge request – not followed', 'info');
+        stop();
+      }
+      return undefined;
+    }
+    const link = p.web_url ? `[#${p.id}|${p.web_url}]` : `#${p.id}`;
+    if (RUNNING.has(p.status)) {
+      if (waited > (this.gitlab.pipelineWaitMinutes ?? 120) * 60_000) {
+        this.log(`pipeline\t#${p.id} still ${p.status} after ${fmtWait(waited)} – no longer followed`, 'warn');
+        await this.comment(issueRef, st, `The pipeline ${link} of the merge request has not finished after ${fmtWait(waited)}; Kurultay no longer follows it.`);
+        stop();
+        return undefined;
+      }
+      if (ci.pipeline !== p.id || ci.status !== p.status) {
+        this.log(`pipeline\t#${p.id} ${p.status}`, 'info');
+        this.save(key, { ...st, ci: { ...ci, pipeline: p.id, status: p.status } });
+      }
+      return undefined;
+    }
+    if (p.status === 'success') {
+      this.log(`pipeline\t#${p.id} passed`, 'ok');
+      await this.comment(issueRef, st, `The pipeline ${link} of the merge request passed.`);
+      stop();
+      return undefined;
+    }
+    if (p.status !== 'failed') {
+      this.log(`pipeline\t#${p.id} ${p.status} – not followed further`, 'info');
+      stop();
+      return undefined;
+    }
+    // failed: whose fault?
+    const jobs = await gl.failedJobs(p.id);
+    const verdicts = await Promise.all(jobs.slice(0, 5).map(async (j) => classifyJob(j, await gl.trace(j.id).catch(() => ''))));
+    const env = verdicts.filter((v) => v.kind === 'env');
+    let mine = verdicts.filter((v) => v.kind === 'code');
+    const onTarget = mine.length ? await gl.targetFailures(ci.target).catch(() => undefined) : undefined;
+    const before = onTarget ? mine.filter((v) => onTarget.has(v.job.name)) : [];
+    mine = mine.filter((v) => !before.includes(v));
+    const named = (vs: typeof verdicts) => vs.map((v) => `${v.job.name} (${v.reason})`).join(', ');
+    this.log(`pipeline\t#${p.id} failed – ${named(verdicts) || 'no failed job listed'}`, 'fail');
+    if (!mine.length) {
+      const why = [env.length ? `outside the change: ${named(env)}` : '', before.length ? `failing on ${ci.target} too: ${before.map((v) => v.job.name).join(', ')}` : '', !verdicts.length ? 'no failed job could be read' : ''].filter(Boolean).join('; ');
+      this.log(`pipeline\tnot caused by the change (${why}) – no fix is tried`, 'warn');
+      await this.comment(issueRef, st, `The pipeline ${link} of the merge request failed, but not because of the change (${why}). Kurultay does not change the code for it.`);
+      stop();
+      return undefined;
+    }
+    const rounds = this.gitlab.pipelineFixRounds ?? 2;
+    if (ci.round >= rounds) {
+      this.log(`pipeline\tstill failing after ${plural(ci.round, 'fix round')} – left to a person`, 'warn');
+      await this.comment(issueRef, st, `The pipeline ${link} still fails${ci.round ? ` after ${plural(ci.round, 'fix round')}` : ''}: ${named(mine)}. A person needs to look at it.
+{noformat}
+${mine[0].excerpt.slice(-1500)}
+{noformat}`);
+      stop();
+      return undefined;
+    }
+    // a fix round on the same branch: the run goes on with the failure as its request
+    const issue = await this.client.issue(key);
+    this.save(key, { ...st, status: 'working', ci: undefined, ciFixRound: ci.round + 1, requests: [ciFixRequest(p, mine)] });
+    this.log(`pipeline\tthe failure is the change's – fix round ${ci.round + 1} of ${rounds}`, 'warn');
+    return this.doIssue(issue);
   }
 
   private async doIssue(issue: JiraIssue): Promise<Pick<IssueState, 'status' | 'mr' | 'error'>> {
@@ -262,7 +389,7 @@ export class JiraWorker {
       this.save(issue.key, cur);
     };
     const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error'>) => {
-      write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false });
+      write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined });
       return s;
     };
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
@@ -317,7 +444,8 @@ export class JiraWorker {
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
       let task = taskText(issue, this.client.mention, { followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
       write({});
-      if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
+      if (resuming && prev?.ciFixRound) this.log(`pipeline\tfix round ${prev.ciFixRound} for the failed pipeline`, 'info');
+      else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target });
@@ -359,10 +487,15 @@ export class JiraWorker {
           `Changed files: ${files.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${files.length > 20 ? ` (+${files.length - 20})` : ''}`,
         ].join('\n'),
       );
-      if (this.jira.transition && mr) {
+      if (this.jira.transition && mr && !cur.ciFixRound) {
         const moved = await this.client.transition(issue.key, this.jira.transition).catch(() => false);
         if (!moved) this.log(`no transition "${this.jira.transition}" in its workflow`, 'warn');
       }
+      // the pipeline of the pushed commit is looked at by the next passes – nothing waits for it
+      const followCi = this.gitlab.token && this.gitlab.followPipeline !== false && mr;
+      const sha = followCi ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() : '';
+      write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
+      if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);

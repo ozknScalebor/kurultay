@@ -45,7 +45,7 @@ interface Call {
 type FakeIssue = Partial<JiraIssue> & { key: string; broken?: boolean };
 
 /** Fake Jira (search, issue, comment, transitions) and GitLab merge request API on one port. The issues can be changed while it runs. */
-async function fakeServers(issues: FakeIssue[]) {
+async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: string) => { code: number; body: unknown } | undefined) {
   const calls: Call[] = [];
   let nextComment = 100;
   const body = async (req: IncomingMessage) => {
@@ -88,6 +88,8 @@ async function fakeServers(issues: FakeIssue[]) {
     if (req.url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (req.url === '/rest/api/2/myself') return req.headers.authorization === 'Bearer bad' ? json(401, { errorMessages: ['no'] }) : json(200, { name: 'oz', displayName: 'Ozkan E' });
     if (req.url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
+    const gl = gitlab?.(req.method ?? '', req.url ?? '');
+    if (gl) return typeof gl.body === 'string' ? res.writeHead(gl.code, { 'content-type': 'text/plain' }).end(gl.body) : json(gl.code, gl.body);
     if (req.url?.includes('/merge_requests')) return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });
     return json(404, {});
   });
@@ -785,5 +787,118 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     delete cfg.gitlab;
     writeFileSync(join(dir, 'kurultay.config.json'), JSON.stringify(cfg));
     assert.equal(loadConfig(dir).config.endpoints[0].baseUrl, 'http://10.0.0.5:8000/v1');
+  });
+});
+
+describe('Jira: the merge request pipeline is followed, without waiting', () => {
+  /** A fake GitLab CI: the first commit's pipeline runs, then ends as `first`; later commits pass. */
+  function ci(first: { status: string; jobs?: Array<Record<string, unknown>>; trace?: string; target?: { status: string; jobs?: string[] } }) {
+    const shas: string[] = [];
+    const seen = new Map<string, number>();
+    const handler = (method: string, url: string) => {
+      const m = /\/pipelines\?sha=([0-9a-f]+)/.exec(url);
+      if (m) {
+        if (!shas.includes(m[1])) shas.push(m[1]);
+        const n = (seen.get(m[1]) ?? 0) + 1;
+        seen.set(m[1], n);
+        const id = 10 + shas.indexOf(m[1]);
+        const status = shas.indexOf(m[1]) === 0 ? (n === 1 ? 'running' : first.status) : 'success';
+        return { code: 200, body: [{ id, status, web_url: `https://gitlab.local/team/app/-/pipelines/${id}` }] };
+      }
+      if (/\/pipelines\?ref=main/.test(url)) return { code: 200, body: first.target ? [{ id: 3, status: first.target.status }] : [] };
+      if (/\/pipelines\/3\/jobs/.test(url)) return { code: 200, body: (first.target?.jobs ?? []).map((name, i) => ({ id: 90 + i, name })) };
+      if (/\/pipelines\/10\/jobs/.test(url)) return { code: 200, body: first.jobs ?? [] };
+      if (/\/jobs\/\d+\/trace/.test(url)) return { code: 200, body: first.trace ?? '' };
+      return undefined;
+    };
+    return { handler, shas };
+  }
+
+  async function setup(first: Parameters<typeof ci>[0], gitlab: Record<string, unknown> = {}) {
+    const bare = remote();
+    const c = ci(first);
+    const fake = await fakeServers([{ key: 'CI-1', summary: 'add() subtracts', description: '@kurultay fix add' }], c.handler);
+    const home = tmpProject({});
+    const cfgFile = join(home, 'config.json');
+    writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work'), ...gitlab } }));
+    const tasks: string[] = [];
+    const worker = new JiraWorker({
+      config: cfgFile,
+      home,
+      run: async (root, task) => {
+        tasks.push(task);
+        writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; } /* ${tasks.length} */\n`);
+        return ok(['calc.c']);
+      },
+    });
+    const state = () => JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['CI-1'];
+    return { bare, fake, worker, tasks, state, c };
+  }
+
+  it('a failure caused by the change gets a fix round on the same branch; the next pipeline passes', async () => {
+    const trace = '\x1b[32msection_start:1:build\r\x1b[0mRunning make\ncalc.c:1:40: error: expected \';\' before \'}\' token\nmake: *** [all] Error 1\nERROR: Job failed: exit code 1\n';
+    const { worker, tasks, state, fake, bare, c } = await setup({ status: 'failed', jobs: [{ id: 5, name: 'build', stage: 'build', failure_reason: 'script_failure' }], trace, target: { status: 'success' } });
+    const p1 = await worker.pass();
+    assert.equal(p1.done[0].status, 'merge-request');
+    assert.equal(state().ci.round, 0);
+    assert.equal(c.shas.length, 0, 'looked at from the next pass on; nothing waits');
+    await worker.pass();
+    assert.equal(state().ci.status, 'running');
+    const p2 = await worker.pass();
+    assert.equal(tasks.length, 2, 'one fix round');
+    assert.match(tasks[1], /CI pipeline of the merge request failed \(pipeline #10[\s\S]*Job "build" \(stage build\)[\s\S]*expected ';' before '}' token/);
+    assert.doesNotMatch(tasks[1], /\x1b|section_start/, 'colour codes and section markers are removed');
+    assert.equal(p2.done[0].status, 'merge-request');
+    assert.equal(state().ci.round, 1);
+    assert.equal(c.shas.length, 1, 'the new commit\'s pipeline: from the next pass on');
+    assert.match(git(bare, 'show', `${state().ci.sha}:calc.c`), /\/\* 2 \*\//, 'the fix is pushed on the branch');
+    await worker.pass();
+    assert.equal(c.shas.length, 2);
+    assert.equal(state().ci, undefined, 'done following');
+    assert.equal(tasks.length, 2);
+    const comments = fake.comments('CI-1').join('\n---\n');
+    assert.match(comments, /pipeline \[#11\|https:\/\/gitlab\.local\/team\/app\/-\/pipelines\/11\] of the merge request passed/);
+  });
+
+  it('a failure of the environment is reported, the code is not changed', async () => {
+    const { worker, tasks, state, fake } = await setup({ status: 'failed', jobs: [{ id: 5, name: 'build', failure_reason: 'script_failure' }], trace: '[ERROR] Failed to execute goal on project app: Could not resolve dependencies for project com.acme:app:jar:1.0: Could not transfer artifact x from nexus\n', target: { status: 'success' } });
+    for (let i = 0; i < 3; i++) await worker.pass();
+    assert.equal(tasks.length, 1);
+    assert.equal(state().ci, undefined);
+    assert.match(fake.comments('CI-1').join('\n'), /failed, but not because of the change \(outside the change: build \(Could not resolve dependencies/);
+  });
+
+  it('a runner failure (GitLab\'s own reason) is the environment too', async () => {
+    const { worker, tasks, fake } = await setup({ status: 'failed', jobs: [{ id: 5, name: 'test', failure_reason: 'runner_system_failure' }], trace: 'boom' });
+    for (let i = 0; i < 3; i++) await worker.pass();
+    assert.equal(tasks.length, 1);
+    assert.match(fake.comments('CI-1').join('\n'), /runner system failure/);
+  });
+
+  it('a job that fails on the target branch too is not the change\'s', async () => {
+    const { worker, tasks, fake } = await setup({ status: 'failed', jobs: [{ id: 5, name: 'unit-tests', failure_reason: 'script_failure' }], trace: 'Tests run: 10, Failures: 2\nBUILD FAILURE', target: { status: 'failed', jobs: ['unit-tests'] } });
+    for (let i = 0; i < 3; i++) await worker.pass();
+    assert.equal(tasks.length, 1);
+    assert.match(fake.comments('CI-1').join('\n'), /failing on main too: unit-tests/);
+  });
+
+  it('no fix rounds left: left to a person, with the log excerpt', async () => {
+    const { worker, tasks, state, fake } = await setup({ status: 'failed', jobs: [{ id: 5, name: 'build', failure_reason: 'script_failure' }], trace: 'Main.java:3: error: cannot find symbol\nBUILD FAILURE' }, { pipelineFixRounds: 0 });
+    for (let i = 0; i < 3; i++) await worker.pass();
+    assert.equal(tasks.length, 1);
+    assert.equal(state().ci, undefined);
+    assert.match(fake.comments('CI-1').join('\n'), /still fails: build \(script failure\)\. A person needs to look at it\.[\s\S]*cannot find symbol/);
+  });
+
+  it('a pipeline that does not finish in time is no longer followed; followPipeline false turns it off', async () => {
+    const slow = await setup({ status: 'running' }, { pipelineWaitMinutes: 0 });
+    await slow.worker.pass();
+    await slow.worker.pass();
+    assert.equal(slow.state().ci, undefined);
+    assert.match(slow.fake.comments('CI-1').join('\n'), /has not finished after/);
+    const off = await setup({ status: 'failed' }, { followPipeline: false });
+    await off.worker.pass();
+    assert.equal(off.state().ci, undefined);
+    assert.equal(off.c.shas.length, 0, 'GitLab is not asked');
   });
 });

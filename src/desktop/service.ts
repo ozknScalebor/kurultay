@@ -85,7 +85,7 @@ export interface JiraRow {
 }
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string }>;
+  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number }>;
 }
 
 export interface DesktopOptions {
@@ -955,10 +955,11 @@ export class DesktopService extends EventEmitter {
     if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ` · no repository – write ${mention}{repo:<url>,target_branch:<branch>} in the description`}` };
     if (st.status === 'cleaned') return { ...base, state: 'waiting', detail: 'cleaned – Run starts it again from the start' };
     if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
+    if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
-    if (st.status === 'merge-request') return { ...base, state: 'mr', detail: st.mr ?? 'merge request' };
+    if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
     if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
     return { ...base, state: 'failed', detail: st.error ?? (st.status === 'no-repo' ? 'no repository for the project' : 'failed') };
   }

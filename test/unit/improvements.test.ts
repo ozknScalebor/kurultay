@@ -9,6 +9,7 @@ import { applyReplacement, replaceLines, stripLineNumbers } from '../../src/agen
 import { executeTool, toolSpecs, type ToolContext } from '../../src/agent/tools.js';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
+import { classifyJob, cleanLog, logExcerpt } from '../../src/integrations/gitlab-ci.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
 import { config, tmpProject } from '../helpers.js';
 
@@ -285,5 +286,29 @@ describe('edit matching and replace_lines', () => {
     const hidden = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 1, end_line: 1, first_line: 'one', new_text: 'x' }, { ...ctx, hidden: new Set(['replace_lines']) });
     assert.equal(hidden.isError, true);
     assert.ok(!toolSpecs(undefined, { hidden: new Set(['replace_lines']) }).some((t) => t.function.name === 'replace_lines'));
+  });
+});
+
+describe('CI failures', () => {
+  const job = (failure_reason?: string) => ({ id: 1, name: 'build', failure_reason });
+  it('tells the environment from the code', () => {
+    assert.equal(classifyJob(job('runner_system_failure'), 'x').kind, 'env');
+    assert.equal(classifyJob(job('script_failure'), '[ERROR] Failed to execute goal: Could not resolve dependencies for project a:b:1').kind, 'env');
+    assert.equal(classifyJob(job('script_failure'), 'fatal: unable to access https://git/: Could not resolve host: git').kind, 'env');
+    assert.equal(classifyJob(job('script_failure'), 'g++: fatal error: Killed signal terminated program cc1plus\nNo space left on device').kind, 'env');
+    const code = classifyJob(job('script_failure'), 'src/Main.java:12: error: cannot find symbol\n  symbol: method foo()\n[INFO] BUILD FAILURE');
+    assert.equal(code.kind, 'code');
+    assert.match(code.excerpt, /cannot find symbol/);
+    assert.equal(classifyJob(job(undefined), 'Tests run: 5, Failures: 1\nFAILED').kind, 'code');
+  });
+
+  it('cleans the log and keeps the error lines with the end of it', () => {
+    assert.equal(cleanLog('\x1b[31mred\x1b[0m\r\nsection_start:1700000000:build_script\rline'), 'red\nline');
+    const long = Array.from({ length: 2000 }, (_, i) => (i === 500 ? 'a.c:3:1: error: expected expression' : `compiling unit ${i}`)).join('\n');
+    const ex = logExcerpt(long);
+    assert.match(ex, /error: expected expression/);
+    assert.match(ex, /compiling unit 1999$/);
+    assert.ok(ex.length <= 8100);
+    assert.ok(!ex.includes('compiling unit 1000\n'), 'the middle is left out');
   });
 });

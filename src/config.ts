@@ -393,6 +393,15 @@ export interface GitLabConfig {
   branchPrefix?: string;
   /** where the repositories are cloned (default ~/.kurultay/jira-work) */
   workDir?: string;
+  /**
+   * follow the merge request's CI pipeline (needs the token; default true): a pass – no waiting –
+   * sees how it ended; a failure caused by the change is fixed on the same branch
+   */
+  followPipeline?: boolean;
+  /** fix rounds for a failing pipeline, at most (default 2; 0 = only report it) */
+  pipelineFixRounds?: number;
+  /** how long a pipeline is followed before Kurultay stops looking (minutes, default 120) */
+  pipelineWaitMinutes?: number;
 }
 
 export interface KurultayConfig {
