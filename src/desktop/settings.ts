@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
+import { deletePath, getPath, isUnset, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
 
 /**
  * Settings screen of the desktop app: ~/.kurultay/config.json holds what has to be entered (the
@@ -37,6 +38,14 @@ export interface GeneralForm {
 
 export type Theme = 'dark' | 'light';
 
+/** One setting on the screen: its description and its value in the screen's units. */
+export type SettingField = SettingDef & {
+  /** number (screen units), boolean, enum value, text, list of texts, or JSON text */
+  value: unknown;
+  /** where the value comes from: config.json wins over settings.json */
+  from: 'settings.json' | 'config.json' | 'default';
+};
+
 export interface SettingsView {
   configPath: string;
   settingsPath: string;
@@ -49,6 +58,8 @@ export interface SettingsView {
   access: AccessForm;
   general: GeneralForm;
   theme: Theme;
+  /** every setting with a default (settings.json), described for the screen */
+  fields: SettingField[];
 }
 
 export const userConfigPath = () => join(kurultayHome(), 'config.json');
@@ -74,6 +85,8 @@ function num(settings: Record<string, unknown>, config: Record<string, unknown>,
 }
 
 export function readSettingsView(): SettingsView {
+  // settings.json has every setting (new ones of a later version are added with their default)
+  ensureSettingsFile();
   const configPath = userConfigPath();
   let raw: Record<string, unknown> = {};
   let error: string | undefined;
@@ -93,22 +106,29 @@ export function readSettingsView(): SettingsView {
   const helper = obj(raw.helper);
   const jira = obj(raw.jira);
   const gitlab = obj(raw.gitlab);
-  const T = SETTINGS_TEMPLATE;
+  const T = (path: string) => Number(getPath(SETTINGS_TEMPLATE, path));
   const general: GeneralForm = {
-    firstTokenSeconds: num(settings, raw, 'llm.firstTokenTimeoutMs', T.llm.firstTokenTimeoutMs) / 1000,
-    silenceSeconds: num(settings, raw, 'llm.idleTimeoutMs', T.llm.idleTimeoutMs) / 1000,
-    totalMinutes: num(settings, raw, 'llm.timeoutMs', T.llm.timeoutMs) / 60_000,
-    hedgeSeconds: num(settings, raw, 'llm.hedgeMinMs', T.llm.hedgeMinMs) / 1000,
-    jiraEveryMinutes: num(settings, raw, 'jira.intervalMinutes', T.jira.intervalMinutes),
-    jiraReadSeconds: num(settings, raw, 'jira.pollSeconds', T.jira.pollSeconds),
-    waitForModelsMinutes: num(settings, raw, 'jira.maxWaitMinutes', T.jira.maxWaitMinutes),
-    reanalyseFiles: num(settings, raw, 'jira.reanalyzeFiles', T.jira.reanalyzeFiles),
-    stepsPerAgent: num(settings, raw, 'orchestrator.maxStepsPerWorker', T.orchestrator.maxStepsPerWorker),
-    fixRounds: num(settings, raw, 'orchestrator.maxIterations', T.orchestrator.maxIterations),
-    commandMinutes: num(settings, raw, 'tools.commandTimeoutMs', T.tools.commandTimeoutMs) / 60_000,
-    buildTestMinutes: num(settings, raw, 'verify.timeoutMs', T.verify.timeoutMs) / 60_000,
+    firstTokenSeconds: num(settings, raw, 'llm.firstTokenTimeoutMs', T('llm.firstTokenTimeoutMs')) / 1000,
+    silenceSeconds: num(settings, raw, 'llm.idleTimeoutMs', T('llm.idleTimeoutMs')) / 1000,
+    totalMinutes: num(settings, raw, 'llm.timeoutMs', T('llm.timeoutMs')) / 60_000,
+    hedgeSeconds: num(settings, raw, 'llm.hedgeMinMs', T('llm.hedgeMinMs')) / 1000,
+    jiraEveryMinutes: num(settings, raw, 'jira.intervalMinutes', T('jira.intervalMinutes')),
+    jiraReadSeconds: num(settings, raw, 'jira.pollSeconds', T('jira.pollSeconds')),
+    waitForModelsMinutes: num(settings, raw, 'jira.maxWaitMinutes', T('jira.maxWaitMinutes')),
+    reanalyseFiles: num(settings, raw, 'jira.reanalyzeFiles', T('jira.reanalyzeFiles')),
+    stepsPerAgent: num(settings, raw, 'orchestrator.maxStepsPerWorker', T('orchestrator.maxStepsPerWorker')),
+    fixRounds: num(settings, raw, 'orchestrator.maxIterations', T('orchestrator.maxIterations')),
+    commandMinutes: num(settings, raw, 'tools.commandTimeoutMs', T('tools.commandTimeoutMs')) / 60_000,
+    buildTestMinutes: num(settings, raw, 'verify.timeoutMs', T('verify.timeoutMs')) / 60_000,
   };
   const theme = str(obj(settings.ui).theme) === 'light' ? 'light' : 'dark';
+  const fields: SettingField[] = SETTINGS_CATALOG.map((d) => {
+    const inConfig = getPath(raw, d.path);
+    const inSettings = getPath(settings, d.path);
+    const from = !isUnset(d, inConfig) ? 'config.json' : !isUnset(d, inSettings) ? 'settings.json' : 'default';
+    const stored = from === 'config.json' ? inConfig : from === 'settings.json' ? inSettings : d.default;
+    return { ...d, value: toScreen(d, stored), from };
+  });
   return {
     configPath,
     settingsPath: settingsPath(),
@@ -125,7 +145,94 @@ export function readSettingsView(): SettingsView {
     },
     general,
     theme,
+    fields,
   };
+}
+
+/** A stored value as the screen shows it. */
+export function toScreen(d: SettingDef, v: unknown): unknown {
+  switch (d.type) {
+    case 'number': {
+      const n = typeof v === 'number' && Number.isFinite(v) ? v : Number(d.default);
+      return d.scale ? n / d.scale : n;
+    }
+    case 'boolean':
+      return typeof v === 'boolean' ? v : d.default === true;
+    case 'enum':
+      // a value the list does not have (syntaxCheck as a map of commands) is shown as "custom"
+      return typeof v === 'string' && d.options?.some((o) => o.value === v) ? v : v === undefined ? d.default : 'custom';
+    case 'list':
+      return Array.isArray(v) ? v.map(String) : [];
+    case 'json':
+      return v && typeof v === 'object' ? JSON.stringify(v, null, 2) : '{}';
+    default:
+      return typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v);
+  }
+}
+
+/** A screen value as it is stored; an error text when it cannot be. */
+export function fromScreen(d: SettingDef, v: unknown): { value: unknown } | { error: string } {
+  switch (d.type) {
+    case 'number': {
+      const n = typeof v === 'number' ? v : Number(String(v ?? '').trim());
+      if (String(v ?? '').trim() === '' || !Number.isFinite(n)) return { error: `${d.label}: a number is needed` };
+      if (d.min !== undefined && n < d.min) return { error: `${d.label}: at least ${d.min}` };
+      if (d.max !== undefined && n > d.max) return { error: `${d.label}: at most ${d.max}` };
+      const stored = d.scale ? n * d.scale : n;
+      return { value: d.scale && d.scale >= 1000 ? Math.round(stored) : stored };
+    }
+    case 'boolean':
+      return { value: v === true || v === 'true' };
+    case 'enum': {
+      const t = String(v ?? '');
+      if (!d.options?.some((o) => o.value === t)) return { error: `${d.label}: one of ${d.options?.map((o) => o.value).join(', ')}` };
+      return { value: t };
+    }
+    case 'list': {
+      const items = Array.isArray(v) ? v.map(String) : String(v ?? '').split(/\r?\n/);
+      return { value: items.map((x) => x.trim()).filter(Boolean) };
+    }
+    case 'json': {
+      const t = String(v ?? '').trim() || '{}';
+      try {
+        const j = JSON.parse(t) as unknown;
+        if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: `${d.label}: a JSON object { … } is needed` };
+        return { value: j };
+      } catch (e) {
+        return { error: `${d.label}: not valid JSON (${errorMessage(e)})` };
+      }
+    }
+    default:
+      return { value: String(v ?? '').trim() };
+  }
+}
+
+/**
+ * The screen's setting values into settings.json. A setting the user's config.json also has is
+ * taken out of config.json – otherwise the value on the screen would not count. Values that
+ * cannot be stored are reported and left as they were.
+ */
+export function applyFields(settings: Record<string, unknown>, raw: Record<string, unknown>, values: Record<string, unknown>): { settings: Record<string, unknown>; raw: Record<string, unknown>; problems: string[]; rawChanged: boolean } {
+  const out = structuredClone(Object.keys(settings).length ? settings : SETTINGS_TEMPLATE) as Record<string, unknown>;
+  const cfg = structuredClone(raw);
+  const problems: string[] = [];
+  let rawChanged = false;
+  for (const [path, v] of Object.entries(values)) {
+    const d = SETTINGS_CATALOG.find((x) => x.path === path);
+    if (!d) continue;
+    if (d.type === 'enum' && v === 'custom') continue; // kept as written in the file
+    const r = fromScreen(d, v);
+    if ('error' in r) {
+      problems.push(r.error);
+      continue;
+    }
+    setPath(out, path, r.value);
+    if (getPath(cfg, path) !== undefined) {
+      deletePath(cfg, path);
+      rawChanged = true;
+    }
+  }
+  return { settings: out, raw: cfg, problems, rawChanged };
 }
 
 /** A file is replaced in one step: a crash never leaves half a configuration behind. */
@@ -213,7 +320,7 @@ export interface SaveResult {
 }
 
 /** Write the screen's values: config.json (access) and settings.json (general, theme). */
-export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme }): SaveResult {
+export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; values?: Record<string, unknown> }): SaveResult {
   const problems: string[] = [];
   if (input.access) {
     let raw: Record<string, unknown> = {};
@@ -242,6 +349,25 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
       /* replaced */
     }
     writeJson(settingsPath(), applyGeneral(s, input.general ?? {}, input.theme));
+  }
+  if (input.values && Object.keys(input.values).length) {
+    ensureSettingsFile();
+    let s: Record<string, unknown> = {};
+    let raw: Record<string, unknown> = {};
+    try {
+      s = readJson(settingsPath());
+    } catch {
+      /* replaced */
+    }
+    try {
+      raw = readJson(userConfigPath());
+    } catch {
+      /* a broken config.json is not touched */
+    }
+    const r = applyFields(s, raw, input.values);
+    problems.push(...r.problems);
+    writeJson(settingsPath(), r.settings);
+    if (r.rawChanged) writeJson(userConfigPath(), r.raw);
   }
   return { view: readSettingsView(), problems };
 }

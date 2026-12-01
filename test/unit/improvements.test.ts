@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { errorKey, hasTool, newErrors } from '../../src/agent/compile-check.js';
@@ -12,6 +12,9 @@ import { ProjectIndex } from '../../src/index/project-index.js';
 import { classifyJob, cleanLog, logExcerpt } from '../../src/integrations/gitlab-ci.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
 import { WorkLog } from '../../src/desktop/worklog.js';
+import { applyFields, fromScreen, readSettingsView, saveSettings, toScreen } from '../../src/desktop/settings.js';
+import { ensureSettingsFile, loadConfig } from '../../src/config.js';
+import { getPath, SETTINGS_CATALOG } from '../../src/settings-catalog.js';
 import { config, tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -334,5 +337,125 @@ describe('v0.3.0 – small parts', () => {
     const lines = log.snapshot().stages.flatMap((s) => s.lines.map((l) => l.what));
     assert.ok(lines.some((l) => /a helper agent looks into: Where is the frame length checked\?/.test(l)));
     assert.ok(lines.some((l) => /the helper answered after 3 steps/.test(l)));
+  });
+});
+
+describe('settings: every setting in settings.json and on the screen', () => {
+  const withHome = <T>(fn: (home: string) => T): T => {
+    const prev = process.env.KURULTAY_HOME;
+    const home = tmpProject({});
+    process.env.KURULTAY_HOME = home;
+    try {
+      return fn(home);
+    } finally {
+      if (prev === undefined) delete process.env.KURULTAY_HOME;
+      else process.env.KURULTAY_HOME = prev;
+    }
+  };
+
+  it('the catalogue describes every setting fully', () => {
+    const paths = SETTINGS_CATALOG.map((d) => d.path);
+    assert.equal(new Set(paths).size, paths.length, 'no setting twice');
+    for (const d of SETTINGS_CATALOG) {
+      assert.ok(d.help.length >= 30, `${d.path}: a real explanation`);
+      assert.ok(d.values || d.options?.length, `${d.path}: says which values it takes`);
+      if (d.type === 'enum') assert.ok(d.options!.some((o) => o.value === d.default), `${d.path}: the default is one of the options`);
+      if (d.type === 'number') assert.equal(typeof d.default, 'number', d.path);
+      if (d.type === 'boolean') assert.equal(typeof d.default, 'boolean', d.path);
+    }
+    // the new settings of this version are there
+    for (const p of ['tools.syntaxGate', 'orchestrator.subagents', 'orchestrator.subagentSteps', 'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'lsp.servers']) assert.ok(paths.includes(p), p);
+  });
+
+  it('settings.json with every default changes nothing: the same configuration as without it', () => {
+    withHome((home) => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ baseUrl: 'http://x/v1', models: ['m'] }));
+      const without = loadConfig(home).config;
+      assert.equal(ensureSettingsFile(), join(home, 'settings.json'));
+      const withAll = loadConfig(home).config;
+      // what the code does when a setting is left out (its fallbacks)
+      const fallback: Record<string, unknown> = {
+        'llm.hedge': true, 'llm.hedgeMinMs': 30_000, 'llm.quickStructured': true, 'llm.microcompactAt': 0.6, 'llm.compactAt': 0.85,
+        'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.analyze': true, 'jira.reanalyzeFiles': 30, 'jira.comment': true, 'jira.describeBranch': true, 'jira.repos': {},
+        'gitlab.followPipeline': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
+        'orchestrator.subagents': true, 'orchestrator.subagentSteps': 15, 'orchestrator.testFirst': true, 'orchestrator.approvePlan': false, 'orchestrator.maxTokens': 0, 'orchestrator.maxMinutes': 0, 'orchestrator.saveTrajectories': true,
+        'orchestrator.localize': true, 'orchestrator.parallelLocalize': true, 'orchestrator.fastPath': true, 'orchestrator.fastPathMaxFiles': 6, 'orchestrator.planDrafts': 1, 'orchestrator.repeatModels': true, 'orchestrator.cascade': true, 'orchestrator.crossTest': true, 'orchestrator.speedBand': 3,
+        'orchestrator.raceGrace': 0.5, 'orchestrator.raceGraceMinSeconds': 90, 'orchestrator.raceGraceVerified': 0.15, 'orchestrator.raceGraceVerifiedMinSeconds': 15,
+        'tools.syntaxGate': 'reject', 'tools.javaRelease': 0, 'tools.readAhead': true, 'tools.readCache': true, 'tools.maxToolOutputChars': 8000, 'tools.toolOutputPreviewChars': 4000,
+        'tools.commandPolicy': 'deny', 'tools.allowPatterns': [], 'tools.allowNetworkCommands': false, 'tools.scrubEnv': true, 'tools.envPassthrough': [], 'tools.osSandbox': 'off', 'tools.osSandboxNetwork': false, 'tools.osSandboxWritable': [],
+        'verify.fromPipeline': true, 'verify.fromBuildSystem': true, 'verify.fixFailures': true, 'verify.variables': {},
+        'embeddings.mode': 'auto', 'lsp.servers': {}, 'mcp.servers': {}, 'tools.mcpToolBudgetTokens': 1500,
+      };
+      // "Kurultay decides" and empty texts are the same as leaving the setting out
+      const unset = new Set(['tools.editFormat', 'tools.readWindow', 'orchestrator.primaryModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'verify.pipelineFile', 'embeddings.endpoint', 'embeddings.model']);
+      for (const d of SETTINGS_CATALOG) {
+        const a = getPath(without, d.path);
+        const b = getPath(withAll, d.path);
+        if (unset.has(d.path)) assert.ok(b === undefined || b === a, `${d.path}: not set (${JSON.stringify(b)})`);
+        else if (a !== undefined) assert.deepEqual(b, a, `${d.path}: the default the code has`);
+        else assert.deepEqual(b, fallback[d.path], `${d.path}: the code's fallback`);
+      }
+    });
+  });
+
+  it('settings.json gets the settings of a later version; the values in it stay', () => {
+    withHome((home) => {
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ $comment: 'mine', llm: { idleTimeoutMs: 5000 }, jira: { intervalMinutes: 9 }, tools: 'broken' }));
+      assert.equal(ensureSettingsFile(), join(home, 'settings.json'));
+      const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+      assert.equal(s.$comment, 'mine');
+      assert.equal(s.llm.idleTimeoutMs, 5000);
+      assert.equal(s.jira.intervalMinutes, 9);
+      assert.equal(s.gitlab.followPipeline, true);
+      assert.equal(s.orchestrator.subagents, true);
+      assert.equal(s.tools, 'broken', 'a section that is not an object is left alone');
+      assert.equal(ensureSettingsFile(), undefined, 'nothing missing: not written again');
+    });
+  });
+
+  it('screen values: units, lists, JSON, wrong input; a value in config.json moves to settings.json', () => {
+    const def = (p: string) => SETTINGS_CATALOG.find((d) => d.path === p)!;
+    assert.equal(toScreen(def('llm.firstTokenTimeoutMs'), 180_000), 180);
+    assert.deepEqual(fromScreen(def('llm.firstTokenTimeoutMs'), 90), { value: 90_000 });
+    assert.deepEqual(fromScreen(def('index.maxFileBytes'), 256), { value: 262_144 });
+    assert.deepEqual(fromScreen(def('llm.compactAt'), '0.9'), { value: 0.9 });
+    assert.match((fromScreen(def('llm.compactAt'), 2) as { error: string }).error, /at most 1/);
+    assert.match((fromScreen(def('orchestrator.maxStepsPerWorker'), '') as { error: string }).error, /a number is needed/);
+    assert.deepEqual(fromScreen(def('tools.denyPatterns'), [' a ', '', 'b']), { value: ['a', 'b'] });
+    assert.deepEqual(fromScreen(def('lsp.servers'), '{"clangd": {"command": "clangd", "extensions": [".c"]}}'), { value: { clangd: { command: 'clangd', extensions: ['.c'] } } });
+    assert.match((fromScreen(def('lsp.servers'), '{nope') as { error: string }).error, /not valid JSON/);
+    assert.match((fromScreen(def('lsp.servers'), '[1]') as { error: string }).error, /JSON object/);
+    assert.match((fromScreen(def('tools.syntaxGate'), 'maybe') as { error: string }).error, /one of reject, warn/);
+    assert.equal(toScreen(def('tools.syntaxCheck'), { '.py': 'python -m py_compile {file}' }), 'custom');
+    assert.equal(toScreen(def('lsp.servers'), undefined), '{}');
+    const r = applyFields({}, { baseUrl: 'http://x/v1', orchestrator: { maxIterations: 6 } }, { 'orchestrator.maxIterations': 3, 'tools.syntaxGate': 'warn', 'tools.syntaxCheck': 'custom', 'lsp.servers': '{bad', 'unknown.key': 1 });
+    assert.equal(getPath(r.settings, 'orchestrator.maxIterations'), 3);
+    assert.equal(getPath(r.settings, 'tools.syntaxGate'), 'warn');
+    assert.equal(getPath(r.settings, 'tools.syntaxCheck'), 'auto', 'custom: what the file has is kept');
+    assert.deepEqual(getPath(r.settings, 'lsp.servers'), {}, 'a wrong value is not written');
+    assert.equal(r.problems.length, 1);
+    assert.ok(r.rawChanged);
+    assert.equal(getPath(r.raw, 'orchestrator.maxIterations'), undefined);
+    assert.equal(r.raw.baseUrl, 'http://x/v1');
+  });
+
+  it('the screen reads every setting with where its value comes from, and saves them', () => {
+    withHome((home) => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ baseUrl: 'http://x/v1', models: ['m'], orchestrator: { maxIterations: 6 } }));
+      const v = readSettingsView();
+      assert.equal(v.fields.length, SETTINGS_CATALOG.length);
+      assert.ok(existsSync(join(home, 'settings.json')), 'settings.json is completed when the screen opens');
+      const f = (p: string) => v.fields.find((x) => x.path === p)!;
+      assert.deepEqual([f('orchestrator.maxIterations').value, f('orchestrator.maxIterations').from], [6, 'config.json']);
+      assert.deepEqual([f('llm.idleTimeoutMs').value, f('llm.idleTimeoutMs').from], [90, 'settings.json']);
+      assert.equal(f('tools.denyPatterns').from, 'settings.json');
+      const r = saveSettings({ values: { 'orchestrator.maxIterations': 2, 'gitlab.pipelineFixRounds': 0, 'jira.transition': 'In Review' } });
+      assert.deepEqual(r.problems, []);
+      const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+      assert.deepEqual([s.orchestrator.maxIterations, s.gitlab.pipelineFixRounds, s.jira.transition], [2, 0, 'In Review']);
+      assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).orchestrator.maxIterations, undefined);
+      const c = loadConfig(home).config;
+      assert.deepEqual([c.orchestrator.maxIterations, c.gitlab?.pipelineFixRounds, c.jira?.transition], [2, 0, 'In Review']);
+    });
   });
 });

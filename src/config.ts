@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { LspConfig } from './lsp/client.js';
 import type { McpConfig } from './mcp/manager.js';
+import { getPath, SETTINGS_CATALOG, setPath } from './settings-catalog.js';
 
 export type Role = 'planner' | 'coder' | 'summarizer' | 'reviewer' | 'judge' | 'fast';
 export const ALL_ROLES: Role[] = ['planner', 'coder', 'summarizer', 'reviewer', 'judge', 'fast'];
@@ -497,56 +498,73 @@ export function settingsPath(): string {
 }
 
 /**
- * What settings.json holds when Kurultay writes it the first time: the settings a user may want
- * to change, with their defaults. config.json keeps only what has to be entered – the models,
- * Jira and GitLab access – so it stays short.
+ * What settings.json holds: every setting a user may change (src/settings-catalog.ts), with its
+ * default. config.json keeps only what has to be entered – the models, Jira and GitLab access –
+ * so it stays short. An empty text means "not set"; "auto" and 0 mean "Kurultay decides" where
+ * the setting says so.
  */
-export const SETTINGS_TEMPLATE = {
-  $comment:
-    'Kurultay settings with their default values. Change what you need; a line you delete takes its default again. The models and the Jira / GitLab access are in config.json next to this file. Any setting may also go into config.json or a project\'s kurultay.config.json, which win over this file.',
-  llm: {
-    $comment: 'Model requests: timeouts in milliseconds. A model that misses them is left for another one (failover).',
-    firstTokenTimeoutMs: 180_000,
-    idleTimeoutMs: 90_000,
-    timeoutMs: 600_000,
-    timeoutRetries: 0,
-    timeoutCooldownMs: 120_000,
-    stickyFailover: true,
-    hedge: true,
-    hedgeMinMs: 30_000,
-  },
-  jira: {
-    $comment: 'Jira work (kurultay jira, /jira run).',
-    mention: '@kurultay',
-    intervalMinutes: 5,
-    pollSeconds: 30,
-    maxWaitMinutes: 120,
-    retryMinutes: 5,
-    analyze: true,
-    reanalyzeFiles: 30,
-    comment: true,
-    describeBranch: true,
-    transition: '',
-  },
-  verify: { $comment: 'Build/test: time limit per command; take them from the CI pipeline when a project has none.', timeoutMs: 900_000, fromPipeline: true },
-  orchestrator: { defaultMode: 'auto', maxIterations: 4, maxStepsPerWorker: 40, maxConsecutiveErrors: 6, subagents: true, subagentSteps: 15, confirmMerge: false },
-  tools: { allowCommands: true, commandTimeoutMs: 600_000, isolation: 'sandbox', syntaxGate: 'reject' },
-  index: { maxFileBytes: 524_288, summaryLanguage: 'en', repoMapTokens: 2048 },
-  skills: { includeUser: true, maxPreload: 3 },
-  language: 'en',
-};
+export const SETTINGS_TEMPLATE = buildSettingsTemplate();
 
-/** Write settings.json with the defaults when there is none yet; returns its path when it was written. */
+type Section = Record<string, number | boolean | string | string[] | Record<string, unknown>>;
+export type SettingsTemplate = Record<string, unknown> & { llm: Section; jira: Section; orchestrator: Section; tools: Section; verify: Section; gitlab: Section; index: Section };
+
+function buildSettingsTemplate(): SettingsTemplate {
+  const out: Record<string, unknown> = {
+    $comment:
+      'Kurultay settings with their default values – the desktop app\'s Settings screen shows each one with an explanation (ⓘ). Change what you need; a line you delete takes its default again, an empty text means "not set". The models and the Jira / GitLab access are in config.json next to this file. Any setting may also go into config.json or a project\'s kurultay.config.json, which win over this file.',
+  };
+  for (const d of SETTINGS_CATALOG) setPath(out, d.path, structuredClone(d.default));
+  // the mention word is entered with the Jira access; its default is kept here as before
+  setPath(out, 'jira.mention', '@kurultay');
+  return out as SettingsTemplate;
+}
+
+/**
+ * settings.json with every setting: written with the defaults when there is none, completed with
+ * the settings it does not have yet (new ones of a later version) – the values in it are never
+ * changed. Returns its path when it was written.
+ */
 export function ensureSettingsFile(): string | undefined {
   const file = settingsPath();
-  if (existsSync(file)) return undefined;
   try {
-    mkdirSync(kurultayHome(), { recursive: true });
-    writeFileSync(file, JSON.stringify(SETTINGS_TEMPLATE, null, 2) + '\n');
+    if (!existsSync(file)) {
+      mkdirSync(kurultayHome(), { recursive: true });
+      writeFileSync(file, JSON.stringify(SETTINGS_TEMPLATE, null, 2) + '\n');
+      return file;
+    }
+    const cur = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) return undefined; // a broken file is reported elsewhere, not replaced
+    const next = structuredClone(cur) as Record<string, unknown>;
+    let added = 0;
+    for (const d of SETTINGS_CATALOG) {
+      if (getPath(next, d.path) !== undefined) continue;
+      // a section the user replaced with something that is not an object is left alone
+      const keys = d.path.split('.');
+      const blocked = keys.slice(0, -1).some((_, i) => {
+        const p = getPath(next, keys.slice(0, i + 1).join('.'));
+        return p !== undefined && (typeof p !== 'object' || Array.isArray(p) || p === null);
+      });
+      if (blocked) continue;
+      setPath(next, d.path, structuredClone(d.default));
+      added++;
+    }
+    if (!added) return undefined;
+    writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
     return file;
   } catch {
-    return undefined; // a read-only home: the defaults apply anyway
+    return undefined; // a read-only home or a broken file: the defaults apply anyway
   }
+}
+
+/** Empty texts in settings.json mean "not set": left out, so the built-in default applies. */
+function withoutEmpty(v: unknown): unknown {
+  if (Array.isArray(v) || !v || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (typeof x === 'string' && x.trim() === '') continue;
+    out[k] = withoutEmpty(x);
+  }
+  return out;
 }
 
 /** settings.json, if there is one (a broken one is reported, not ignored). */
@@ -554,7 +572,7 @@ function readSettings(): Record<string, unknown> | undefined {
   const file = settingsPath();
   if (!existsSync(file)) return undefined;
   const v = readJson(file);
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  return v && typeof v === 'object' && !Array.isArray(v) ? (withoutEmpty(v) as Record<string, unknown>) : undefined;
 }
 
 function interpolateEnv(value: unknown): unknown {
@@ -748,6 +766,9 @@ export function parseConfig(raw: unknown): KurultayConfig {
   // (a change to one loaded config would show up in every later one)
   const merged = deepMerge({ ...structuredClone(DEFAULT_CONFIG), endpoints: [] } as KurultayConfig, normalizeRawConfig(interpolateEnv(raw)));
   merged.endpoints = (merged.endpoints || []).map((e) => ({ ...e, baseUrl: e.baseUrl.replace(/\/+$/, '') }));
+  // "Kurultay decides" in settings.json: the same as leaving the setting out
+  if ((merged.tools.editFormat as string | undefined) === 'auto') delete merged.tools.editFormat;
+  if (merged.tools.readWindow === 0) delete merged.tools.readWindow;
   validateConfig(merged);
   return merged;
 }

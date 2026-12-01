@@ -714,11 +714,113 @@ function testPanel(title, run) {
   return { el: h('div', { class: 'testpanel' }, h('div', { class: 'hd' }, h('b', {}, title), summary, btn), rows), show };
 }
 
-const GENERAL = [
-  { title: 'Model requests', rows: [['firstTokenSeconds', 'First token (s)'], ['silenceSeconds', 'Silence (s)'], ['totalMinutes', 'Total (min)'], ['hedgeSeconds', 'Backup request after (s)']] },
-  { title: 'Jira', rows: [['jiraEveryMinutes', 'Look every (min)'], ['jiraReadSeconds', 'Read the running issue (s)'], ['waitForModelsMinutes', 'Wait for models (min)'], ['reanalyseFiles', 'Re-analyse from (files)']] },
-  { title: 'Work', rows: [['stepsPerAgent', 'Steps per agent'], ['fixRounds', 'Fix rounds'], ['commandMinutes', 'Command limit (min)'], ['buildTestMinutes', 'Build/test limit (min)']] },
-];
+/** What the access fields mean (they are kept in config.json). */
+const ACCESS_HELP = {
+  baseUrl: { help: 'The address of your model server – anything that speaks the OpenAI API: vLLM, llama.cpp server, Ollama, LM Studio, TGI, LiteLLM…', values: 'A URL ending in /v1, e.g. http://10.0.0.5:8000/v1.', file: 'config.json: baseUrl' },
+  apiKey: { help: 'The key the model server asks for, if any.', values: 'Any text. Empty: no key ("none"). ${ENV_VAR} takes it from an environment variable.', file: 'config.json: apiKey' },
+  helperUrl: { help: 'A second, small server only for the light work: file summaries, branch names, turning prose into tool calls. Keeps the big models free for coding.', values: 'A URL ending in /v1. Empty: the main server does everything.', file: 'config.json: helper.baseUrl' },
+  helperModels: { help: 'The small models of the helper server.', values: 'Model names as that server lists them, comma separated.', file: 'config.json: helper.models' },
+  models: { help: 'The models Kurultay uses. The first one is the main model, the others are backups the agent moves to when it stops answering.', values: 'Model names exactly as the server lists them (GET /v1/models). An empty list uses every model the server reports. Per-model settings (own key, context window, roles…) are written in config.json – see the README.', file: 'config.json: models' },
+  jiraUrl: { help: 'Your Jira: Server / Data Center or Cloud.', values: 'A URL, e.g. https://jira.company.local or https://company.atlassian.net.', file: 'config.json: jira.url' },
+  jiraToken: { help: 'How Kurultay signs in to Jira. It reads the issues assigned to you and writes comments with it.', values: 'Server / Data Center: a personal access token (Profile › Personal Access Tokens). Cloud: an API token, with your e-mail as user name.', file: 'config.json: jira.token' },
+  jiraUser: { help: 'Needed for Jira Cloud (your e-mail) or for a password login instead of a token.', values: 'An e-mail address or user name. Empty with a personal access token.', file: 'config.json: jira.username' },
+  jiraMention: { help: 'The word that hands an issue to Kurultay: issues assigned to you whose description contains it are done. A comment with it asks for more on the same issue.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
+  gitRepo: { help: 'Only for the "Test GitLab" button. The Jira work takes the repository from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A repository URL, HTTPS or SSH.', file: 'config.json: gitlab.repo' },
+  gitToken: { help: 'Used to clone and push, to open the merge request and to follow its pipeline.', values: 'A GitLab personal or project access token with scope api (read_api is enough to follow pipelines). Empty: git with your own login, merge requests through push options, no pipeline following.', file: 'config.json: gitlab.token' },
+  gitTarget: { help: 'Only for the "Test GitLab" button. The Jira work takes the target branch from each issue.', values: 'A branch name. Empty: the repository\'s default branch.', file: 'config.json: gitlab.targetBranch' },
+};
+
+// one tooltip for the whole window, placed next to the ⓘ it belongs to (never cut off by a card)
+let tipEl;
+function showTip(anchor, body) {
+  tipEl ??= document.body.appendChild(h('div', { class: 'tip', role: 'tooltip', id: 'tip' }));
+  set(tipEl, body);
+  tipEl.style.display = 'block';
+  const r = anchor.getBoundingClientRect();
+  const w = tipEl.offsetWidth;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left - 12));
+  const below = r.bottom + 8 + tipEl.offsetHeight < window.innerHeight;
+  tipEl.style.left = `${left}px`;
+  tipEl.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - tipEl.offsetHeight - 8)}px`;
+  anchor.setAttribute('aria-describedby', 'tip');
+}
+function hideTip(anchor) {
+  if (tipEl) tipEl.style.display = 'none';
+  anchor?.removeAttribute('aria-describedby');
+}
+
+/** The ⓘ of a field: what it means, what can be written in it, its default and where it is kept. */
+function info(label, d) {
+  const body = () => h('div', {},
+    h('b', {}, label),
+    h('p', {}, d.help),
+    d.options?.length ? h('ul', {}, d.options.map((o) => h('li', {}, h('code', {}, o.value), ' – ', o.help))) : null,
+    d.values ? h('p', {}, h('span', { class: 'k' }, 'Values: '), d.values) : null,
+    d.def !== undefined ? h('p', {}, h('span', { class: 'k' }, 'Default: '), d.def) : null,
+    h('p', { class: 'file' }, d.file));
+  // named "Explain" (its field's name is its description): a label search never finds it instead of the field
+  const btn = h('button', { type: 'button', class: 'info', 'aria-label': 'Explain', 'data-about': label, title: '' }, 'i');
+  btn.addEventListener('mouseenter', () => showTip(btn, body()));
+  btn.addEventListener('focus', () => showTip(btn, body()));
+  btn.addEventListener('mouseleave', () => hideTip(btn));
+  btn.addEventListener('blur', () => hideTip(btn));
+  btn.addEventListener('click', (e) => e.preventDefault());
+  btn.addEventListener('keydown', (e) => e.key === 'Escape' && hideTip(btn));
+  return btn;
+}
+
+/** A default as people read it, in the screen's unit. */
+function shownDefault(d) {
+  const v = d.default;
+  if (d.type === 'number') {
+    const n = d.scale ? v / d.scale : v;
+    if (d.path === 'tools.readWindow' && n === 0) return '0 (automatic)';
+    return `${n}${d.unit ? ` ${d.unit}` : ''}`;
+  }
+  if (d.type === 'boolean') return v ? 'On' : 'Off';
+  if (d.type === 'list') return v.length ? v.join(', ') : '(none)';
+  if (d.type === 'json') return Object.keys(v).length ? JSON.stringify(v) : '{} (none)';
+  if (d.type === 'text') return v === '' ? '(empty – not set)' : v;
+  return String(v);
+}
+
+/** The control of one setting; get() gives its value in the screen's unit. */
+function settingControl(d) {
+  const id = `set-${d.path.replace(/\W/g, '-')}`;
+  let input;
+  let get;
+  if (d.type === 'boolean') {
+    input = h('input', { type: 'checkbox', id, class: 'switch', role: 'switch' });
+    get = () => input.checked;
+  } else if (d.type === 'enum') {
+    input = h('select', { id, class: 'inp' }, d.options.map((o) => h('option', { value: o.value }, o.label)), h('option', { value: 'custom', hidden: true }, 'custom (settings.json)'));
+    get = () => input.value;
+  } else if (d.type === 'list' || d.type === 'json') {
+    input = h('textarea', { id, class: 'inp area mono', spellcheck: 'false', rows: d.type === 'json' ? '4' : '3', placeholder: d.example ?? (d.type === 'list' ? 'one per line' : '{}') });
+    get = () => (d.type === 'list' ? input.value.split('\n') : input.value);
+  } else if (d.type === 'number') {
+    input = h('input', { type: 'number', id, class: 'inp num', step: String(d.step ?? 'any'), ...(d.min !== undefined ? { min: String(d.min) } : {}), ...(d.max !== undefined ? { max: String(d.max) } : {}) });
+    get = () => (input.value === '' ? '' : Number(input.value));
+  } else {
+    input = h('input', { id, class: 'inp', spellcheck: 'false', placeholder: d.example ? `e.g. ${d.example}` : '' });
+    get = () => input.value;
+  }
+  const put = (v) => {
+    if (d.type === 'boolean') input.checked = !!v;
+    else if (d.type === 'list') input.value = (v ?? []).join('\n');
+    else input.value = v ?? '';
+  };
+  // the value as stored, to tell an edited field from an untouched one
+  const norm = (v) => (d.type === 'list' ? JSON.stringify((Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean)) : d.type === 'json' ? String(v ?? '').replace(/\s+/g, '') : d.type === 'number' ? String(v === '' ? '' : Number(v)) : String(v ?? '').trim());
+  let initial;
+  const saved = (v) => (initial = norm(v));
+  const changed = () => norm(get()) !== initial;
+  const row = h('div', { class: `setrow t-${d.type}`, 'data-path': d.path },
+    h('label', { for: id }, d.label),
+    info(d.label, { ...d, def: shownDefault(d), file: `settings.json: ${d.path}` }),
+    h('span', { class: 'ctl' }, input, d.unit ? h('span', { class: 'unit' }, d.unit) : null));
+  return { row, input, get, put, saved, changed, d };
+}
 
 function settingsScreen(tabArg) {
   let tab = ['models', 'jira', 'gitlab', 'general'].includes(tabArg) ? tabArg : 'models';
@@ -732,7 +834,15 @@ function settingsScreen(tabArg) {
     tabsEl, banner, h('div', { class: 'panes' })));
   const paneHost = el.querySelector('.panes');
 
-  const f = (label, input) => h('label', { class: 'field' }, label, input);
+  const f = (label, input, help) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, h('span', {}, label), help ? info(label, ACCESS_HELP[help]) : null), input);
+  // the settings of settings.json, by tab and card; filled with the values when they come
+  const controls = [];
+  const cards = (tabName) => {
+    const sections = new Map();
+    for (const c of controls.filter((x) => x.d.tab === tabName)) (sections.get(c.d.section) ?? sections.set(c.d.section, []).get(c.d.section)).push(c);
+    return [...sections].map(([title, list]) => h('section', { class: 'card setcard', 'data-section': title }, h('h2', {}, title), list.map((c) => c.row)));
+  };
+  const tabFields = { models: h('div', { class: 'setgrid' }), jira: h('div', { class: 'setgrid' }), gitlab: h('div', { class: 'setgrid' }), general: h('div', { class: 'setgrid' }) };
   const inp = (attrs = {}) => h('input', { class: 'inp', spellcheck: 'false', ...attrs });
   // --- models
   const baseUrl = inp({ placeholder: 'http://10.0.0.5:8000/v1' });
@@ -751,11 +861,12 @@ function settingsScreen(tabArg) {
   const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · 30 s');
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
   panes.models = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
-    h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl), f('API key', apiKey), f('Helper server (summaries only, optional)', helperUrl), f('Helper models', helperModels)),
-    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1' }, 'Models'), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
+    h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl, 'baseUrl'), f('API key', apiKey, 'apiKey'), f('Helper server (summaries only, optional)', helperUrl, 'helperUrl'), f('Helper models', helperModels, 'helperModels')),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full),
     grid,
     h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7;max-width:900px' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
+    tabFields.models,
   );
   function showModels(rows, at) {
     const cell = (st, text) => h('span', { class: `c-${st}` }, h('span', { 'aria-hidden': 'true' }, { ok: '✓ ', warn: '! ', fail: '✕ ', dash: '– ' }[st]), text);
@@ -795,7 +906,7 @@ function settingsScreen(tabArg) {
   const jUser = inp({ placeholder: 'only for Jira Cloud (your e-mail) or a password login' });
   const jMention = inp({ placeholder: '@kurultay' });
   const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
-  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl), f('Personal access token', jToken), f('User name (optional)', jUser), f('Mention word', jMention)), jiraTest.el);
+  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Mention word', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
   // --- gitlab
   const gRepo = inp({ placeholder: 'https://gitlab.company.local/team/app.git' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
@@ -803,10 +914,15 @@ function settingsScreen(tabArg) {
   const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
   panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'banner info', 'data-gitlab-note': '' }, h('span', {}, h('b', {}, 'Only for testing. '), 'The repository and target branch here are used by "Test GitLab" only. The Jira work takes them from each issue: ', h('code', {}, '@kurultay{repo:<url>,target_branch:<branch>}'), '. The access token is used for the work too (push, merge request).')),
-    h('div', { class: 'card grid-form' }, f('Test repository', gRepo), f('Access token (scope api)', gToken), f('Test target branch', gTarget)), gitTest.el);
+    h('div', { class: 'card grid-form' }, f('Test repository', gRepo, 'gitRepo'), f('Access token (scope api)', gToken, 'gitToken'), f('Test target branch', gTarget, 'gitTarget')), gitTest.el, tabFields.gitlab);
   // --- general
-  const nums = {};
   let theme = 'dark';
+  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Find a setting – e.g. timeout, pipeline, java', 'aria-label': 'Find a setting', style: 'flex:1;min-width:220px' });
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    for (const c of controls) c.row.hidden = !!q && !`${c.d.label} ${c.d.help} ${c.d.path} ${c.d.section}`.toLowerCase().includes(q);
+    for (const card of paneHost.querySelectorAll('.setcard')) card.hidden = ![...card.querySelectorAll('.setrow')].some((r) => !r.hidden);
+  });
   const themeBtns = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' });
   const PREVIEW = {
     dark: { label: 'Dark', note: 'default', bg: '#0F1115', side: '#12151B', panel: '#151A21', line: '#262C36', text: '#E6E9EF', muted: '#2F3744', a: '#D27BEA', b: '#4ADE80', c: '#F5C451' },
@@ -826,10 +942,8 @@ function settingsScreen(tabArg) {
   }
   panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('section', { class: 'card', 'aria-label': 'Appearance', style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Appearance'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Theme · saved in settings.json as "ui.theme"')), themeBtns),
-    h('section', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px' }, GENERAL.map((g) => h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, g.title), g.rows.map(([k, label]) => {
-      nums[k] = h('input', { type: 'number', min: '0', step: 'any', 'aria-label': label });
-      return h('label', { class: 'numrow' }, label, nums[k]);
-    })))),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, search, h('span', { class: 'muted', style: 'font-size:12px' }, 'Every setting with its default is kept in ~/.kurultay/settings.json · ⓘ explains each one')),
+    tabFields.general,
   );
 
   function access() {
@@ -842,9 +956,14 @@ function settingsScreen(tabArg) {
     };
   }
   async function save(say) {
-    const general = Object.fromEntries(Object.entries(nums).map(([k, i]) => [k, i.value === '' ? undefined : Number(i.value)]).filter(([, v]) => v !== undefined));
-    const r = await call('settings.save', { access: access(), general, theme });
+    // only what was changed on the screen: a value edited in the files meanwhile is not overwritten
+    const values = Object.fromEntries(controls.filter((c) => c.changed()).map((c) => [c.d.path, c.get()]));
+    const r = await call('settings.save', { access: access(), values, theme });
     view = r.view;
+    for (const c of controls) {
+      const field = view.fields?.find((x) => x.path === c.d.path);
+      if (field) c.saved(field.value);
+    }
     showBanner(r.problems);
     if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
     await loadSide();
@@ -869,7 +988,18 @@ function settingsScreen(tabArg) {
     (a.models.length ? a.models : ['']).forEach((m) => addName(m));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
     gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch;
-    for (const [k, i] of Object.entries(nums)) i.value = String(v.general[k]);
+    if (!controls.length) {
+      for (const d of v.fields) controls.push(settingControl(d));
+      for (const t of Object.keys(tabFields)) set(tabFields[t], cards(t));
+    }
+    for (const c of controls) {
+      const field = v.fields.find((x) => x.path === c.d.path);
+      if (!field) continue;
+      c.put(field.value);
+      c.saved(field.value);
+      c.row.dataset.from = field.from;
+      c.row.title = field.from === 'config.json' ? 'Set in config.json – saving here moves it to settings.json' : '';
+    }
     theme = v.theme;
     renderThemes();
     showModels(v.checks.models?.rows ?? v.profile, v.checks.models?.at);

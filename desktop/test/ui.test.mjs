@@ -229,18 +229,58 @@ test('settings: Jira and GitLab with their tests', async () => {
   await shot('04-gitlab-test');
 });
 
-test('settings: general values and the light theme', async () => {
+test('settings: every setting with its ⓘ, saved in settings.json; the light theme', async () => {
+  // Jira's own settings are on the Jira tab
+  await w.getByRole('tab', { name: 'Jira' }).click();
+  await w.getByLabel('Look at Jira every', { exact: true }).fill('7');
+  await w.getByLabel('Read the running issue every', { exact: true }).fill('1');
+  // the ⓘ says what a field means and which values it takes
+  await w.locator('button.info[data-about="Look at Jira every"]').hover();
+  const tip = w.locator('#tip');
+  await tip.waitFor({ state: 'visible' });
+  assert.match(await tip.innerText(), /how often Kurultay looks for issues[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
+  await w.locator('button.info[data-about="Personal access token"]').hover();
+  assert.match(await tip.innerText(), /Personal Access Tokens[\s\S]*config\.json: jira\.token/);
+  // the pipeline settings are on the GitLab tab
+  await w.getByRole('tab', { name: 'GitLab' }).click();
+  await w.getByLabel('Fix rounds for a failing pipeline', { exact: true }).fill('1');
+  await w.locator('button.info[data-about="Follow the pipeline"]').focus();
+  assert.match(await tip.innerText(), /Failed because of the change: a fix round/);
+  // General: search, a choice, a switch, a JSON field
   await w.getByRole('tab', { name: 'General' }).click();
-  await w.getByLabel('Look every (min)').fill('7');
-  await w.getByLabel('Read the running issue (s)').fill('1');
+  await w.getByLabel('Find a setting', { exact: true }).fill('syntax');
+  assert.equal(await w.locator('.setrow[data-path="tools.syntaxGate"]').isVisible(), true);
+  assert.equal(await w.locator('.setrow[data-path="orchestrator.maxStepsPerWorker"]').isVisible(), false);
+  await w.locator('button.info[data-about="Edit that breaks the syntax"]').hover();
+  assert.match(await tip.innerText(), /reject – The edit is taken back[\s\S]*warn – The edit stays/);
+  await w.getByLabel('Edit that breaks the syntax', { exact: true }).selectOption('warn');
+  await w.getByLabel('Find a setting', { exact: true }).fill('');
+  await w.getByLabel('Explore helper', { exact: true }).uncheck();
+  await w.getByLabel('Language servers', { exact: true }).fill('{"clangd": {"command": "clangd", "extensions": [".cpp"]}}');
   await w.getByRole('radio', { name: /Light/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
   const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
   assert.equal(s.jira.intervalMinutes, 7);
+  assert.equal(s.jira.pollSeconds, 1);
+  assert.equal(s.gitlab.pipelineFixRounds, 1);
+  assert.equal(s.tools.syntaxGate, 'warn');
+  assert.equal(s.orchestrator.subagents, false);
+  assert.deepEqual(s.lsp.servers, { clangd: { command: 'clangd', extensions: ['.cpp'] } });
   assert.equal(s.ui.theme, 'light');
+  assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
   await shot('05-general-light');
+  // a wrong value is named and not written
+  await w.getByLabel('Language servers', { exact: true }).fill('{ not json');
+  await w.getByRole('button', { name: 'Save' }).click();
+  await w.locator('.banner.warn', { hasText: 'Language servers: not valid JSON' }).waitFor();
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).lsp.servers, { clangd: { command: 'clangd', extensions: ['.cpp'] } });
+  await w.getByLabel('Language servers', { exact: true }).fill('{}');
+  await w.getByLabel('Explore helper', { exact: true }).check();
+  await w.getByLabel('Edit that breaks the syntax', { exact: true }).selectOption('reject');
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/Saved\.$/);
   await w.getByRole('radio', { name: /Dark/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await w.waitForTimeout(200);
@@ -253,7 +293,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
   await w.getByRole('button', { name: `New session in ${name}` }).click();
-  assert.equal(await w.getByLabel('Project').inputValue(), project);
+  assert.equal(await w.getByLabel('Project', { exact: true }).inputValue(), project);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Task or question').press('Control+Enter');
   await w.getByRole('button', { name: 'Apply to project' }).waitFor({ timeout: 120_000 });
@@ -471,12 +511,12 @@ test('skills: none at first; write, switch off, delete; per project; import; rep
   await w.getByLabel('Skill name').fill('commit-style');
   const md = w.getByLabel('SKILL.md');
   await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
-  await w.getByLabel('Keywords').fill('commit, message');
+  await w.getByLabel('Keywords', { exact: true }).fill('commit, message');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
   await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('keyword').waitFor();
   assert.match(readFileSync(join(home, 'skills', 'commit-style', 'SKILL.md'), 'utf8'), /keywords: \[commit, message\]/);
-  await w.getByLabel('Enabled').uncheck();
+  await w.getByLabel('Enabled', { exact: true }).uncheck();
   await w.getByRole('button', { name: 'Save' }).click();
   await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('off').waitFor();
   await w.getByRole('button', { name: 'Delete' }).click();

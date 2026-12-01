@@ -7,7 +7,7 @@ import { Inbox } from '../agent/inbox.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndex, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
-import { ConfigError, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
+import { ConfigError, ensureSettingsFile, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
@@ -422,7 +422,8 @@ export class DesktopService extends EventEmitter {
   }
 
   private saveSettings(p: Record<string, unknown>) {
-    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined });
+    const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
+    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, values });
     this.jiraFetchedAt = 0;
     this.changed('status');
     this.changed('settings');
@@ -1086,6 +1087,8 @@ export class DesktopService extends EventEmitter {
    * other in the background (what is not set up is skipped); the sidebar marks follow the results.
    */
   async startupChecks(): Promise<void> {
+    // settings.json has every setting, the new ones of this version too
+    ensureSettingsFile();
     let cfg: KurultayConfig;
     try {
       cfg = this.userConfig();
