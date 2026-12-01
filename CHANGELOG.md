@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0
+
+- A model that repeats itself – the same sentence or paragraph over and over, until its token limit – is cut off as soon as the loop is clear (the server stops generating) and told so; three such replies in a row stop the agent. Code and tool calls are never cut. The same long text step after step gets a warning too.
+- Syntax gate: an edit is compiled against the file before it. Errors the file already had are named as not the model's – common when a dependency is missing on the developer machine. An edit that clearly breaks the syntax (an unclosed brace, an unterminated string) is taken back and the model gets the errors; errors that follow from a name declared later are only reported. `tools.syntaxGate: "warn"` keeps every edit.
+- Edits: `edit_file` also matches text whose spacing inside lines differs, that leaves blank lines out or was copied with `read_file`'s line numbers – always one unambiguous place. A model whose edits keep missing the text is offered `replace_lines` (line numbers and the current first line; a stale anchor is refused). `tools.editFormat: "lines"` offers it from the start.
+- Jira: the merge request's CI pipeline is followed without waiting – every later look at Jira asks GitLab how it ended. Passed: a comment. Failed because of the change: a fix round on the same branch with the failed job's log (`gitlab.pipelineFixRounds`, default 2). Failed because of the environment (runner, network, a dependency that cannot be downloaded, disk, credentials) or failing on the target branch too: only a comment, the code is not touched. No pipeline after 15 minutes, or none ended after `gitlab.pipelineWaitMinutes` (120): no longer followed. Needs the GitLab token; `gitlab.followPipeline: false` turns it off.
+- With a language server (`lsp.servers`: clangd, jdtls…) the agent gets `find_definition`, `find_references` and `rename_symbol` (every use in every file at once, or nothing when a file changed meanwhile).
+- `explore`: the agent can hand a broad question about the code to a read-only helper with a fresh context; only the answer – facts with `file:line` – comes back (`orchestrator.subagents`, at most 4 per agent).
+- Settings: `~/.kurultay/settings.json` holds every setting with its default and gets the ones a newer version adds (your values stay). The desktop app's Settings screen shows them all – on the tab they belong to, General with a search box – each with an ⓘ that says what it does, which values it takes, its default and where it is kept. Only what you change is saved.
+- Bench: `baseline` runs an earlier version on the same tasks, interleaved with this one, so both see the same API minutes. The run of this version against v0.2.8 (each task twice, same models): 12 / 12 tasks in 56.1 min against 11 / 12 in 58.2 min.
+
 ## v0.2.8
 
 - The build step's last source: the project's build system itself, when neither the configuration, a build skill nor the CI pipeline gives runnable commands – CMake (the configure preset of `CMakePresets.json` for this OS with its build and test presets, else `cmake -S . -B build` and `ctest` when the project has tests), Maven (`mvn -B -q -DskipTests package` / `test`, `mvnw`), Gradle, Meson, .NET, Cargo, Go, npm, pytest, Make. `verify.fromBuildSystem: false` turns it off; `kurultay init` writes the same commands.
