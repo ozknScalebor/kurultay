@@ -77,6 +77,13 @@ describe('compiler check after edits', () => {
   it('C: reports a syntax error introduced by an edit, ignores missing headers', { skip: !gcc }, async () => {
     const { ctx } = setup({ 'src/a.c': '#include "missing_vendor.h"\n#include <vendor/sub/api.h>\nvendor_t g;\nint f(void) {\n  return 1;\n}\n', 'include/x.h': 'int g(void);\n' });
     await executeTool('read_file', { path: 'src/a.c' }, ctx);
+    // the default takes the edit back: the file keeps its working text
+    const rejected = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 1 +;' }, ctx);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.output, /NOT applied[\s\S]*src\/a\.c:5/);
+    assert.match(ctx.overlay.read('src/a.c')!, /return 1;/);
+    // "warn" keeps the edit and reports the errors
+    ctx.config.tools.syntaxGate = 'warn';
     const bad = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 1 +;' }, ctx);
     assert.match(bad.output, /found compile errors in[\s\S]*src\/a\.c:5/);
     assert.doesNotMatch(bad.output, /missing_vendor|vendor_t/, 'stubbed headers: undeclared names are not reported');

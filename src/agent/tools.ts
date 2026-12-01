@@ -13,7 +13,7 @@ import { unifiedDiff } from './diff.js';
 import { postEditCheck } from './syntax.js';
 import type { ExternalTools } from '../mcp/manager.js';
 import { bwrapArgs, checkCommand, osSandboxFor, scrubEnv } from './command-policy.js';
-import { renderSyntaxResult, syntaxCheck } from './compile-check.js';
+import { gateEdit, type EditGate } from './compile-check.js';
 import { safeRelPath, type Materializer, type Overlay } from './workspace.js';
 
 export interface ToolContext {
@@ -466,10 +466,13 @@ const TOOLS: Record<string, ToolDef> = {
       const before = ctx.overlay.read(path);
       const blocked = guardUnread(path, ctx, 'overwriting');
       if (blocked) return blocked;
+      const prior = ctx.overlay.own(path);
       ctx.overlay.write(path, content);
+      const gate = await checkEdit(path, before, prior, ctx);
+      if (gate.rejected) return { output: gate.note, isError: true };
       ctx.writtenFiles?.add(path);
       ctx.bus?.emitEvent('tool.write', { source: ctx.workerId, data: { path, diff: diffPreview(path, before, content) } });
-      const warn = [postEditCheck(path, before, content), renderSyntaxResult(path, await syntaxCheck(path, ctx.overlay, ctx.materializer, ctx.config.tools.syntaxCheck ?? 'auto', ctx.signal, ctx.config.lsp, { javaRelease: ctx.config.tools.javaRelease }))].filter(Boolean).join('\n');
+      const warn = [postEditCheck(path, before, content), gate.note].filter(Boolean).join('\n');
       return { output: `${before !== undefined ? 'Updated' : 'Created'}: ${path} (${content.split('\n').length} lines)${warn ? '\n' + warn : ''}` };
     },
   },
@@ -501,10 +504,13 @@ const TOOLS: Record<string, ToolDef> = {
       if (blocked) return blocked;
       try {
         const next = applyReplacement(cur ?? '', oldText, newText, { replaceAll: !!a.replace_all, path });
+        const prior = ctx.overlay.own(path);
         ctx.overlay.write(path, next);
+        const gate = await checkEdit(path, cur, prior, ctx);
+        if (gate.rejected) return { output: gate.note, isError: true };
         ctx.writtenFiles?.add(path);
         ctx.bus?.emitEvent('tool.edit', { source: ctx.workerId, data: { path, diff: diffPreview(path, cur, next) } });
-        const warn = [postEditCheck(path, cur, next), renderSyntaxResult(path, await syntaxCheck(path, ctx.overlay, ctx.materializer, ctx.config.tools.syntaxCheck ?? 'auto', ctx.signal, ctx.config.lsp, { javaRelease: ctx.config.tools.javaRelease }))].filter(Boolean).join('\n');
+        const warn = [postEditCheck(path, cur, next), gate.note].filter(Boolean).join('\n');
         return { output: `${r.note}Edited: ${path}${warn ? '\n' + warn : ''}` };
       } catch (e) {
         if (e instanceof EditError) {
@@ -726,6 +732,20 @@ function deferredMcpSpecs(ext: ToolSpec[]): ToolSpec[] {
       },
     },
   ];
+}
+
+/**
+ * The compiler check of an edit just written to the overlay (see gateEdit): new errors only, and
+ * an edit that breaks the file's syntax is taken back (tools.syntaxGate "reject", the default).
+ */
+async function checkEdit(path: string, before: string | undefined, prior: { value: string | null } | undefined, ctx: ToolContext): Promise<EditGate> {
+  return gateEdit(path, before, ctx.overlay, ctx.materializer, ctx.config.tools.syntaxCheck ?? 'auto', {
+    mode: ctx.config.tools.syntaxGate ?? 'reject',
+    signal: ctx.signal,
+    lsp: ctx.config.lsp,
+    javaRelease: ctx.config.tools.javaRelease,
+    undo: () => ctx.overlay.reset(path, prior),
+  });
 }
 
 export async function executeTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {

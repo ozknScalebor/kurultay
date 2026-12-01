@@ -276,6 +276,11 @@ export interface ToolsConfig {
   syntaxCheck: 'auto' | 'off' | Record<string, string>;
   /** Java projects that must stay on an older Java: javac --release N in the post-edit check (e.g. 8) */
   javaRelease?: number;
+  /**
+   * an edit that adds syntax errors (missing brace, stray token…) to a file: "reject" (default)
+   * takes it back and tells the model, "warn" keeps it and reports the errors
+   */
+  syntaxGate?: 'reject' | 'warn';
   sandbox: { size: number; exclude: string[]; link: string[] };
   /** "deny" (default): denyPatterns only; "allow": every command segment must match the allow-list */
   commandPolicy?: 'deny' | 'allow';

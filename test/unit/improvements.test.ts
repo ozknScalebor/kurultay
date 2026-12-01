@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { errorKey, hasTool, newErrors } from '../../src/agent/compile-check.js';
 import { LoopGuard } from '../../src/agent/loop-guard.js';
 import { RepetitionDetector, cutRepetition, findRepetition } from '../../src/agent/repetition.js';
+import { executeTool, type ToolContext } from '../../src/agent/tools.js';
+import { Materializer, Overlay } from '../../src/agent/workspace.js';
+import { ProjectIndex } from '../../src/index/project-index.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
+import { config, tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 
@@ -160,5 +165,71 @@ describe('LoopGuard – text', () => {
     const v = g.recordText('x', true);
     assert.equal(v.action, 'stop');
     assert.equal(v.action === 'stop' && v.kind, 'repetition');
+  });
+});
+
+describe('syntax gate', () => {
+  const gcc = hasTool('gcc') || hasTool('cc') || hasTool('clang');
+  const javac = hasTool('javac');
+  function setup(files: Record<string, string>, gate?: 'reject' | 'warn') {
+    const root = tmpProject(files);
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], tools: gate ? { syntaxGate: gate } : {} });
+    const index = new ProjectIndex(root, join(root, '.kurultay'));
+    index.build();
+    const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay')), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set() };
+    return ctx;
+  }
+
+  it('compares errors without their positions', () => {
+    assert.equal(errorKey("src/a.c:12:5: error: 'x' undeclared"), "error: 'x' undeclared");
+    assert.deepEqual(newErrors(["a.c:3:1: error: 'x' undeclared"], ["a.c:9:1: error: 'x' undeclared", 'a.c:10:2: error: expected \';\' before \'}\' token']), ["a.c:10:2: error: expected ';' before '}' token"]);
+    // two of a kind after, one before: one is new
+    assert.equal(newErrors(['a:1: error: E'], ['a:5: error: E', 'a:7: error: E']).length, 1);
+  });
+
+  it('C: errors the file already had are not the model\'s', { skip: !gcc }, async () => {
+    const ctx = setup({ 'src/a.c': 'int f(void) {\n  return undefined_thing;\n}\nint g(void) {\n  return 1;\n}\n' });
+    await executeTool('read_file', { path: 'src/a.c' }, ctx);
+    const r = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 2;' }, ctx);
+    assert.equal(r.isError, undefined);
+    assert.doesNotMatch(r.output, /found compile errors/);
+    assert.match(r.output, /1 error was already in src\/a\.c before your edit/);
+    // a new error of its own is reported, the old one still named as old
+    const r2 = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 2;', new_text: '  return other_missing;' }, ctx);
+    assert.equal(r2.isError, undefined, 'a semantic error is kept (it can be a step of a larger change)');
+    assert.match(r2.output, /found compile errors[\s\S]*other_missing/);
+    assert.doesNotMatch(r2.output.split('already')[0], /undefined_thing/);
+  });
+
+  it('C: a new file with broken syntax is not created', { skip: !gcc }, async () => {
+    const ctx = setup({ 'src/a.c': 'int a;\n' });
+    const r = await executeTool('write_file', { path: 'src/b.c', content: 'int b(void) {\n  return 1;\n' }, ctx);
+    assert.equal(r.isError, true);
+    assert.match(r.output, /NOT applied/);
+    assert.equal(ctx.overlay.read('src/b.c'), undefined);
+    assert.deepEqual(ctx.overlay.changedFiles(), []);
+    assert.ok(!ctx.writtenFiles!.has('src/b.c'));
+  });
+
+  it('Java: a syntax error is taken back, a semantic one is kept and reported', { skip: !javac }, async () => {
+    const app = 'package com.acme;\npublic class App {\n  int run() { return 1; }\n}\n';
+    const ctx = setup({ 'src/main/java/com/acme/App.java': app });
+    await executeTool('read_file', { path: 'src/main/java/com/acme/App.java' }, ctx);
+    const bad = await executeTool('edit_file', { path: 'src/main/java/com/acme/App.java', old_text: 'return 1; }', new_text: 'return 1 }' }, ctx);
+    assert.equal(bad.isError, true);
+    assert.match(bad.output, /NOT applied[\s\S]*';' expected/);
+    assert.equal(ctx.overlay.read('src/main/java/com/acme/App.java'), app);
+    const sem = await executeTool('edit_file', { path: 'src/main/java/com/acme/App.java', old_text: 'return 1; }', new_text: 'return Util.twice(1); }' }, ctx);
+    assert.equal(sem.isError, undefined);
+    assert.match(sem.output, /found compile errors[\s\S]*cannot find symbol/);
+  });
+
+  it('"warn" keeps a broken edit (the old behaviour)', { skip: !javac }, async () => {
+    const ctx = setup({ 'src/A.java': 'public class A { int x = 1; }\n' }, 'warn');
+    await executeTool('read_file', { path: 'src/A.java' }, ctx);
+    const r = await executeTool('edit_file', { path: 'src/A.java', old_text: 'int x = 1;', new_text: 'int x = 1' }, ctx);
+    assert.equal(r.isError, undefined);
+    assert.match(r.output, /found compile errors/);
+    assert.match(ctx.overlay.read('src/A.java')!, /int x = 1 }/);
   });
 });

@@ -119,6 +119,17 @@ export class Overlay {
     this.files.set(path, null);
   }
 
+  /** This overlay's own entry for a path (not the parent's): undefined = none. */
+  own(path: string): { value: string | null } | undefined {
+    return this.files.has(path) ? { value: this.files.get(path)! } : undefined;
+  }
+
+  /** Put back an entry taken with own() – undoes the writes since. */
+  reset(path: string, entry: { value: string | null } | undefined): void {
+    if (entry) this.files.set(path, entry.value);
+    else this.files.delete(path);
+  }
+
   private allTouched(): Set<string> {
     const s = new Set<string>(this.files.keys());
     if (this.parent) for (const p of this.parent.allTouched()) s.add(p);

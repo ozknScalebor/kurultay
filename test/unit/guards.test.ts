@@ -163,7 +163,7 @@ describe('read-before-write guard and path resolution', () => {
     await executeTool('read_file', { path: 'src/app.c' }, c);
     assert.match((await executeTool('write_file', { path: 'src/app.c', content: 'int main(void){return 1;}\n' }, c)).output, /Updated/);
     const off = ctx(tmpProject(files), false);
-    assert.equal((await executeTool('write_file', { path: 'src/app.c', content: 'x' }, off)).isError, undefined, 'guard can be disabled');
+    assert.equal((await executeTool('write_file', { path: 'src/app.c', content: 'int x;\n' }, off)).isError, undefined, 'guard can be disabled');
   });
 
   it('lets exact edits through but requires a re-read after a failed match', async () => {
@@ -185,6 +185,8 @@ describe('read-before-write guard and path resolution', () => {
   it('appends syntax warnings and resolves unique basenames', async () => {
     const root = tmpProject(files);
     const c = ctx(root);
+    // keep the broken edit (the default takes back an edit that breaks the syntax)
+    c.config.tools.syntaxGate = 'warn';
     const r = await executeTool('read_file', { path: 'uart.c' }, c);
     assert.match(r.output, /src\/drivers\/uart\.c/);
     const broken = await executeTool('edit_file', { path: 'uart.c', old_text: '  return 0;\n}', new_text: '  return 0;' }, c);

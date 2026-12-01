@@ -340,3 +340,84 @@ export function renderSyntaxResult(path: string, r: SyntaxCheckResult): string {
   if (!r.checked || !r.errors.length) return '';
   return `⚠ ${r.tool} found compile errors in ${path} (fix them):\n${r.errors.slice(0, 8).join('\n')}`;
 }
+
+/**
+ * Errors that only a broken text produces – never a legitimate half-done change (a changed
+ * signature whose callers are not updated yet is a semantic error, not one of these).
+ */
+const PURE_SYNTAX = /expected|stray|missing terminating|unterminated|extraneous|before .* token|unbalanced|illegal start of|reached end of file while parsing|unclosed|not a statement|illegal character|premature end/i;
+
+/** An error without its position: line numbers move with every edit. */
+export function errorKey(e: string): string {
+  return e
+    .split('\n')[0]
+    .replace(/^.*?:\d+(?::\d+)?:\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Errors of `after` that `before` did not have (as many as it had of a kind are old). */
+export function newErrors(before: string[], after: string[]): string[] {
+  const left = new Map<string, number>();
+  for (const e of before) left.set(errorKey(e), (left.get(errorKey(e)) ?? 0) + 1);
+  return after.filter((e) => {
+    const k = errorKey(e);
+    const n = left.get(k) ?? 0;
+    if (n > 0) {
+      left.set(k, n - 1);
+      return false;
+    }
+    return true;
+  });
+}
+
+export interface EditGate {
+  /** text for the tool result (empty: nothing to say) */
+  note: string;
+  /** the edit broke the file's syntax: it was taken back */
+  rejected: boolean;
+}
+
+/**
+ * The compiler check after an edit, compared with the file before it:
+ *  - errors the file already had are not the model's – they are named as such, not as its to fix
+ *    (company projects often miss a dependency or two on the developer machine);
+ *  - an edit that adds pure syntax errors (a missing brace, a stray token) is taken back with
+ *    `mode` "reject" (SWE-agent): the broken text never reaches the next steps.
+ * The file before the edit is only compiled when the edited file has errors.
+ */
+export async function gateEdit(
+  path: string,
+  before: string | undefined,
+  overlay: Overlay,
+  materializer: Materializer,
+  cfg: SyntaxCheckConfig,
+  opts: { mode?: 'reject' | 'warn'; signal?: AbortSignal; lsp?: LspConfig; javaRelease?: number; undo?: () => void } = {},
+): Promise<EditGate> {
+  const after = await syntaxCheck(path, overlay, materializer, cfg, opts.signal, opts.lsp, { javaRelease: opts.javaRelease });
+  if (!after.checked || !after.errors.length) return { note: '', rejected: false };
+  let old: string[] = [];
+  if (before !== undefined) {
+    const now = overlay.own(path);
+    overlay.write(path, before);
+    try {
+      const r = await syntaxCheck(path, overlay, materializer, cfg, opts.signal, opts.lsp, { javaRelease: opts.javaRelease });
+      if (r.checked) old = r.errors;
+    } finally {
+      overlay.reset(path, now);
+    }
+  }
+  const fresh = newErrors(old, after.errors);
+  const kept = after.errors.length - fresh.length;
+  const already = kept ? `\n(${kept} error${kept === 1 ? ' was' : 's were'} already in ${path} before your edit – not caused by you; leave them unless the task is about them)` : '';
+  if (!fresh.length) return { note: already.trim(), rejected: false };
+  const syntax = fresh.filter((e) => PURE_SYNTAX.test(e.split('\n')[0]));
+  if ((opts.mode ?? 'reject') === 'reject' && syntax.length && opts.undo) {
+    opts.undo();
+    return {
+      note: `The edit was NOT applied: it breaks the syntax of ${path} (${after.tool}):\n${syntax.slice(0, 6).join('\n')}\nThe file is unchanged. Check braces, brackets, quotes and semicolons in your new text and try again.`,
+      rejected: true,
+    };
+  }
+  return { note: renderSyntaxResult(path, { ...after, errors: fresh }) + already, rejected: false };
+}
