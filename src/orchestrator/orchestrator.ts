@@ -510,7 +510,7 @@ export class Orchestrator {
         const k = e.data?.kind;
         if (k === 'edit_failed') m.editFails = (m.editFails ?? 0) + 1;
         else if (k === 'no_tool_call' || k === 'bad_tool_call') m.noToolCalls = (m.noToolCalls ?? 0) + 1;
-        else if (k === 'loop_stop') m.loopStops = (m.loopStops ?? 0) + 1;
+        else if (k === 'loop_stop' || k === 'repetition') m.loopStops = (m.loopStops ?? 0) + 1;
       }
     };
     this.bus.on('event', onEvent);

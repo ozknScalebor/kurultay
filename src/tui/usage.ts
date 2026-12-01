@@ -106,7 +106,7 @@ export class UsageMeter {
       const k = e.data?.kind;
       if (k === 'edit_failed') m.editFails++;
       else if (k === 'no_tool_call' || k === 'bad_tool_call') m.noToolCalls++;
-      else if (k === 'loop_stop') m.loopStops++;
+      else if (k === 'loop_stop' || k === 'repetition') m.loopStops++;
     }
   }
 

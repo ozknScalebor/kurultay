@@ -676,6 +676,19 @@ export class AgentWorker {
       this.tokens.in += r.usage.promptTokens;
       this.tokens.out += r.usage.completionTokens;
       if (r.content) finalText = r.content;
+      // a reply cut because it looped, or the same long text again: say so to the model
+      const textVerdict = this.guard.recordText(r.content, r.finishReason === 'repetition');
+      if (r.finishReason === 'repetition') this.issue(r.model, 'repetition');
+      if (textVerdict.action === 'stop') {
+        this.interventions.push(`stop:${textVerdict.kind}`);
+        this.bus?.warn(this.spec.id, `worker stopped: ${textVerdict.message}`);
+        return this.result('failed', `stopped: ${textVerdict.message}`, step, finalText, textVerdict.kind);
+      }
+      const textNote = textVerdict.action === 'warn' ? `[Kurultay] ${textVerdict.message}` : '';
+      if (textVerdict.action === 'warn') {
+        this.interventions.push(`warn:${textVerdict.kind}`);
+        this.bus?.emitEvent('worker.guard', { source: this.spec.id, message: textNote, data: { kind: textVerdict.kind } });
+      }
       const answeringNative = this.router.get(r.model)?.caps.nativeTools ?? this.nativeTools;
       const useNative = this.nativeTools && answeringNative && r.toolCalls.length > 0;
 
@@ -699,9 +712,11 @@ export class AgentWorker {
         if (idle >= 3) return this.result('failed', 'the model stopped without calling a tool', step, finalText);
         this.messages.push({
           role: 'user',
-          content: this.nativeTools
-            ? 'You did not call any tool. Continue working using the tools, or call finish if the task is complete.'
-            : 'No <tool_call> found. Continue using <tool_call> blocks, or call finish when done.',
+          content:
+            (textNote ? `${textNote}\n` : '') +
+            (this.nativeTools
+              ? 'You did not call any tool. Continue working using the tools, or call finish if the task is complete.'
+              : 'No <tool_call> found. Continue using <tool_call> blocks, or call finish when done.'),
         });
         continue;
       }
@@ -716,6 +731,7 @@ export class AgentWorker {
       else this.messages.push({ role: 'assistant', content: r.content || `(tool calls: ${calls.map((c) => c.name).join(', ')})` });
 
       const results: string[] = [];
+      let noteOnce = textNote;
       for (const c of calls) {
         this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args) } });
         const out = await executeTool(c.name, c.args, this.toolCtx);
@@ -758,6 +774,10 @@ export class AgentWorker {
           this.bus?.emitEvent('worker.guard', { source: this.spec.id, message: verdict.message, data: { kind: verdict.kind } });
           text += `\n[Kurultay] ${verdict.message}`;
         }
+        if (noteOnce) {
+          text += `\n${noteOnce}`;
+          noteOnce = '';
+        }
         if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
         else results.push(`<tool_result name="${c.name}"${out.isError ? ' error="true"' : ''}>\n${text}\n</tool_result>`);
       }
@@ -776,7 +796,7 @@ export class AgentWorker {
   }
 
   /** Per-model failure counters (/stats, REPORT.md): which models fight the tool interface. */
-  private issue(model: string, kind: 'no_tool_call' | 'edit_failed' | 'bad_tool_call' | 'loop_stop'): void {
+  private issue(model: string, kind: 'no_tool_call' | 'edit_failed' | 'bad_tool_call' | 'loop_stop' | 'repetition'): void {
     this.bus?.emitEvent('worker.issue', { source: model, data: { kind, worker: this.spec.id } });
   }
 

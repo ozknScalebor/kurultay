@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { LoopGuard } from '../../src/agent/loop-guard.js';
+import { RepetitionDetector, cutRepetition, findRepetition } from '../../src/agent/repetition.js';
+import { markRepetition, readStream } from '../../src/llm/client.js';
+
+const root = join(import.meta.dirname, '..', '..', '..');
+
+function sse(chunks: unknown[], piece = 9): { stream: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+  const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n';
+  let cancelled = false;
+  const enc = new TextEncoder().encode(text);
+  let i = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(ctrl) {
+      if (i >= enc.length) return ctrl.close();
+      ctrl.enqueue(enc.slice(i, i + piece));
+      i += piece;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  return { stream, cancelled: () => cancelled };
+}
+
+describe('text repetition', () => {
+  it('finds a sentence the model keeps repeating', () => {
+    const loop = 'I will now read the file src/Main.java to check the method. ';
+    const rep = findRepetition('Let me look at the code first.\n' + loop.repeat(40));
+    assert.ok(rep);
+    assert.ok(loop.includes(rep.sample) || (loop + loop).includes(rep.sample));
+  });
+
+  it('finds a long paragraph repeated word for word', () => {
+    const words = ['header', 'payload', 'checksum', 'length', 'version', 'flags', 'source', 'target', 'sequence', 'timestamp', 'priority', 'channel'];
+    const para = words.map((w, i) => `Field ${w} sits at offset ${i * 7}; ${i % 2 ? 'it is optional' : 'the decoder requires it'} in ${w.length > 6 ? 'long' : 'short'} frames.`).join(' ') + '\n';
+    assert.ok(para.length > 500);
+    assert.equal(findRepetition(para.repeat(3)), undefined, 'three rounds are still allowed');
+    assert.ok(findRepetition(para.repeat(8)));
+    // a similar but not identical text (numbers move on) is not cut: only exact loops are
+    assert.equal(findRepetition(Array.from({ length: 40 }, (_, i) => `Now checking item ${i} of the list against the spec. `).join('')), undefined);
+  });
+
+  it('works when the text arrives in small pieces', () => {
+    const d = new RepetitionDetector();
+    const text = 'Checking the alarm threshold again. '.repeat(60);
+    let hit = -1;
+    for (let i = 0; i < text.length; i += 3) if (d.push(text.slice(i, i + 3)) && hit < 0) hit = i;
+    assert.ok(hit > 0 && hit < text.length, 'detected before the end of the stream');
+  });
+
+  it('does not flag real documents (README, CHANGELOG)', () => {
+    for (const f of ['README.md', 'CHANGELOG.md']) {
+      const text = readFileSync(join(root, f), 'utf8');
+      assert.equal(findRepetition(text), undefined, f);
+    }
+  });
+
+  it('does not analyse code blocks (code repeats legitimately)', () => {
+    const code = '```java\n' + Array.from({ length: 40 }, () => '    assertEquals(expectedValue, parser.parse(inputFrame));\n').join('') + '```\n';
+    assert.equal(findRepetition('Here is the test:\n' + code + 'Done.'), undefined);
+    // the same lines outside a code block are a loop
+    assert.ok(findRepetition(Array.from({ length: 40 }, () => 'assertEquals(expectedValue, parser.parse(inputFrame));\n').join('')));
+    // a fence split across pieces still counts as a fence
+    const d = new RepetitionDetector();
+    for (const piece of ['Code:\n`', '``', 'c\n', ...Array.from({ length: 40 }, () => 'x = compute(a, b, c); y = compute(b, c, a);\n'), '``', '`\n']) d.push(piece);
+    assert.equal(d.detected, undefined);
+  });
+
+  it('does not analyse text-protocol tool calls (file contents repeat legitimately)', () => {
+    const content = Array.from({ length: 60 }, () => '    assertEquals(expectedValue, parser.parse(inputFrame));\\n').join('');
+    const call = `<tool_call>\n{"name":"write_file","arguments":{"path":"T.java","content":"${content}"}}\n</tool_call>`;
+    assert.equal(findRepetition('I will write the test now.\n' + call + '\nWritten.'), undefined);
+    const d = new RepetitionDetector();
+    for (let i = 0; i < call.length; i += 5) d.push(call.slice(i, i + 5));
+    assert.equal(d.detected, undefined);
+  });
+
+  it('ignores runs of separators and whitespace', () => {
+    assert.equal(findRepetition('='.repeat(2000) + '\n' + ' '.repeat(2000) + '-'.repeat(2000)), undefined);
+  });
+
+  it('cuts after the second round', () => {
+    const loop = 'The value is clamped to the configured range here. ';
+    const text = 'Intro. ' + loop.repeat(50);
+    const rep = findRepetition(text)!;
+    const cut = cutRepetition(text, rep);
+    assert.ok(cut.length < text.length / 4);
+    assert.ok(cut.startsWith('Intro. '));
+  });
+
+  it('a stream that loops is closed and marked "repetition"', async () => {
+    const chunks = [{ choices: [{ delta: { content: 'Plan: ' } }] }, ...Array.from({ length: 400 }, () => ({ choices: [{ delta: { content: 'I need to check the window size again. ' } }] }))];
+    const s = sse(chunks);
+    const r = await readStream(s.stream, Date.now(), 'm@e', undefined, undefined, { stopOnRepetition: true });
+    assert.equal(r.finishReason, 'repetition');
+    assert.ok(r.content.length < 1000, `cut (${r.content.length})`);
+    assert.ok(s.cancelled(), 'the request was closed');
+  });
+
+  it('reasoning that loops is cut too; tool calls already streamed are kept', async () => {
+    const chunks = [
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"path":"a"}' } }] } }] },
+      ...Array.from({ length: 300 }, () => ({ choices: [{ delta: { reasoning_content: 'Wait, maybe the bug is in the loop. ' } }] })),
+    ];
+    const r = await readStream(sse(chunks).stream, Date.now(), 'm@e', undefined, undefined, { stopOnRepetition: true });
+    assert.equal(r.finishReason, 'repetition');
+    assert.equal(r.toolCalls[0]?.function.name, 'read_file');
+    assert.ok(r.thinking.length < 1000);
+  });
+
+  it('without the option the stream is read to the end (structured calls)', async () => {
+    const chunks = Array.from({ length: 100 }, () => ({ choices: [{ delta: { content: 'I need to check the window size again. ' } }] }));
+    const r = await readStream(sse(chunks).stream, Date.now(), 'm@e');
+    assert.equal(r.finishReason, 'stop');
+    assert.equal(r.content.length, 100 * 'I need to check the window size again. '.length - 1);
+  });
+
+  it('a normal answer is not touched', async () => {
+    const chunks = 'I read the file and found the off-by-one error in the loop bound; fixing it now.'.split(' ').map((w) => ({ choices: [{ delta: { content: w + ' ' } }] }));
+    const r = await readStream(sse(chunks).stream, Date.now(), 'm@e', undefined, undefined, { stopOnRepetition: true });
+    assert.equal(r.finishReason, 'stop');
+    assert.ok(r.content.endsWith('now.'));
+  });
+
+  it('non-streamed answers are checked after the fact', () => {
+    const base = { thinking: '', toolCalls: [], usage: { promptTokens: 1, completionTokens: 1 }, ttftMs: 1, durationMs: 1, model: 'm' };
+    const ok = markRepetition({ ...base, content: 'fine', finishReason: 'stop' });
+    assert.equal(ok.finishReason, 'stop');
+    const bad = markRepetition({ ...base, content: 'Same old sentence repeated by the model. '.repeat(60), finishReason: 'length' });
+    assert.equal(bad.finishReason, 'repetition');
+  });
+});
+
+describe('LoopGuard – text', () => {
+  it('warns on the same long text three times', () => {
+    const g = new LoopGuard();
+    const t = 'I have analysed the code. The frame decoder reads the header, then the payload, then validates the checksum. Next I will look at the parser to see where the length is computed and compare it to the spec.';
+    assert.ok(t.length >= 200);
+    const v = [1, 2, 3].map(() => g.recordText(t));
+    assert.deepEqual(v.map((x) => x.action), ['ok', 'ok', 'warn']);
+    assert.equal(v[2].action === 'warn' && v[2].kind, 'monologue');
+  });
+
+  it('short texts never count', () => {
+    const g = new LoopGuard();
+    assert.ok([1, 2, 3, 4, 5].every(() => g.recordText('Reading the file.').action === 'ok'));
+  });
+
+  it('cut replies: warn, then stop at the third in a row; a normal reply resets', () => {
+    const g = new LoopGuard();
+    assert.equal(g.recordText('x', true).action, 'warn');
+    assert.equal(g.recordText('x', true).action, 'warn');
+    assert.equal(g.recordText('fine').action, 'ok');
+    assert.equal(g.recordText('x', true).action, 'warn');
+    assert.equal(g.recordText('x', true).action, 'warn');
+    const v = g.recordText('x', true);
+    assert.equal(v.action, 'stop');
+    assert.equal(v.action === 'stop' && v.kind, 'repetition');
+  });
+});

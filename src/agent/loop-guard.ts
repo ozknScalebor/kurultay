@@ -19,8 +19,8 @@ export interface LoopGuardOptions {
 
 export type GuardVerdict =
   | { action: 'ok' }
-  | { action: 'warn'; kind: 'repeat' | 'alternating' | 'exploration' | 'errors'; message: string }
-  | { action: 'stop'; kind: 'repeat' | 'alternating' | 'errors'; message: string };
+  | { action: 'warn'; kind: 'repeat' | 'alternating' | 'exploration' | 'errors' | 'monologue' | 'repetition'; message: string }
+  | { action: 'stop'; kind: 'repeat' | 'alternating' | 'errors' | 'repetition'; message: string };
 
 function sortKeys(v: unknown): unknown {
   if (v === null || typeof v !== 'object') return v;
@@ -47,9 +47,43 @@ export class LoopGuard {
   private readOnlyStreak = 0;
   private errorStreak = 0;
   private warned = new Set<string>();
+  /** the model's own text of the recent steps (normalised) */
+  private texts: string[] = [];
+  private repetitions = 0;
 
   constructor(opts: LoopGuardOptions = {}) {
     this.o = { softRepeat: 3, hardRepeat: 5, window: 10, explorationBudget: 15, maxConsecutiveErrors: 6, ...opts };
+  }
+
+  /**
+   * Record the text the model wrote in a step (besides its tool calls). The same long text step
+   * after step is a model that does not move on (OpenHands "monologue"); a reply cut because it
+   * repeated itself (`cut`) is counted, and the third one in a run stops the worker.
+   */
+  recordText(text: string, cut = false): GuardVerdict {
+    if (cut) {
+      this.repetitions++;
+      if (this.repetitions >= 3) return { action: 'stop', kind: 'repetition', message: `the model repeated itself ${this.repetitions} times in a row (its replies were cut)` };
+      return {
+        action: 'warn',
+        kind: 'repetition',
+        message: 'Your last reply kept repeating the same text and was cut off. Do not repeat yourself: take the next step with a tool call (or call finish).',
+      };
+    }
+    this.repetitions = 0;
+    const norm = text.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (norm.length < 200) return { action: 'ok' };
+    this.texts.push(norm);
+    if (this.texts.length > this.o.window) this.texts.shift();
+    const same = this.texts.filter((t) => t === norm).length;
+    if (same === 3) {
+      return {
+        action: 'warn',
+        kind: 'monologue',
+        message: 'You wrote the same text three times. Repeating it does not move the work forward: decide on a different next step.',
+      };
+    }
+    return { action: 'ok' };
   }
 
   get consecutiveErrors(): number {

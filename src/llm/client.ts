@@ -2,6 +2,7 @@ import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { withTimeout } from '../util/async.js';
 import { stripThinking } from '../util/text.js';
+import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from '../agent/repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
 
 /**
@@ -96,14 +97,14 @@ export class OpenAICompatClient {
       if (!res.ok) throw classifyHttp(res.status, await safeText(res), modelKey, res.headers.get('retry-after'));
       const ctype = res.headers.get('content-type') ?? '';
       if (stream && ctype.includes('text/event-stream') && res.body) {
-        return await readStream(res.body, started, modelKey, req.onToken, () => t.activity());
+        return await readStream(res.body, started, modelKey, req.onToken, () => t.activity(), { stopOnRepetition: req.stopOnRepetition ?? req.agentic === true });
       }
       t.activity();
       // non-streaming (or server ignored stream=true)
       const json = (await res.json()) as OpenAIResponse;
       const out = fromNonStream(json, started, modelKey, req.onToken);
       recordTokens(modelKey, out.usage.completionTokens);
-      return out;
+      return (req.stopOnRepetition ?? req.agentic === true) ? markRepetition(out) : out;
     } catch (e) {
       if (req.signal?.aborted) throw new LlmError('aborted', 'aborted', undefined, modelKey);
       if (t.fired) throw new LlmError(`timeout (${modelKey}): ${t.fired}`, 'timeout', undefined, modelKey);
@@ -265,6 +266,13 @@ function normalizeToolCalls(calls: Array<Partial<ToolCall>>): ToolCall[] {
     }));
 }
 
+/** A complete (non-streamed) answer that loops: cut it and mark it like a stopped stream. */
+export function markRepetition(out: ChatResult): ChatResult {
+  const rep = findRepetition(out.content) ?? findRepetition(out.thinking);
+  if (!rep) return out;
+  return { ...out, content: cutRepetition(out.content, rep), thinking: cutRepetition(out.thinking, rep), finishReason: 'repetition' };
+}
+
 /** Parse an SSE stream from /chat/completions with stream=true. Exported for tests. */
 export async function readStream(
   body: ReadableStream<Uint8Array>,
@@ -272,6 +280,7 @@ export async function readStream(
   model: string,
   onToken?: (s: string) => void,
   onActivity?: () => void,
+  opts: { stopOnRepetition?: boolean } = {},
 ): Promise<ChatResult> {
   const decoder = new TextDecoder();
   let buffer = '';
@@ -281,6 +290,9 @@ export async function readStream(
   let ttft = -1;
   const usage = { promptTokens: 0, completionTokens: 0 };
   const calls: Array<{ id?: string; name: string; args: string }> = [];
+  // a model repeating itself is cut off instead of streaming until max_tokens
+  const watch = opts.stopOnRepetition ? { content: new RepetitionDetector(), reasoning: new RepetitionDetector() } : undefined;
+  let looping: Repetition | undefined;
 
   const handle = (data: string) => {
     if (data === '[DONE]') return;
@@ -315,11 +327,13 @@ export async function readStream(
     if (r) {
       if (ttft < 0) ttft = Date.now() - started;
       reasoning += r;
+      if (watch?.reasoning.push(r)) looping = watch.reasoning.detected;
     }
     if (d.content) {
       if (ttft < 0) ttft = Date.now() - started;
       content += d.content;
       onToken?.(d.content);
+      if (watch?.content.push(d.content)) looping = watch.content.detected;
     }
     if (d.tool_calls) {
       if (ttft < 0) ttft = Date.now() - started;
@@ -346,10 +360,20 @@ export async function readStream(
         const line = buffer.slice(0, nl).replace(/\r$/, '');
         buffer = buffer.slice(nl + 1);
         if (line.startsWith('data:')) handle(line.slice(5).trim());
+        if (looping) break;
       }
+      if (looping) break;
     }
-    const tail = buffer.trim();
-    if (tail.startsWith('data:')) handle(tail.slice(5).trim());
+    if (looping) {
+      // closing the stream ends the request: the server stops generating
+      await reader.cancel().catch(() => undefined);
+      content = cutRepetition(content, looping);
+      reasoning = cutRepetition(reasoning, looping);
+      finishReason = 'repetition';
+    } else {
+      const tail = buffer.trim();
+      if (tail.startsWith('data:')) handle(tail.slice(5).trim());
+    }
   } finally {
     reader.releaseLock();
   }
