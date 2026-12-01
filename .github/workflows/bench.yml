@@ -46,6 +46,10 @@ on:
         description: 'second model id on NVIDIA NIM (empty = first answering model of another family)'
         required: false
         default: ''
+      baseline:
+        description: 'A/B: also run this earlier version (tag or commit) on every task, interleaved with this one (agents: kurultay,base)'
+        required: false
+        default: ''
   workflow_call:
     inputs:
       name:
@@ -104,6 +108,12 @@ jobs:
           npm ci && npm run build
           npm install -g @qwen-code/qwen-code@latest
           qwen --version || true
+      - name: Build the baseline version
+        if: steps.keys.outputs.skip != '1' && inputs.baseline
+        run: |
+          git fetch --quiet --tags origin
+          git worktree add --quiet baseline "${{ inputs.baseline }}"
+          cd baseline && npm ci --silent && npm run build
       - name: Models
         if: steps.keys.outputs.skip != '1'
         id: models
@@ -131,7 +141,7 @@ jobs:
           node scripts/bench.mjs --out bench-out --config "$KURULTAY_HOME/config.json" --solo-config "${{ steps.models.outputs.solo_config }}" \
             --qwen qwen --minutes ${{ inputs.quick && 5 || inputs.minutes || 20 }} --stop-after 300 --repeat ${{ inputs.repeat || 1 }} --agents ${{ inputs.agents || 'kurultay,qwen' }} \
             ${{ inputs.fault && inputs.fault != 'none' && format('--fault {0} --fault-after {1}', inputs.fault, inputs.fault_after || '3') || '' }} \
-            --name "$name" --models "${{ steps.models.outputs.label }}" ${{ inputs.quick && '--tasks C2-crc,B3-son-stok' || inputs.tasks && format('--tasks {0}', inputs.tasks) || '' }}
+            ${{ inputs.baseline && '--baseline baseline' || '' }} --name "$name" --models "${{ steps.models.outputs.label }}" ${{ inputs.quick && '--tasks C2-crc,B3-son-stok' || inputs.tasks && format('--tasks {0}', inputs.tasks) || '' }}
           cat bench-out/BENCH.md >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the logs
         if: always() && steps.keys.outputs.skip != '1'

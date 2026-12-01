@@ -70,6 +70,8 @@ describe('v0.3.0 – edit format per model', () => {
         call('edit_file', { path: 'src/a.c', old_text: 'int a = 01;', new_text: 'int a = 2;' }),
         call('read_file', { path: 'src/a.c' }),
         call('edit_file', { path: 'src/a.c', old_text: 'int  a = 01 ;', new_text: 'int a = 2;' }),
+        call('read_file', { path: 'src/a.c' }),
+        call('edit_file', { path: 'src/a.c', old_text: 'int a = 0x1;', new_text: 'int a = 2;' }),
         call('replace_lines', { path: 'src/a.c', start_line: 1, end_line: 1, first_line: 'int a = 1;', new_text: 'int a = 2;' }),
         call('finish', { summary: 'done' }),
       ][n];
@@ -78,7 +80,8 @@ describe('v0.3.0 – edit format per model', () => {
     assert.equal(r.status, 'done');
     assert.equal(overlay.read('src/a.c'), 'int a = 2;\n');
     assert.ok(!toolsAt[0].includes('replace_lines'), 'hidden at first');
-    assert.ok(toolsAt[4].includes('replace_lines'), 'offered after two misses');
+    assert.ok(!toolsAt[4].includes('replace_lines'), 'not after two misses');
+    assert.ok(toolsAt[6].includes('replace_lines'), 'offered after three misses');
     assert.ok(r.interventions.includes('edit-format:lines'));
   });
 

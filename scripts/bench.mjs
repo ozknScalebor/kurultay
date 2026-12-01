@@ -46,6 +46,7 @@ export const AGENTS = [
   { key: 'kurultay', label: 'Kurultay' },
   { key: 'solo', label: 'Kurultay (main model only)' },
   { key: 'qwen', label: 'Qwen Code' },
+  { key: 'base', label: 'Kurultay (baseline)' },
 ];
 
 /** Run order for the i-th task: rotated so no agent always goes first (warm caches, quieter API minutes). */
@@ -145,7 +146,7 @@ export function timingLine(t) {
 }
 
 function kurultayResult(a) {
-  return a && { passed: a.passed, seconds: a.seconds, requests: a.requests, tokens: a.tokensIn + a.tokensOut, status: a.status, rateLimitWait: a.rateLimitWait ?? 0, multiModelSeconds: a.multiModelSeconds ?? 0, multiModelShare: a.multiModelShare ?? 0, timing: a.timing };
+  return a && { passed: a.passed, seconds: a.seconds, requests: a.requests, tokens: a.tokensIn + a.tokensOut, status: a.status, rateLimitWait: a.rateLimitWait ?? 0, multiModelSeconds: a.multiModelSeconds ?? 0, multiModelShare: a.multiModelShare ?? 0, timing: a.timing, ...(a.activity ? { activity: a.activity } : {}) };
 }
 
 /** Run a command without blocking the event loop (the fault proxy lives in this process). */
@@ -198,7 +199,10 @@ async function main() {
     console.log(`fault test: ${faulty} ${f.fault === 'error' ? 'answers 503' : 'stops answering'} after ${after} of its requests in every run; second model ${second ?? '(none)'}`);
   }
   const only = f.agents ? String(f.agents).split(',').map((s) => s.trim()) : undefined;
-  const keys = ['kurultay', ...(f['solo-config'] && !proxy ? ['solo'] : []), ...(f.qwen ? ['qwen'] : [])].filter((k) => !only || only.includes(k));
+  // --baseline <dir>: another Kurultay build (an earlier version) on the same tasks, interleaved with
+  // this one in the rotated order – both see the same API minutes, so their times compare
+  const baseMod = f.baseline ? await import(pathToFileURL(join(resolve(String(f.baseline)), 'dist', 'src', 'eval', 'eval.js')).href) : undefined;
+  const keys = ['kurultay', ...(baseMod ? ['base'] : []), ...(f['solo-config'] && !proxy ? ['solo'] : []), ...(f.qwen ? ['qwen'] : [])].filter((k) => !only || only.includes(k));
   let i = 0;
   // the CI job has a hard limit: stop starting runs that could not finish before it, so the
   // results are still written, committed and added to the release notes
@@ -221,11 +225,11 @@ async function main() {
           stopped = true;
           break;
         }
-        if (key === 'kurultay' || key === 'solo') {
-          console.log(`\n== ${key === 'solo' ? 'Kurultay (main model only)' : 'Kurultay'} · ${name}/${t.id}`);
+        if (key === 'kurultay' || key === 'solo' || key === 'base') {
+          console.log(`\n== ${key === 'solo' ? 'Kurultay (main model only)' : key === 'base' ? 'Kurultay (baseline)' : 'Kurultay'} · ${name}/${t.id}`);
           const config = key === 'solo' ? String(f['solo-config']) : kurultayConfig;
           proxy?.reset?.();
-          const k = await evalMod.runEval({ suiteDir, tasks: [t.id], modes: ['auto'], config, runTimeoutSec: minutes * 60, keepFailed: true, outDir: join(out, `${key}-${name}-${tag}`), onProgress: (l) => console.log(l) });
+          const k = await (key === 'base' ? baseMod : evalMod).runEval({ suiteDir, tasks: [t.id], modes: ['auto'], config, runTimeoutSec: minutes * 60, keepFailed: true, outDir: join(out, `${key}-${name}-${tag}`), onProgress: (l) => console.log(l) });
           row[key] = kurultayResult(k.summary.attempts.find((x) => x.task === t.id));
           if (row[key]?.timing) console.log(timingLine(row[key].timing));
           const att = k.summary.attempts.find((x) => x.task === t.id);

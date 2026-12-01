@@ -207,6 +207,18 @@ describe('syntax gate', () => {
     assert.doesNotMatch(r2.output.split('already')[0], /undefined_thing/);
   });
 
+  it('C: a syntax error is taken back; one that follows from a name not declared yet is not', { skip: !gcc }, async () => {
+    const ctx = setup({ 'src/a.c': 'int f(void) {\n  return 1;\n}\n' });
+    await executeTool('read_file', { path: 'src/a.c' }, ctx);
+    const bad = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 1 +;' }, ctx);
+    assert.equal(bad.isError, true);
+    assert.match(bad.output, /NOT applied[\s\S]*expected expression/);
+    // a type the model declares in its next edit: "unknown type name" comes with "expected …" – kept
+    const next = await executeTool('edit_file', { path: 'src/a.c', old_text: 'int f(void) {', new_text: 'Window make(void);\nint f(void) {' }, ctx);
+    assert.equal(next.isError, undefined, next.output);
+    assert.match(next.output, /found compile errors/);
+  });
+
   it('C: a new file with broken syntax is not created', { skip: !gcc }, async () => {
     const ctx = setup({ 'src/a.c': 'int a;\n' });
     const r = await executeTool('write_file', { path: 'src/b.c', content: 'int b(void) {\n  return 1;\n' }, ctx);

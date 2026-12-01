@@ -162,6 +162,8 @@ export interface SyntaxCheckResult {
   checked: boolean;
   tool?: string;
   errors: string[];
+  /** missing headers were replaced by empty ones: errors about unknown names were dropped */
+  stubbed?: boolean;
 }
 
 /**
@@ -267,7 +269,7 @@ async function checkC(path: string, ext: string, overlay: Overlay, materializer:
           }
           let errors = relevantErrors(output, path, 'c');
           if (stubbed) errors = errors.filter((e) => SYNTAX_ONLY.test(e.split('\n')[0]));
-          return { checked: true, tool: `${basename(cmd)}${entry ? ' (compile_commands.json)' : ''}`, errors };
+          return { checked: true, tool: `${basename(cmd)}${entry ? ' (compile_commands.json)' : ''}`, errors, ...(stubbed ? { stubbed: true } : {}) };
         }
       } finally {
         rmSync(stubDir, { recursive: true, force: true });
@@ -345,7 +347,14 @@ export function renderSyntaxResult(path: string, r: SyntaxCheckResult): string {
  * Errors that only a broken text produces – never a legitimate half-done change (a changed
  * signature whose callers are not updated yet is a semantic error, not one of these).
  */
-const PURE_SYNTAX = /expected|stray|missing terminating|unterminated|extraneous|before .* token|unbalanced|illegal start of|reached end of file while parsing|unclosed|not a statement|illegal character|premature end/i;
+const PURE_SYNTAX = /expected|stray '|missing terminating|unterminated|extraneous closing brace|reached end of file while parsing|unclosed (string|character|comment)|illegal start of|';' expected|class, interface, enum,? or record expected|not a statement|illegal character|unexpected token|premature end/i;
+
+/**
+ * Errors that come from a name the compiler does not know (yet). In C and C++ they drag "expected
+ * … before …" errors after them – the model may be writing the declaration next, so an edit with
+ * them is never taken back.
+ */
+const UNKNOWN_NAME = /not declared|does not name a type|has not been declared|unknown type name|undeclared identifier|no member named|is not a member of|cannot find symbol|incomplete type|was not declared/i;
 
 /** An error without its position: line numbers move with every edit. */
 export function errorKey(e: string): string {
@@ -412,7 +421,9 @@ export async function gateEdit(
   const already = kept ? `\n(${kept} error${kept === 1 ? ' was' : 's were'} already in ${path} before your edit – not caused by you; leave them unless the task is about them)` : '';
   if (!fresh.length) return { note: already.trim(), rejected: false };
   const syntax = fresh.filter((e) => PURE_SYNTAX.test(e.split('\n')[0]));
-  if ((opts.mode ?? 'reject') === 'reject' && syntax.length && opts.undo) {
+  const unknownNames = fresh.some((e) => UNKNOWN_NAME.test(e.split('\n')[0]));
+  // with headers stubbed the unknown names are not reported, so their "expected …" errors cannot be told apart
+  if ((opts.mode ?? 'reject') === 'reject' && syntax.length && !unknownNames && !after.stubbed && opts.undo) {
     opts.undo();
     return {
       note: `The edit was NOT applied: it breaks the syntax of ${path} (${after.tool}):\n${syntax.slice(0, 6).join('\n')}\nThe file is unchanged. Check braces, brackets, quotes and semicolons in your new text and try again.`,

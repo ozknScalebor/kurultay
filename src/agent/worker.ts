@@ -114,7 +114,7 @@ Rules: keep exact file paths, function names, error messages and commands that s
 const MAX_EXPLORES = 4;
 
 /** edit_file misses of one model before it is offered replace_lines */
-const EDIT_MISSES_FOR_LINES = 2;
+const EDIT_MISSES_FOR_LINES = 3;
 
 export class AgentWorker {
   private messages: ChatMessage[] = [];
@@ -840,7 +840,8 @@ export class AgentWorker {
         let adapt = '';
         if (out.isError) {
           if (c.name === 'edit_file' || c.name === 'write_file' || c.name === 'replace_lines') this.issue(r.model, 'edit_failed');
-          if (c.name === 'edit_file' && /was not found|matches \d+ places|occurs \d+ times/.test(out.output)) adapt = this.adaptEditFormat(r.model);
+          // the text was not found (an ambiguous match is not a miss: more context fixes it)
+          if (c.name === 'edit_file' && /was not found/.test(out.output)) adapt = this.adaptEditFormat(r.model);
           else if (/^(Unknown tool|Tool error|Tool not allowed)|parameter "/.test(out.output)) this.issue(r.model, 'bad_tool_call');
         }
         const verdict = this.guard.record(c.name, c.args, out.output, !!out.isError);
