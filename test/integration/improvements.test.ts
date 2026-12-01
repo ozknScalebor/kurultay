@@ -59,3 +59,51 @@ describe('v0.3.0 – worker', () => {
     assert.match(r.summary, /repeated itself 3 times/);
   });
 });
+
+describe('v0.3.0 – edit format per model', () => {
+  it('a model whose edit_file calls keep missing is offered replace_lines, and it works', async () => {
+    const toolsAt: string[][] = [];
+    const { w, overlay } = await worker((n, q) => {
+      toolsAt.push(((q.body.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name));
+      return [
+        call('read_file', { path: 'src/a.c' }),
+        call('edit_file', { path: 'src/a.c', old_text: 'int a = 01;', new_text: 'int a = 2;' }),
+        call('read_file', { path: 'src/a.c' }),
+        call('edit_file', { path: 'src/a.c', old_text: 'int  a = 01 ;', new_text: 'int a = 2;' }),
+        call('replace_lines', { path: 'src/a.c', start_line: 1, end_line: 1, first_line: 'int a = 1;', new_text: 'int a = 2;' }),
+        call('finish', { summary: 'done' }),
+      ][n];
+    });
+    const r = await w.run();
+    assert.equal(r.status, 'done');
+    assert.equal(overlay.read('src/a.c'), 'int a = 2;\n');
+    assert.ok(!toolsAt[0].includes('replace_lines'), 'hidden at first');
+    assert.ok(toolsAt[4].includes('replace_lines'), 'offered after two misses');
+    assert.ok(r.interventions.includes('edit-format:lines'));
+  });
+
+  it('a model that edits well never sees replace_lines', async () => {
+    const tools: string[][] = [];
+    const { w } = await worker((n, q) => {
+      tools.push(((q.body.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name));
+      return [call('read_file', { path: 'src/a.c' }), call('edit_file', { path: 'src/a.c', old_text: 'int a = 1;', new_text: 'int a = 2;' }), call('finish', { summary: 'done' })][n];
+    });
+    const r = await w.run();
+    assert.equal(r.status, 'done');
+    assert.ok(tools.every((t) => !t.includes('replace_lines')));
+  });
+
+  it('editFormat "lines" offers replace_lines from the start', async () => {
+    const tools: string[][] = [];
+    const { w } = await worker(
+      (n, q) => {
+        tools.push(((q.body.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name));
+        return [call('replace_lines', { path: 'src/a.c', start_line: 1, end_line: 1, first_line: 'int a = 1;', new_text: 'int a = 2;' }), call('finish', { summary: 'done' })][n];
+      },
+      undefined,
+      { tools: { editFormat: 'lines' } },
+    );
+    assert.equal((await w.run()).status, 'done');
+    assert.ok(tools[0].includes('replace_lines') && tools[0].includes('edit_file'));
+  });
+});

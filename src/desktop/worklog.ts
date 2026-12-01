@@ -68,7 +68,7 @@ const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string;
 export function toolKind(tool: string): string {
   if (/^(read_file|skill_file)$/.test(tool)) return 'read';
   if (/^(search_code|grep|find_symbol|list_dir|list_files|repo_map|search)$/.test(tool)) return 'search';
-  if (/^(edit_file|apply_patch|replace_in_file|delete_file)$/.test(tool)) return 'edit';
+  if (/^(edit_file|replace_lines|apply_patch|replace_in_file|delete_file)$/.test(tool)) return 'edit';
   if (tool === 'write_file') return 'write';
   if (/^(run_command|shell|run_tests|build)$/.test(tool)) return 'run';
   if (tool === 'todo_write') return 'todo';
@@ -270,7 +270,7 @@ export class WorkLog {
         const step = this.lastOf.get(src);
         const out = String(d.output ?? '');
         // edits and writes get their diff (tool.edit / tool.write); the todo list is shown already
-        if (!step || !out || /^(edit_file|write_file|todo_write|apply_patch|replace_in_file)$/.test(String(d.tool)) && !d.error) break;
+        if (!step || !out || /^(edit_file|replace_lines|write_file|todo_write|apply_patch|replace_in_file)$/.test(String(d.tool)) && !d.error) break;
         this.add(step, d.error ? out.split('\n').map((l) => `! ${l}`) : out.split('\n'));
         break;
       }

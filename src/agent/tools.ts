@@ -8,7 +8,7 @@ import type { SkillRegistry } from '../skills/skills.js';
 import type { ToolSpec } from '../llm/types.js';
 import type { EventBus } from '../util/events.js';
 import { truncateMiddle } from '../util/text.js';
-import { EditError, applyReplacement } from './edits.js';
+import { EditError, applyReplacement, replaceLines } from './edits.js';
 import { unifiedDiff } from './diff.js';
 import { postEditCheck } from './syntax.js';
 import type { ExternalTools } from '../mcp/manager.js';
@@ -518,6 +518,43 @@ const TOOLS: Record<string, ToolDef> = {
           if (ctx.readFiles && ctx.config.tools.requireReadBeforeEdit) ctx.staleFiles?.add(path);
           return { output: `${e.message}\nRead the file again with read_file first; your assumption does not match its real content.`, isError: true };
         }
+        throw e;
+      }
+    },
+  },
+  replace_lines: {
+    readOnly: false,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'replace_lines',
+        description:
+          'Replace lines start_line..end_line of a file (numbers as read_file shows them) with new_text. first_line must be the current text of start_line (last_line of end_line): if the file changed, nothing is replaced. Use it when edit_file cannot find your text.',
+        parameters: {
+          type: 'object',
+          properties: { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' }, first_line: { type: 'string' }, last_line: { type: 'string' }, new_text: { type: 'string' } },
+          required: ['path', 'start_line', 'end_line', 'first_line', 'new_text'],
+        },
+      },
+    },
+    async run(a, ctx) {
+      const r = resolveExisting(ctx, safeRelPath(ctx.root, str(a.path, 'path')));
+      const path = r.path;
+      const cur = ctx.overlay.read(path);
+      if (cur === undefined) return { output: `No such file: ${path}. Use write_file for a new file.`, isError: true };
+      try {
+        const next = replaceLines(cur, Number(a.start_line), Number(a.end_line), str(a.first_line, 'first_line'), typeof a.last_line === 'string' ? a.last_line : undefined, typeof a.new_text === 'string' ? a.new_text : '', path);
+        const prior = ctx.overlay.own(path);
+        ctx.overlay.write(path, next);
+        const gate = await checkEdit(path, cur, prior, ctx);
+        if (gate.rejected) return { output: gate.note, isError: true };
+        ctx.writtenFiles?.add(path);
+        ctx.staleFiles?.delete(path);
+        ctx.bus?.emitEvent('tool.edit', { source: ctx.workerId, data: { path, diff: diffPreview(path, cur, next) } });
+        const warn = [postEditCheck(path, cur, next), gate.note].filter(Boolean).join('\n');
+        return { output: `${r.note}Edited: ${path} (lines ${a.start_line}-${a.end_line})${warn ? '\n' + warn : ''}` };
+      } catch (e) {
+        if (e instanceof EditError) return { output: e.message, isError: true };
         throw e;
       }
     },

@@ -3,8 +3,9 @@
  *  - SEARCH/REPLACE blocks (Aider style) for models without native tools
  *  - old_text/new_text replacement used by the edit_file tool
  * Matching cascade: exact → trailing-whitespace-insensitive → indentation-insensitive
- * (re-indenting the replacement) → fails with a "closest match" hint so the
- * model can correct itself on the next turn.
+ * (re-indenting the replacement) → unicode punctuation → spacing inside lines → blank lines
+ * → read_file line numbers left in → fails with a "closest match" hint so the model can
+ * correct itself on the next turn. Every step still needs one unambiguous match.
  */
 
 export interface SearchReplaceBlock {
@@ -181,6 +182,20 @@ function applyReplacementLF(content: string, oldText: string, newText: string, o
     matches = findLineMatches(fileLines, searchLines, (s) => normalizeUnicode(s).trim());
     reindent = matches.length > 0;
   }
+  // 5) spacing inside lines ("a  =  b" for "a = b") – the tokens and their order must match
+  if (matches.length === 0) {
+    matches = findLineMatches(fileLines, searchLines, (s) => normalizeUnicode(s).replace(/\s+/g, ' ').trim());
+    reindent = matches.length > 0;
+  }
+  // 6) blank lines left out or added in the search text
+  if (matches.length === 0 && searchLines.some((l) => l.trim())) {
+    const spans = findSpansIgnoringBlank(fileLines, searchLines);
+    if (spans.length === 1 || (spans.length > 1 && opts.replaceAll)) {
+      for (const sp of [...(opts.replaceAll ? spans : [spans[0]])].reverse()) fileLines.splice(sp.start, sp.end - sp.start, ...reindented(fileLines, sp.start, searchLines, replLines));
+      return fileLines.join('\n');
+    }
+    if (spans.length > 1) throw new EditError(`${label}: the search block matches ${spans.length} places; add more context.`);
+  }
   if (matches.length === 1 || (matches.length > 1 && opts.replaceAll)) {
     const targets = opts.replaceAll ? matches : [matches[0]];
     // apply from the bottom so indices stay valid
@@ -203,9 +218,83 @@ function applyReplacementLF(content: string, oldText: string, newText: string, o
   if (matches.length > 1) {
     throw new EditError(`${label}: the search block matches ${matches.length} places; add more context.`);
   }
+  // 7) lines copied from read_file with their line numbers ("12│ code")
+  const stripped = stripLineNumbers(oldText);
+  if (stripped !== undefined && stripped !== oldText) {
+    const repl = stripLineNumbers(newText) ?? newText;
+    return applyReplacementLF(content, stripped, repl, opts);
+  }
   const near = closestSnippet(content, oldText);
   const hint = near && near.score > 0.5 ? `\nClosest match (line ${near.line}, ${(near.score * 100).toFixed(0)}% similar):\n${near.snippet}` : '';
   throw new EditError(`${label}: the search text was not found in the file. Read the file again and copy the lines exactly.${hint}`);
+}
+
+/** Matches of the non-blank search lines (trimmed) in order, blank file lines skipped: [start, end) spans. */
+function findSpansIgnoringBlank(fileLines: string[], searchLines: string[]): Array<{ start: number; end: number }> {
+  const want = searchLines.map((l) => l.trim()).filter(Boolean);
+  const out: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < fileLines.length; i++) {
+    if (fileLines[i].trim() !== want[0]) continue;
+    let k = 1;
+    let j = i + 1;
+    while (k < want.length && j < fileLines.length) {
+      const t = fileLines[j].trim();
+      if (!t) {
+        j++;
+        continue;
+      }
+      if (t !== want[k]) break;
+      k++;
+      j++;
+    }
+    if (k === want.length) out.push({ start: i, end: j });
+  }
+  return out;
+}
+
+/** The replacement lines moved to the indentation the file has where the search text matched. */
+function reindented(fileLines: string[], start: number, searchLines: string[], replLines: string[]): string[] {
+  const firstNonEmpty = Math.max(0, searchLines.findIndex((l) => l.trim()));
+  const fileIndent = leadingWs(fileLines[start] ?? '');
+  const searchIndent = leadingWs(searchLines[firstNonEmpty]);
+  return replLines.map((l) => (!l.trim() ? l : l.startsWith(searchIndent) ? fileIndent + l.slice(searchIndent.length) : fileIndent + l.trimStart()));
+}
+
+const LINE_NO = /^\s*(\d+)│ ?/;
+
+/**
+ * Text copied from read_file output with its line-number gutter ("  12│ int a;"): every
+ * non-blank line carries one, the numbers going up. Returns the text without the gutter, or
+ * undefined.
+ */
+export function stripLineNumbers(text: string): string | undefined {
+  const lines = text.split('\n');
+  const nonBlank = lines.filter((l) => l.trim());
+  if (!nonBlank.length || !nonBlank.every((l) => LINE_NO.test(l))) return undefined;
+  // the numbers of a gutter go up one by one
+  const nums = nonBlank.map((l) => Number(LINE_NO.exec(l)![1]));
+  if (nums.some((n, i) => i > 0 && n <= nums[i - 1])) return undefined;
+  return lines.map((l) => l.replace(LINE_NO, '')).join('\n');
+}
+
+/**
+ * Replace lines start..end (1-based, inclusive) of `content`. The model names the text of the
+ * first (and optionally last) line it means: when the file changed since it read the numbers,
+ * the anchors do not match and nothing is changed (omp hashline: a stale anchor is refused).
+ */
+export function replaceLines(content: string, start: number, end: number, firstLine: string, lastLine: string | undefined, newText: string, label = 'file'): string {
+  const crlf = content.includes('\r\n');
+  const lines = (crlf ? content.replace(/\r\n/g, '\n') : content).split('\n');
+  const total = lines.length - (lines[lines.length - 1] === '' ? 1 : 0);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > total) throw new EditError(`${label}: lines ${start}-${end} are outside the file (1-${total}).`);
+  const same = (a: string, b: string) => normalizeUnicode(a).replace(/\s+/g, ' ').trim() === normalizeUnicode(stripLineNumbers(b) ?? b).replace(/\s+/g, ' ').trim();
+  const show = (n: number) => `${n}│ ${lines[n - 1]}`;
+  if (!same(lines[start - 1], firstLine)) throw new EditError(`${label}: line ${start} is not "${firstLine.trim()}" – the file changed or the number is wrong. Now:\n${show(start)}\nRead the lines again with read_file.`);
+  if (lastLine !== undefined && lastLine.trim() && !same(lines[end - 1], lastLine)) throw new EditError(`${label}: line ${end} is not "${lastLine.trim()}". Now:\n${show(end)}\nRead the lines again with read_file.`);
+  const repl = newText === '' ? [] : (stripLineNumbers(newText) ?? newText).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+  lines.splice(start - 1, end - start + 1, ...repl);
+  const out = lines.join('\n');
+  return crlf ? out.replace(/\n/g, '\r\n') : out;
 }
 
 /** Apply a list of SEARCH/REPLACE blocks to an in-memory file map. */

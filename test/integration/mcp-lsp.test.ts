@@ -145,6 +145,11 @@ describe('LSP diagnostics', () => {
     const ctx = ctxFor(root);
     ctx.config.lsp = lspCfg;
     await executeTool('read_file', { path: 'src/a.foo' }, ctx);
+    // a syntax error from the language server: the edit is taken back (tools.syntaxGate "reject")
+    const back = await executeTool('edit_file', { path: 'src/a.foo', old_text: 'fine', new_text: 'ERROR' }, ctx);
+    assert.match(back.output, /NOT applied[\s\S]*\(LSP fake\)[\s\S]*src\/a\.foo:1:1: error: unexpected token/);
+    assert.equal(ctx.overlay.read('src/a.foo'), 'fine\n');
+    ctx.config.tools.syntaxGate = 'warn';
     const out = await executeTool('edit_file', { path: 'src/a.foo', old_text: 'fine', new_text: 'ERROR' }, ctx);
     assert.match(out.output, /LSP fake found compile errors in src\/a\.foo[\s\S]*src\/a\.foo:1:1: error: unexpected token/);
     await closeLspServers();

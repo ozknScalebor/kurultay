@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import { errorKey, hasTool, newErrors } from '../../src/agent/compile-check.js';
 import { LoopGuard } from '../../src/agent/loop-guard.js';
 import { RepetitionDetector, cutRepetition, findRepetition } from '../../src/agent/repetition.js';
-import { executeTool, type ToolContext } from '../../src/agent/tools.js';
+import { applyReplacement, replaceLines, stripLineNumbers } from '../../src/agent/edits.js';
+import { executeTool, toolSpecs, type ToolContext } from '../../src/agent/tools.js';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
@@ -231,5 +232,58 @@ describe('syntax gate', () => {
     assert.equal(r.isError, undefined);
     assert.match(r.output, /found compile errors/);
     assert.match(ctx.overlay.read('src/A.java')!, /int x = 1 }/);
+  });
+});
+
+describe('edit matching and replace_lines', () => {
+  const file = 'int main(void) {\n    int a  =  1;\n\n    return a;\n}\n';
+
+  it('spacing inside lines does not stop a match', () => {
+    assert.equal(applyReplacement(file, 'int a = 1;', 'int a = 2;'), file.replace('int a  =  1;', 'int a = 2;'));
+  });
+
+  it('blank lines left out of the search text still match', () => {
+    const out = applyReplacement(file, '    int a  =  1;\n    return a;', '    int a = 3;\n    return a;');
+    assert.equal(out, 'int main(void) {\n    int a = 3;\n    return a;\n}\n');
+  });
+
+  it('text copied with the read_file gutter is matched without it', () => {
+    const out = applyReplacement(file, '2│     int a  =  1;\n3│ \n4│     return a;', '2│     int a = 5;\n3│ \n4│     return a;');
+    assert.equal(out, file.replace('int a  =  1;', 'int a = 5;'));
+    assert.equal(stripLineNumbers('3│ a\n2│ b'), undefined, 'numbers must go up');
+    assert.equal(stripLineNumbers('1: a\n2: b'), undefined, 'only the read_file gutter');
+  });
+
+  it('every new step still needs one unambiguous match', () => {
+    assert.throws(() => applyReplacement('x  =  1;\ny = 2;\nx = 1;\n', 'x = 1 ;', 'x = 9;'), /not found/);
+    assert.throws(() => applyReplacement('a\n\nb\nc\na\n\nb\n', 'a\nb', 'z'), /matches 2 places/);
+  });
+
+  it('replace_lines checks its anchors', () => {
+    assert.equal(replaceLines(file, 2, 2, 'int a  =  1;', undefined, '    int a = 7;'), file.replace('int a  =  1;', 'int a = 7;'));
+    assert.equal(replaceLines(file, 2, 4, '    int a = 1;', 'return a;', '    return 1;'), 'int main(void) {\n    return 1;\n}\n');
+    assert.throws(() => replaceLines(file, 2, 2, 'int b = 1;', undefined, 'x'), /line 2 is not "int b = 1;"[\s\S]*2│/);
+    assert.throws(() => replaceLines(file, 2, 4, 'int a = 1;', 'return b;', 'x'), /line 4 is not/);
+    assert.throws(() => replaceLines(file, 0, 2, 'x', undefined, 'x'), /outside the file/);
+    assert.throws(() => replaceLines(file, 3, 9, '', undefined, 'x'), /outside the file \(1-5\)/);
+    assert.equal(replaceLines('a\r\nb\r\nc\r\n', 2, 2, 'b', undefined, 'B'), 'a\r\nB\r\nc\r\n', 'CRLF kept');
+    assert.equal(replaceLines('a\nb\nc\n', 2, 2, '2│ b', undefined, ''), 'a\nc\n', 'empty new_text deletes; a gutter in the anchor is fine');
+  });
+
+  it('the replace_lines tool edits, refuses stale anchors and is hidden unless offered', async () => {
+    const root = tmpProject({ 'src/a.txt': 'one\ntwo\nthree\n' });
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] });
+    const index = new ProjectIndex(root, join(root, '.kurultay'));
+    index.build();
+    const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay')), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set() };
+    const ok = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 2, end_line: 2, first_line: 'two', new_text: 'TWO' }, ctx);
+    assert.match(ok.output, /Edited: src\/a\.txt \(lines 2-2\)/);
+    assert.equal(ctx.overlay.read('src/a.txt'), 'one\nTWO\nthree\n');
+    const stale = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 2, end_line: 2, first_line: 'two', new_text: 'x' }, ctx);
+    assert.equal(stale.isError, true);
+    assert.equal(ctx.overlay.read('src/a.txt'), 'one\nTWO\nthree\n');
+    const hidden = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 1, end_line: 1, first_line: 'one', new_text: 'x' }, { ...ctx, hidden: new Set(['replace_lines']) });
+    assert.equal(hidden.isError, true);
+    assert.ok(!toolSpecs(undefined, { hidden: new Set(['replace_lines']) }).some((t) => t.function.name === 'replace_lines'));
   });
 });

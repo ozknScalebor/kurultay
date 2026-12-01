@@ -56,6 +56,7 @@ export function describeTool(tool: string, args: Record<string, unknown> = {}): 
     case 'write_file':
       return `writing ${path || 'a file'}`;
     case 'edit_file':
+    case 'replace_lines':
     case 'apply_patch':
     case 'replace_in_file':
       return `editing ${path || 'a file'}`;

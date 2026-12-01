@@ -107,6 +107,9 @@ Write a structured hand-off summary in Markdown with EXACTLY these sections:
 ## Critical Context
 Rules: keep exact file paths, function names, error messages and commands that still matter; drop raw tool output; be concise.`;
 
+/** edit_file misses of one model before it is offered replace_lines */
+const EDIT_MISSES_FOR_LINES = 2;
+
 export class AgentWorker {
   private messages: ChatMessage[] = [];
   private usedModels = new Set<string>();
@@ -192,7 +195,7 @@ export class AgentWorker {
   }
 
   /** Edit format measured by the probe for the current model (aider: the format can matter more than the model). */
-  private editFormat(): 'tool' | 'search_replace' | 'whole' {
+  private editFormat(): 'tool' | 'search_replace' | 'whole' | 'lines' {
     return this.cfg.tools.editFormat ?? this.handle()?.caps.editFormat ?? 'tool';
   }
 
@@ -200,9 +203,38 @@ export class AgentWorker {
     return { skills: this.hasSkills, external: this.toolCtx.external, hidden: this.toolCtx.hidden, mcpBudget: this.cfg.tools.mcpToolBudgetTokens };
   }
 
-  /** Hide edit_file for models that edit whole files; re-evaluated after a failover. */
+  /**
+   * Hide edit_file for models that edit whole files; replace_lines (line numbers + anchor text)
+   * only for the "lines" format or once edit_file keeps missing. Re-evaluated after a failover.
+   */
   private applyEditFormat(): void {
-    this.toolCtx.hidden = this.editFormat() === 'whole' && !this.spec.readOnly ? new Set(['edit_file']) : undefined;
+    const fmt = this.editFormat();
+    const hidden = new Set<string>();
+    if (fmt === 'whole' && !this.spec.readOnly) hidden.add('edit_file');
+    if (fmt !== 'lines' && !this.linesUnlocked.has(this.currentModel)) hidden.add('replace_lines');
+    this.toolCtx.hidden = hidden.size ? hidden : undefined;
+  }
+
+  /** models that got replace_lines because their edit_file calls kept missing */
+  private readonly linesUnlocked = new Set<string>();
+  private editMisses = new Map<string, number>();
+
+  /**
+   * The model's edit_file calls miss again and again (its copies of the text do not match):
+   * offer it replace_lines, which needs only line numbers and the first line's text.
+   * Returns a note for the model, once.
+   */
+  private adaptEditFormat(model: string): string {
+    const n = (this.editMisses.get(model) ?? 0) + 1;
+    this.editMisses.set(model, n);
+    if (n < EDIT_MISSES_FOR_LINES || this.linesUnlocked.has(this.currentModel) || this.editFormat() === 'whole' || this.spec.readOnly) return '';
+    if (this.toolCtx.allowed && !this.toolCtx.allowed.has('edit_file')) return '';
+    this.linesUnlocked.add(this.currentModel);
+    this.applyEditFormat();
+    if (!this.nativeTools) this.messages[0] = { role: 'system', content: this.systemPrompt() };
+    this.interventions.push('edit-format:lines');
+    this.bus?.emitEvent('worker.guard', { source: this.spec.id, message: 'edit_file keeps missing: replace_lines offered', data: { kind: 'edit-format' } });
+    return '[Kurultay] edit_file keeps missing for you. You can now use replace_lines instead: give start_line and end_line as read_file shows them, first_line = the current text of start_line, and new_text.';
   }
 
   private get hasSkills(): boolean {
@@ -758,8 +790,10 @@ export class AgentWorker {
         }
         let text = truncateMiddle(out.output, 16_000);
         text += this.newlyRelevantSkills(typeof c.args.path === 'string' ? c.args.path : undefined);
+        let adapt = '';
         if (out.isError) {
-          if (c.name === 'edit_file' || c.name === 'write_file') this.issue(r.model, 'edit_failed');
+          if (c.name === 'edit_file' || c.name === 'write_file' || c.name === 'replace_lines') this.issue(r.model, 'edit_failed');
+          if (c.name === 'edit_file' && /was not found|matches \d+ places|occurs \d+ times/.test(out.output)) adapt = this.adaptEditFormat(r.model);
           else if (/^(Unknown tool|Tool error|Tool not allowed)|parameter "/.test(out.output)) this.issue(r.model, 'bad_tool_call');
         }
         const verdict = this.guard.record(c.name, c.args, out.output, !!out.isError);
@@ -778,6 +812,7 @@ export class AgentWorker {
           text += `\n${noteOnce}`;
           noteOnce = '';
         }
+        if (adapt) text += `\n${adapt}`;
         if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
         else results.push(`<tool_result name="${c.name}"${out.isError ? ' error="true"' : ''}>\n${text}\n</tool_result>`);
       }

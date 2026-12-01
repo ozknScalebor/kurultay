@@ -255,8 +255,11 @@ export interface ToolsConfig {
    * mcp_call(name, arguments) – plus a one-line list of the tools (default 1500).
    */
   mcpToolBudgetTokens?: number;
-  /** force one edit format for every model (default: the format the probe measured best per model) */
-  editFormat?: 'tool' | 'search_replace' | 'whole';
+  /**
+   * force one edit format for every model (default: the format the probe measured best per
+   * model); "lines" adds replace_lines (line numbers + anchor text) from the start
+   */
+  editFormat?: 'tool' | 'search_replace' | 'whole' | 'lines';
   allowCommands: boolean;
   /** an existing file must be read before it is edited/overwritten/deleted */
   requireReadBeforeEdit: boolean;
