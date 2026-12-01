@@ -962,7 +962,11 @@ function settingsScreen(tabArg) {
     view = r.view;
     for (const c of controls) {
       const field = view.fields?.find((x) => x.path === c.d.path);
-      if (field) c.saved(field.value);
+      if (!field) continue;
+      // a field not edited here shows what the files hold now (they may have been edited meanwhile)
+      if (!(c.d.path in values)) c.put(field.value);
+      c.saved(field.value);
+      c.row.dataset.from = field.from;
     }
     showBanner(r.problems);
     if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');

@@ -73,6 +73,8 @@ export interface EvalAttempt {
   timing?: RunTiming;
   /** the project's own build/tests at the end of the run */
   ownChecks?: 'passed' | 'failed' | 'none';
+  /** what the agents did: tool calls by name, guard warnings and model issues by kind, edits taken back, explore helpers */
+  activity?: Record<string, number>;
   /** files the agent changed */
   files?: string[];
 }
@@ -347,6 +349,13 @@ async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, m
       a.tokensIn += Number(e.data?.in ?? 0);
       a.tokensOut += Number(e.data?.out ?? 0);
     } else if (e.type === 'llm.error') a.llmErrors++;
+    const count = (k: string) => ((a.activity ??= {})[k] = (a.activity[k] ?? 0) + 1);
+    if (e.type === 'worker.tool') count(`tool:${String(e.data?.tool ?? '?')}`);
+    else if (e.type === 'worker.guard') count(`guard:${String(e.data?.kind ?? '?')}`);
+    else if (e.type === 'worker.issue') count(`issue:${String(e.data?.kind ?? '?')}`);
+    else if (e.type === 'worker.tool.done' && e.data?.error && /^The edit was NOT applied/.test(String(e.data?.output ?? ''))) count('edit:rejected');
+    else if (e.type === 'worker.start' && /\.explore\d+$/.test(e.source ?? '')) count('explore:helpers');
+    else if (e.type === 'worker.end' && /\.explore\d+$/.test(e.source ?? '')) a.activity!['explore:steps'] = (a.activity!['explore:steps'] ?? 0) + Number(e.data?.steps ?? 0);
   });
   const t0 = Date.now();
   timing.onEvent({ type: 'run.start', ts: t0 } as KEvent);
