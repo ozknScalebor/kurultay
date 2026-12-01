@@ -999,6 +999,9 @@ export class DesktopService extends EventEmitter {
           this.changed('jira');
           return;
         }
+        // the pipelines of earlier merge requests are looked at in the same pass: their lines are
+        // not this issue's work (the issue's row shows the pipeline, the outcome is a Jira comment)
+        if (line.startsWith('pipeline\t')) return;
         run.log?.onJiraLine(line, kind);
       },
       events: (e) => {

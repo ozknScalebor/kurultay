@@ -444,7 +444,7 @@ ${mine[0].excerpt.slice(-1500)}
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
       let task = taskText(issue, this.client.mention, { followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
       write({});
-      if (resuming && prev?.ciFixRound) this.log(`pipeline\tfix round ${prev.ciFixRound} for the failed pipeline`, 'info');
+      if (resuming && prev?.ciFixRound) this.log(`resume\tfix round ${prev.ciFixRound} for the merge request's failed pipeline`, 'info');
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 

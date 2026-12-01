@@ -75,6 +75,7 @@ Several models are still used in parallel where it costs the user no waiting tim
 - **When the server answers `429`/`503` + `Retry-After`** Kurultay waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers.
 - **When the context overflows** the request goes to a model whose window fits. In long runs old tool outputs are cleared first (60% of the window), then the middle of the conversation becomes a structured hand-over note (85%).
 - **Loop protection**: the same call with the same result warns on the 3rd time and stops the agent on the 5th. A-B-A-B ping-pong, long read-only exploration and consecutive failing calls are caught too.
+- **A model repeating itself** (the same sentence or paragraph over and over, until `max_tokens`): the stream is cut as soon as the loop is clear – the server stops generating – and the model is told so; the third cut reply in a row stops the agent. Only exact repeats over a page of text count; code blocks and tool calls are not looked at. The same long text step after step gets a warning too.
 - **Safe editing**: an existing file must be read before it is overwritten or deleted, and re-read after an edit that did not match. Bracket balance and JSON validity are checked after edits. CRLF line endings are preserved; smart quotes and dashes do not break matching; mistyped paths with a single match are corrected.
 - **Models that describe tool calls in prose** are handled by a fast model that turns the text into real tool calls (toolshim). Servers without native tool calling, or that reject the `tools` field, are switched to prompt-based tool calling automatically.
 - **Crash safety**: changes live in an overlay and in sandbox copies until the final merge; in-place mode is protected by a journal and the original files are restored on the next run if it was interrupted.
@@ -97,6 +98,10 @@ Several models are still used in parallel where it costs the user no waiting tim
 | **Real context windows** | Without a window reported by the server, well-known families get their published window (Kimi, Qwen3: 256K; GLM: 200K; DeepSeek, gpt-oss, Mistral Large, Gemma, Llama: 128K) once the probe's 32K test passed; a context-length error lowers it | `"contextWindow"` per model |
 | **Reasoning models** | At least 8K (up to 32K) output tokens; Kimi / DeepSeek / GLM / MiniMax get their `reasoning_content` back with their tool calls; short structured answers (summaries, toolshim) are asked without hidden thinking | `llm.quickStructured`, `"thinking"` per model |
 | **Publisher sampling settings** | Known families get their recommended sampling (Qwen3-Coder `0.7 / 0.8 / top_k 20 / 1.05`, Devstral `0.15`, gpt-oss `1.0 / 1.0` …); hybrid Qwen3 gets `/no_think`. Servers that reject `top_k`/`min_p` are asked again without them | `llm.samplingPresets`, `"preset"` per model |
+| **Syntax gate** | An edit is compiled against the file before it: errors the file already had are named as not the model's; an edit that adds syntax errors (a missing brace, a stray token) is taken back and the model gets the errors – the broken text never reaches the next steps. Semantic errors (a changed signature whose callers come next) are reported, not refused | `tools.syntaxGate` |
+| **Forgiving edits** | `edit_file` also matches text whose spacing inside lines differs, that leaves blank lines out, or that was copied with `read_file`'s line numbers – always only one unambiguous place. A model whose `edit_file` calls keep missing is offered `replace_lines`: line numbers from `read_file` plus the current text of the first line (a stale anchor is refused) | `tools.editFormat: "lines"` |
+| **Code navigation** | With a language server (clangd, jdtls…): `find_definition`, `find_references` and `rename_symbol` (all uses in every file at once, or nothing when a file changed meanwhile) | `lsp.servers` |
+| **Explore helper** | `explore` hands a broad question (how does X flow, where is Y configured and used) to a read-only helper with a fresh context; only its answer – facts with `file:line` – comes back, what it read stays out of the agent's context | `orchestrator.subagents` |
 | **Edit format per model** | The probe measures `edit_file`, SEARCH/REPLACE and whole-file editing; the agent uses the best one | `tools.editFormat` |
 | **Silent context cuts** | A server that cuts the prompt without an error (Ollama's `/v1`, 4K by default) is measured at its real size and you get the fix | – |
 | **MCP tools trimmed** | When MCP tool declarations would take more than 1500 tokens per request, the model gets `mcp_describe` and `mcp_call` with a one-line list instead | `tools.mcpToolBudgetTokens` |
@@ -464,6 +469,7 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `maxIterations` | `4` | Most rounds per task, the first included; a round after the first gets the build/test failures |
 | `maxStepsPerWorker` | `40` | Tool-call steps of one agent run |
 | `maxConsecutiveErrors` | `6` | Stop an agent after this many failing tool calls in a row |
+| `subagents`, `subagentSteps` | `true`, `15` | The `explore` tool (a read-only helper with a fresh context, at most 4 per agent) and its step limit |
 | `testFirst` | `true` | Reproduce bugs with a failing test first, leave tests behind |
 | `confirmMerge` | `false` | `kurultay run` asks before applying (the console always asks unless `/auto-apply on`) |
 | `approvePlan` | `false` | Show a plan and wait for approval or feedback before any code is written (`--approve-plan`, `/plan on`) |
@@ -491,9 +497,10 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `osSandbox`, `osSandboxNetwork`, `osSandboxWritable` | `off`, `false`, – | Linux: `auto`/`bwrap` runs commands in bubblewrap – read-only system, only the sandbox copy and `/tmp` writable, no network |
 | `isolation` | `sandbox` | `sandbox`: commands run in per-agent copies (`sandbox.size`, `sandbox.exclude`, `sandbox.link`); `inplace`: in the real tree, one at a time (reuses existing build folders) |
 | `syntaxCheck` | `auto` | Compiler check after every edit (C/C++, Java); `off`, or a map like `{".py": "python -m py_compile {file}"}` |
+| `syntaxGate` | `reject` | An edit that adds syntax errors is taken back (`reject`) or kept with the errors reported (`warn`) |
 | `javaRelease` | – | `javac --release N` in the check (e.g. `8` for Java 8 projects) |
 | `requireReadBeforeEdit` | `true` | An existing file must be read before it is edited, overwritten or deleted |
-| `editFormat` | measured per model | Force `tool`, `search_replace` or `whole` |
+| `editFormat` | measured per model | Force `tool`, `search_replace`, `whole` or `lines` (`replace_lines` from the start) |
 | `readWindow`, `readAhead` | `100` (`800` for 64K+ windows), `true` | Lines per `read_file`; name the definitions the shown code uses |
 | `maxToolOutputChars`, `toolOutputPreviewChars` | `8000`, `4000` | Longer output goes to `.kurultay/tool-output/`; the model sees this much of it |
 | `readCache` | `true` | Re-reads of unchanged lines return a short note |
@@ -510,7 +517,7 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `embeddings.mode`, `endpoint`, `model` | `auto` | Use an embedding model when an endpoint lists one (`off`: BM25 only) |
 | `skills.paths`, `disabled`, `includeUser`, `maxPreload` | –, –, `true`, `3` | Extra skill folders, skills to ignore, read `~/.agents/skills` etc., most skills preloaded per agent |
 | `mcp.servers` | – | stdio MCP servers: `{"jira": {"command": "node", "args": ["jira-mcp.js"], "readOnlyTools": ["search"]}}`; their tools appear as `mcp__<server>__<tool>` |
-| `lsp.servers` | – | `{"clangd": {"command": "clangd", "extensions": [".c", ".cpp", ".h", ".hpp"]}}`; diagnostics after every edit, the compiler check takes over when it cannot start |
+| `lsp.servers` | – | `{"clangd": {"command": "clangd", "extensions": [".c", ".cpp", ".h", ".hpp"]}}`; diagnostics after every edit (the compiler check takes over when it cannot start) and the `find_definition` / `find_references` / `rename_symbol` tools. clangd with `--background-index` writes `.cache/clangd` into the project – add it to `.gitignore` |
 | `language` | `en` | Console language |
 | `stateDir` | `.kurultay` | Per-project state folder (never committed: it is added to `.git/info/exclude`) |
 
@@ -580,10 +587,12 @@ Headings and labels are cyan, times gray, step numbers magenta, warnings yellow 
 5. **Work.** Kurultay works on the summary and description of the issue, and on the comments that mention `@kurultay`, with the project's own `kurultay.config.json` (build/test commands, rules). Meanwhile it reads the issue again every `pollSeconds` (30 s): see [Changing the request](#changing-the-request).
 6. **Merge request.** Commit (`feat(ABC-12): show threat id column`, the issue's summary and link in the body), push and a merge request with the same title from the branch to the target branch – through the API with `gitlab.token`, otherwise with GitLab push options (git access is enough). A failing build or test still opens the merge request; its description and the comment say `FAILED`.
 7. **Comment** (and, with `jira.transition`, the issue is moved, e.g. to `"In Review"`).
+8. **Pipeline** (with `gitlab.token`). Nothing waits for it: every later look at Jira (every `intervalMinutes`) asks GitLab how the merge request's pipeline ended. Passed → a comment. Failed → the failed jobs' logs are read: a failure of the environment (runner, timeout, a dependency or server that cannot be reached, disk, credentials) or a job that fails on the target branch's last pipeline too is not the change's – it is reported, the code is not touched. A failure of the change gets a fix round on the same branch with the log excerpt as its request; the merge request is updated and its new pipeline followed the same way. After `pipelineFixRounds` rounds (2) – or after `pipelineWaitMinutes` (120) without an end – it is left to a person with a comment.
 
 | Outcome | Comment under the issue |
 |---|---|
 | Merge request opened / updated | The merge request link, branch → target branch, build/test result (`passed`, `FAILED`, `not run`), status and changed files |
+| The merge request's pipeline ended | Passed; or failed for reasons outside the change (which); or still failing after the fix rounds, with the log excerpt |
 | No change produced | That Kurultay worked on it without a change, and that editing the description or an `@kurultay` comment hands it over again |
 | No model answers for `maxWaitMinutes` | That the issue is paused, the work so far is kept and goes on later (written once per pause) |
 | No repository for the project | Which settings name a repository |
@@ -638,6 +647,9 @@ Paused work goes on **from where it stopped**, not from the beginning. After eve
 | `username`, `password` | – | Git over HTTPS without a token (accounts with 2FA or SSO need a token) |
 | `url` | from the repository URL | GitLab base URL, when GitLab runs under a path |
 | `workDir` | `~/.kurultay/jira-work` | Where the repositories are cloned (and the work tree of each issue is kept) |
+| `followPipeline` | `true` | Follow the merge request's pipeline (needs `token`; scope `api` or `read_api`) |
+| `pipelineFixRounds` | `2` | Fix rounds for a pipeline that fails because of the change (`0`: only report it) |
+| `pipelineWaitMinutes` | `120` | Stop following a pipeline that has not ended after this long |
 
 ### Notes
 

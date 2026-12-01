@@ -11,6 +11,7 @@ import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
 import { classifyJob, cleanLog, logExcerpt } from '../../src/integrations/gitlab-ci.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
+import { WorkLog } from '../../src/desktop/worklog.js';
 import { config, tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -310,5 +311,28 @@ describe('CI failures', () => {
     assert.match(ex, /compiling unit 1999$/);
     assert.ok(ex.length <= 8100);
     assert.ok(!ex.includes('compiling unit 1000\n'), 'the middle is left out');
+  });
+});
+
+describe('v0.3.0 – small parts', () => {
+  it('a loop after a long text is still found (old text is dropped as it goes)', () => {
+    const prose = Array.from({ length: 900 }, (_, i) => `Sentence number ${i} talks about a different part of the system. `).join('');
+    assert.ok(prose.length > 40_000);
+    assert.equal(findRepetition(prose), undefined);
+    assert.ok(findRepetition(prose + 'Retrying the same step once more now. '.repeat(60)));
+  });
+
+  it('the desktop work log shows an explore helper as a step and keeps the agent\'s todo list', () => {
+    const log = new WorkLog('session', () => 0);
+    const ev = (type: string, source: string, data: Record<string, unknown> = {}) => log.onEvent({ type, source, data, ts: 0 } as never);
+    ev('worker.start', 'T1-1', { model: 'a@e' });
+    ev('worker.todos', 'T1-1', { todos: [{ content: 'fix', status: 'in_progress' }] });
+    ev('worker.start', 'T1-1.explore1', { model: 'a@e', task: 'Where is the frame length checked?' });
+    ev('worker.tool', 'T1-1.explore1', { tool: 'read_file', args: { path: 'a.c' } });
+    ev('worker.end', 'T1-1.explore1', { status: 'done', steps: 3 });
+    assert.deepEqual([log.todos.map((t) => t.content), log.todoOwner], [['fix'], 'T1-1']);
+    const lines = log.snapshot().stages.flatMap((s) => s.lines.map((l) => l.what));
+    assert.ok(lines.some((l) => /a helper agent looks into: Where is the frame length checked\?/.test(l)));
+    assert.ok(lines.some((l) => /the helper answered after 3 steps/.test(l)));
   });
 });

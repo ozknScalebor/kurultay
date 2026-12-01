@@ -890,6 +890,48 @@ describe('Jira: the merge request pipeline is followed, without waiting', () => 
     assert.match(fake.comments('CI-1').join('\n'), /still fails: build \(script failure\)\. A person needs to look at it\.[\s\S]*cannot find symbol/);
   });
 
+  it('GitLab errors only skip a look; canceled and missing pipelines end the following; an interrupted fix round goes on', async () => {
+    const bare = remote();
+    let mode: 'error' | 'canceled' | 'none' = 'error';
+    const fake = await fakeServers([{ key: 'CI-2', summary: 's', description: '@kurultay x' }], (_m, url) => {
+      if (!/\/pipelines\?sha=/.test(url)) return undefined;
+      if (mode === 'error') return { code: 500, body: { message: 'boom' } };
+      return { code: 200, body: mode === 'canceled' ? [{ id: 20, status: 'canceled' }] : [] };
+    });
+    const home = tmpProject({});
+    const cfgFile = join(home, 'config.json');
+    writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work') } }));
+    const tasks: string[] = [];
+    const worker = new JiraWorker({ config: cfgFile, home, run: async (root, task) => (tasks.push(task), writeFileSync(join(root, 'calc.c'), `// ${tasks.length}\n`), ok(['calc.c'])) });
+    const statePath = join(home, 'jira-state.json');
+    const state = () => JSON.parse(readFileSync(statePath, 'utf8')).issues['CI-2'];
+    const patch = (f: (st: Record<string, unknown>) => void) => {
+      const all = JSON.parse(readFileSync(statePath, 'utf8'));
+      f(all.issues['CI-2']);
+      writeFileSync(statePath, JSON.stringify(all));
+    };
+    await worker.pass();
+    await worker.pass();
+    assert.ok(state().ci, 'a server error keeps following');
+    assert.match(readFileSync(join(home, 'jira.log'), 'utf8'), /pipeline\s+could not be read \(GitLab: HTTP 500/);
+    mode = 'canceled';
+    await worker.pass();
+    assert.equal(state().ci, undefined);
+    // no pipeline at all for a quarter of an hour: not followed
+    patch((st) => (st.ci = { sha: 'abc', repo: pathToFileURL(bare).href, target: 'main', since: new Date(Date.now() - 20 * 60_000).toISOString(), round: 0 }));
+    mode = 'none';
+    await worker.pass();
+    assert.equal(state().ci, undefined);
+    assert.match(readFileSync(join(home, 'jira.log'), 'utf8'), /none was started for the merge request/);
+    // a fix round that was stopped (the issue may have left the query): the next pass goes on with it
+    patch((st) => Object.assign(st, { status: 'working', ciFixRound: 1, requests: ['The CI pipeline of the merge request failed (pipeline #9). Fix it.'] }));
+    const r = await worker.pass();
+    assert.equal(r.done.find((d) => d.key === 'CI-2')?.status, 'merge-request');
+    assert.match(tasks.at(-1)!, /The CI pipeline of the merge request failed \(pipeline #9\)/);
+    assert.equal(state().ci.round, 1);
+    assert.equal(state().ciFixRound, undefined);
+  });
+
   it('a pipeline that does not finish in time is no longer followed; followPipeline false turns it off', async () => {
     const slow = await setup({ status: 'running' }, { pipelineWaitMinutes: 0 });
     await slow.worker.pass();
