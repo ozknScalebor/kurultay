@@ -346,13 +346,48 @@ export function describeWork(answer: string): { type: CommitType; words: string 
   return { type, words: out };
 }
 
+/** folders that say nothing about the part of the code (src/, include/, com/ …) */
+const GENERIC_DIR = /^(src|source|sources|lib|libs|include|inc|app|apps|main|java|kotlin|scala|com|org|net|io|pkg|internal|cmd|test|tests|spec|packages|modules)$/i;
+
+/** file names that say nothing either (test.js, index.ts, main.c …) */
+const GENERIC_FILE = /^(test|tests|index|main|app|util|utils|common|helpers?|mod|lib|init|__init__|setup)$/i;
+
+/**
+ * The part of the code a change is in, for the Conventional Commits scope: the deepest folder the
+ * changed files share (generic ones like src/ left out), or the name of a single file at the top.
+ * undefined when the files are spread out.
+ */
+export function commitScope(files: string[]): string | undefined {
+  if (!files.length) return undefined;
+  const dirs = files.map((f) => f.split('/').slice(0, -1).filter((d) => !GENERIC_DIR.test(d)));
+  const common: string[] = [];
+  for (let i = 0; dirs.every((d) => i < d.length && d[i] === dirs[0][i]); i++) common.push(dirs[0][i]);
+  let scope = common[common.length - 1];
+  if (!scope) {
+    const stems = new Set(files.map((f) => (f.split('/').pop() ?? '').replace(/\.[^.]*$/, '')));
+    if (stems.size === 1 && dirs.every((d) => !d.length) && !GENERIC_FILE.test([...stems][0])) scope = [...stems][0];
+  }
+  scope = scope?.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return scope && scope.length <= 24 ? scope : undefined;
+}
+
+/** at most `max` characters, cut at a word */
+function shortText(text: string, max: number): string {
+  const t = text.trim().replace(/\s+/g, ' ').replace(/[.:;,]+$/, '');
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1);
+  const at = cut.lastIndexOf(' ');
+  return (at > max / 2 ? cut.slice(0, at) : t.slice(0, max)).replace(/[\s.:;,(-]+$/, '');
+}
+
 /**
  * The Conventional Commits header of a Jira issue's work – the commit and the merge request title:
- * "feat(ABC-12): show threat id column". Without the model's words: the type guessed from the
- * summary, and the summary as the description.
+ * "feat(parser): show threat id column" – the scope is the part of the code, never the issue key.
+ * Without the model's words: the type guessed from the summary, and the summary, shortened.
  */
-export function commitHeader(key: string, summary: string, work?: { type: string; words: string }): string {
-  if (work) return `${work.type}(${key}): ${work.words.split('-').join(' ')}`;
-  const type = /\b(fix|bug|crash|error|wrong|broken|hata|düzelt|yanlış|çök|bozuk)/i.test(summary) ? 'fix' : 'feat';
-  return `${type}(${key}): ${summary.trim().replace(/\.$/, '')}`;
+export function commitHeader(summary: string, work?: { type: string; words: string }, files: string[] = []): string {
+  const scope = commitScope(files);
+  const type = work?.type ?? (/\b(fix|bug|crash|error|wrong|broken|hata|düzelt|yanlış|çök|bozuk)/i.test(summary) ? 'fix' : 'feat');
+  const head = `${type}${scope ? `(${scope})` : ''}: `;
+  return head + shortText(work ? work.words.split('-').join(' ') : summary, Math.max(30, 72 - head.length));
 }

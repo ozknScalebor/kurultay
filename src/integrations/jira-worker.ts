@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
+import { onlyComments } from '../agent/comment-only.js';
 import { looksLikeScratch } from '../agent/scratch.js';
 import { safeRelPath } from '../agent/workspace.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndex } from '../app.js';
@@ -473,15 +474,24 @@ ${mine[0].excerpt.slice(-1500)}
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
+      if (files.length && (await this.onlyComments(tree, files))) {
+        // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
+        this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
+        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        await tree.git(['--literal-pathspecs', 'checkout', '--', ...files], { allowFail: true });
+        rmSync(this.progressPath(issue.key), { force: true });
+        return finish({ status: 'no-change' });
+      }
       if (!files.length) {
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
         await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
-      await tree.commit(`${commitHeader(issue.key, issue.summary, work)}\n\n${work ? `${issue.summary}\n\n` : ''}${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.`, submodules.paths, files);
+      const header = commitHeader(issue.summary, work, files);
+      await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${files.map((f) => `- ${f}`).join('\n')}`;
-      const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: commitHeader(issue.key, issue.summary, work).slice(0, 250), description }, this.opts.fetch);
+      const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
       const link = mr?.url ?? `branch ${branch} (the server did not return a merge request link)`;
       rmSync(this.progressPath(issue.key), { force: true });
       this.log(`${mr?.existed ? 'merge request updated' : 'merge request opened'}: ${link}`, 'ok');
@@ -532,6 +542,22 @@ ${mine[0].excerpt.slice(-1500)}
    * before an agent could read it is followed by one more run for it. No model answering for
    * maxWaitMinutes stops the run (ModelsDownError).
    */
+  /** every changed file existed before and differs only in comments or spacing */
+  private async onlyComments(tree: GitRepo, files: string[]): Promise<boolean> {
+    for (const f of files) {
+      const before = await tree.git(['show', `HEAD:${f}`], { allowFail: true });
+      if (before.code !== 0) return false;
+      let after: string;
+      try {
+        after = readFileSync(join(tree.dir, f), 'utf8');
+      } catch {
+        return false;
+      }
+      if (!onlyComments(f, before.stdout, after)) return false;
+    }
+    return true;
+  }
+
   private async runWatched(issue: JiraIssue, cur: IssueState, root: string, task: string, write: (s: Partial<IssueState>) => void, setTask: (t: string) => void, project?: IssueRunContext['project']) {
     const inbox = new Inbox();
     const ctl = new AbortController();

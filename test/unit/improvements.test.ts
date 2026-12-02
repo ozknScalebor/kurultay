@@ -482,3 +482,22 @@ describe('throwaway files of a run', () => {
     assert.ok(!looksLikeScratch('tools/repro.py', 'Add tools/repro.py that reproduces the crash'), 'asked for by name');
   });
 });
+
+describe('a change of comments alone', () => {
+  it('comments and spacing are not a change; code, strings and unknown languages are', async () => {
+    const { onlyComments } = await import('../../src/agent/comment-only.js');
+    const c = 'int add(int a, int b) {\n  return a + b;\n}\n';
+    assert.ok(onlyComments('src/calc.c', c, '// adds two numbers\nint add(int a, int b) {\n  /* the sum */ return a + b; // ok\n}\n'));
+    assert.ok(onlyComments('src/calc.c', c, 'int add(int a, int b) {\n\n    return a + b;\n}\n'));
+    assert.ok(!onlyComments('src/calc.c', c, 'int add(int a, int b) {\n  return a - b; // fixed\n}\n'));
+    assert.ok(!onlyComments('src/u.c', 'const char *u = "http://a";\n', 'const char *u = "http://b";\n'), 'text in a string is code');
+    assert.ok(!onlyComments('src/u.c', "char q = '\"'; int x = 1;\n", "char q = '\"'; int x = 2;\n"));
+    assert.ok(onlyComments('app/m.py', 'def f(x):\n    return x\n', '# helper\ndef f(x):\n    return x  # same\n'));
+    assert.ok(!onlyComments('app/m.py', 'URL = "a#b"\n', 'URL = "a#c"\n'));
+    assert.ok(onlyComments('run.sh', 'echo $# ok\n', '# count\necho $# ok\n'), '$# is not a comment');
+    assert.ok(!onlyComments('run.sh', 'echo ${#a}\n', 'echo ${#b}\n'));
+    assert.ok(onlyComments('pom.xml', '<a>1</a>\n', '<!-- note -->\n<a>1</a>\n'));
+    assert.ok(!onlyComments('README.md', 'a\n', 'b\n'), 'an unknown language counts as a change');
+    assert.ok(!onlyComments('src/new.c', undefined, '// only a comment\n'), 'a new file is a change');
+  });
+});

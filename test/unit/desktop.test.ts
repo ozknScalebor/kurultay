@@ -560,9 +560,16 @@ describe('Jira: branch words and the Conventional Commits header', () => {
     assert.equal(branchWords('docs/readme-table'), 'readme-table');
     assert.equal(branchName('ABC-12', 'kurultay/', 'show-threat-id'), 'kurultay/ABC-12-show-threat-id');
     assert.equal(branchName('ABC-12', 'feature/{key}/x', 'w'), 'feature/ABC-12/x-w');
-    assert.equal(commitHeader('ABC-12', 'Tehdit ID göster', { type: 'feat', words: 'show-threat-id-column' }), 'feat(ABC-12): show threat id column');
-    assert.equal(commitHeader('ABC-12', 'Kayıt butonu hatası düzelt.'), 'fix(ABC-12): Kayıt butonu hatası düzelt');
-    assert.equal(commitHeader('ABC-12', 'Add CSV export'), 'feat(ABC-12): Add CSV export');
+    // the scope is the part of the code (never the issue key), or none
+    assert.equal(commitHeader('Tehdit ID göster', { type: 'feat', words: 'show-threat-id-column' }, ['src/ui/threats/table.cpp', 'src/ui/threats/table.h']), 'feat(threats): show threat id column');
+    assert.equal(commitHeader('Kayıt butonu hatası düzelt.', undefined, ['src/ui/a.c', 'src/net/b.c']), 'fix: Kayıt butonu hatası düzelt');
+    assert.equal(commitHeader('Add CSV export'), 'feat: Add CSV export');
+    assert.equal(commitHeader('x', { type: 'fix', words: 'clamp-range' }, ['calc.c']), 'fix(calc): clamp range');
+    assert.equal(commitHeader('x', { type: 'fix', words: 'null-check' }, ['src/main/java/com/acme/radar/Track.java', 'src/main/java/com/acme/radar/ui/View.java']), 'fix(radar): null check');
+    // a long summary is shortened at a word: the title stays short
+    const long = commitHeader('When the operator opens the threat list after a reconnect the identifiers of the tracks are shown twice and the export fails');
+    assert.ok(long.length <= 72, long);
+    assert.match(long, /^feat: When the operator opens the threat list after a reconnect\b/);
   });
 });
 

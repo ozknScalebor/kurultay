@@ -238,11 +238,12 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(tasks[0], /^ABC-1: add\(\) subtracts\n\nadd returns a-b\.\s+fix it/);
     // the branch is on the remote with the change
     assert.match(git(bare, 'show', 'feature/ABC-1:calc.c'), /return a \+ b/);
-    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat(ABC-1): add() subtracts', 'Conventional Commits; no model to name the work: the summary');
+    assert.match(git(bare, 'log', '-1', '--format=%b', 'feature/ABC-1'), /^Refs: ABC-1$/m, 'the issue key is in the body, not in the header');
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat(calc): add() subtracts', 'Conventional Commits: the scope is the part of the code; no model to name the work: the summary');
     // merge request through the API, with the token
     const mr = fake.calls.find((c) => c.url.includes('/merge_requests'))!;
     assert.equal(mr.auth, 'gl-token');
-    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat(ABC-1): add() subtracts', description: undefined, remove_source_branch: true });
+    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat(calc): add() subtracts', description: undefined, remove_source_branch: true });
     // the merge request link goes under the issue as a comment
     const comment = fake.calls.find((c) => c.url === '/rest/api/2/issue/ABC-1/comment')!;
     assert.equal(comment.auth, 'Bearer jira-pat');
@@ -296,6 +297,24 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.ok(fake.calls.filter((c) => c.url.startsWith('/rest/api/2/search')).length > looks + 1, 'looked several times');
     assert.ok(lines.some((l) => /watching .* every 0\.001 min/.test(l)));
     assert.throws(() => new JiraWorker({ config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }] }) }), 'c.json'), home }), /no "jira" section/);
+  });
+
+  it('a change of comments alone opens no merge request: Jira hears that no problem was found', async () => {
+    const bare = remote();
+    const fake = await fakeServers([{ key: 'ABC-3', summary: 'add() is wrong?', description: '@kurultay check add' }]);
+    const home = tmpProject({});
+    const r = await new JiraWorker({
+      config: configFile(home, fake.url, bare),
+      home,
+      run: async (root) => {
+        writeFileSync(join(root, 'calc.c'), '// subtracts on purpose: the caller negates b\nint add(int a, int b) { return a - b; }\n');
+        return ok(['calc.c']);
+      },
+    }).pass();
+    assert.deepEqual(r.done.map((d) => d.status), ['no-change']);
+    assert.ok(!fake.calls.some((c) => c.url.includes('/merge_requests')), 'no merge request');
+    assert.equal(git(bare, 'branch', '--list', '*ABC-3*').trim(), '', 'nothing pushed');
+    assert.match(JSON.stringify(fake.calls.filter((c) => c.url === '/rest/api/2/issue/ABC-3/comment').at(-1)?.body), /found no problem to fix: the code needed no change/);
   });
 
   it('pushes with GitLab push options when there is no API token', async () => {
@@ -561,7 +580,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const branch = 'kurultay/RR-1-implement-clamp-function';
     assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['RR-1'].branch, branch);
     assert.ok(git(bare, 'diff', '--name-only', 'main', branch).trim(), 'the work was pushed');
-    assert.equal(git(bare, 'log', '-1', '--format=%s', branch).trim(), 'feat(RR-1): implement clamp function');
+    assert.equal(git(bare, 'log', '-1', '--format=%s', branch).trim(), 'feat: implement clamp function');
     assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay/, 'the state folder is never committed');
     // a second issue of the same repository: no new analysis, no new probe; a skill put in the
     // project folder is there for it
@@ -832,7 +851,7 @@ describe('Jira: the merge request pipeline is followed, without waiting', () => 
       home,
       run: async (root, task) => {
         tasks.push(task);
-        writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; } /* ${tasks.length} */\n`);
+        writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
         return ok(['calc.c']);
       },
     });
@@ -856,7 +875,7 @@ describe('Jira: the merge request pipeline is followed, without waiting', () => 
     assert.equal(p2.done[0].status, 'merge-request');
     assert.equal(state().ci.round, 1);
     assert.equal(c.shas.length, 1, 'the new commit\'s pipeline: from the next pass on');
-    assert.match(git(bare, 'show', `${state().ci.sha}:calc.c`), /\/\* 2 \*\//, 'the fix is pushed on the branch');
+    assert.match(git(bare, 'show', `${state().ci.sha}:calc.c`), /round = 2;/, 'the fix is pushed on the branch');
     await worker.pass();
     assert.equal(c.shas.length, 2);
     assert.equal(state().ci, undefined, 'done following');
@@ -907,7 +926,7 @@ describe('Jira: the merge request pipeline is followed, without waiting', () => 
     const cfgFile = join(home, 'config.json');
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work') } }));
     const tasks: string[] = [];
-    const worker = new JiraWorker({ config: cfgFile, home, run: async (root, task) => (tasks.push(task), writeFileSync(join(root, 'calc.c'), `// ${tasks.length}\n`), ok(['calc.c'])) });
+    const worker = new JiraWorker({ config: cfgFile, home, run: async (root, task) => (tasks.push(task), writeFileSync(join(root, 'calc.c'), `int round = ${tasks.length};\n`), ok(['calc.c'])) });
     const statePath = join(home, 'jira-state.json');
     const state = () => JSON.parse(readFileSync(statePath, 'utf8')).issues['CI-2'];
     const patch = (f: (st: Record<string, unknown>) => void) => {

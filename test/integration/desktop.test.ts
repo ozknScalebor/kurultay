@@ -315,7 +315,7 @@ describe('desktop service', () => {
     assert.equal(issue.row.state, 'mr');
     assert.deepEqual(issue.log.stages.map((s) => [s.id, s.st]), [['prepare', 'done'], ['project', 'done'], ['agent', 'done'], ['verify', 'done'], ['deliver', 'done']]);
     assert.ok(stage(issue.log, 'prepare').lines.some((l) => /^branch: kurultay\/ABC-7-implement-clamp-function → /.test(l.what)), 'the branch ends with the words of the work');
-    assert.equal((fake.mrs[0] as { title: string }).title, 'feat(ABC-7): implement clamp function', 'a Conventional Commits title');
+    assert.equal((fake.mrs[0] as { title: string }).title, 'feat: implement clamp function', 'a Conventional Commits title');
     assert.ok(stage(issue.log, 'agent').lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))));
     assert.ok(stage(issue.log, 'deliver').lines.some((l) => l.logs.includes('https://gitlab.local/team/app/-/merge_requests/7')));
     assert.ok(existsSync(join(home, 'jira-logs', 'ABC-7.json')), 'the log is kept');
