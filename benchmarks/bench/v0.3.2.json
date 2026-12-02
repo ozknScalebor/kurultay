@@ -1,0 +1,278 @@
+{
+ "name": "v0.3.2",
+ "models": "Kurultay: main glm-5.3-flash + minimaxai/minimax-m3.1-flash (nvidia), helper nvidia/nemotron-3.5-lightning-30b-a3b · Qwen Code: glm-5.3-flash",
+ "at": "2026-12-02T08:46:17.708Z",
+ "tasks": [
+  {
+   "suite": "java-envanter",
+   "id": "K1-depo-transfer",
+   "kurultay": {
+    "passed": true,
+    "seconds": 175.572,
+    "requests": 17,
+    "tokens": 292554,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 175.6,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 147.3,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 6.2,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:todo_write": 2,
+     "tool:read_file": 10,
+     "tool:grep": 2,
+     "tool:edit_file": 9,
+     "tool:run_command": 4,
+     "tool:finish": 1
+    }
+   },
+   "qwen": {
+    "passed": true,
+    "seconds": 196.14,
+    "requests": 10,
+    "tokens": 229999,
+    "exit": 0
+   }
+  },
+  {
+   "suite": "java-envanter",
+   "id": "K2-siparis-guncelleme",
+   "qwen": {
+    "passed": true,
+    "seconds": 409.825,
+    "requests": 18,
+    "tokens": 667230,
+    "exit": 0
+   },
+   "kurultay": {
+    "passed": true,
+    "seconds": 242.112,
+    "requests": 20,
+    "tokens": 496969,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 242.1,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 211.6,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 6.2,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:read_file": 19,
+     "tool:todo_write": 2,
+     "tool:edit_file": 10,
+     "tool:run_command": 3,
+     "tool:grep": 1,
+     "tool:finish": 1
+    }
+   }
+  },
+  {
+   "suite": "java-envanter",
+   "id": "K3-iade",
+   "kurultay": {
+    "passed": true,
+    "seconds": 419.507,
+    "requests": 19,
+    "tokens": 584466,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 419.5,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 393.3,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 6.5,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:read_file": 22,
+     "guard:exploration": 1,
+     "tool:grep": 1,
+     "tool:todo_write": 2,
+     "tool:write_file": 3,
+     "tool:run_command": 5,
+     "tool:edit_file": 9,
+     "tool:finish": 1
+    }
+   },
+   "qwen": {
+    "passed": true,
+    "seconds": 462.485,
+    "requests": 0,
+    "tokens": 0,
+    "exit": 0
+   }
+  },
+  {
+   "suite": "cpp-telemetri",
+   "id": "K1-cerceve-cozucu",
+   "qwen": {
+    "passed": true,
+    "seconds": 335.264,
+    "requests": 15,
+    "tokens": 516364,
+    "exit": 0
+   },
+   "kurultay": {
+    "passed": true,
+    "seconds": 269.171,
+    "requests": 11,
+    "tokens": 194187,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 269.2,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 243.4,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 0.8,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:read_file": 9,
+     "tool:todo_write": 2,
+     "tool:write_file": 3,
+     "tool:run_command": 4,
+     "tool:finish": 1
+    }
+   }
+  },
+  {
+   "suite": "cpp-telemetri",
+   "id": "K2-zaman-penceresi",
+   "kurultay": {
+    "passed": true,
+    "seconds": 127.929,
+    "requests": 7,
+    "tokens": 88871,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 127.9,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 105.4,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 1.1,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:todo_write": 3,
+     "tool:read_file": 5,
+     "tool:write_file": 2,
+     "tool:run_command": 2,
+     "tool:finish": 1
+    }
+   },
+   "qwen": {
+    "passed": true,
+    "seconds": 321.708,
+    "requests": 11,
+    "tokens": 356114,
+    "exit": 0
+   }
+  },
+  {
+   "suite": "cpp-telemetri",
+   "id": "K3-alarm-hatti",
+   "qwen": {
+    "passed": true,
+    "seconds": 401.633,
+    "requests": 0,
+    "tokens": 0,
+    "exit": 0
+   },
+   "kurultay": {
+    "passed": true,
+    "seconds": 431.314,
+    "requests": 14,
+    "tokens": 363883,
+    "status": "completed",
+    "rateLimitWait": 0,
+    "multiModelSeconds": 0,
+    "multiModelShare": 0,
+    "timing": {
+     "totalSeconds": 431.3,
+     "planning": 0,
+     "planCouncil": false,
+     "coding": 405,
+     "slowerCandidates": 0,
+     "selection": 0,
+     "fixes": 0,
+     "verify": 0.8,
+     "requirements": 0,
+     "rateLimitWait": 0,
+     "slotWait": 0,
+     "models": 1,
+     "multiModel": 0,
+     "multiModelShare": 0
+    },
+    "activity": {
+     "tool:read_file": 17,
+     "guard:exploration": 1,
+     "tool:todo_write": 2,
+     "tool:write_file": 4,
+     "tool:run_command": 4,
+     "tool:edit_file": 4,
+     "tool:finish": 1
+    }
+   }
+  }
+ ]
+}
