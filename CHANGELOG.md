@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.1
 
 - Desktop work log: Build & tests is orange (!) when nothing was built or tested – no commands, or the build cannot run on this machine – instead of green. A build or test failure of the work that no round fixed stays red, also when the merge request is opened.
 - Jira: the commit holds only the work's own files. What build and test commands leave in the work tree (build output, test folders) and the agent's throwaway checks are not committed; both are listed in the log. The agent writes self-checks and reproduction scripts under `.kurultay-scratch/`, which is never applied or committed.
