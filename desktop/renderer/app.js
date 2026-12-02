@@ -992,13 +992,16 @@ function settingsScreen(tabArg) {
     (a.models.length ? a.models : ['']).forEach((m) => addName(m));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
     gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch;
-    if (!controls.length) {
+    const first = !controls.length;
+    if (first) {
       for (const d of v.fields) controls.push(settingControl(d));
       for (const t of Object.keys(tabFields)) set(tabFields[t], cards(t));
     }
     for (const c of controls) {
       const field = v.fields.find((x) => x.path === c.d.path);
       if (!field) continue;
+      // the screen is read again when something saves (the theme, a test): what is being edited stays
+      if (!first && c.changed()) continue;
       c.put(field.value);
       c.saved(field.value);
       c.row.dataset.from = field.from;

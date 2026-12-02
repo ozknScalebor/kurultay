@@ -259,9 +259,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('Language servers', { exact: true }).fill('{"clangd": {"command": "clangd", "extensions": [".cpp"]}}');
   await w.getByRole('radio', { name: /Light/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
+  // an earlier "Saved." may still be on screen: wait for the file itself
+  await w.locator('.toast').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
-  const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+  const settingsFile = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+  for (let i = 0; i < 100 && settingsFile().jira.intervalMinutes !== 7; i++) await w.waitForTimeout(100);
+  const s = settingsFile();
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
