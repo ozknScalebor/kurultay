@@ -106,7 +106,8 @@ jobs:
         if: steps.keys.outputs.skip != '1'
         run: |
           npm ci && npm run build
-          npm install -g @qwen-code/qwen-code@latest
+          # a registry hiccup on the comparison agent must not stop Kurultay's own bench
+          npm install -g @qwen-code/qwen-code@latest || echo "::warning::Qwen Code could not be installed – only Kurultay runs"
           qwen --version || true
       - name: Build the baseline version
         if: steps.keys.outputs.skip != '1' && inputs.baseline
