@@ -176,10 +176,22 @@ export class GitRepo {
       .filter((p) => !p.startsWith('.kurultay/'));
   }
 
-  /** Commit everything but `exclude` (submodules: their commits live in their own repositories). */
-  async commit(message: string, exclude: string[] = []): Promise<boolean> {
+  /** Files not tracked by git (new ones; ignored files are not listed). */
+  async untracked(): Promise<string[]> {
+    const r = await this.git(['ls-files', '--others', '--exclude-standard', '-z']);
+    return r.stdout.split('\0').filter(Boolean);
+  }
+
+  /**
+   * Commit everything but `exclude` (submodules: their commits live in their own repositories);
+   * with `only`, just those paths (changed, added or deleted).
+   */
+  async commit(message: string, exclude: string[] = [], only?: string[]): Promise<boolean> {
     // .kurultay is in info/exclude, so `add -A` skips it; naming it in a pathspec would make git refuse
-    await this.git(['add', '-A']);
+    if (only) {
+      const paths = only.filter((p) => p !== '.kurultay' && !p.startsWith('.kurultay/'));
+      for (let i = 0; i < paths.length; i += 200) await this.git(['--literal-pathspecs', 'add', '-A', '--', ...paths.slice(i, i + 200)]);
+    } else await this.git(['add', '-A']);
     await this.git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.kurultay'], { allowFail: true });
     if (exclude.length) await this.git(['reset', '-q', '--', ...exclude], { allowFail: true });
     if ((await this.git(['diff', '--cached', '--quiet'], { allowFail: true })).code === 0) return false;

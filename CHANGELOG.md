@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Desktop work log: Build & tests is orange (!) when nothing was built or tested – no commands, or the build cannot run on this machine – instead of green. A build or test failure of the work that no round fixed stays red, also when the merge request is opened.
+- Jira: the commit holds only the work's own files. What build and test commands leave in the work tree (build output, test folders) and the agent's throwaway checks are not committed; both are listed in the log. The agent writes self-checks and reproduction scripts under `.kurultay-scratch/`, which is never applied or committed.
+- The todo list of an agent that finished shows every item done, not the one it was on last.
+- The merge request step in the Deliver stage has an "Open merge request" button and its link opens in the browser; the issue screen shows the button while follow-up work runs, too.
+
 ## v0.3.0
 
 - A model that repeats itself – the same sentence or paragraph over and over, until its token limit – is cut off as soon as the loop is clear (the server stops generating) and told so; three such replies in a row stop the agent. Code and tool calls are never cut. The same long text step after step gets a warning too.

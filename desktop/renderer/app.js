@@ -212,8 +212,8 @@ function lineClass(l) {
   return 'ln';
 }
 const TAG = { pend: 'NEXT', ok: 'DONE', fail: 'FAILED' };
-const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', next: '○' };
-const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', next: 'not started' };
+const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', warn: '!', next: '○' };
+const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', warn: 'not run', next: 'not started' };
 const STAGE_COLOR = { prepare: 'var(--cyan)', project: 'var(--blue)', agent: 'var(--magenta)', verify: 'var(--green)', apply: 'var(--green)', deliver: 'var(--green)' };
 
 /** The todo list of the agent at work; its name (T1, T1r-1…) says which agent's list it is. */
@@ -298,13 +298,15 @@ function workLog(maxHeight) {
             h('button', { class: 'fold', type: 'button', 'aria-expanded': String(!shut), title: shut ? 'Expand' : 'Collapse', onclick: toggle },
               h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'),
               h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }),
-              h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`)),
+              h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : st.st === 'warn' ? 'var(--orange)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`)),
             h('span', { class: 'sum' }, st.summary, shut && st.lines.length ? h('span', { class: 'hidden-n' }, ` · ${st.lines.length} step${st.lines.length === 1 ? '' : 's'} hidden`) : null),
             h('span', { class: 'time' }, st.time)),
           shut ? null : st.lines.map((l) =>
             h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
-              h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what)),
-              l.logs.map((g) => h('div', { class: lineClass(g) }, g)),
+              h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what),
+                l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: () => api.openExternal(l.link) }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null),
+              // a link in the log opens in the browser (the click handler of the page)
+              l.logs.map((g) => h('div', { class: lineClass(g) }, /^https?:\/\/\S+$/.test(g) ? h('a', { href: g }, g) : g)),
             ),
           ),
         );
@@ -677,7 +679,7 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), clean, jiraAction(d.row, refresh));
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, jiraAction(d.row, refresh));
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {

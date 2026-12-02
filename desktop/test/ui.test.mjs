@@ -445,9 +445,12 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await shot('11-jira-issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
   await w.getByRole('button', { name: 'Open MR' }).click();
+  // in the log, the merge request's step has a button and its link opens too
+  await w.locator('.worklog .stage[data-stage="deliver"]').getByRole('button', { name: 'Open merge request' }).click();
+  await w.locator('.worklog .ln a', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).click();
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
-  assert.ok(opened.includes('https://gitlab.local/team/app/-/merge_requests/7'));
+  assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 3, JSON.stringify(opened));
   // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();

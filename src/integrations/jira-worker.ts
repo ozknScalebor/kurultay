@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
+import { looksLikeScratch } from '../agent/scratch.js';
 import { safeRelPath } from '../agent/workspace.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndex } from '../app.js';
 import { PIPELINE_VARS_FILE, repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
@@ -452,9 +453,17 @@ ${mine[0].excerpt.slice(-1500)}
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
       const all = await tree.changed();
-      const files = all.filter((f) => !inSub(f));
       const subChanged = submodules.paths.filter((p) => all.some((f) => f === p || f.startsWith(`${p}/`)));
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
+      // only the work's own files are committed: what build/test commands left in the work tree
+      // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
+      const own = new Set([...report.changedFiles, ...Object.keys(progress?.files ?? {})]);
+      const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
+      const untracked = new Set(await tree.untracked());
+      const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
+      const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
+      if (leftovers.length) this.log(`not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
+      if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
       if (!files.length && report.noChange) {
@@ -470,7 +479,7 @@ ${mine[0].excerpt.slice(-1500)}
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
-      await tree.commit(`${commitHeader(issue.key, issue.summary, work)}\n\n${work ? `${issue.summary}\n\n` : ''}${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.`, submodules.paths);
+      await tree.commit(`${commitHeader(issue.key, issue.summary, work)}\n\n${work ? `${issue.summary}\n\n` : ''}${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.`, submodules.paths, files);
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${files.map((f) => `- ${f}`).join('\n')}`;
       const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: commitHeader(issue.key, issue.summary, work).slice(0, 250), description }, this.opts.fetch);
       const link = mr?.url ?? `branch ${branch} (the server did not return a merge request link)`;
@@ -586,7 +595,10 @@ ${mine[0].excerpt.slice(-1500)}
         task = `${taskOf({ ...issue, description: cur.description ?? issue.description, summary: cur.summary ?? issue.summary }, this.client.mention)}\n\n# New request\nThe work done so far is already in the work tree. The request changed while it was being done – do this now, on top of it:\n\n${unread.join('\n\n---\n\n')}`;
         setTask(task);
         this.log('one more run for the change that came at the end', 'change');
+        const before = report.changedFiles;
         report = await (this.opts.run ?? this.runKurultay.bind(this))(root, task, ctx);
+        // the earlier runs' files are in the work tree too: all of them are this work's
+        report = { ...report, changedFiles: [...new Set([...before, ...report.changedFiles])].sort() };
       }
       if (ctl.signal.aborted) throw ctl.signal.reason;
       return report;
@@ -888,6 +900,8 @@ export function projectFolder(url: string, home = kurultayHome()): string {
 
 const fmtWait = (ms: number) => (ms >= 60_000 ? plural(Math.round(ms / 60_000), 'minute') : plural(Math.round(ms / 1000), 'second'));
 
+/** a few paths for a log line */
+const listed = (files: string[]) => `${files.slice(0, 8).join(', ')}${files.length > 8 ? ` (+${files.length - 8})` : ''}`;
 const firstLine = (t: string) => t.split('\n').find((l) => l.trim() && !/^(The description|Lines|A comment)/.test(l))?.trim().slice(0, 120) ?? t.split('\n')[0].slice(0, 120);
 
 /** A changed description as a request: what is new, what is gone, the whole text. */

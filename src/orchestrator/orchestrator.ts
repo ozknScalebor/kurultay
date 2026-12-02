@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import type { KurultayConfig, RunMode } from '../config.js';
 import { diffStat } from '../agent/diff.js';
+import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
 import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '../agent/rules.js';
 import { AgentWorker, type WorkerResult } from '../agent/worker.js';
 import { CheckpointRecorder } from '../agent/checkpoint.js';
@@ -775,6 +776,10 @@ export class Orchestrator {
 
   /** Merge (unless stopped/cancelled/dry-run), write REPORT.md and session.json. */
   private async finish(st: SessionState, integration: Overlay, forced: RunReport['status'] | undefined, meter: ReturnType<Orchestrator['startMeter']>, resumed = false, opts: RunOptions = {}): Promise<RunReport> {
+    // throwaway checks of the agent stay out of the project (and out of the commit)
+    const scratch = integration.changedFiles().filter(inScratchDir);
+    for (const p of scratch) integration.reset(p, undefined);
+    if (scratch.length) this.bus.info('run', `${scratch.length} throwaway file${scratch.length === 1 ? '' : 's'} under ${SCRATCH_DIR}/ not applied: ${scratch.slice(0, 10).join(', ')}${scratch.length > 10 ? ' …' : ''}`);
     const changedFiles = integration.changedFiles();
     const diff = integration.diff();
     const diffPath = join(this.sessionDir, 'changes.diff');
@@ -1237,13 +1242,14 @@ const BUG_WORDS = /\b(fix|bug|crash|wrong|incorrect|broken|regression|leak|overf
 export function testingGuidance(text: string, testCommand: string): string {
   const lines = ['TESTING (required):'];
   if (BUG_WORDS.test(text)) {
-    lines.push('- This looks like a bug fix: FIRST reproduce it with a failing test (or a minimal script), run it and see it fail, THEN fix the code and run it again to see it pass.');
+    lines.push(`- This looks like a bug fix: FIRST reproduce it with a failing test (or a minimal script in ${SCRATCH_DIR}/), run it and see it fail, THEN fix the code and run it again to see it pass.`);
   }
   if (testCommand.trim()) {
     lines.push(`- Add or extend tests for the behaviour you change, next to the existing tests and in their style. Run the suite with \`${testCommand.trim()}\` and make it pass.`);
   } else {
-    lines.push('- The project has no configured test command: write a small self-check (a test file in the project\'s usual test location/style, or a script) that exercises your change, run it with run_command, and mention it in your finish summary.');
+    lines.push(`- The project has no configured test command: write a small self-check that exercises your change under ${SCRATCH_DIR}/ (a script or a test file), run it with run_command, and mention it in your finish summary.`);
   }
+  lines.push(`- Throwaway files (self-checks, reproduction scripts, temporary folders) go under ${SCRATCH_DIR}/ only: that folder is never applied or committed, so the delivered change holds only real project files.`);
   lines.push('- Do not delete or weaken existing tests to make them pass.');
   return lines.join('\n');
 }

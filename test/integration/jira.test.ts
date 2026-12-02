@@ -224,11 +224,16 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       run: async (root, task) => {
         tasks.push(task);
         writeFileSync(join(root, 'calc.c'), 'int add(int a, int b) { return a + b; }\n');
-        return { status: 'completed', changedFiles: ['calc.c'], finalVerify: { ok: true, skipped: false, score: 1, steps: [] } as never, reportPath: '' };
+        // a throwaway check of the agent and what its build left behind: not committed
+        writeFileSync(join(root, 'repro.sh'), 'cc calc.c && ./a.out\n');
+        mkdirSync(join(root, 'out'), { recursive: true });
+        writeFileSync(join(root, 'out', 'calc.o'), 'bin');
+        return { status: 'completed', changedFiles: ['calc.c', 'repro.sh'], finalVerify: { ok: true, skipped: false, score: 1, steps: [] } as never, reportPath: '' };
       },
     });
     const r = await worker.pass();
     assert.equal(r.seen, 1, 'only the issue with the @mention');
+    assert.deepEqual(git(bare, 'diff', '--name-only', 'main', 'feature/ABC-1').trim().split('\n'), ['calc.c'], 'only the project file is committed');
     assert.deepEqual(r.done, [{ key: 'ABC-1', status: 'merge-request', mr: 'https://gitlab.local/team/app/-/merge_requests/7' }]);
     assert.match(tasks[0], /^ABC-1: add\(\) subtracts\n\nadd returns a-b\.\s+fix it/);
     // the branch is on the remote with the change

@@ -14,7 +14,8 @@ const HELPER = /\.explore\d+$/;
  * the snapshot and saves it with the session or the issue.
  */
 
-export type StageState = 'next' | 'running' | 'done' | 'failed' | 'waiting';
+/** warn: finished without doing its part (e.g. the build could not run here) */
+export type StageState = 'next' | 'running' | 'done' | 'failed' | 'waiting' | 'warn';
 
 export interface LogStep {
   /** time since the start, m:ss */
@@ -26,6 +27,8 @@ export interface LogStep {
   dim?: boolean;
   /** detail lines under the step */
   logs: string[];
+  /** a page the step made (the merge request): the app shows a button that opens it */
+  link?: string;
 }
 
 export interface LogStage {
@@ -304,6 +307,8 @@ export class WorkLog {
           break;
         }
         const files = Number(d.files ?? 0);
+        // the agent said it is done: its list is done too (an item left open is not shown as current)
+        if (d.status === 'done') this.closeTodos(src);
         if (d.noChange) this.step('ok', `${this.who(src)}nothing to change – the agent checked and found the work already done, or not fitting this code`, String(d.summary ?? '').split('\n').filter(Boolean), { stage: 'agent' });
         else this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });
         this.summary('agent', `${[...new Set([...this.workers].map((w) => w))].length > 1 ? `${plural(this.workers.size, 'agent')} · ` : ''}${plural(this.steps, 'step')}${files ? ` · ${plural(files, 'file')}` : ''}`);
@@ -331,7 +336,9 @@ export class WorkLog {
         this.begin('verify', steps.map((s) => s.command).join(' · ') || (d.note ? 'skipped – the build cannot run here' : 'no build/test commands'));
         if (d.skipped) this.step('warn', d.note ? `skipped – ${String(d.note)}` : 'no build/test commands – the changes are not compiled or tested', [], { stage: 'verify' });
         for (const s of steps) this.step(s.ok ? 'run' : 'fail', `${s.name}: ${s.command} – ${s.ok ? 'passed' : 'FAILED'} in ${Math.round(s.ms / 100) / 10} s`, [`$ ${s.command}`, ...(s.tail ? s.tail.split('\n') : [])], { stage: 'verify' });
-        this.end('verify', d.ok || d.skipped ? 'done' : 'failed');
+        // not built or tested (no commands, or the build cannot run here): orange, not green; a
+        // failure stays red unless a later round passes
+        this.end('verify', d.skipped ? 'warn' : d.ok ? 'done' : 'failed');
         // a failed build goes back to the agent (next round)
         if (!d.ok && !d.skipped) this.begin('agent');
         break;
@@ -381,6 +388,16 @@ export class WorkLog {
     }
   }
 
+  /** Every open item of an agent's list is done (the agent finished). */
+  private closeTodos(worker: string): void {
+    const list = this.todoBy.get(worker);
+    if (!list?.some((t) => t.status !== 'completed')) return;
+    const done = list.map((t) => ({ ...t, status: 'completed' }));
+    this.todoBy.set(worker, done);
+    if (this.todoOwner === worker) this.todos = done;
+    this.changed();
+  }
+
   /** "T1-2 · " when several agents work at once. */
   private who(worker: string): string {
     return this.workers.size > 1 && worker ? `${worker} · ` : '';
@@ -411,7 +428,7 @@ export class WorkLog {
       case 'step': // the events tell the agent's steps in more detail
         return;
       case 'info': {
-        if (!value) return void this.step('info', text);
+        if (!value) return void this.step('info', text, [], /^not committed/.test(text) ? { stage: 'deliver' } : {});
         const key = head.trim();
         if (/^(repo|branch|submods|resume|request)$/.test(key)) {
           this.begin('prepare');
@@ -442,7 +459,8 @@ export class WorkLog {
       case 'ok': {
         this.begin('deliver');
         const link = /(https?:\/\/\S+)/.exec(text)?.[1];
-        this.step('ok', text.replace(/:\s*https?:\/\/\S+$/, ''), link ? [link] : [], { stage: 'deliver' });
+        const step = this.step('ok', text.replace(/:\s*https?:\/\/\S+$/, ''), link ? [link] : [], { stage: 'deliver' });
+        if (link) step.link = link;
         this.end('deliver', 'done');
         return;
       }

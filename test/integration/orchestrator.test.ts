@@ -116,6 +116,32 @@ describe('Orchestrator', () => {
     assert.ok(!existsSync(join(root, '.kurultay', 'journal.json')));
   });
 
+  it('a self-check under .kurultay-scratch runs, but is never applied to the project', async () => {
+    let ran = '';
+    let told = false;
+    const brain: Brain = {
+      plan: { understanding: 'one', subtasks: [{ id: 'T1', title: 'create a', description: 'create src/a.js', files: ['src/a.js'], depends_on: [] }] },
+      record: (kind, prompt) => {
+        if (kind === 'agent' && /\.kurultay-scratch\/ only: that folder is never applied or committed/.test(prompt)) told = true;
+      },
+      agent: (_id, step, q) => {
+        if (step === 3) ran = q.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '';
+        return [
+          call('write_file', { path: 'src/a.js', content: 'export const A = 1;\n' }),
+          call('write_file', { path: '.kurultay-scratch/check.mjs', content: "import { A } from '../src/a.js';\nconsole.log(A === 1 ? 'CHECK OK' : 'CHECK BAD');\n" }),
+          call('run_command', { command: 'node .kurultay-scratch/check.mjs' }),
+        ][step];
+      },
+    };
+    const { run, root } = await setup(brain, { 'package.json': '{"type":"module"}' }, { models: ['m1'] });
+    const report = await run('Create module a', { mode: 'single' });
+    assert.equal(report.status, 'completed');
+    assert.match(ran, /CHECK OK/, 'the check ran against the change');
+    assert.ok(told, 'the agent is told where throwaway files go');
+    assert.deepEqual(report.changedFiles, ['src/a.js']);
+    assert.ok(!existsSync(join(root, '.kurultay-scratch')), 'nothing of it reaches the project');
+  });
+
   it('adds a fix-the-build subtask when the combined change fails verification', async () => {
     let verifyFixSeen = false;
     const brain: Brain = {

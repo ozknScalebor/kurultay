@@ -85,7 +85,7 @@ describe('desktop: work log', () => {
     assert.deepEqual(run.logs, ['$ node t.js', '! boom']);
     const todo = agent.lines.find((l) => l.k === 'todo')!;
     assert.deepEqual(todo.logs, ['[x] one', '[>] two', '[ ] three']);
-    assert.deepEqual(log.todos.map((t) => t.status), ['completed', 'in_progress', 'pending']);
+    assert.deepEqual(log.todos.map((t) => t.status), ['completed', 'completed', 'completed'], 'the agent finished: its list is not left half done');
     const edit = agent.lines.find((l) => l.k === 'edit')!;
     assert.deepEqual(edit.logs, ['@@ -1 +1 @@', '-a', '+b'], 'an edit shows its diff, not the tool answer');
     assert.ok(agent.lines.some((l) => l.k === 'skill' && /retry \(loaded for the task\)/.test(l.what)));
@@ -138,7 +138,7 @@ describe('desktop: work log', () => {
     log.onEvent(ev('run.verify', { ok: true, skipped: true, steps: [] }));
     const verify = log.snapshot().stages[2];
     assert.equal(verify.summary, 'no build/test commands');
-    assert.equal(verify.st, 'done');
+    assert.equal(verify.st, 'warn', 'not built or tested: orange, not green');
     log.end('apply', 'done', 'nothing');
     log.summary('agent', 'sum');
     log.onEvent(ev('run.end'));
@@ -148,6 +148,27 @@ describe('desktop: work log', () => {
     assert.equal(toolKind('skill'), 'skill');
     assert.equal(toolKind('finish'), 'ok');
     assert.equal(toolKind('mcp_call'), 'tool');
+  });
+
+  it('Build & tests: orange when it could not run, red when a failure of the work was not fixed', () => {
+    const run = (...verifies: Array<Record<string, unknown>>) => {
+      const log = new WorkLog('jira', () => 0);
+      log.begin('agent');
+      for (const v of verifies) log.onEvent(ev('run.verify', v));
+      log.onJiraLine('merge request opened: https://gitlab.local/a/-/merge_requests/7', 'ok');
+      log.finish('done');
+      return log.snapshot().stages.find((x) => x.id === 'verify')!;
+    };
+    const failing = { ok: false, skipped: false, steps: [{ name: 'build', command: 'make', ok: false, ms: 10, tail: 'error: x' }] };
+    const passing = { ok: true, skipped: false, steps: [{ name: 'build', command: 'make', ok: true, ms: 10 }] };
+    // the build cannot run here (found after a failed try): orange
+    const cannot = run(failing, { ok: true, skipped: true, note: 'the build fails the same way without the changes', steps: [] });
+    assert.equal(cannot.st, 'warn');
+    assert.equal(cannot.summary, 'skipped – the build cannot run here');
+    // the work broke the build and no round fixed it, the merge request was opened anyway: red
+    assert.equal(run(failing).st, 'failed');
+    // fixed in the next round: green
+    assert.equal(run(failing, passing).st, 'done');
   });
 
   it('the todo list belongs to one agent: its own list, only once the tool took it', () => {
@@ -165,6 +186,13 @@ describe('desktop: work log', () => {
     assert.deepEqual([log.todos, log.todoOwner], [[], undefined]);
     ev('worker.todos', 'T1r-1', { todos: [{ content: 'fix again', status: 'pending' }] });
     assert.deepEqual([log.todos.map((t) => t.content), log.todoOwner], [['fix again'], 'T1r-1']);
+    // an agent that stops without finishing keeps its list as it is; one that finishes, done
+    ev('worker.end', 'T1r-1', { status: 'max_steps' });
+    assert.deepEqual(log.todos.map((t) => t.status), ['pending']);
+    ev('worker.start', 'T1r-2', { model: 'b@e' });
+    ev('worker.todos', 'T1r-2', { todos: [{ content: 'fix', status: 'completed' }, { content: 'Add self-check test and run it', status: 'in_progress' }] });
+    ev('worker.end', 'T1r-2', { status: 'done' });
+    assert.deepEqual(log.todos.map((t) => t.status), ['completed', 'completed']);
   });
 
   it('tells Jira work from the worker lines and the run events', () => {
@@ -195,6 +223,7 @@ describe('desktop: work log', () => {
     assert.equal(deliver.st, 'done');
     assert.equal(deliver.lines[0].what, 'merge request opened');
     assert.deepEqual(deliver.lines[0].logs, ['https://gitlab.local/a/-/merge_requests/7']);
+    assert.equal(deliver.lines[0].link, 'https://gitlab.local/a/-/merge_requests/7', 'the merge request gets an Open button');
     assert.equal(agent.lines.at(-1)?.what, 'odd', 'after the end a line goes to the agent stage');
 
     const quiet = new WorkLog('jira', () => 0);

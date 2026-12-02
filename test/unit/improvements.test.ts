@@ -471,3 +471,14 @@ describe('settings: every setting in settings.json and on the screen', () => {
     });
   });
 });
+
+describe('throwaway files of a run', () => {
+  it('the scratch folder and new files named like a check are throwaway; a file the task names is not', async () => {
+    const { looksLikeScratch, inScratchDir } = await import('../../src/agent/scratch.js');
+    assert.ok(inScratchDir('.kurultay-scratch/check.sh'));
+    assert.ok(!inScratchDir('src/.kurultay-scratch.c'));
+    for (const p of ['repro.py', 'tests/repro_crash.c', 'selfcheck_test.c', 'self-check.sh', 'tmp/out.txt', 'scratch/a.c', 'test_fix.py', 'quick_test.js', '.kurultay-scratch/x']) assert.ok(looksLikeScratch(p), p);
+    for (const p of ['src/temp_sensor.c', 'src/debug_log.c', 'tests/test_parser.c', 'reproducible.md', 'src/tmpl.c', 'docs/scratching.md']) assert.ok(!looksLikeScratch(p), p);
+    assert.ok(!looksLikeScratch('tools/repro.py', 'Add tools/repro.py that reproduces the crash'), 'asked for by name');
+  });
+});
