@@ -541,7 +541,9 @@ describe('Orchestrator', () => {
     };
     const files: Record<string, string> = {};
     for (let i = 0; i < 9; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const speeds = { fast: { tokensPerSec: 190, ttftMs: 1000 }, slow: { tokensPerSec: 19, ttftMs: 7000 } };
+    // far apart: on a slow test machine the fast model's measured speed (mock answers, a few
+    // tokens each) must still leave the slow one outside the band
+    const speeds = { fast: { tokensPerSec: 190, ttftMs: 1000 }, slow: { tokensPerSec: 2, ttftMs: 60_000 } };
     const ok = await setup(brain, files, { models: ['fast', 'slow'], caps: speeds, cfg: { verify: { build: 'true', test: 'true' }, orchestrator: { raceWidth: 3, maxIterations: 1 } } });
     const report = await ok.run('change f1', { mode: 'multi' });
     assert.equal(report.mode, 'race');
