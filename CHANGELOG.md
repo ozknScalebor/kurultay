@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.2
+
+- Jira: commit and merge request titles follow Conventional Commits with the part of the code as the scope – `fix(parser): …`, or `fix: …` when the change is spread out – never the issue key; the key goes in the commit body (`Refs: ABC-12`). Titles are short: a long summary is cut at a word.
+- Jira: a change that touches only comments or spacing is not a fix – no merge request is opened; the issue gets a comment that no problem was found.
+- The agent adds code comments only where the code needs one; what it changed and why goes in its summary, not in the code.
+
 ## v0.3.1
 
 - Desktop work log: Build & tests is orange (!) when nothing was built or tested – no commands, or the build cannot run on this machine – instead of green. A build or test failure of the work that no round fixed stays red, also when the merge request is opened.
