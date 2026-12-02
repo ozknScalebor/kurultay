@@ -50,6 +50,7 @@ const ICON = {
   settings: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="var(--cyan)" stroke-width="1.8"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5" stroke="var(--cyan)" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="var(--cyan)" stroke-width="1.8"/></svg>',
   send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="var(--on-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  trash: '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9M5.5 3.5V2h3v1.5M3.5 3.5l.6 8.5h5.8l.6-8.5M6 6v4M8 6v4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   x: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
 };
 const icon = (name, cls) => h('span', { class: cls, html: ICON[name], style: 'display:inline-flex' });
@@ -149,6 +150,7 @@ function renderSide() {
   const projects = S.projects ?? [];
   const status = S.status ?? { models: [] };
   set(side, 
+    foldButton(side, 'left', 'the sidebar'),
     h('div', { class: 'logo' }, h('span', { style: 'color:var(--cyan);display:inline-flex', html: ICON.logo }), h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`))),
     h('button', { class: 'new', onclick: () => (location.hash = '#/new') }, icon('plus'), 'New session'),
     h('div', { class: 'scroll' },
@@ -164,11 +166,14 @@ function renderSide() {
       h('div', { class: 'label' }, h('span', {}, 'PROJECTS')),
       projects.map((p) =>
         h('div', {},
-          h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name), h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus'))),
-          p.sessions.slice(0, 12).map((x) => h('a', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}`, href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title))),
+          h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name),
+            h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
+            h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash'))),
+          p.sessions.slice(0, 12).map((x) => h('div', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}` },
+            h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
+            h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),
         ),
       ),
-      h('button', { class: 'open', onclick: (e) => act(e.currentTarget, openFolder) }, '+ Open a project folder'),
       h('div', { class: 'legend', 'aria-label': 'What the marks mean' }, ...['done', 'running', 'failed', 'waiting'].map((m) => h('span', {}, h('span', { class: `smark ${m}`, 'aria-hidden': 'true' }), MARK_WORD[m]))),
     ),
     h('div', { class: 'status' },
@@ -190,6 +195,74 @@ function renderSide() {
       h('a', { href: '#/settings', class: r.name === 'settings' ? 'on' : '' }, icon('settings'), 'Settings'),
     ),
   );
+}
+
+// ---------- folding bars ----------
+
+const FOLD = (() => {
+  try {
+    return JSON.parse(window.localStorage.getItem('kurultay.folded') ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+})();
+
+/** The button on a bar's inner edge that folds it to a thin rail and back (remembered). */
+function foldButton(bar, which, what) {
+  const btn = h('button', { class: 'edge', type: 'button' });
+  const chevron = (left) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${left ? 'M7.5 2.5L4 6l3.5 3.5' : 'M4.5 2.5L8 6l-3.5 3.5'}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const apply = () => {
+    const folded = !!FOLD[which];
+    bar.classList.toggle('folded', folded);
+    btn.title = `${folded ? 'Show' : 'Hide'} ${what}`;
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-expanded', String(!folded));
+    // the arrow points where the bar goes
+    btn.innerHTML = chevron(which === 'left' ? !folded : folded);
+  };
+  btn.onclick = () => {
+    FOLD[which] = !FOLD[which];
+    try {
+      window.localStorage.setItem('kurultay.folded', JSON.stringify(FOLD));
+    } catch {
+      /* not kept – folds for this window only */
+    }
+    apply();
+  };
+  apply();
+  return btn;
+}
+
+/** The right bar of a screen (details of a session or an issue), foldable. */
+function rightBar(aside) {
+  const bar = h('div', { class: 'rbar' });
+  bar.append(foldButton(bar, 'right', 'the details'), aside);
+  return bar;
+}
+
+async function removeSession(btn, x) {
+  if (!(await ask('Delete the session?', h('div', {}, h('b', {}, x.title), h('p', {}, 'The session, its log and the work it kept are deleted from the disk. Changes already applied to the project stay.')), { ok: 'Delete', danger: true }))) return;
+  await act(btn, async () => {
+    await call('sessions.remove', { id: x.id });
+    if (route().name === 's' && route().arg === x.id) location.hash = '#/new';
+    await loadSide();
+  });
+}
+
+async function removeProject(btn, p) {
+  const ours = p.managed;
+  const body = h('div', {}, h('b', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px;word-break:break-all' }, p.path),
+    h('p', {}, `Deleted from the disk: ${p.sessions.length ? `its ${p.sessions.length === 1 ? 'session' : `${p.sessions.length} sessions`} and ` : ''}${ours ? 'this folder – Kurultay made it' : 'Kurultay\'s folder in it (.kurultay: index, analysis, runs, the project\'s skills)'}.`),
+    ours ? null : h('p', {}, 'Your own files in the folder stay.'));
+  if (!(await ask('Delete the project?', body, { ok: 'Delete', danger: true }))) return;
+  await act(btn, async () => {
+    const r = await call('projects.remove', { path: p.path });
+    if (r.failed?.length) toast(`Could not delete everything: ${r.failed.join(', ')}`, true);
+    const cur = route();
+    if ((cur.name === 's' && p.sessions.some((x) => x.id === cur.arg)) || (cur.name === 'new' && cur.arg === p.path)) location.hash = '#/new';
+    await loadSide();
+    S.screen?.refresh?.('projects');
+  });
 }
 
 async function openFolder() {
@@ -412,7 +485,7 @@ function sessionScreen(id, projectArg) {
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
   const conv = h('section', { class: 'conv', 'aria-label': 'Conversation' }, turns, composer);
-  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, aside));
+  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, rightBar(aside)));
 
   async function send() {
     const text = input.value.trim();
@@ -646,7 +719,7 @@ function issueScreen(key) {
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
   const el = h('main', { class: 'screen' },
     h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira Issues'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions),
-    h('div', { class: 'issuebody' }, logcol, aside));
+    h('div', { class: 'issuebody' }, logcol, rightBar(aside)));
   let mention = '@kurultay';
   async function refresh() {
     let d;
@@ -1069,8 +1142,14 @@ function skillsScreen() {
     set(targets);
     if (scope !== 'project') return;
     targets.append(h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;padding:14px 16px' },
-      h('span', { class: 'muted', style: 'font-size:12px' }, 'Open projects – pick the one the skill is for. Your own skills are saved in the project (.kurultay/skills), or in the project folder of a Jira repository.'),
-      data.projects.length ? h('div', { class: 'pchips' }, data.projects.map((x) => h('button', { 'aria-pressed': String(x.path === project), title: x.path, onclick: () => { project = x.path; pick = 0; draft = null; void refresh(); } }, x.kind === 'jira' ? h('small', {}, 'JIRA') : null, x.name))) : h('span', {}, 'No project yet – ', h('a', { onclick: () => act(null, async () => { await openFolder(); await refresh(); }) }, 'open a project folder'), '.')));
+      h('span', { class: 'muted', style: 'font-size:12px' }, 'Pick the project the skill is for. Your own skills are saved in the project (.kurultay/skills), or in the project folder of a Jira repository.'),
+      data.projects.length
+        ? h('select', { class: 'projpick', 'aria-label': 'Project', title: data.project?.path ?? '', onchange: (e) => { project = e.target.value; pick = 0; draft = null; void refresh(); } },
+            ...[['local', 'Projects'], ['jira', 'Jira repositories']].map(([kind, label]) => {
+              const of = data.projects.filter((x) => (x.kind === 'jira') === (kind === 'jira'));
+              return of.length ? h('optgroup', { label }, ...of.map((x) => h('option', { value: x.path, selected: x.path === project, title: x.path }, x.name))) : null;
+            }))
+        : h('span', {}, 'No project yet – start a session with ', h('a', { href: '#/new' }, 'New session'), '.')));
   }
   function renderList() {
     const skills = data?.skills ?? [];

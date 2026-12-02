@@ -239,11 +239,11 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     // the branch is on the remote with the change
     assert.match(git(bare, 'show', 'feature/ABC-1:calc.c'), /return a \+ b/);
     assert.match(git(bare, 'log', '-1', '--format=%b', 'feature/ABC-1'), /^Refs: ABC-1$/m, 'the issue key is in the body, not in the header');
-    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat(calc): add() subtracts', 'Conventional Commits: the scope is the part of the code; no model to name the work: the summary');
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat: add() subtracts', 'Conventional Commits without a scope; no model to name the work: the summary');
     // merge request through the API, with the token
     const mr = fake.calls.find((c) => c.url.includes('/merge_requests'))!;
     assert.equal(mr.auth, 'gl-token');
-    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat(calc): add() subtracts', description: undefined, remove_source_branch: true });
+    assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat: add() subtracts', description: undefined, remove_source_branch: true });
     // the merge request link goes under the issue as a comment
     const comment = fake.calls.find((c) => c.url === '/rest/api/2/issue/ABC-1/comment')!;
     assert.equal(comment.auth, 'Bearer jira-pat');

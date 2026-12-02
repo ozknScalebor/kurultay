@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
@@ -201,6 +201,23 @@ const relTime = (iso: string | undefined, now = Date.now()) => {
   if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
   return s < 172_800 ? 'yesterday' : `${Math.floor(s / 86_400)} days ago`;
 };
+
+/** `p` is `dir` or inside it */
+function isInside(p: string, dir: string): boolean {
+  const r = relative(resolve(dir), resolve(p));
+  return r === '' || (!!r && !r.startsWith('..') && !isAbsolute(r));
+}
+
+/** the project's Kurultay folder (stateDir of its configuration; .kurultay) */
+function stateDirOf(root: string): string {
+  try {
+    const d = loadConfig(root).config.stateDir;
+    if (d && !isAbsolute(d) && !d.split(/[\\/]/).includes('..') && resolve(root, d) !== resolve(root)) return d;
+  } catch {
+    /* a broken configuration: the default */
+  }
+  return '.kurultay';
+}
 
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
@@ -472,6 +489,8 @@ export class DesktopService extends EventEmitter {
     return recent.map((r) => ({
       path: r.path,
       name: basename(r.path),
+      /** a folder Kurultay made (a Jira repository's): deleting the project deletes it whole */
+      managed: isInside(r.path, join(kurultayHome(), 'projects')),
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -489,12 +508,33 @@ export class DesktopService extends EventEmitter {
     return { path: p };
   }
 
+  /**
+   * A project leaves Kurultay and its data leaves the disk: its sessions, and Kurultay's folder in
+   * it (.kurultay – index, analysis, runs, the project's skills). The project's own files stay; a
+   * folder Kurultay made itself (under ~/.kurultay/projects) goes whole.
+   */
   private removeProject(path: string) {
+    const p = resolve(path);
+    const sessions = [...this.sessions.values()].filter((x) => x.project === p || x.project === path);
+    if (sessions.some((x) => this.running.has(x.id))) throw new Error('a session of this project is working – stop it first');
+    const ours = isInside(p, join(kurultayHome(), 'projects'));
+    if (ours && this.jira) throw new Error('the Jira work is running – stop it first');
+    for (const x of sessions) this.dropSession(x);
+    const failed: string[] = [];
+    if (existsSync(p)) {
+      const target = ours ? p : join(p, stateDirOf(p));
+      try {
+        if (existsSync(target)) rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } catch (e) {
+        failed.push(`${target} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
+      }
+    }
     const st = loadState();
-    st.recent = st.recent.filter((r) => r.path !== path);
+    st.recent = st.recent.filter((r) => r.path !== path && r.path !== p);
     saveState(st);
     this.changed('projects');
-    return { ok: true };
+    this.changed('skills');
+    return { ok: !failed.length, sessions: sessions.length, failed };
   }
 
   private loadSessions(): void {
@@ -704,11 +744,22 @@ export class DesktopService extends EventEmitter {
 
   private removeSession(id: string) {
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
-    this.get(id);
-    this.sessions.delete(id);
-    rmSync(join(sessionsDir(), `${safe(id)}.json`), { force: true });
+    this.dropSession(this.get(id));
     this.changed('projects');
     return { ok: true };
+  }
+
+  /** a session and what its turns left on disk (each turn's run folder in the project's .kurultay) */
+  private dropSession(s: SessionData): void {
+    this.sessions.delete(s.id);
+    rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
+    const state = join(s.project, stateDirOf(s.project));
+    for (const t of s.turns) {
+      for (const dir of [join(state, 'sessions', `desktop-${safe(t.id)}`), t.result?.diffPath ? dirname(t.result.diffPath) : '']) {
+        // only a folder inside the project's .kurultay – never anything else a path might point at
+        if (dir && isInside(dir, state) && resolve(dir) !== resolve(state)) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      }
+    }
   }
 
   /** The task text of a turn: what was done before in this session, then the new request. */

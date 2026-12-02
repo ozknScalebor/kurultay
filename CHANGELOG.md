@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Desktop: a project and a session can be deleted from the sidebar (after a question). Deleting a session removes it and what its runs kept on disk; deleting a project removes its sessions and Kurultay's folder in it (`.kurultay`), and a folder Kurultay made itself goes whole. The project's own files stay.
+- Desktop: the sidebar and the details bar fold to a thin rail with a button on their inner edge; the choice is remembered.
+- Desktop: Skills picks the project from a list (projects and Jira repositories grouped) instead of a row of buttons.
+- Desktop: the sidebar has no "Open a project folder" button any more – a folder is opened from the session's project picker.
+- Desktop: the todo list stays on screen when a later agent (a fix round) has not written its own yet, and every list is ticked when the work completes.
+- Jira: commit and merge request titles have no scope: `fix: …` / `feat: …`.
+
 ## v0.3.2
 
 - Jira: commit and merge request titles follow Conventional Commits with the part of the code as the scope – `fix(parser): …`, or `fix: …` when the change is spread out – never the issue key; the key goes in the commit body (`Refs: ABC-12`). Titles are short: a long summary is cut at a word.

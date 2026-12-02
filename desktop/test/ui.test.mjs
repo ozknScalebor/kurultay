@@ -293,9 +293,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
 
 test('a project: open the folder, do a task, look at the diff, apply', async () => {
   await pick(project);
-  await w.getByRole('button', { name: '+ Open a project folder' }).click();
+  await go('#/new');
+  // a folder is opened from the session's project picker (the sidebar has no button for it)
+  assert.equal(await w.getByRole('button', { name: '+ Open a project folder' }).count(), 0);
+  await w.getByLabel('Project', { exact: true }).selectOption('__open');
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
+  await w.locator('.side .proj', { hasText: name }).hover();
   await w.getByRole('button', { name: `New session in ${name}` }).click();
   assert.equal(await w.getByLabel('Project', { exact: true }).inputValue(), project);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
@@ -534,7 +538,8 @@ test('skills: none at first; write, switch off, delete; per project; import; rep
   // a project: its own skills, the repository's (read-only), an imported one
   await w.getByRole('tab', { name: /Project/ }).click();
   const name = project.split(/[\\/]/).pop();
-  await w.locator('.pchips button', { hasText: name }).click();
+  // the projects are a list to pick from, not a row of buttons that grows
+  await w.getByLabel('Project', { exact: true }).selectOption({ label: name });
   await w.locator('.skillbtn', { hasText: 'repo-rules' }).click();
   await w.getByText(/This skill comes with the repository/).waitFor();
   assert.equal(await w.getByLabel('SKILL.md').isDisabled(), true);
@@ -547,7 +552,7 @@ test('skills: none at first; write, switch off, delete; per project; import; rep
   await w.getByRole('button', { name: 'Save' }).click();
   await w.locator('.skillbtn', { hasText: 'imported' }).getByText('always').waitFor();
   // the Jira repository has a project folder of its own
-  assert.ok((await w.locator('.pchips button', { hasText: 'JIRA' }).count()) >= 1);
+  assert.ok((await w.locator('select.projpick optgroup[label="Jira repositories"] option').count()) >= 1);
   await shot('13-skills');
 });
 
@@ -560,5 +565,47 @@ test('every screen renders in both themes without a script error', async () => {
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
     }
   }
+  assert.deepEqual(errors, []);
+});
+
+test('the bars fold to a rail and back; a session and a project are deleted from the disk', async () => {
+  await go('#/jira/ABC-7');
+  await w.getByRole('button', { name: 'Hide the sidebar' }).click();
+  assert.equal(await w.locator('nav.side.folded').count(), 1);
+  assert.ok((await w.locator('nav.side').boundingBox()).width <= 32, 'a thin rail');
+  await w.getByRole('button', { name: 'Hide the details' }).click();
+  assert.equal(await w.locator('.rbar.folded aside.details').isVisible(), false);
+  await shot('30-bars-folded');
+  // kept across screens
+  await go('#/new');
+  await go('#/jira/ABC-7');
+  assert.equal(await w.locator('nav.side.folded').count(), 1);
+  await w.getByRole('button', { name: 'Show the sidebar' }).click();
+  await w.getByRole('button', { name: 'Show the details' }).click();
+  assert.ok(await w.locator('aside.details').isVisible());
+  assert.equal(await w.locator('nav.side.folded').count(), 0);
+  await shot('31-bars-open');
+
+  const name = project.split(/[\\/]/).pop();
+  const files = () => readdirSync(join(home, 'sessions')).filter((f) => f.endsWith('.json'));
+  const before = files().length;
+  const row = w.locator('.side .sess').first();
+  const title = await row.locator('a').getAttribute('title');
+  await row.hover();
+  await row.getByRole('button', { name: `Delete session ${title}` }).click();
+  await w.getByRole('alertdialog', { name: 'Delete the session?' }).getByRole('button', { name: 'Delete' }).click();
+  await w.waitForFunction((n) => document.querySelectorAll('.side .sess').length < n, await w.locator('.side .sess').count() + 1);
+  assert.equal(files().length, before - 1, 'the session file is gone');
+
+  assert.ok(existsSync(join(project, '.kurultay')));
+  await w.locator('.side .proj', { hasText: name }).hover();
+  await w.getByRole('button', { name: `Delete project ${name}` }).click();
+  const dialog = w.getByRole('alertdialog', { name: 'Delete the project?' });
+  assert.match(await dialog.textContent(), /Your own files in the folder stay/);
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await w.locator('.side .proj', { hasText: name }).waitFor({ state: 'detached' });
+  assert.ok(!existsSync(join(project, '.kurultay')), "Kurultay's folder in the project is gone");
+  assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
+  assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
   assert.deepEqual(errors, []);
 });

@@ -181,9 +181,9 @@ describe('desktop: work log', () => {
     ev('worker.tool', 'T1-1', { tool: 'todo_write', args: { todos: [{ content: 'bogus', status: 'wrong' }] } });
     assert.deepEqual(log.todos.map((t) => t.content), ['read', 'fix']);
     assert.equal(log.todoOwner, 'T1-1');
-    // a retry on another model starts with its own (empty) list, then shows it
+    // a retry on another model: the last list stays until the new agent writes its own
     ev('worker.start', 'T1r-1', { model: 'b@e' });
-    assert.deepEqual([log.todos, log.todoOwner], [[], undefined]);
+    assert.deepEqual([log.todos.map((t) => t.content), log.todoOwner], [['read', 'fix'], 'T1-1']);
     ev('worker.todos', 'T1r-1', { todos: [{ content: 'fix again', status: 'pending' }] });
     assert.deepEqual([log.todos.map((t) => t.content), log.todoOwner], [['fix again'], 'T1r-1']);
     // an agent that stops without finishing keeps its list as it is; one that finishes, done
@@ -193,6 +193,13 @@ describe('desktop: work log', () => {
     ev('worker.todos', 'T1r-2', { todos: [{ content: 'fix', status: 'completed' }, { content: 'Add self-check test and run it', status: 'in_progress' }] });
     ev('worker.end', 'T1r-2', { status: 'done' });
     assert.deepEqual(log.todos.map((t) => t.status), ['completed', 'completed']);
+    // a fix round's agent with no list of its own keeps showing the last one; the finished run ticks every list
+    ev('worker.start', 'V1-1', { model: 'b@e' });
+    assert.equal(log.todoOwner, 'T1r-2');
+    ev('worker.todos', 'V1-1', { todos: [{ content: 'fix the build', status: 'pending' }] });
+    ev('worker.end', 'V1-1', { status: 'max_steps' });
+    ev('run.end', '', { status: 'completed' });
+    assert.deepEqual(log.todos.map((t) => t.status), ['completed'], 'also a list whose agent stopped early');
   });
 
   it('tells Jira work from the worker lines and the run events', () => {
@@ -560,12 +567,10 @@ describe('Jira: branch words and the Conventional Commits header', () => {
     assert.equal(branchWords('docs/readme-table'), 'readme-table');
     assert.equal(branchName('ABC-12', 'kurultay/', 'show-threat-id'), 'kurultay/ABC-12-show-threat-id');
     assert.equal(branchName('ABC-12', 'feature/{key}/x', 'w'), 'feature/ABC-12/x-w');
-    // the scope is the part of the code (never the issue key), or none
-    assert.equal(commitHeader('Tehdit ID göster', { type: 'feat', words: 'show-threat-id-column' }, ['src/ui/threats/table.cpp', 'src/ui/threats/table.h']), 'feat(threats): show threat id column');
-    assert.equal(commitHeader('Kayıt butonu hatası düzelt.', undefined, ['src/ui/a.c', 'src/net/b.c']), 'fix: Kayıt butonu hatası düzelt');
+    // no scope: "type: words" (the issue key goes in the commit body)
+    assert.equal(commitHeader('Tehdit ID göster', { type: 'feat', words: 'show-threat-id-column' }), 'feat: show threat id column');
+    assert.equal(commitHeader('Kayıt butonu hatası düzelt.'), 'fix: Kayıt butonu hatası düzelt');
     assert.equal(commitHeader('Add CSV export'), 'feat: Add CSV export');
-    assert.equal(commitHeader('x', { type: 'fix', words: 'clamp-range' }, ['calc.c']), 'fix(calc): clamp range');
-    assert.equal(commitHeader('x', { type: 'fix', words: 'null-check' }, ['src/main/java/com/acme/radar/Track.java', 'src/main/java/com/acme/radar/ui/View.java']), 'fix(radar): null check');
     // a long summary is shortened at a word: the title stays short
     const long = commitHeader('When the operator opens the threat list after a reconnect the identifiers of the tracks are shown twice and the export fails');
     assert.ok(long.length <= 72, long);

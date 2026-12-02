@@ -267,13 +267,14 @@ export class WorkLog {
           this.lastOf.set(src, this.step('model', `a helper agent looks into: ${String(d.task ?? '').split('\n')[0].slice(0, 160)}`, [], { stage: 'agent' }));
           break;
         }
-        // a new agent (another task, a retry, a candidate) shows its own list – none until it has one
+        // a new agent (another task, a retry, a fix round) shows its own list once it has one; until
+        // then the last list stays (an empty panel says nothing)
         this.workers.add(src);
         this.lastOf.set(src, this.step('model', `${this.who(src)}the agent starts on ${short(d.model)}`, [], { stage: 'agent' }));
         const own = this.todoBy.get(src);
-        if (this.todoOwner !== src) {
-          this.todos = own ?? [];
-          this.todoOwner = own ? src : undefined;
+        if (own && this.todoOwner !== src) {
+          this.todos = own;
+          this.todoOwner = src;
         }
         break;
       }
@@ -352,6 +353,8 @@ export class WorkLog {
         break;
       }
       case 'run.end':
+        // the work is complete: no list is left half ticked
+        if (d.status === 'completed') for (const w of [...this.todoBy.keys()]) this.closeTodos(w);
         if (this.stage('verify').pending) {
           this.stage('verify').lines = [];
           this.stage('verify').pending = false;

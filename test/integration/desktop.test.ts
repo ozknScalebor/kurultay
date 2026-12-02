@@ -275,8 +275,21 @@ describe('desktop service', () => {
     assert.ok(!existsSync(file));
     await assert.rejects(() => again.call('sessions.get', { id: 'crash' }), /no such session/);
     await again.dispose();
-    await svc.call('projects.remove', { path: slowProject });
+    assert.ok(existsSync(join(slowProject, '.kurultay')));
+    const removed = (await svc.call('projects.remove', { path: slowProject })) as { ok: boolean; sessions: number };
+    assert.ok(removed.ok && removed.sessions >= 1);
     assert.ok(!((await svc.call('projects.list')) as Array<{ path: string }>).some((p) => p.path === slowProject));
+    // its data leaves the disk – the session and Kurultay's folder; the project's own files stay
+    await assert.rejects(() => svc.call('sessions.get', { id }), /no such session/);
+    assert.ok(!existsSync(join(slowProject, '.kurultay')));
+    assert.ok(existsSync(join(slowProject, 'src', 'mathutil.js')));
+    // a folder Kurultay made itself goes whole
+    const ours = join(home, 'projects', 'old_repo');
+    mkdirSync(join(ours, 'skills'), { recursive: true });
+    await svc.call('projects.add', { path: ours });
+    assert.ok(((await svc.call('projects.list')) as Array<{ path: string; managed: boolean }>).find((p) => p.path === ours)?.managed);
+    await svc.call('projects.remove', { path: ours });
+    assert.ok(!existsSync(ours));
     // a project whose model server does not answer
     const dead = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: 'http://127.0.0.1:9/v1', endpointName: 'dead', models: [], skills: { includeUser: false } }) });
     const quick = new DesktopService({ discoverTimeoutMs: 500 });
