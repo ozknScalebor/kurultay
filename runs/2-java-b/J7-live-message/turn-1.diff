@@ -1,0 +1,63 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.slf4j.Logger;
+@@ -43,8 +42,7 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+@@ -18,6 +18,7 @@
+  */
+ package org.pdfsam.tools.extract;
+ 
++import javafx.scene.control.TableColumn;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -34,6 +35,8 @@
+ import java.nio.file.Path;
+ import java.util.function.Consumer;
+ 
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+ import static org.mockito.ArgumentMatchers.eq;
+@@ -43,6 +46,7 @@
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
++import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+ /**
+  * @author Andrea Vacondio
+@@ -89,6 +93,15 @@
+         when(builder.hasInput()).thenReturn(Boolean.TRUE);
+         victim.apply(builder, onError);
+         verify(onError, never()).accept(anyString());
++    }
++
++    @Test
++    public void sizeAndModifiedColumnsNotPresent() {
++        var titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
++        assertFalse(titles.contains(i18n().tr("Size")));
++        assertFalse(titles.contains(i18n().tr("Modified")));
++        assertTrue(titles.contains(i18n().tr("Name")));
++        assertTrue(titles.contains(i18n().tr("Pages")));
+     }
+ 
+     private void populate() throws Exception {
