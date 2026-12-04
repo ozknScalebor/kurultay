@@ -642,7 +642,7 @@ const TOOLS: Record<string, ToolDef> = {
       type: 'function',
       function: {
         name: 'run_command',
-        description: `Run a shell command (build, tests, linters, scripts) in the project root with your pending changes applied. Non-interactive only.${process.platform === 'win32' ? ' The shell is cmd.exe (dir, type, findstr – no Unix tools).' : ''}`,
+        description: `Run a shell command (build, tests, linters, scripts) in the project root with your pending changes applied. Non-interactive only.${process.platform === 'win32' ? ' The shell is cmd.exe (dir, type, findstr – no Unix tools).' : ` The shell is bash on ${process.platform === 'darwin' ? 'macOS' : 'Linux'}.`}`,
         parameters: { type: 'object', properties: { command: { type: 'string' }, timeout_sec: { type: 'integer' } }, required: ['command'] },
       },
     },

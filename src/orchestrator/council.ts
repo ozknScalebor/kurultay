@@ -95,6 +95,7 @@ What counts as an issue (Codex review rubric):
 - Its impact is provable from the code shown; do not speculate about code you cannot see.
 - Give each issue a priority: 0 = must never merge (breaks build/behaviour), 1 = serious bug, 2 = normal, 3 = minor; and a confidence 0.0-1.0.
 - Prefer no issues over speculative ones.
+- The change is made where the behaviour comes from: a method emptied or bent to suppress something while the place that brings it in still calls it, or code the change left unused, is an issue (priority 2).
 ${args.reviewRules ? `\nProject review rules (mandatory):\n${args.reviewRules}\n` : ''}
 # TASK
 ${args.task}

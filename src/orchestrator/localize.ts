@@ -55,7 +55,7 @@ export async function localize(
       .join('\n');
     const r1 = await router.chat(
       {
-        messages: [{ role: 'user', content: `Task:\n${task}\n\nCandidate files of the project:\n${listing}\n\nWhich files must be EDITED to complete the task? List at most ${MAX_FILES} paths from the list, most likely first. Return ONLY JSON: {"files": ["path", ...]}` }],
+        messages: [{ role: 'user', content: `Task:\n${task}\n\nCandidate files of the project:\n${listing}\n\nWhich files must be EDITED to complete the task? Start with the place that brings in what the task is about (where it is added, called or wired in), not only the code it calls. List at most ${MAX_FILES} paths from the list, most likely first. Return ONLY JSON: {"files": ["path", ...]}` }],
         temperature: 0,
         jsonMode: true,
         jsonSchema: LOCATE_FILES_SCHEMA,
@@ -74,7 +74,7 @@ export async function localize(
     if (files.some((p) => index.file(p)!.defs.length)) {
       const r2 = await router.chat(
         {
-          messages: [{ role: 'user', content: `Task:\n${task}\n\nSkeleton of the files to edit (definitions with line numbers):\n${skeleton}\n\nWhich classes/functions must be changed or are needed to understand the change? At most ${MAX_LOCATIONS}. Use the names exactly as shown. Return ONLY JSON: {"locations": [{"file": "path", "symbol": "name"}]}` }],
+          messages: [{ role: 'user', content: `Task:\n${task}\n\nSkeleton of the files to edit (definitions with line numbers):\n${skeleton}\n\nWhich classes/functions must be changed or are needed to understand the change – first the one that brings in what the task is about (adds, calls or wires it in)? At most ${MAX_LOCATIONS}. Use the names exactly as shown. Return ONLY JSON: {"locations": [{"file": "path", "symbol": "name"}]}` }],
           temperature: 0,
           jsonMode: true,
           jsonSchema: LOCATE_ELEMENTS_SCHEMA,

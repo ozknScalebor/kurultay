@@ -260,6 +260,22 @@ describe('Orchestrator', () => {
     assert.match(report.envFailure ?? '', /does not build the project here, also without the changes/);
   });
 
+  it('the agent knows its platform and shell, and makes a change where the behaviour comes from', async () => {
+    let system = '';
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step) => [call('write_file', { path: 'b.txt', content: 'b' })][step],
+      record: (kind, prompt) => {
+        if (kind === 'agent' && !system) system = prompt;
+      },
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a' });
+    await run('write b', { mode: 'single' });
+    assert.match(system, new RegExp(`Platform: ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'}\\. run_command runs in`));
+    assert.match(system, /Change a behaviour where it comes from/);
+    assert.match(system, /not by emptying or bending the methods that place calls/);
+  });
+
   it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {
     const failing = 'node -e "process.exit(1)"';
     let told = '';

@@ -79,6 +79,7 @@ const BASE_SYSTEM = `You are a senior software engineer working autonomously ins
 Principles:
 - Investigate before editing: use search/read tools; never guess file contents or APIs. Read a file before you edit it.
 - Make the smallest correct change that fully solves the task; follow existing style and project rules.
+- Change a behaviour where it comes from. Trace what the task is about back to the place that brings it in – the call, the registration, the wiring or the data that adds it – and make the change there, not by emptying or bending the methods that place calls: they may serve other callers, and a gutted method only hides the behaviour. Then follow the trail of your change: what it leaves unused or pointless (methods, fields, imports, resources, tests) goes too when nothing else needs it – check with find_references or search.
 - Keep the build green: after editing, run the project's build/test commands when available and fix what you broke.
 - Never touch files unrelated to the task. Never run destructive or networked commands.
 - Do not add code comments unless the code really needs one to be understood (a non-obvious reason or constraint). Never write comments that describe your change, restate the code or talk to the reviewer – that goes in your finish summary. A change of comments alone is not a fix: when no code needs to change, finish with status "no_change" and say what you checked.
@@ -88,11 +89,11 @@ Principles:
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified).`;
 
-/** What the agent's commands run in, when it is not a Unix shell (models write ls, cat and tail out of habit). */
+/** The platform and the shell the agent's commands run in: its commands are written for them. */
 export function shellNote(platform: NodeJS.Platform = process.platform): string {
-  return platform === 'win32'
-    ? 'run_command runs in cmd.exe on Windows: use dir, type, findstr, where, more and set – there is no ls, cat, grep, head, tail, pwd, which or other Unix tool, and no `2>/dev/null` (it is `2>nul`). Paths use backslashes.'
-    : '';
+  if (platform === 'win32') return 'Platform: Windows. run_command runs in cmd.exe: use dir, type, findstr, where, more and set – there is no ls, cat, grep, head, tail, pwd, which or other Unix tool, and no `2>/dev/null` (it is `2>nul`). Paths use backslashes.';
+  if (platform === 'darwin') return 'Platform: macOS. run_command runs in bash with the BSD tools of macOS (sed -i needs \'\', no GNU-only options). Paths use slashes.';
+  return `Platform: ${platform === 'linux' ? 'Linux' : platform}. run_command runs in bash with the usual Unix tools. Paths use slashes.`;
 }
 
 /** families whose reasoning is sent back with their tool calls */
@@ -309,8 +310,7 @@ export class AgentWorker {
     const verify = [this.cfg.verify.build, this.cfg.verify.test, this.cfg.verify.lint].filter(Boolean);
     const parts = [BASE_SYSTEM];
     if (this.spec.roleInstructions) parts.push(this.spec.roleInstructions);
-    const shell = shellNote();
-    if (shell) parts.push(shell);
+    parts.push(shellNote());
     if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}\nFix what your change breaks. When they fail for reasons outside your change (dependencies or plugins cannot be downloaded, a tool, a variable or a setting is missing), do not try to repair the build or its environment: say so in finish.`);
     else parts.push('No build or test commands are given for this project: do not build it or run its tests yourself, and do not try to set up a build – check your change by reading it.');
     const sk = this.spec.skills;

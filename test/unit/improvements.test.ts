@@ -534,9 +534,10 @@ describe('a task given in a session with earlier turns', () => {
     assert.deepEqual(box.unread(), []);
   });
 
-  it('on Windows the agent is told its commands run in cmd.exe', async () => {
+  it('the agent is told the platform and the shell its commands run in', async () => {
     const { shellNote } = await import('../../src/agent/worker.js');
-    assert.match(shellNote('win32'), /cmd\.exe.*no ls, cat, grep, head, tail, pwd/);
-    assert.equal(shellNote('linux'), '');
+    assert.match(shellNote('win32'), /^Platform: Windows\. run_command runs in cmd\.exe.*no ls, cat, grep, head, tail, pwd/);
+    assert.match(shellNote('linux'), /^Platform: Linux\. run_command runs in bash/);
+    assert.match(shellNote('darwin'), /^Platform: macOS\. run_command runs in bash with the BSD tools/);
   });
 });
