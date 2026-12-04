@@ -251,7 +251,7 @@ export class JiraWorker {
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
     if (st.hash !== issueHash(issue)) return 'description changed';
     if (this.newRequests(issue, st).length) return 'new comment';
-    if (this.opts.goals?.pending(issue.key).length) return 'new goal';
+    if (this.opts.goals?.pending(issue.key).length) return 'new note';
     return undefined;
   }
 
@@ -620,7 +620,7 @@ ${mine[0].excerpt.slice(-1500)}
       this.opts.goals!.take(issue.key);
       const msgs = goals.map(goalText);
       for (const m of msgs) inbox.post(m);
-      this.log(`new goal while working – ${goals.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+      this.log(`new note while working – ${goals.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
       write({ requests: [...(cur.requests ?? []), ...msgs] });
     };
     this.nudgeGoals = goalCheck;
@@ -988,7 +988,7 @@ function commentText(c: JiraComment, mention: string): string {
 /** The task of a run: the issue, what was asked since, and where an interrupted attempt stopped. */
 /** A goal the user added in the app, as a request to the agent. */
 function goalText(goal: string): string {
-  return `Goal added by the user in Kurultay (do this too, on top of the issue):\n${goal.trim()}`;
+  return `Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n${goal.trim()}`;
 }
 
 function taskText(issue: JiraIssue, mention: string, o: { followUp: boolean; requests: string[]; resume?: WorkSnapshot; stopped?: string }): string {

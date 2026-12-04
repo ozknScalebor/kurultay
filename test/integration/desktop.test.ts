@@ -390,7 +390,7 @@ describe('desktop service', () => {
   it('goals on top of an issue: it waits for them, the run takes them, a goal in use cannot be deleted', async () => {
     type G = { goals: Array<{ id: string; key: string; text: string; state: string }> };
     await assert.rejects(() => svc.call('goals.add', { key: 'nope', text: 'x' }), /not a Jira issue key/);
-    await assert.rejects(() => svc.call('goals.add', { key: 'ABC-7', text: ' ' }), /write the goal/);
+    await assert.rejects(() => svc.call('goals.add', { key: 'ABC-7', text: ' ' }), /write the note/);
     let g = (await svc.call('goals.add', { key: 'ABC-7', text: 'Also clamp NaN to min' })) as G;
     assert.deepEqual(g.goals.map((x) => [x.key, x.state]), [['ABC-7', 'waiting']]);
     const row = ((await svc.call('jira.list')) as { issues: Array<{ key: string; state: string; detail: string }> }).issues.find((i) => i.key === 'ABC-7')!;
@@ -401,12 +401,12 @@ describe('desktop service', () => {
       const x = (await svc.call('goals.list')) as G;
       return x.goals[0].state === 'in-use' ? x : undefined;
     }, 30_000, 'the goal handed over');
-    await assert.rejects(() => svc.call('goals.remove', { id: g.goals[0].id }), /working on this goal/);
+    await assert.rejects(() => svc.call('goals.remove', { id: g.goals[0].id }), /working on this note/);
     await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 180_000, 'the run');
     g = (await svc.call('goals.list', { key: 'ABC-7' })) as G;
     assert.equal(g.goals[0].state, 'done');
     const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot };
-    assert.match(JSON.stringify(issue.log), /Goal added by the user in Kurultay/);
+    assert.match(JSON.stringify(issue.log), /Note added by the user in Kurultay/);
     g = (await svc.call('goals.remove', { id: g.goals[0].id })) as G;
     assert.deepEqual(g.goals, []);
   });

@@ -2,9 +2,9 @@
 
 ## v0.3.4
 
-- Desktop: the rail has a place for each kind of work – Home, Projects, Jira, Queue, Goals, Ask, Skills, Settings – and the panel beside it shows that place's list; no numbers on the rail, sharper corners, no legend under the marks.
+- Desktop: softer, pastel colours. The rail has a place for each kind of work – Home, Projects, Jira, Queue, Notes, Ask, Skills, Settings – and the panel beside it shows that place's list; no numbers on the rail, sharper corners, no legend under the marks.
 - Desktop: Projects lists the projects; one click opens it, ready for a task. A session's *Task* / *Question* is a switch; a question only reads the project and answers – no stages.
-- Jira goals: extra goals on top of an issue's description – from the box under its work log, *+ Add goal* on its row, or the Goals page. A running agent takes a new goal at its next step; a waiting issue when it runs. A goal in use cannot be deleted.
+- Jira notes: a clarification or an extra goal on top of an issue's description – from the box under its work log, *+ Add note* on its row, or the Notes page. A running agent takes a new note at its next step; a waiting issue when it runs. A note in use cannot be deleted.
 - Ask: questions with no project, answered by the model, kept and listed by day.
 - Skill tags: Analysis, Planning, Coding, Build, Testing, Formatting, Review, Deliver or General. A tagged skill is used at its step by itself; the Skills page picks the tag and where the skill applies (every project, one project, a Jira repository).
 

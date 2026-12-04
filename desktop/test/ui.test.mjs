@@ -568,20 +568,20 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   await shot('13-skills');
 });
 
-test('goals of an issue, and a question with no project', async () => {
+test('notes on an issue, and a question with no project', async () => {
   await go('#/jira/ABC-9');
-  await w.getByLabel('Add a goal').fill('Also log the second issue');
-  await w.getByRole('button', { name: 'Add goal', exact: true }).click();
-  await toast(/The goal is added/);
+  await w.getByLabel('Add a note').fill('Also log the second issue');
+  await w.getByRole('button', { name: 'Add note', exact: true }).click();
+  await toast(/The note is added/);
   await w.locator('aside .goal', { hasText: 'Also log the second issue' }).getByText('Waiting').waitFor();
-  await w.getByRole('link', { name: 'Goals', exact: true }).click();
-  await w.getByRole('heading', { name: 'Goals' }).waitFor();
+  await w.getByRole('link', { name: 'Notes', exact: true }).click();
+  await w.getByRole('heading', { name: 'Notes' }).waitFor();
   const row = w.locator('.table.goals .tr', { hasText: 'Also log the second issue' });
   await row.waitFor();
   await w.locator('.side a.item', { hasText: 'ABC-9' }).waitFor();
-  await shot('33-goals');
-  await row.getByRole('button', { name: /Delete goal/ }).click();
-  await w.locator('.empty', { hasText: 'No goal yet' }).waitFor();
+  await shot('33-notes');
+  await row.getByRole('button', { name: /Delete note/ }).click();
+  await w.locator('.empty', { hasText: 'No note yet' }).waitFor();
   // Ask: no project, the model answers; the panel keeps it under Today
   await w.getByRole('link', { name: 'Ask', exact: true }).click();
   await w.getByLabel('Question', { exact: true }).fill('What is a mutex?');
@@ -607,7 +607,7 @@ test('goals of an issue, and a question with no project', async () => {
 test('every screen renders in both themes without a script error', async () => {
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/goals', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
+    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);

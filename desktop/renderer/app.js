@@ -46,7 +46,7 @@ const ICON = {
   // the rail: plain line icons in the text colour
   home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>',
   folderbig: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></svg>',
-  goal: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
+  goal: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-4a1 1 0 0 1 1-1h4M8 9h8M8 12.5h5"/></svg>',
   ask: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M10 9.3a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.4M12 14.2v.1"/></svg>',
   issues: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></svg>',
   queue: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3v3M16 3v3M4 9.5h16M10.5 20.5H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3.5"/><circle cx="17" cy="17" r="4"/><path d="M17 15.3V17l1.2 1.1"/></svg>',
@@ -144,7 +144,7 @@ const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 function place(r = route()) {
   if (r.name === 'new') return r.arg ? 'projects' : 'home';
   if (r.name === 's' || r.name === 'projects') return 'projects';
-  return ['jira', 'queue', 'goals', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
+  return ['jira', 'queue', 'notes', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
 }
 
 const PLACES = [
@@ -152,7 +152,7 @@ const PLACES = [
   ['projects', '#/projects', 'folderbig', 'Projects'],
   ['jira', '#/jira', 'issues', 'Jira'],
   ['queue', '#/queue', 'queue', 'Queue'],
-  ['goals', '#/goals', 'goal', 'Goals'],
+  ['notes', '#/notes', 'goal', 'Notes'],
   ['ask', '#/ask', 'ask', 'Ask'],
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
@@ -176,7 +176,7 @@ async function loadSide(refreshJira = false) {
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
     call('jira.queue').catch(() => null),
-    p === 'goals' ? call('goals.list').catch(() => null) : S.goals,
+    p === 'notes' ? call('goals.list').catch(() => null) : S.goals,
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
   ]);
@@ -264,13 +264,13 @@ function renderSide() {
     const q = S.queue ?? { items: [] };
     head = panelHead('Queue');
     body = h('div', { class: 'scroll' }, h('div', { class: 'sub' }, `${q.items.length} in the queue${q.paused ? ' · paused' : ''}`), q.items.length ? q.items.map((i) => h('a', { class: 'item', href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'qn' }, String(i.position)), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title ?? '')), h('span', { class: 'st' }, i.state))) : h('div', { class: 'note' }, 'Nothing in the queue.'));
-  } else if (p === 'goals') {
+  } else if (p === 'notes') {
     const goals = S.goals?.goals ?? [];
     const keys = [...new Set(goals.map((g) => g.key))];
-    head = panelHead('Goals');
+    head = panelHead('Notes');
     body = h('div', { class: 'scroll' },
-      h('a', { class: `item${!r.arg ? ' on' : ''}`, href: '#/goals' }, h('span', { class: 'txt' }, 'All issues'), h('span', { class: 'badge' }, String(goals.length))),
-      keys.map((k) => h('a', { class: `item${r.arg === k ? ' on' : ''}`, href: `#/goals/${encodeURIComponent(k)}` }, h('span', { class: 'txt' }, h('span', { class: 'key' }, k), h('span', { class: 't' }, goals.find((g) => g.key === k)?.title ?? '')), h('span', { class: 'st' }, String(goals.filter((g) => g.key === k).length)))));
+      h('a', { class: `item${!r.arg ? ' on' : ''}`, href: '#/notes' }, h('span', { class: 'txt' }, 'All issues'), h('span', { class: 'badge' }, String(goals.length))),
+      keys.map((k) => h('a', { class: `item${r.arg === k ? ' on' : ''}`, href: `#/notes/${encodeURIComponent(k)}` }, h('span', { class: 'txt' }, h('span', { class: 'key' }, k), h('span', { class: 't' }, goals.find((g) => g.key === k)?.title ?? '')), h('span', { class: 'st' }, String(goals.filter((g) => g.key === k).length)))));
   } else if (p === 'ask') {
     const threads = S.asks?.threads ?? [];
     const groups = [];
@@ -911,7 +911,7 @@ function jiraScreen() {
           h('span', { class: 'ell' }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
-          h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a goal to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add goal'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
+          h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No issue is assigned to you that mentions the Kurultay word.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
@@ -941,8 +941,8 @@ function issueScreen(key) {
   const actions = h('span', { style: 'display:contents' });
   const logcol = h('section', { class: 'logcol', 'aria-label': 'Work log' });
   // a goal on top of the description: the running agent reads it at its next step
-  const goalIn = h('input', { class: 'goalin', placeholder: 'Add a goal for this issue – the agent takes it at its next step …', 'aria-label': 'Add a goal' });
-  const goalBtn = h('button', { class: 'btn small primary', onclick: () => addGoal() }, 'Add goal');
+  const goalIn = h('input', { class: 'goalin', placeholder: 'Add a note for the agent – a clarification or an extra goal; it takes it at its next step …', 'aria-label': 'Add a note' });
+  const goalBtn = h('button', { class: 'btn small primary', onclick: () => addGoal() }, 'Add note');
   const goalBox = h('div', { class: 'goalbox' }, goalIn, goalBtn);
   goalIn.addEventListener('keydown', (e) => e.key === 'Enter' && void addGoal());
   async function addGoal() {
@@ -950,7 +950,7 @@ function issueScreen(key) {
     await act(goalBtn, async () => {
       await call('goals.add', { key, text: goalIn.value });
       goalIn.value = '';
-      toast('The goal is added.');
+      toast('The note is added.');
       await refresh();
     });
   }
@@ -1011,7 +1011,7 @@ function issueScreen(key) {
   return { el, refresh: (topic, id) => ((topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined) };
 }
 
-// ---------- goals ----------
+// ---------- notes (goals in the code: what the user adds to an issue) ----------
 
 const GOAL_STATE = { waiting: ['Waiting', 's-waiting'], 'in-use': ['In use', 's-running'], done: ['Done', 's-mr'] };
 
@@ -1020,26 +1020,26 @@ async function addGoalDialog(key) {
   const issues = (S.jira?.issues ?? []).map((i) => [i.key, i.title]);
   const pick = h('select', { class: 'inp', 'aria-label': 'Issue', style: 'width:100%' }, issues.map(([k, t]) => h('option', { value: k, selected: k === key }, `${k} – ${t}`)));
   if (key && !issues.some(([k]) => k === key)) pick.prepend(h('option', { value: key, selected: true }, key));
-  const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Goal', placeholder: 'What should be done too, on top of the description …' });
-  const ok = await ask('Add a goal', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    h('p', { class: 'muted', style: 'margin:0' }, 'The agent takes it at its next step when the issue is running; otherwise when it runs.'),
-    key ? h('b', { class: 'mono' }, key) : pick, text), { ok: 'Add goal', focus: text });
+  const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Note', placeholder: 'A clarification, or what should be done too …' });
+  const ok = await ask('Add a note', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('p', { class: 'muted', style: 'margin:0' }, 'A clarification or an extra goal on top of the description. The agent takes it at its next step when the issue is running; otherwise when it runs.'),
+    key ? h('b', { class: 'mono' }, key) : pick, text), { ok: 'Add note', focus: text });
   if (!ok) return false;
   await call('goals.add', { key: key || pick.value, text: text.value });
-  toast('The goal is added.');
+  toast('The note is added.');
   return true;
 }
 
 /** The goals of an issue in its side bar: delete, except the one the agent works on. */
 function goalsSection(goals, after) {
-  return h('section', {}, h('h2', { class: 'cap' }, `GOALS · ${goals.length}`),
-    goals.length ? goals.map((g) => goalRow(g, after, true)) : h('span', { class: 'muted', style: 'font-size:12px' }, 'No goal added – write one under the work log.'));
+  return h('section', {}, h('h2', { class: 'cap' }, `NOTES · ${goals.length}`),
+    goals.length ? goals.map((g) => goalRow(g, after, true)) : h('span', { class: 'muted', style: 'font-size:12px' }, 'No note yet – write one under the work log.'));
 }
 
 function goalRow(g, after, compact) {
   const locked = g.state === 'in-use' && g.running;
   const st = GOAL_STATE[g.state] ?? GOAL_STATE.waiting;
-  const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the goal', 'aria-label': locked ? 'In use – cannot delete' : `Delete goal ${g.text.slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
+  const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the note', 'aria-label': locked ? 'In use – cannot delete' : `Delete note ${g.text.slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
   return compact
     ? h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, g.text), del)
     : h('div', { class: 'tr', role: 'row' }, h('span', { class: 'gt' }, g.text), h('a', { class: 'k', href: `#/jira/${encodeURIComponent(g.key)}` }, g.key), h('span', {}, h('span', { class: `pill ${st[1]}` }, h('i'), st[0])), h('span', { class: 'muted', style: 'font-size:12px' }, relTime(g.added)), h('span', {}, del));
@@ -1049,15 +1049,15 @@ function goalRow(g, after, compact) {
 function goalsScreen(key) {
   const body = h('div');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, key ? `Goals · ${key}` : 'Goals')), h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { if (await addGoalDialog(key)) await refresh(); }) }, icon('plus'), 'Add goal')),
-    h('p', { class: 'lead' }, 'Goals you add to a Jira issue on top of its description. A running agent reads a new goal at its next step; an issue that waits takes its goals when it runs. A goal the agent is working on cannot be deleted.'),
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, key ? `Notes · ${key}` : 'Notes')), h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { if (await addGoalDialog(key)) await refresh(); }) }, icon('plus'), 'Add note')),
+    h('p', { class: 'lead' }, 'Notes you add to a Jira issue on top of its description – a clarification or an extra goal. A running agent reads a new note at its next step; an issue that waits takes its notes when it runs. A note the agent is working on cannot be deleted.'),
     body));
   async function refresh() {
     const d = await call('goals.list', key ? { key } : {}).catch((e) => (toast(e.message, true), { goals: [] }));
     S.goals = key ? S.goals : d;
     set(body, d.goals.length
-      ? h('div', { class: 'table goals', role: 'table', 'aria-label': 'Goals' }, h('div', { class: 'tr th', role: 'row' }, ...['GOAL', 'ISSUE', 'STATE', 'ADDED', ''].map((x) => h('span', { role: 'columnheader' }, x))), d.goals.map((g) => goalRow(g, refresh, false)))
-      : h('div', { class: 'empty' }, 'No goal yet. ', h('a', { href: '#/jira' }, 'Jira'), ' – + Add goal on an issue, or the box under its work log.'));
+      ? h('div', { class: 'table goals', role: 'table', 'aria-label': 'Notes' }, h('div', { class: 'tr th', role: 'row' }, ...['NOTE', 'ISSUE', 'STATE', 'ADDED', ''].map((x) => h('span', { role: 'columnheader' }, x))), d.goals.map((g) => goalRow(g, refresh, false)))
+      : h('div', { class: 'empty' }, 'No note yet. ', h('a', { href: '#/jira' }, 'Jira'), ' – + Add note on an issue, or the box under its work log.'));
   }
   void refresh();
   return { el, refresh: (topic) => (topic === 'goals' ? refresh() : undefined) };
@@ -1560,7 +1560,7 @@ function show() {
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :
     r.name === 'projects' ? sessionScreen(undefined, r.arg || S.projects?.[0]?.path, { fixed: true }) :
-    r.name === 'goals' ? goalsScreen(r.arg) :
+    r.name === 'notes' ? goalsScreen(r.arg) :
     r.name === 'ask' ? askScreen(r.arg) :
     r.name === 'jira' ? (r.arg ? issueScreen(r.arg) : jiraScreen()) :
     r.name === 'settings' ? settingsScreen(r.arg) :
@@ -1571,7 +1571,7 @@ function show() {
   set(app, rail, side, screen.el);
   renderSide();
   // the panel of goals, questions and skills reads its list when it opens
-  if (['goals', 'ask', 'skills'].includes(place(r))) void loadSide();
+  if (['notes', 'ask', 'skills'].includes(place(r))) void loadSide();
   screen.focus?.();
 }
 

@@ -1081,7 +1081,7 @@ export class DesktopService extends EventEmitter {
     if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
-    if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new goal' };
+    if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
     if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
     if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
@@ -1281,7 +1281,7 @@ export class DesktopService extends EventEmitter {
 
   private addGoal(key: string, text: string) {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
-    if (!text.trim()) throw new Error('write the goal first');
+    if (!text.trim()) throw new Error('write the note first');
     this.editGoals((g) => g.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, key, text: text.trim().slice(0, 4000), added: new Date().toISOString(), state: 'waiting' }));
     // the issue being worked on takes it at once
     if (this.jira?.key === key) this.jira.worker?.nudge();
@@ -1290,8 +1290,8 @@ export class DesktopService extends EventEmitter {
 
   private removeGoal(id: string) {
     const g = this.goals().find((x) => x.id === id);
-    if (!g) throw new Error('no such goal');
-    if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this goal – it can be deleted when the work ends');
+    if (!g) throw new Error('no such note');
+    if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this note – it can be deleted when the work ends');
     this.editGoals((gs) => gs.splice(gs.findIndex((x) => x.id === id), 1));
     return this.goalsView();
   }
