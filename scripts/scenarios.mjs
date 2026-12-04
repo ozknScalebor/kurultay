@@ -27,14 +27,29 @@ function flags(argv) {
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
 export function prepareProject(p, key, work, fresh) {
   const dir = join(work, fresh ? `${key}-${Date.now()}` : key, p.dir ?? key);
-  if (existsSync(dir) && !fresh) return dir;
+  // a folder left half made by a failed fetch is not reused: the next scenario would run on nothing
+  const ready = join(work, `.${key}.ready`);
+  if (existsSync(dir) && !fresh && (!p.repo || existsSync(ready))) return dir;
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   if (p.repo) {
     const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60_000 });
     git('init', '-q');
     git('remote', 'add', 'origin', p.repo);
-    git('fetch', '-q', '--depth', '1', 'origin', p.commit);
+    for (let i = 1; ; i++) {
+      try {
+        git('fetch', '-q', '--depth', '1', 'origin', p.commit);
+        break;
+      } catch (e) {
+        if (i >= 4) {
+          rmSync(dir, { recursive: true, force: true });
+          throw new Error(`git fetch ${p.repo} failed 4 times: ${String(e.stderr ?? e.message).trim().slice(0, 300)}`);
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000 * i);
+      }
+    }
     git('checkout', '-q', 'FETCH_HEAD');
+    if (!fresh) writeFileSync(ready, p.commit);
   } else if (p.fixture) {
     cpSync(join(root, 'samples', 'scenarios', 'fixtures', p.fixture), dir, { recursive: true });
   }

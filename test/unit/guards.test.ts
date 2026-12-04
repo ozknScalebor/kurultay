@@ -27,6 +27,16 @@ describe('LoopGuard', () => {
     assert.equal(v[4].action === 'stop' && v[4].kind, 'repeat');
   });
 
+  it('stops the same read with the same result coming back between other calls (a loop spread over many steps)', () => {
+    const g = new LoopGuard();
+    const verdicts: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      verdicts.push(g.record('read_file', { path: 'Pane.java' }, 'same', false).action);
+      for (let j = 0; j < 3; j++) g.record('grep', { pattern: `p${i}-${j}` }, String(i * 10 + j), false);
+    }
+    assert.deepEqual(verdicts, ['ok', 'ok', 'warn', 'warn', 'warn', 'stop']);
+  });
+
   it('allows repeating a call whose result changed (Crush)', () => {
     const g = new LoopGuard();
     for (let i = 0; i < 8; i++) assert.equal(g.record('run_command', { command: 'make' }, `out ${i}`, false).action, 'ok');

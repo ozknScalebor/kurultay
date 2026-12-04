@@ -338,6 +338,13 @@ class ModelProber {
         });
         const expected = size * 0.88;
         const cut = r.usage.promptTokens > 0 && r.usage.promptTokens < expected * 0.6;
+        // the server counted the whole prompt and answered: the window holds it, even when the
+        // model did not recall the word (weak long-context recall is not a smaller window)
+        const whole = r.usage.promptTokens >= expected * 0.6;
+        if (!cut && whole && !r.content.toUpperCase().includes(word)) {
+          c.notes.push(`did not recall the start of a ${size}-token prompt (weak long-context recall; the window holds it)`);
+          return true;
+        }
         if (cut || !r.content.toUpperCase().includes(word)) {
           if (cut) this.bus?.warn(`probe:${c.key}`, `the server silently cut a ${size}-token prompt to ${r.usage.promptTokens} tokens${this.isOllama() ? ' – set OLLAMA_CONTEXT_LENGTH=32768 (or a Modelfile "PARAMETER num_ctx") on the Ollama server' : ''}`);
           c.notes.push(

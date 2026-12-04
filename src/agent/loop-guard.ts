@@ -13,6 +13,7 @@ export interface LoopGuardOptions {
   softRepeat?: number; // warn when the same call+result happens this often
   hardRepeat?: number; // stop
   window?: number; // steps considered for repeats / alternation
+  repeatWindow?: number; // calls considered for the hard repeat stop (a loop spread over many steps)
   explorationBudget?: number; // consecutive read-only calls before a reminder
   maxConsecutiveErrors?: number; // stop after this many failing calls in a row
 }
@@ -52,7 +53,7 @@ export class LoopGuard {
   private repetitions = 0;
 
   constructor(opts: LoopGuardOptions = {}) {
-    this.o = { softRepeat: 3, hardRepeat: 5, window: 10, explorationBudget: 15, maxConsecutiveErrors: 6, ...opts };
+    this.o = { softRepeat: 3, hardRepeat: 5, window: 10, repeatWindow: 40, explorationBudget: 15, maxConsecutiveErrors: 6, ...opts };
   }
 
   /**
@@ -96,7 +97,7 @@ export class LoopGuard {
     const key = callKey(name, args);
     this.history.push(sig);
     this.keys.push(key);
-    if (this.history.length > this.o.window * 3) {
+    if (this.history.length > Math.max(this.o.window * 3, this.o.repeatWindow)) {
       this.history.shift();
       this.keys.shift();
     }
@@ -110,8 +111,11 @@ export class LoopGuard {
     // identical call + identical result within the window (Crush / Cline)
     const recent = this.history.slice(-this.o.window);
     const repeats = recent.filter((s) => s === sig).length;
-    if (repeats >= this.o.hardRepeat) {
-      return { action: 'stop', kind: 'repeat', message: `the same "${name}" call repeated ${repeats} times with the same result (loop)` };
+    // the same call with the same result again and again, also when other calls come between
+    const spread = this.history.slice(-this.o.repeatWindow).filter((s) => s === sig).length;
+    if (repeats >= this.o.hardRepeat || spread >= this.o.hardRepeat + 1) {
+      const n = Math.max(repeats, spread);
+      return { action: 'stop', kind: 'repeat', message: `the same "${name}" call repeated ${n} times with the same result (loop)` };
     }
 
     // A-B-A-B-A-B alternation on call keys (Qwen / OpenHands)

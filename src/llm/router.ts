@@ -6,6 +6,7 @@ import { estimateTokens } from '../util/text.js';
 import { OpenAICompatClient, clientFor } from './client.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, type ModelCapabilities } from './models.js';
+import { knownContextWindow } from './known-windows.js';
 import { LlmError, type ChatMessage, type ChatRequest, type ChatResult } from './types.js';
 import { presetBody, presetFor, type SamplingPreset } from './presets.js';
 
@@ -422,6 +423,20 @@ export class Router {
     h.health.ewmaMsPerToken = h.health.ewmaMsPerToken ? 0.8 * h.health.ewmaMsPerToken + 0.2 * perTok : perTok;
   }
 
+  /**
+   * A model that just held more tokens than its window says has a larger window: what the server
+   * did beats what a test measured (a model that does not recall a long prompt looks small).
+   * A window the user set is kept.
+   */
+  private learnWindow(h: ModelHandle, used: number): void {
+    if (h.override.contextWindow || !(used > h.caps.contextWindow)) return;
+    const known = knownContextWindow(h.caps.model) ?? 0;
+    const was = h.caps.contextWindow;
+    h.caps.contextWindow = Math.max(known, 2 ** Math.ceil(Math.log2(used)));
+    h.caps.maxOutputTokens = Math.max(h.caps.maxOutputTokens, Math.min(16_384, Math.floor(h.caps.contextWindow / 4)));
+    this.bus?.info('router', `${h.caps.key} held ${used} tokens – its window is larger than ${was}; using ${h.caps.contextWindow}`);
+  }
+
   private onFailure(h: ModelHandle, e: LlmError): void {
     h.health.failures++;
     h.health.lastError = e.message;
@@ -557,6 +572,7 @@ export class Router {
             source: h.caps.key,
             data: { purpose: req.purpose, ms: res.durationMs, in: res.usage.promptTokens, out: res.usage.completionTokens, finish: res.finishReason, window: h.caps.contextWindow },
           });
+          this.learnWindow(h, res.usage.promptTokens + res.usage.completionTokens);
           return res;
         };
         let r = await send(maxTokens);
@@ -597,7 +613,7 @@ export class Router {
         // honour Retry-After (OpenCode model-retry), but never wait more than 5 minutes per attempt
         // a reused keep-alive connection the server (or a proxy) already closed: retry at once
         const dropped = err.kind === 'network' && attempt === 1 && /ECONNRESET|EPIPE|socket hang up|other side closed|UND_ERR_SOCKET/i.test(err.message);
-        const wait = dropped ? 0 : err.retryAfterMs !== undefined ? Math.min(5 * 60_000, Math.max(backoff, err.retryAfterMs)) : err.kind === 'rate_limit' ? backoff * 2 : backoff;
+        const wait = dropped ? 0 : err.retryAfterMs !== undefined ? Math.min(5 * 60_000, Math.max(backoff, err.retryAfterMs)) : err.kind === 'rate_limit' ? Math.max(backoff * 2, retryBaseMs * 5 * 2 ** (attempt - 1)) : backoff;
         if (err.kind === 'rate_limit') this.bus?.emitEvent('llm.wait', { source: h.caps.key, data: { reason: 'rate_limit', ms: Math.round(wait), purpose: req.purpose } });
         await sleep(wait, req.signal);
       } finally {

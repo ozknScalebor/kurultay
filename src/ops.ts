@@ -42,7 +42,8 @@ export async function askProject(
     contextTokens: Math.floor(minWin * 0.5),
     bus: app.bus,
     signal: opts.signal,
-    language: app.config.language === 'tr' ? 'Turkish' : 'English',
+    // the user's own language: a Turkish question gets a Turkish answer, whatever the UI language
+    language: 'the language the question is written in',
   });
   app.router.learned?.save();
   return answer;

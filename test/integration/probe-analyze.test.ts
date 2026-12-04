@@ -90,10 +90,14 @@ describe('probe – edge cases', () => {
       { id: 'busy', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) && JSON.stringify(r.messages).length > 80_000 && limited++ < 2 ? { status: 429, error: 'Too Many Requests', retryAfter: '0' } : undefined) },
       // the 32k test keeps failing with a server error: unknown, not "too small"
       { id: 'flaky', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) && JSON.stringify(r.messages).length > 80_000 ? (failing++, { status: 400, error: 'upstream exploded' }) : undefined) },
+      // holds a long prompt but does not recall its first line (weak long-context recall)
+      { id: 'forgetful', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) && JSON.stringify(r.messages).length > 80_000 ? { content: 'I do not know.' } : undefined) },
     ]);
     const file = await probeAll(config({ endpoints: [{ name: 'e', baseUrl: s.url, requestsPerMinute: 1000 }] }), recordingBus(), { quick: true, rateLimitDelayMs: 5 });
     const by = Object.fromEntries(file.models.map((m) => [m.model, m]));
     assert.equal(limited, 3, 'two 429s, then the same test again');
+    assert.equal(by.forgetful.contextWindow, 32_768, 'the server held the whole prompt: the window is not smaller because the model forgot the word');
+    assert.ok(by.forgetful.notes.some((n) => /did not recall the start of a 32768-token prompt/.test(n)));
     assert.equal(by.busy.contextWindow, 32_768);
     assert.ok(failing >= 1);
     assert.equal(by.flaky.contextWindow, 32_768);

@@ -102,6 +102,8 @@ export class WorkLog {
   private waitStep: LogStep | undefined;
   private analysisStep: LogStep | undefined;
   private steps = 0;
+  /** the agents' own steps (model turns); `steps` counts the tool calls */
+  private turns = 0;
   private workers = new Set<string>();
   /** the todo list of the agent at work now (each agent – task, candidate, retry – has its own) */
   todos: Array<{ content: string; status: string }> = [];
@@ -315,11 +317,12 @@ export class WorkLog {
           break;
         }
         const files = Number(d.files ?? 0);
+        this.turns += Number(d.steps ?? 0);
         // the agent said it is done: its list is done too (an item left open is not shown as current)
         if (d.status === 'done') this.closeTodos(src);
         if (d.noChange) this.step('ok', `${this.who(src)}nothing to change – the agent checked and found the work already done, or not fitting this code`, String(d.summary ?? '').split('\n').filter(Boolean), { stage: 'agent' });
         else this.step(d.status === 'done' ? 'ok' : 'warn', `${this.who(src)}the agent ${d.status === 'done' ? 'is done' : `stopped (${String(d.status)})`}${files ? ` – ${plural(files, 'file')} changed` : ''}`, [], { stage: 'agent' });
-        this.summary('agent', `${[...new Set([...this.workers].map((w) => w))].length > 1 ? `${plural(this.workers.size, 'agent')} · ` : ''}${plural(this.steps, 'step')}${files ? ` · ${plural(files, 'file')}` : ''}`);
+        this.summary('agent', `${[...new Set([...this.workers].map((w) => w))].length > 1 ? `${plural(this.workers.size, 'agent')} · ` : ''}${this.turns ? `${plural(this.turns, 'step')} · ${plural(this.steps, 'tool call')}` : plural(this.steps, 'step')}${files ? ` · ${plural(files, 'file')}` : ''}`);
         break;
       }
       case 'skill.load':

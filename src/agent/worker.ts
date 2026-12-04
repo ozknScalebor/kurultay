@@ -3,7 +3,7 @@ import type { ProjectIndex } from '../index/project-index.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError, type ChatMessage, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
 import { SkillRegistry, type Skill } from '../skills/skills.js';
-import { errorMessage } from '../util/async.js';
+import { errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { estimateTokens, truncateMiddle, tryExtractJson } from '../util/text.js';
 import { LoopGuard } from './loop-guard.js';
@@ -139,6 +139,8 @@ export class AgentWorker {
   private keepReasoning = true;
   /** times the window was lowered after a context-length error */
   private shrinks = 0;
+  /** waits on a model that is busy (rate limited) and no other model can hold the work */
+  private busyWaits = 0;
   /** localisation that arrived while the worker was already running */
   private lateHint: string | undefined;
   private lateHintGiven = false;
@@ -474,7 +476,9 @@ export class AgentWorker {
     // adapt the transcript to it, and continue the task there – never bouncing back to the failed model.
     for (;;) {
       try {
-        return await this.hedged(req);
+        const r = await this.hedged(req);
+        this.busyWaits = 0;
+        return r;
       } catch (e) {
         if (e instanceof LlmError && e.kind === 'aborted') throw e;
         if (await this.adaptTo(e)) continue;
@@ -482,6 +486,28 @@ export class AgentWorker {
           this.bus?.warn(this.spec.id, 'native tool calling rejected; switching to prompt-based tool calls');
           this.switchToTextTools();
           continue;
+        }
+        // A rate-limited model is busy, not broken: move only to a model that holds the whole
+        // transcript, and keep the busy one for later. When no other model can hold the work, wait
+        // for this one – a model that has to forget its own reads every step only goes in circles.
+        if (e instanceof LlmError && e.kind === 'rate_limit') {
+          const fit = this.replacementModel(true);
+          if (fit) {
+            this.switchModel(fit, errorMessage(e));
+            continue;
+          }
+          if (this.busyWaits < 8) {
+            this.busyWaits++;
+            const ms = Math.min(60_000, (e.retryAfterMs ?? 15_000) * this.busyWaits);
+            this.bus?.emitEvent('llm.wait', { source: this.currentModel, data: { reason: 'rate_limit', ms, purpose: `worker:${this.spec.id}` } });
+            this.bus?.info(this.spec.id, `${this.currentModel} is busy (rate limited) and no other model can hold this work; waiting ${Math.round(ms / 1000)} s`);
+            try {
+              await sleep(ms, this.signal);
+            } catch {
+              throw new LlmError('aborted', 'aborted', undefined, this.currentModel);
+            }
+            continue;
+          }
         }
         const failed = this.currentModel;
         this.failedModels.add(failed);
@@ -676,10 +702,11 @@ export class AgentWorker {
   }
 
   /** Best available coder that has not failed for this worker and can hold the transcript. */
-  private replacementModel(): string | undefined {
+  private replacementModel(mustFit = false): string | undefined {
     const need = estimateTokens(this.messages.map((m) => (m.content ?? '') + (m.tool_calls ? JSON.stringify(m.tool_calls) : '')).join('\n')) + 1024;
-    const exclude = [...this.failedModels];
+    const exclude = [...this.failedModels, this.currentModel];
     const fits = this.router.rank('coder', { exclude, minContext: need });
+    if (mustFit) return fits[0]?.caps.key;
     return (fits[0] ?? this.router.rank('coder', { exclude })[0])?.caps.key;
   }
 
@@ -862,7 +889,13 @@ export class AgentWorker {
           this.interventions.push(`stop:${verdict.kind}`);
           this.bus?.warn(this.spec.id, `worker stopped: ${verdict.message}`);
           this.issue(r.model, 'loop_stop');
-          return this.result('failed', `stopped: ${verdict.message}`, step, finalText, verdict.kind);
+          // the loop is cut, the findings stay: the model writes down what it has, with no tools
+          if (useNative) {
+            this.messages.push({ role: 'tool', tool_call_id: c.id, content: text });
+            for (const rest of calls.slice(calls.indexOf(c) + 1)) this.messages.push({ role: 'tool', tool_call_id: rest.id, content: 'not run: the work was stopped' });
+          } else this.messages.push({ role: 'user', content: [...results, `<tool_result name="${c.name}">\n${text}\n</tool_result>`].join('\n') });
+          const report = await this.finalReport(`The work was stopped (${verdict.message}):`);
+          return this.result('failed', report ? `${report}\n\n(stopped: ${verdict.message})` : `stopped: ${verdict.message}`, step, finalText, verdict.kind);
         }
         if (verdict.action === 'warn') {
           this.interventions.push(`warn:${verdict.kind}`);
@@ -909,9 +942,9 @@ export class AgentWorker {
   }
 
   /** At the step limit: one answer with no tools – what was found, changed and is left – for the user. */
-  private async finalReport(): Promise<string> {
+  private async finalReport(why = 'The step limit is reached:'): Promise<string> {
     if (this.signal?.aborted) return '';
-    const ask = `[Kurultay] The step limit is reached: no more tools. Write your report for the user now, in the language of the request: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
+    const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in the language of the request: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
     try {
       const tools = this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined;
       const r = await this.router.chat(

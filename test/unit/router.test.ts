@@ -87,6 +87,20 @@ describe('Router – resilience', () => {
     assert.equal(r.stats().find((x) => x.key === 'dead@e')!.circuitOpen, true);
   });
 
+  it('a model that held more than its window says has a larger window: what the server did beats the test', async () => {
+    const s = await mock([{ id: 'roomy', quality: 'good', tools: true, ctx: 200_000 }]);
+    const bus = recordingBus();
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('roomy', 'e', { contextWindow: 8192, maxOutputTokens: 1024 })], bus);
+    await r.chat({ messages: [{ role: 'user', content: 'lorem ipsum '.repeat(4000) }] }, {});
+    const h = r.get('roomy@e')!;
+    assert.ok(h.caps.contextWindow >= 16_384, `window ${h.caps.contextWindow}`);
+    assert.ok(h.caps.maxOutputTokens > 1024);
+    assert.ok(bus.ofType('log.info').some((e) => /its window is larger than 8192/.test(e.message ?? '')));
+    const fixed = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], models: { roomy: { contextWindow: 8192 } } }), [caps('roomy', 'e', { contextWindow: 8192 })]);
+    await fixed.chat({ messages: [{ role: 'user', content: 'lorem ipsum '.repeat(4000) }] }, {});
+    assert.equal(fixed.get('roomy@e')!.caps.contextWindow, 8192, 'a window the user set is kept');
+  });
+
   it('disables a model for a long time on auth errors without retrying', async () => {
     const s = await mock([
       { id: 'locked', quality: 'good', tools: true, ctx: 32768, handler: () => ({ status: 401, error: 'bad key' }) },
