@@ -1,0 +1,61 @@
+{
+  "id": "M2-quick-join",
+  "group": "models",
+  "title": "Quick test pressed twice while it runs: one test, one result",
+  "expect": {
+    "joined": true
+  },
+  "platform": "linux",
+  "started": "2026-12-04T21:34:03.288Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 73.893,
+      "at": "2026-12-04T21:34:03.289Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 875,
+          "tokensPerSec": 112.6,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "nativeTools": true,
+          "contextWindow": 262144,
+          "notes": [
+            "streaming failed: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}",
+            "minimal probe: context 262144 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 197,
+          "tokensPerSec": 156.8,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ]
+        }
+      ],
+      "joined": true
+    }
+  ],
+  "events": [],
+  "seconds": 73.894
+}

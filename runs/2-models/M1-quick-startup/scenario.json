@@ -1,0 +1,63 @@
+{
+  "id": "M1-quick-startup",
+  "group": "models",
+  "title": "Start-up checks: the quick test of every model",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 240
+  },
+  "platform": "linux",
+  "started": "2026-12-04T21:32:03.110Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "startup",
+      "seconds": 120.177,
+      "at": "2026-12-04T21:32:03.115Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 681,
+          "tokensPerSec": 103.2,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 10129,
+          "tokensPerSec": 41.6,
+          "nativeTools": false,
+          "contextWindow": 262144,
+          "notes": [
+            "tool calling error: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"Service temporarily overloaded\",\"type\":\"Overloaded\",\"code\":503}",
+            "minimal probe: context 262144 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 112,
+          "tokensPerSec": 184.6,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 120.178
+}
