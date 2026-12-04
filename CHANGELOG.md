@@ -7,7 +7,7 @@
 - The agent knows its platform and shell: cmd.exe on Windows, bash on Linux and macOS.
 - A task in a session with earlier turns takes its title and its requirements from the request itself, not from the turns before it.
 - Desktop: Settings tabs are in the panel only; switching keeps unsaved values. Ask is second on the rail, under Home.
-- Desktop: *Follow the end* stays on while the log grows and goes to the end as soon as it is ticked; the work log text is smaller; a task's log in a session can be maximized; the window's title bar follows the theme.
+- Desktop: *Follow the end* stays on while the log grows, also on a slow machine, and goes to the end as soon as it is ticked; the work log text is smaller; a task's log in a session can be maximized; the window's title bar follows the theme.
 - Skills: the keywords box shows only for a General skill.
 
 ## v0.3.4
