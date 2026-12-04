@@ -424,7 +424,7 @@ ${mine[0].excerpt.slice(-1500)}
     }
     const slug = repoSlug(url);
     const work = resolve(this.gitlab.workDir ?? join(this.home, 'jira-work'));
-    const shared = new GitRepo(join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab);
+    const shared = new GitRepo(join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
     const project = projectFolder(url, this.home);
     const treeDir = join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     try {
@@ -829,7 +829,7 @@ ${mine[0].excerpt.slice(-1500)}
   private async analyseProject(p: NonNullable<IssueRunContext['project']>, app: Awaited<ReturnType<typeof createApp>>, bus: EventBus, signal: AbortSignal): Promise<void> {
     const key = `${p.dir}@${p.target}`;
     if (this.analysed.has(key)) return;
-    const clone = new GitRepo(p.clone, this.gitlab);
+    const clone = new GitRepo(p.clone, this.gitlab, signal);
     await clone.git(['checkout', '--quiet', '--detach', `origin/${p.target}`]);
     await clone.submodules();
     // the build commands of the CI pipeline may need values it gets from outside (pipeline inputs): looked for in the code
@@ -845,6 +845,7 @@ ${mine[0].excerpt.slice(-1500)}
     const index = ProjectIndex.load(p.clone, p.dir) ?? new ProjectIndex(p.clone, p.dir);
     index.build({ include: cfg.include, exclude: cfg.exclude, maxFileBytes: cfg.maxFileBytes });
     index.save();
+    signal.throwIfAborted();
     const pending = filesToSummarise(index).length;
     const has = existsSync(join(p.dir, 'ARCHITECTURE.md'));
     const limit = this.jira.reanalyzeFiles ?? 30;

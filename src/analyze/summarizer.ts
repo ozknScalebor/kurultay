@@ -108,9 +108,12 @@ export class ProjectAnalyzer {
 
     await this.summarizeFiles(todo, opts.signal);
     this.index.save();
+    // stopped: nothing more is asked, and no architecture document is written from what failed
+    opts.signal?.throwIfAborted();
 
     const modules = this.index.modules();
     const moduleDocs = await this.summarizeModules(modules, opts.signal);
+    opts.signal?.throwIfAborted();
 
     const archPath = await this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
     this.writeIndexMarkdown(modules);
@@ -119,6 +122,7 @@ export class ProjectAnalyzer {
       try {
         notesPath = await this.writeProjectNotes(moduleDocs, modules, opts.signal);
       } catch (e) {
+        if (opts.signal?.aborted) throw e;
         this.failures++;
         this.bus?.warn('analyze', `could not write PROJECT_NOTES: ${errorMessage(e)}`);
       }
@@ -130,6 +134,7 @@ export class ProjectAnalyzer {
         flowPaths = await this.writeFlows(modules, moduleDocs, nFlows, opts.signal);
         if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
       } catch (e) {
+        if (opts.signal?.aborted) throw e;
         this.failures++;
         this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
       }
@@ -179,6 +184,7 @@ export class ProjectAnalyzer {
     this.bus?.info('analyze', `summarising ${files.length} file${files.length === 1 ? '' : 's'} in ${batches.length} batch${batches.length === 1 ? '' : 'es'} on ${parallel} parallel slots`);
 
     await mapLimit(batches, parallel, async (batch) => {
+      signal?.throwIfAborted();
       const perFile = Math.floor(budget / batch.length);
       const body = batch
         .map((f) => {
@@ -210,6 +216,7 @@ ${body}`;
           }
         }
       } catch (e) {
+        if (signal?.aborted) throw e;
         this.failures++;
         this.bus?.warn('analyze', `summary batch failed: ${errorMessage(e)}`, { files: batch.map((f) => f.path) });
       }
@@ -279,6 +286,7 @@ ${incoming.join('\n') || '- none'}`;
         docs.set(m.name, r.content.trim());
         writeFileSync(join(dir, `${slug(m.name || 'root')}.md`), md);
       } catch (e) {
+        if (signal?.aborted) throw e;
         this.failures++;
         this.bus?.warn('analyze', `module summary failed (${name}): ${errorMessage(e)}`);
         docs.set(m.name, fileLines.join('\n'));
@@ -532,6 +540,7 @@ ${sources}`;
         writeFileSync(path, `${page.content.trim()}\n\n> Importance: ${f.importance} · written by ${page.model}\n`);
         return path;
       } catch (e) {
+        if (signal?.aborted) throw e;
         this.failures++;
         this.bus?.warn('analyze', `flow page failed (${f.title}): ${errorMessage(e)}`);
         return '';

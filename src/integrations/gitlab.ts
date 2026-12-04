@@ -44,6 +44,8 @@ export class GitRepo {
   constructor(
     readonly dir: string,
     private readonly cfg: GitLabConfig = {},
+    /** a stop ends the git command that runs (a clone, a fetch, a submodule update) */
+    private readonly signal?: AbortSignal,
   ) {}
 
   /** Environment and -c options that hand the configured credentials to git (nothing else is asked). */
@@ -62,8 +64,10 @@ export class GitRepo {
   async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
     const { args: pre, env } = this.auth();
     const tls = await windowsTls();
+    this.signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
-      execFile('git', [...tls, ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000 }, (err, stdout, stderr) => {
+      execFile('git', [...tls, ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+        if (this.signal?.aborted) return reject(this.signal.reason ?? err);
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
         const r = { code, stdout: String(stdout), stderr: redact(String(stderr), env) };
         if (code && !opts.allowFail) reject(new GitError(`git ${args[0]} failed (${code}): ${r.stderr.trim().slice(0, 600)}`));
@@ -139,7 +143,7 @@ export class GitRepo {
    */
   async issueTree(dir: string, branch: string, keep: boolean): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
-    const tree = new GitRepo(dir, this.cfg);
+    const tree = new GitRepo(dir, this.cfg, this.signal);
     let kept = false;
     if (existsSync(join(dir, '.git'))) {
       if (keep) kept = true;

@@ -317,6 +317,16 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(JSON.stringify(fake.calls.filter((c) => c.url === '/rest/api/2/issue/ABC-3/comment').at(-1)?.body), /found no problem to fix: the code needed no change/);
   });
 
+  it('a stop ends the git command that runs and every one after it', async () => {
+    const bare = remote();
+    const ctl = new AbortController();
+    const repo = new GitRepo(join(tmpProject({}), 'w'), {}, ctl.signal);
+    await repo.prepare(pathToFileURL(bare).href, 'kurultay/T-9');
+    ctl.abort(new Error('stopped by you'));
+    await assert.rejects(repo.git(['status'], { allowFail: true }), /stopped by you/);
+    await assert.rejects(repo.sync(pathToFileURL(bare).href), /stopped by you/);
+  });
+
   it('pushes with GitLab push options when there is no API token', async () => {
     const bare = remote();
     git(bare, 'config', 'receive.advertisePushOptions', 'true');

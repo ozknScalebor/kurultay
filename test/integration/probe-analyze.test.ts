@@ -164,6 +164,29 @@ describe('analyze – batching, failures, incrementality', () => {
     assert.match(readFileSync(join(root, '.kurultay', 'INDEX.md'), 'utf8'), /src\/main\.c/);
   });
 
+  it('a stop ends the analysis at once: no more requests, no architecture document from what failed', async () => {
+    const ctl = new AbortController();
+    let asked = 0;
+    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 4000, handler: (q) => {
+      if (!/Summarize each source file/.test(lastUser(q.messages))) return undefined;
+      asked++;
+      if (asked === 1) setTimeout(() => ctl.abort(new Error('stopped by you')), 50);
+      return { content: '{"files":[]}', delayMs: 400 };
+    } }]);
+    const root = tmpProject(project(40));
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
+    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 4000, maxConcurrency: 1 })]);
+    const bus = recordingBus();
+    const idx = new ProjectIndex(root, join(root, '.kurultay'));
+    idx.build();
+    const t0 = Date.now();
+    await assert.rejects(new ProjectAnalyzer(idx, router, cfg, bus).run({ signal: ctl.signal }), /stopped by you|abort/i);
+    assert.ok(Date.now() - t0 < 3000, `stopped in ${Date.now() - t0} ms`);
+    assert.ok(asked <= 2, `no more batches after the stop (${asked})`);
+    assert.ok(!existsSync(join(root, '.kurultay', 'ARCHITECTURE.md')), 'no architecture document');
+    assert.equal(bus.ofType('log.warn').filter((e) => /summary batch failed/.test(e.message ?? '')).length, 0, 'a stop is not a failed batch');
+  });
+
   it('tolerates failing batches, then only re-summarizes what is missing or changed', async () => {
     let failSummaries = true;
     const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 65536, handler: (q) => (failSummaries && /Summarize each source file/.test(lastUser(q.messages)) && /f1\.c/.test(lastUser(q.messages)) ? { status: 400, error: 'bad batch' } : undefined) }]);
