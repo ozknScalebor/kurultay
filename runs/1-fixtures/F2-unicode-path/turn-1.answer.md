@@ -1,0 +1,3 @@
+Fixed `average([])` returning NaN instead of 0 in stats.js:6 — it now guards with `xs.length ? sum(xs) / xs.length : 0`, same ternary style as `max`.
+
+Verified as a bug fix: ran `node test.js` first and reproduced the failure (`AssertionError: NaN !== 0` at test.js:6, exit 1), since the existing suite already asserts `average([]) === 0`. After the fix the suite passes (`ok`, exit 0). Also extended test.js with an adjacent single-element case `average([5]) === 5` to cover the non-empty branch of

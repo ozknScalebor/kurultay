@@ -1,0 +1,139 @@
+--- /dev/null
++++ b/average.py
+@@ -0,0 +1,43 @@
++#!/usr/bin/env python3
++"""Print the average of the numbers given on the command line.
++
++Usage:
++    python3 average.py 1 2 3.5
++"""
++
++import argparse
++import sys
++
++
++def parse_numbers(raw_args):
++    numbers = []
++    for arg in raw_args:
++        try:
++            numbers.append(float(arg))
++        except ValueError:
++            raise ValueError("not a number: %r" % arg) from None
++    return numbers
++
++
++def average(numbers):
++    if not numbers:
++        raise ValueError("no numbers given")
++    return sum(numbers) / len(numbers)
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(
++        prog="average.py", description="Print the average of the given numbers."
++    )
++    parser.add_argument("numbers", nargs="+", help="numbers to average")
++    args = parser.parse_args(argv)
++    try:
++        print(average(parse_numbers(args.numbers)))
++    except ValueError as exc:
++        parser.error(str(exc))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
++
+--- /dev/null
++++ b/test_average.py
+@@ -0,0 +1,90 @@
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++
++from average import average, main, parse_numbers
++
++
++class ParseNumbersTests(unittest.TestCase):
++    def test_parses_ints_and_floats(self):
++        self.assertEqual(parse_numbers(["1", "2.5", "-3"]), [1.0, 2.5, -3.0])
++
++    def test_rejects_non_numeric(self):
++        with self.assertRaises(ValueError):
++            parse_numbers(["1", "abc"])
++
++
++class AverageTests(unittest.TestCase):
++    def test_average_of_three(self):
++        self.assertEqual(average([1.0, 2.0, 3.0]), 2.0)
++
++    def test_average_of_single_number_is_itself(self):
++        self.assertEqual(average([7.0]), 7.0)
++
++    def test_average_of_floats(self):
++        self.assertAlmostEqual(average([1.5, 2.5, 4.0]), 8.0 / 3.0)
++
++    def test_empty_input_raises(self):
++        with self.assertRaises(ValueError):
++            average([])
++
++
++class MainTests(unittest.TestCase):
++    def run_main(self, argv):
++        out, err = io.StringIO(), io.StringIO()
++        with redirect_stdout(out), redirect_stderr(err):
++            code = main(argv)
++        return code, out.getvalue(), err.getvalue()
++
++    def test_prints_mean(self):
++        code, out, _ = self.run_main(["1", "2", "3"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "2.0")
++
++    def test_prints_mean_of_floats(self):
++        code, out, _ = self.run_main(["2.5", "3.5"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "3.0")
++
++    def test_non_numeric_exits_with_error(self):
++        out, err = io.StringIO(), io.StringIO()
++        with redirect_stdout(out), redirect_stderr(err):
++            with self.assertRaises(SystemExit) as ctx:
++                main(["1", "abc"])
++        self.assertEqual(ctx.exception.code, 2)
++        self.assertIn("not a number: 'abc'", err.getvalue())
++
++    def test_no_arguments_exits_with_error(self):
++        with self.assertRaises(SystemExit) as ctx:
++            main([])
++        self.assertEqual(ctx.exception.code, 2)
++
++
++class CliTests(unittest.TestCase):
++    def run_cli(self, *args):
++        script = Path(__file__).resolve().parent / "average.py"
++        return subprocess.run(
++            [sys.executable, str(script), *args],
++            capture_output=True,
++            text=True,
++        )
++
++    def test_end_to_end(self):
++        result = self.run_cli("1", "2", "3", "6")
++        self.assertEqual(result.returncode, 0)
++        self.assertEqual(result.stdout.strip(), "3.0")
++
++    def test_end_to_end_bad_input(self):
++        result = self.run_cli("x")
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn("not a number", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
++

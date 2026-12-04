@@ -1,0 +1,155 @@
+{
+  "summary": "3 scenarios: 0 pass, 3 warn, 0 fail",
+  "results": [
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "platform": "linux",
+      "seconds": 484.088,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"python3 .kurultay-scratch/selfcheck.py\"} ×2"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "average.py",
+            "test_average.py"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 484.082
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "platform": "linux",
+      "seconds": 292.042,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"node test.js; echo \\\"exit=$?\\\"\"} ×2"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "build and tests",
+          "detail": "passed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 292.04
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "platform": "linux",
+      "seconds": 278.039,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "read_file {\"path\":\"stats.js\"} ×2; read_file {\"path\":\"test.js\"} ×2"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 278.035
+        }
+      ]
+    }
+  ]
+}
