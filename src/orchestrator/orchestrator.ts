@@ -11,7 +11,7 @@ import { Overlay, type Materializer, type MergeReport } from '../agent/workspace
 import type { ProjectIndex } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
 import type { ExternalTools } from '../mcp/manager.js';
-import { SkillRegistry, selectSkillsFor, type SkillDiagnostic } from '../skills/skills.js';
+import { SkillRegistry, selectSkillsFor, stageGuidance, type SkillDiagnostic } from '../skills/skills.js';
 import { errorMessage, settle } from '../util/async.js';
 import type { EventBus, KEvent } from '../util/events.js';
 import { TimingTracker, renderTiming, type RunTiming } from './timing.js';
@@ -620,6 +620,7 @@ export class Orchestrator {
         bus: this.bus,
         signal,
         skillCatalogue: this.skills.catalogue(),
+        extra: stageGuidance(this.skills, ['planning']) || undefined,
       });
       plan.authors.forEach((a) => this.used.add(a.replace(/ \(.*$/, '')));
       consolidatePlan(plan, this.index?.files.map((f) => f.path) ?? [], this.bus);
@@ -908,6 +909,8 @@ export class Orchestrator {
       explicit: this.explicitSkills,
       planned: st.skills,
       maxPreload: this.cfg.skills.maxPreload,
+      // the fix-the-build task gets the build and test skills, the others the coding ones
+      step: /^V\d/.test(st.id) ? 'fix' : 'coding',
     });
     return { registry: this.skills, preload: sel.preload, recommended: sel.recommended, explicit: new Set(this.explicitSkills), files: st.files.length ? st.files : undefined, reasons: sel.reasons };
   }
@@ -1089,7 +1092,8 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     }
 
     // ---- council review (anonymous ranking); single candidates still get a reviewer when possible
-    const reviewRules = this.rules.review.map((r) => r.body).join('\n\n');
+    // the review rules of the project and the skills tagged review
+    const reviewRules = [...this.rules.review.map((r) => r.body), stageGuidance(this.skills, ['review'])].filter(Boolean).join('\n\n');
     const candidates: Candidate[] = usable.map((r) => {
       const v = verifies.get(r.overlay.id)!;
       return { id: r.overlay.id, author: r.result.models[0] ?? '', authors: [...r.result.models, ...r.result.failovers.map((f) => f.from)], diff: r.overlay.diffAgainstParent(), summary: r.result.summary, verifyScore: v.skipped ? undefined : v.score, verifyOk: v.skipped ? undefined : v.ok, crossTests: cross?.scores.get(r.overlay.id) };

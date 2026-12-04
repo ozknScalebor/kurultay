@@ -19,7 +19,7 @@ import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './g
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
 import { ProjectIndex } from '../index/project-index.js';
 import { runProbe } from '../probe/profile.js';
-import { SkillRegistry } from '../skills/skills.js';
+import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, RunNarrator, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
 
@@ -75,6 +75,11 @@ export interface JiraRunOptions {
    * desktop app keeps them for its connection test)
    */
   fromIssueOnly?: boolean;
+  /**
+   * goals the user adds in the app on top of the issue: `pending` are not handed over yet; `take`
+   * marks them handed to the agent; `done` when the issue's work ends (they were worked on)
+   */
+  goals?: { pending: (key: string) => string[]; take: (key: string) => void; done: (key: string) => void };
   /** for tests */
   fetch?: typeof fetch;
   home?: string;
@@ -232,6 +237,13 @@ export class JiraWorker {
   }
 
   /** Why an issue needs work now (undefined: it does not). */
+  private nudgeGoals?: () => void;
+
+  /** A goal was added in the app: the issue being worked on takes it at once. */
+  nudge(): void {
+    this.nudgeGoals?.();
+  }
+
   private reason(issue: JiraIssue, st?: IssueState): string | undefined {
     if (!st) return 'new';
     // its local copy was deleted (Clean): starts again when asked (Run, Run all waiting), not by the watch
@@ -239,6 +251,7 @@ export class JiraWorker {
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
     if (st.hash !== issueHash(issue)) return 'description changed';
     if (this.newRequests(issue, st).length) return 'new comment';
+    if (this.opts.goals?.pending(issue.key).length) return 'new goal';
     return undefined;
   }
 
@@ -391,6 +404,8 @@ ${mine[0].excerpt.slice(-1500)}
       this.save(issue.key, cur);
     };
     const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error'>) => {
+      // the goals handed over are done with the work (a failed one gives them again next time)
+      if (s.status !== 'failed') this.opts.goals?.done(issue.key);
       write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined });
       return s;
     };
@@ -441,6 +456,10 @@ ${mine[0].excerpt.slice(-1500)}
       else if (known && prev.summary !== issue.summary) cur.requests!.push(`The summary is now: ${issue.summary}`);
       const comments = this.newRequests(issue, prev);
       for (const c of comments) cur.requests!.push(commentText(c, this.client.mention));
+      // goals added in the app on top of the description
+      const goals = this.opts.goals?.pending(issue.key) ?? [];
+      for (const g of goals) cur.requests!.push(goalText(g));
+      if (goals.length) this.opts.goals!.take(issue.key);
       if (comments.length) cur.lastComment = comments[comments.length - 1].id;
       else cur.lastComment = (issue.comments ?? []).map((c) => c.id).reduce<string | undefined>((m, id) => (newer(id, m) ? id : m), prev?.lastComment);
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
@@ -581,6 +600,7 @@ ${mine[0].excerpt.slice(-1500)}
         else if (now.summary !== cur.summary) msgs.push(`The summary is now: ${now.summary}`);
         const comments = this.newRequests(now, cur);
         msgs.push(...comments.map((c) => commentText(c, this.client.mention)));
+
         if (msgs.length) {
           for (const m of msgs) inbox.post(m);
           this.log(`the issue changed while working – ${msgs.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
@@ -592,7 +612,22 @@ ${mine[0].excerpt.slice(-1500)}
         polling = false;
       }
     };
-    const timer = setInterval(() => void poll(), this.pollMs);
+    // a goal added in the app while the agent works: it reads it at its next step (the app
+    // nudges at once; the regular look catches it otherwise)
+    const goalCheck = () => {
+      const goals = this.opts.goals?.pending(issue.key) ?? [];
+      if (!goals.length) return;
+      this.opts.goals!.take(issue.key);
+      const msgs = goals.map(goalText);
+      for (const m of msgs) inbox.post(m);
+      this.log(`new goal while working – ${goals.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+      write({ requests: [...(cur.requests ?? []), ...msgs] });
+    };
+    this.nudgeGoals = goalCheck;
+    const timer = setInterval(() => {
+      goalCheck();
+      void poll();
+    }, this.pollMs);
     timer.unref?.();
     const ctx: IssueRunContext = {
       signal: ctl.signal,
@@ -615,6 +650,7 @@ ${mine[0].excerpt.slice(-1500)}
       // changes that came when no agent was running any more: one more run for them (at most 3)
       for (let round = 0; round < 3 && !ctl.signal.aborted; round++) {
         await poll();
+        goalCheck();
         const unread = inbox.unread();
         if (!unread.length) break;
         inbox.clear();
@@ -632,6 +668,7 @@ ${mine[0].excerpt.slice(-1500)}
       throw ctl.signal.aborted ? (ctl.signal.reason ?? e) : e;
     } finally {
       clearInterval(timer);
+      this.nudgeGoals = undefined;
       this.opts.signal?.removeEventListener('abort', stop);
     }
   }
@@ -669,9 +706,11 @@ ${mine[0].excerpt.slice(-1500)}
       const app = await createApp({ root: this.home, config: this.opts.config, requireModels: true, discoverTimeoutMs: 15_000, learn: false });
       if (!app.router.size) return undefined;
       const text = taskOf(issue, this.client.mention).slice(0, 2500);
+      // the skills tagged deliver say how commits and merge requests are named here
+      const deliver = stageGuidance(SkillRegistry.discover(this.home, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser }), ['deliver'], 2000);
       const r = await app.router.chat(
         {
-          messages: [{ role: 'user', content: `Name this piece of work for a git branch and a Conventional Commits message: its type (one of ${COMMIT_TYPES.join(', ')}), a slash, then 2 to 5 simple lowercase English words joined by hyphens that say what changes. Examples: feat/show-threat-id-column, fix/login-timeout. Answer with that one line only.\n\n# BRANCH NAME\n${text}` }],
+          messages: [{ role: 'user', content: `Name this piece of work for a git branch and a Conventional Commits message: its type (one of ${COMMIT_TYPES.join(', ')}), a slash, then 2 to 5 simple lowercase English words joined by hyphens that say what changes. Examples: feat/show-threat-id-column, fix/login-timeout. Answer with that one line only.${deliver ? `\n\n${deliver}` : ''}\n\n# BRANCH NAME\n${text}` }],
           temperature: 0,
           maxTokens: 400,
           purpose: 'branch.name',
@@ -947,6 +986,11 @@ function commentText(c: JiraComment, mention: string): string {
 }
 
 /** The task of a run: the issue, what was asked since, and where an interrupted attempt stopped. */
+/** A goal the user added in the app, as a request to the agent. */
+function goalText(goal: string): string {
+  return `Goal added by the user in Kurultay (do this too, on top of the issue):\n${goal.trim()}`;
+}
+
 function taskText(issue: JiraIssue, mention: string, o: { followUp: boolean; requests: string[]; resume?: WorkSnapshot; stopped?: string }): string {
   const parts = [taskOf(issue, mention)];
   if (o.requests.length) {

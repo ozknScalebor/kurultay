@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { executeTool, toolCatalogue, toolSpecs, type ToolContext } from '../../src/agent/tools.js';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
-import { SKILL_TEMPLATE, SkillRegistry, selectSkillsFor } from '../../src/skills/skills.js';
+import { SKILL_TEMPLATE, SkillRegistry, selectSkillsFor, skillTag, stageGuidance } from '../../src/skills/skills.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../../src/util/frontmatter.js';
 import { config, tmpProject } from '../helpers.js';
 
@@ -274,5 +274,40 @@ describe('skill files on disk', () => {
     const reg = SkillRegistry.discover(root, { includeUser: false });
     assert.equal(reg.get('crlf')?.description, 'windows line endings');
     assert.match(reg.render(reg.get('crlf')!), /Body/);
+  });
+});
+
+describe('skill tags: each skill at its step', () => {
+  const root = tmpProject({
+    '.agents/skills/style/SKILL.md': skill('name: style\ndescription: Code style\ntag: coding', 'Use tabs.'),
+    '.agents/skills/mvn/SKILL.md': skill('name: mvn\ndescription: Maven offline\ntags: [build]', 'Use the mirror.'),
+    '.agents/skills/tests/SKILL.md': skill('name: tests\ndescription: How to test\ntag: test', 'Run unit tests only.'),
+    '.agents/skills/review/SKILL.md': skill('name: review\ndescription: Review list\ntag: review\nkeywords: [uart]', 'Check locks.'),
+    '.agents/skills/plain/SKILL.md': skill('name: plain\ndescription: Plain\nkeywords: [uart]', 'Old style.'),
+    '.agents/skills/weird/SKILL.md': skill('name: weird\ndescription: Unknown tag\ntag: dance', 'x'),
+  });
+  const reg = SkillRegistry.discover(root, { includeUser: false });
+
+  it('reads the tag (aliases too); an unknown or missing one is general', () => {
+    assert.deepEqual(Object.fromEntries(reg.visible().map((s) => [s.name, s.tag])), { mvn: 'build', plain: 'general', review: 'review', style: 'coding', tests: 'testing', weird: 'general' });
+    assert.equal(skillTag('Commit'), 'deliver');
+    assert.equal(skillTag(undefined), 'general');
+  });
+
+  it('a coding agent gets coding and testing skills by themselves; the fix-the-build agent build ones; keywords only pick general skills', () => {
+    const coding = selectSkillsFor(reg, { text: 'add a uart driver', files: [] });
+    assert.deepEqual(coding.preload.map((s) => s.name).sort(), ['plain', 'style', 'tests']);
+    assert.equal(coding.reasons.style, 'tag: coding');
+    assert.equal(coding.reasons.plain, 'keyword match');
+    const fix = selectSkillsFor(reg, { text: 'the build fails', files: [], step: 'fix' });
+    assert.deepEqual(fix.preload.map((s) => s.name).sort(), ['mvn', 'style', 'tests']);
+  });
+
+  it('the text of a step\'s skills, for its prompt', () => {
+    const g = stageGuidance(reg, ['review']);
+    assert.match(g, /^# SKILLS FOR THIS STEP/);
+    assert.match(g, /## review\nCheck locks\./);
+    assert.doesNotMatch(g, /name: review/, 'without the frontmatter');
+    assert.equal(stageGuidance(reg, ['deliver']), '');
   });
 });

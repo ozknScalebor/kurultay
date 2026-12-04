@@ -16,7 +16,7 @@ import { askProject } from '../ops.js';
 import { unprofiledModels } from '../probe/probe.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile, runProbe } from '../probe/profile.js';
-import { SkillRegistry } from '../skills/skills.js';
+import { SKILL_TAGS, SkillRegistry, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
@@ -123,6 +123,28 @@ interface JiraQueue {
   history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string }>;
 }
 const QUEUE_HISTORY = 30;
+const goalsFile = () => join(kurultayHome(), 'jira-goals.json');
+const askDir = () => join(kurultayHome(), 'ask');
+
+/** A question asked with no project: the model answers from what it knows. */
+interface AskThread {
+  id: string;
+  title: string;
+  at: string;
+  model?: string;
+  turns: Array<{ q: string; a?: string; error?: string; model?: string; ms?: number; at: string }>;
+}
+
+/** A goal the user adds to a Jira issue on top of its description. */
+interface JiraGoal {
+  id: string;
+  key: string;
+  text: string;
+  added: string;
+  /** waiting: not handed over yet · in-use: the agent has it · done: the work it was in ended */
+  state: 'waiting' | 'in-use' | 'done';
+  at?: string;
+}
 
 /** Versions up to 0.2.4 kept the app's files in ~/.kurultay/desktop: moved to the common places once. */
 export function migrateDesktopFolder(home = kurultayHome()): void {
@@ -235,7 +257,7 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   private best?: { at: number; model?: string };
@@ -332,6 +354,20 @@ export class DesktopService extends EventEmitter {
         return this.jiraWatch(p.on === true);
       case 'jira.issue':
         return this.jiraIssue(s('key'));
+      case 'ask.list':
+        return this.askList();
+      case 'ask.get':
+        return this.askGet(s('id'));
+      case 'ask.send':
+        return this.askSend(s('id') || undefined, s('text'), typeof p.model === 'string' ? (p.model as string) : undefined);
+      case 'ask.remove':
+        return this.askRemove(s('id'));
+      case 'goals.list':
+        return this.goalsView(s('key') || undefined);
+      case 'goals.add':
+        return this.addGoal(s('key'), s('text'));
+      case 'goals.remove':
+        return this.removeGoal(s('id'));
       case 'jira.queue':
         return this.queueView();
       case 'jira.queue.add':
@@ -354,6 +390,8 @@ export class DesktopService extends EventEmitter {
         return this.jiraClean(s('key'));
       case 'skills.list':
         return this.skills(s('scope') === 'global' ? 'global' : 'project', s('project'));
+      case 'skills.all':
+        return this.allSkills();
       case 'skills.save':
         return this.saveSkill(p);
       case 'skills.new':
@@ -855,6 +893,20 @@ export class DesktopService extends EventEmitter {
       await this.waitForModel(app, s, log, ctl.signal);
       const { index, stats } = loadOrBuildIndex(app);
       log.step('analysis', `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`, [], { stage: 'project' });
+      if (t.mode === 'question') {
+        // a question only reads the project and answers: no analysis, build or apply
+        log.end('project', 'done', plural(index.files.length, 'file'));
+        log.begin('agent', 'question');
+        const history = s.turns.filter((x) => x.mode === 'question' && x.answer).map((x) => ({ question: x.text, answer: x.answer! }));
+        const r = await askProject(app, index, t.text, { history, signal: ctl.signal });
+        t.answer = r.answer;
+        log.step('ok', `answered by ${r.members.map(short).join(', ')}${r.chair ? ` (merged by ${short(r.chair)})` : ''}`, [], { stage: 'agent' });
+        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a question');
+        log.finish('done');
+        t.result = { status: 'answered', files: [] };
+        s.status = 'done';
+        return;
+      }
       const pending = filesToSummarise(index).length;
       const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
       const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
@@ -881,19 +933,6 @@ export class DesktopService extends EventEmitter {
       log.step('skill', vis.length ? `${plural(vis.length, 'skill')} available` : 'no skills', vis.map((x) => `${x.name}${x.always ? ' (always)' : x.keywords.length ? ` (keywords: ${x.keywords.join(', ')})` : ''} – ${x.source}`), { stage: 'project' });
       if ((!app.verifyFrom || app.verifyFrom.startsWith('skill ')) && (app.config.verify.build || app.config.verify.test)) log.step('run', `build/test commands from ${app.verifyFrom ? `the ${app.verifyFrom}` : 'the configuration'}`, [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
       log.end('project', 'done', `${plural(index.files.length, 'file')} · ${plural(vis.length, 'skill')}${app.config.verify.test || app.config.verify.build ? ' · build/test' : ''}`);
-
-      if (t.mode === 'question') {
-        log.begin('agent', 'question');
-        const history = s.turns.filter((x) => x.mode === 'question' && x.answer).map((x) => ({ question: x.text, answer: x.answer! }));
-        const r = await askProject(app, index, t.text, { history, signal: ctl.signal });
-        t.answer = r.answer;
-        log.step('ok', `answered by ${r.members.map(short).join(', ')}${r.chair ? ` (merged by ${short(r.chair)})` : ''}`, [], { stage: 'agent' });
-        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a question');
-        log.finish('done');
-        t.result = { status: 'answered', files: [] };
-        s.status = 'done';
-        return;
-      }
 
       app.config.orchestrator.confirmMerge = true;
       const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text), {
@@ -1042,6 +1081,7 @@ export class DesktopService extends EventEmitter {
     if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
+    if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new goal' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
     if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
     if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
@@ -1063,6 +1103,11 @@ export class DesktopService extends EventEmitter {
     const trackJira = this.track('jira', () => `Jira ${run.key ?? ''}`.trim(), 'jira');
     const worker = new JiraWorker({
       config: userConfigPath(),
+      goals: {
+        pending: (k) => this.goals().filter((g) => g.key === k && g.state === 'waiting').map((g) => g.text),
+        take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
+        done: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'in-use' && Object.assign(g, { state: 'done', at: new Date().toISOString() }))),
+      },
       // the repository and target branch come from the issue; Settings › GitLab is only for the connection test
       fromIssueOnly: true,
       issue: key,
@@ -1098,6 +1143,7 @@ export class DesktopService extends EventEmitter {
         }
       },
     });
+    run.worker = worker;
     const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     run.done = worker
@@ -1127,6 +1173,127 @@ export class DesktopService extends EventEmitter {
       });
     this.changed('jira');
     return { ok: true };
+  }
+
+  // ---------- ask: questions with no project ----------
+
+  private askFile(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new Error('no such question');
+    return join(askDir(), `${id}.json`);
+  }
+
+  private readonly asking = new Map<string, AbortController>();
+
+  private askList() {
+    if (!existsSync(askDir())) return { threads: [] };
+    const threads = readdirSync(askDir())
+      .filter((n) => n.endsWith('.json'))
+      .map((n) => readJson<AskThread>(join(askDir(), n)))
+      .filter((t): t is AskThread => !!t?.id)
+      .map((t) => ({ id: t.id, title: t.title, at: t.turns[t.turns.length - 1]?.at ?? t.at, running: this.asking.has(t.id) }))
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return { threads };
+  }
+
+  private askGet(id: string) {
+    const t = readJson<AskThread>(this.askFile(id));
+    if (!t) throw new Error('no such question');
+    return { ...t, running: this.asking.has(id) };
+  }
+
+  private askRemove(id: string) {
+    this.asking.get(id)?.abort();
+    rmSync(this.askFile(id), { force: true });
+    this.changed('ask');
+    return { ok: true };
+  }
+
+  /** A question (new, or the next one of a thread): the model answers from what it knows – no project is read. */
+  private askSend(id: string | undefined, text: string, model?: string) {
+    if (!text.trim()) throw new Error('write the question first');
+    const now = new Date().toISOString();
+    const t: AskThread = id ? (readJson<AskThread>(this.askFile(id)) ?? (() => { throw new Error('no such question'); })()) : { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${Math.random().toString(36).slice(2, 8)}`, title: text.trim().split('\n')[0].slice(0, 120), at: now, turns: [] };
+    if (this.asking.has(t.id)) throw new Error('the answer to the last question is still coming');
+    if (model !== undefined) t.model = model || undefined;
+    const turn: AskThread['turns'][number] = { q: text.trim(), at: now };
+    t.turns.push(turn);
+    mkdirSync(askDir(), { recursive: true });
+    writeJson(this.askFile(t.id), t);
+    const ctl = new AbortController();
+    this.asking.set(t.id, ctl);
+    this.changed('ask', t.id);
+    void (async () => {
+      const started = Date.now();
+      try {
+        mkdirSync(join(askDir(), 'work'), { recursive: true });
+        const app = await createApp({ root: join(askDir(), 'work'), requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
+        app.router.reserved = () => this.reservedIn(app.router);
+        app.router.pinned = t.model;
+        const history = t.turns.slice(0, -1).filter((x) => x.a).slice(-6).flatMap((x) => [{ role: 'user' as const, content: x.q }, { role: 'assistant' as const, content: x.a! }]);
+        const r = await app.router.chat(
+          {
+            messages: [{ role: 'system', content: 'Answer the question clearly and correctly, in the language it is asked in. Use Markdown; code in fenced blocks. No project or files are available: answer from what you know, and say so when you are not sure.' }, ...history, { role: 'user', content: turn.q }],
+            temperature: 0.3,
+            maxTokens: 4000,
+            purpose: 'ask',
+            signal: ctl.signal,
+          },
+          { role: 'planner' },
+        );
+        turn.a = r.content.trim();
+        turn.model = short(r.model);
+      } catch (e) {
+        turn.error = ctl.signal.aborted ? 'stopped' : errorMessage(e);
+      } finally {
+        turn.ms = Date.now() - started;
+        this.asking.delete(t.id);
+        // deleted meanwhile: it stays deleted
+        if (existsSync(this.askFile(t.id))) writeJson(this.askFile(t.id), t);
+        this.changed('ask', t.id);
+      }
+    })();
+    return { id: t.id };
+  }
+
+  // ---------- goals: what the user adds to an issue on top of its description ----------
+
+  private goals(): JiraGoal[] {
+    const g = readJson<{ goals?: JiraGoal[] }>(goalsFile())?.goals;
+    return Array.isArray(g) ? g.filter((x) => x && typeof x.key === 'string' && typeof x.text === 'string') : [];
+  }
+
+  private editGoals(change: (g: JiraGoal[]) => void): void {
+    const goals = this.goals();
+    change(goals);
+    writeJson(goalsFile(), { goals });
+    this.changed('goals');
+    this.changed('jira', '', 300);
+  }
+
+  private goalsView(key?: string) {
+    const title = (k: string) => this.jiraIssues.find((i) => i.key === k)?.summary;
+    const goals = this.goals()
+      .filter((g) => !key || g.key === key)
+      .map((g) => ({ ...g, title: title(g.key), running: this.jira?.key === g.key }))
+      .sort((a, b) => b.added.localeCompare(a.added));
+    return { goals };
+  }
+
+  private addGoal(key: string, text: string) {
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
+    if (!text.trim()) throw new Error('write the goal first');
+    this.editGoals((g) => g.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, key, text: text.trim().slice(0, 4000), added: new Date().toISOString(), state: 'waiting' }));
+    // the issue being worked on takes it at once
+    if (this.jira?.key === key) this.jira.worker?.nudge();
+    return this.goalsView(key);
+  }
+
+  private removeGoal(id: string) {
+    const g = this.goals().find((x) => x.id === id);
+    if (!g) throw new Error('no such goal');
+    if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this goal – it can be deleted when the work ends');
+    this.editGoals((gs) => gs.splice(gs.findIndex((x) => x.id === id), 1));
+    return this.goalsView();
   }
 
   // ---------- the queue: issues done one after another ----------
@@ -1385,6 +1552,20 @@ export class DesktopService extends EventEmitter {
     return { scope, projects, project: p, dir: scope === 'global' ? globalSkillsDir() : p?.skillsDir, skills: listSkills(scope, p) };
   }
 
+  /**
+   * Every skill in one list – the global ones and those of every project – each with where it
+   * applies (`target`: 'global' or the project's path), and the places a skill can apply to.
+   */
+  private allSkills() {
+    const projects = skillProjects(loadState().recent.filter((r) => existsSync(r.path)).map((r) => r.path));
+    const targets = [{ id: 'global', name: 'Every project', kind: 'global' as const }, ...projects.map((p) => ({ id: p.path, name: p.name, kind: p.kind }))];
+    const skills = [
+      ...listSkills('global').map((k) => ({ ...k, target: 'global', targetName: 'every project' })),
+      ...projects.flatMap((p) => listSkills('project', p).map((k) => ({ ...k, target: p.path, targetName: p.name }))),
+    ];
+    return { targets, skills };
+  }
+
   private dirOf(scope: string, project: string): string {
     if (scope === 'global') return globalSkillsDir();
     const p = this.skillProject(project);
@@ -1393,14 +1574,19 @@ export class DesktopService extends EventEmitter {
   }
 
   private saveSkill(p: Record<string, unknown>) {
-    const dir = this.dirOf(String(p.scope ?? ''), String(p.project ?? ''));
-    const file = saveSkill({ dir, name: String(p.name ?? ''), body: String(p.body ?? ''), enabled: p.enabled !== false, always: p.always === true, keywords: Array.isArray(p.keywords) ? p.keywords.map(String) : [], previous: typeof p.previous === 'string' && p.previous ? p.previous : undefined });
+    // `target` (global or a project's path) is where it applies; `previousTarget` where it was
+    const where = (t: unknown) => (t === 'global' ? this.dirOf('global', '') : this.dirOf('project', String(t ?? '')));
+    const dir = p.target !== undefined ? where(p.target) : this.dirOf(String(p.scope ?? ''), String(p.project ?? ''));
+    const previousDir = p.previousTarget !== undefined && p.previousTarget !== '' ? where(p.previousTarget) : undefined;
+    const tag = typeof p.tag === 'string' && (SKILL_TAGS as readonly string[]).includes(p.tag) ? (p.tag as SkillTag) : undefined;
+    const file = saveSkill({ dir, name: String(p.name ?? ''), body: String(p.body ?? ''), enabled: p.enabled !== false, always: p.always === true, keywords: Array.isArray(p.keywords) ? p.keywords.map(String) : [], tag, previous: typeof p.previous === 'string' && p.previous ? p.previous : undefined, previousDir });
     this.changed('skills');
     return { path: file };
   }
 
   private deleteSkill(scope: string, project: string, name: string) {
-    deleteSkill(this.dirOf(scope, project), name);
+    // scope 'global', or a project's path (scope 'project' with project, or the path as scope)
+    deleteSkill(scope === 'global' || scope === 'project' ? this.dirOf(scope, project) : this.dirOf('project', scope), name);
     this.changed('skills');
     return { ok: true };
   }

@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { kurultayHome } from '../config.js';
-import { PROJECT_SKILL_ROOTS } from '../skills/skills.js';
+import { PROJECT_SKILL_ROOTS, skillTag, type SkillTag } from '../skills/skills.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
 
 /**
@@ -18,6 +18,8 @@ export interface SkillItem {
   /** keyword, always or on demand */
   how: 'always' | 'keyword' | 'on demand';
   keywords: string[];
+  /** the step it is for (frontmatter tag:) */
+  tag: SkillTag;
   enabled: boolean;
   always: boolean;
   path: string;
@@ -72,7 +74,7 @@ function readSkill(file: string, src: string, editable: boolean): SkillItem | un
   const always = fmBool(d.always) ?? fmBool(d.alwaysApply) ?? false;
   const description = (fmString(d.description) ?? '').trim();
   if (!isFolder && !description) return undefined;
-  return { name, description, how: always ? 'always' : keywords.length ? 'keyword' : 'on demand', keywords, enabled: fmBool(d.enabled) !== false, always, path: file, src, editable, body: text };
+  return { name, description, how: always ? 'always' : keywords.length ? 'keyword' : 'on demand', keywords, tag: skillTag(d.tag ?? d.tags), enabled: fmBool(d.enabled) !== false, always, path: file, src, editable, body: text };
 }
 
 /** The skills directly in a folder: <name>/SKILL.md, and legacy <name>.md files with a description. */
@@ -150,8 +152,12 @@ export interface SaveSkillInput {
   enabled: boolean;
   always: boolean;
   keywords: string[];
+  /** the step it is for; general is not written */
+  tag?: SkillTag;
   /** the name it had (renaming moves the folder) */
   previous?: string;
+  /** the folder it was in, when it moves to another project (or global) */
+  previousDir?: string;
 }
 
 /** Write <dir>/<name>/SKILL.md; returns the file. */
@@ -161,7 +167,16 @@ export function saveSkill(input: SaveSkillInput): string {
   const description = fmString(parseFrontmatter(input.body).data.description)?.trim();
   if (!description) throw new Error('the skill needs a description (the agent decides by it when to open the skill)');
   const folder = join(input.dir, name);
-  if (input.previous && input.previous !== name) {
+  // moved to another project (or to every project): the folder goes with it
+  if (input.previousDir && resolve(input.previousDir) !== resolve(input.dir)) {
+    const old = join(input.previousDir, input.previous || name);
+    if (existsSync(folder)) throw new Error(`there is already a skill called ${name} there`);
+    if (existsSync(old)) {
+      mkdirSync(input.dir, { recursive: true });
+      cpSync(old, folder, { recursive: true });
+      rmSync(old, { recursive: true, force: true });
+    }
+  } else if (input.previous && input.previous !== name) {
     if (existsSync(folder)) throw new Error(`there is already a skill called ${name}`);
     const old = join(input.dir, input.previous);
     if (existsSync(old)) {
@@ -171,7 +186,7 @@ export function saveSkill(input: SaveSkillInput): string {
   }
   mkdirSync(folder, { recursive: true });
   const file = join(folder, 'SKILL.md');
-  writeFileSync(file, setFrontmatter(input.body, { name, enabled: input.enabled ? undefined : false, always: input.always ? true : undefined, keywords: input.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) }));
+  writeFileSync(file, setFrontmatter(input.body, { name, tag: input.tag && input.tag !== 'general' ? input.tag : undefined, enabled: input.enabled ? undefined : false, always: input.always ? true : undefined, keywords: input.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) }));
   return file;
 }
 

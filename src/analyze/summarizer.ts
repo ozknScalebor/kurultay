@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex, IndexedFile, ModuleGroup } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
+import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { errorMessage, mapLimit, settle } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { estimateTokens, slug, truncateTokens, tryExtractJson } from '../util/text.js';
@@ -57,6 +58,17 @@ export class ProjectAnalyzer {
     private readonly cfg: KurultayConfig,
     private readonly bus?: EventBus,
   ) {}
+
+  /** The skills tagged analysis: how to read this project (empty when there are none). */
+  private analysisSkills(): string {
+    try {
+      const reg = SkillRegistry.discover(this.index.root, { extraPaths: this.cfg.skills.paths, disabled: this.cfg.skills.disabled, includeUser: this.cfg.skills.includeUser });
+      const g = stageGuidance(reg, ['analysis'], 4000);
+      return g ? `\n\n${g}` : '';
+    } catch {
+      return '';
+    }
+  }
 
   private track(model: string) {
     this.usage[model] = (this.usage[model] ?? 0) + 1;
@@ -334,7 +346,7 @@ ${modules.map((m) => `### ${m.name || '(root)'}\n${truncateTokens(moduleDocs.get
 ## External Interfaces (hardware, network protocols, files, APIs, CLI)
 ## Build, Test and Run
 ## Things to Watch When Changing (coupling hot-spots, invariants, risky areas)
-Use only information supported by the input. Do not invent file names. Do not include a top-level title.`;
+Use only information supported by the input. Do not invent file names. Do not include a top-level title.${this.analysisSkills()}`;
 
     const live = this.router.list().length;
     const n = Math.max(1, Math.min(drafts, live));

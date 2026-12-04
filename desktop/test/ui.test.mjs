@@ -136,7 +136,8 @@ after(async () => {
 test('first start: the settings ask for the model server', async () => {
   await w.getByRole('heading', { name: 'Settings' }).waitFor();
   await w.getByText('Welcome. Enter the address of your model server').waitFor();
-  await w.getByText('Jira is not set up').waitFor();
+  // the settings panel lists the tabs
+  await w.locator('.side a.q', { hasText: 'GitLab' }).waitFor();
   // the welcome is only on the Models tab
   await w.getByRole('tab', { name: 'Jira' }).click();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
@@ -157,10 +158,12 @@ test('first start: the settings ask for the model server', async () => {
   assert.equal(host.network, process.env.KURULTAY_NODE_FETCH ? 'node' : 'browser');
   assert.equal(host.process, process.env.KURULTAY_IN_PROCESS ? 'main' : 'utility');
   assert.notEqual(host.pid, await app.evaluate(() => process.pid));
-  // the version only – no "offline" beside the name
+  await shot('01-first-start');
+  // Home: the version only – no "offline" beside the name
+  await go('#/new');
   assert.match(await w.locator('.side .logo small').textContent(), /^v\d/);
   assert.doesNotMatch(await w.locator('.side .logo').textContent(), /offline/);
-  await shot('01-first-start');
+  await go('#/settings/models');
 });
 
 test('settings: models, save, quick test, full probe', async () => {
@@ -334,21 +337,21 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
-  // the sidebar: a green mark for the finished session, a usage bar per model, and the legend
+  // the sidebar: a green mark for the finished session, a usage bar per model
   await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).locator('.smark.done').waitFor();
   assert.equal(await w.locator('.side .status .ubar').count(), 2);
-  assert.deepEqual(await w.locator('.side .legend').allTextContents(), ['donerunningfailedwaiting']);
+  assert.equal(await w.locator('.side .legend').count(), 0, 'the marks explain themselves');
   assert.match(await w.locator('.turn .meta .mode').nth(1).textContent(), /mock-coder/, 'each turn names the model it worked on');
   await shot('08-applied');
 });
 
 test('the same session: a question, then a task that is discarded', async () => {
-  await w.getByLabel('Mode', { exact: true }).selectOption('question');
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Question' }).click();
   await w.getByLabel('Task or question').fill('Where is clamp defined?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
   writeFileSync(join(project, 'src/mathutil.js'), TODO);
-  await w.getByLabel('Mode', { exact: true }).selectOption('task');
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task' }).click();
   await w.getByLabel('Task or question').fill('Implement clamp once more');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
@@ -377,12 +380,13 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.getByRole('button', { name: 'New session' }).click();
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
-  await w.getByLabel('Mode', { exact: true }).selectOption('question');
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Question' }).click();
   await w.getByLabel('Task or question').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
-  await w.locator('.worklog .what', { hasText: 'works on mock-coder-weak (your choice)' }).first().waitFor();
+  // a question shows no stages – only its answer
+  assert.equal(await w.locator('.turn').last().locator('.worklog').count(), 0);
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
@@ -408,8 +412,8 @@ test('a new session from the sidebar, stopped while it works', async () => {
 });
 
 test('Jira Issues: list, filters, watch, run an issue to the merge request', async () => {
-  await w.locator('.side .head a', { hasText: 'Jira issues' }).click();
-  await w.getByRole('heading', { name: 'Jira Issues' }).waitFor();
+  await w.getByRole('link', { name: 'Jira', exact: true }).click();
+  await w.getByRole('heading', { name: 'Jira', exact: true }).waitFor();
   await w.getByText('Watch every 7 min').waitFor();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).waitFor({ timeout: 30_000 });
   assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
@@ -425,7 +429,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // run one issue from its row, then follow it on its own screen
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByRole('button', { name: 'Run' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).click();
-  await w.getByRole('link', { name: '← Jira Issues' }).waitFor();
+  await w.getByRole('link', { name: '← Jira' }).waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
   const stages = await w.locator('.worklog .bar .prog').allTextContents();
   assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Build & tests', '✓Deliver']);
@@ -462,7 +466,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
-  await w.getByRole('link', { name: '← Jira Issues' }).click();
+  await w.getByRole('link', { name: '← Jira' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
   await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
   assert.equal(await w.locator('.side .item', { hasText: 'ABC-9' }).locator('.smark.waiting').count(), 1);
@@ -514,56 +518,96 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await shot('12-jira-after');
 });
 
-test('skills: none at first; write, switch off, delete; per project; import; repository skills are read-only', async () => {
-  await w.getByRole('link', { name: 'Skills' }).click();
-  await w.getByText('Kurultay comes with no skills.').waitFor();
-  await w.getByRole('tab', { name: /Global/ }).click();
-  await w.getByText('No skills for every project yet.').waitFor();
-  await w.getByRole('button', { name: '+ New skill' }).click();
-  await w.getByRole('button', { name: 'Cancel' }).click();
-  await w.getByText('No skills for every project yet.').waitFor();
-  await w.getByRole('button', { name: '+ New skill' }).click();
+test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {
+  await w.getByRole('link', { name: 'Skills', exact: true }).click();
+  // the panel lists every skill by tag; the repository's own are there too
+  await w.locator('.side a.q', { hasText: 'repo-rules' }).waitFor();
+  await w.getByRole('button', { name: 'New skill' }).click();
+  await w.getByRole('heading', { name: 'New skill' }).waitFor();
   await w.getByLabel('Skill name').fill('commit-style');
   const md = w.getByLabel('SKILL.md');
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="SKILL.md"]').value.includes('description'));
   await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
+  await w.getByRole('radio', { name: 'Deliver' }).click();
+  assert.match(await w.locator('.tagnote').textContent(), /commit and merge request/);
   await w.getByLabel('Keywords', { exact: true }).fill('commit, message');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
-  await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('keyword').waitFor();
-  assert.match(readFileSync(join(home, 'skills', 'commit-style', 'SKILL.md'), 'utf8'), /keywords: \[commit, message\]/);
+  const file = join(home, 'skills', 'commit-style', 'SKILL.md');
+  await w.locator('.side .day', { hasText: 'Deliver' }).waitFor();
+  await w.locator('.side a.q', { hasText: 'commit-style' }).waitFor();
+  assert.match(readFileSync(file, 'utf8'), /^tag: deliver$/m);
+  assert.match(readFileSync(file, 'utf8'), /keywords: \[commit, message\]/);
   await w.getByLabel('Enabled', { exact: true }).uncheck();
   await w.getByRole('button', { name: 'Save' }).click();
-  await w.locator('.skillbtn', { hasText: 'commit-style' }).getByText('off').waitFor();
+  await w.locator('.side a.q', { hasText: 'commit-style' }).locator('.off').waitFor();
+  // it applies to one project now: the folder moves there
+  const name = project.split(/[\\/]/).pop();
+  await w.getByLabel('Applies to').selectOption({ label: `${name} (this project only)` });
+  await w.getByRole('button', { name: 'Save' }).click();
+  await toast(/Saved/);
+  await w.waitForFunction(() => location.hash.includes(encodeURIComponent('::commit-style')) && !location.hash.includes('global'));
+  assert.ok(!existsSync(file));
+  assert.ok(existsSync(join(project, '.kurultay', 'skills', 'commit-style', 'SKILL.md')));
   await w.getByRole('button', { name: 'Delete' }).click();
-  // the question is asked in the app's own dialog
   await w.getByRole('alertdialog', { name: 'Delete the skill "commit-style"?' }).getByRole('button', { name: 'Delete' }).click();
   await toast(/Deleted commit-style/);
-  assert.ok(!existsSync(join(home, 'skills', 'commit-style')));
-  // a project: its own skills, the repository's (read-only), an imported one
-  await w.getByRole('tab', { name: /Project/ }).click();
-  const name = project.split(/[\\/]/).pop();
-  // the projects are a list to pick from, not a row of buttons that grows
-  await w.getByLabel('Project', { exact: true }).selectOption({ label: name });
-  await w.locator('.skillbtn', { hasText: 'repo-rules' }).click();
+  assert.ok(!existsSync(join(project, '.kurultay', 'skills', 'commit-style')));
+  // a repository's own skill: read-only
+  await w.locator('.side a.q', { hasText: 'repo-rules' }).click();
   await w.getByText(/This skill comes with the repository/).waitFor();
   assert.equal(await w.getByLabel('SKILL.md').isDisabled(), true);
+  // import a folder: for every project
   await pick(join(skillSrc, 'imported'));
   await w.getByRole('button', { name: 'Import a folder' }).click();
-  await toast(/Imported: imported/);
-  assert.ok(existsSync(join(project, '.kurultay', 'skills', 'imported', 'SKILL.md')));
-  await w.locator('.skillbtn', { hasText: 'imported' }).click();
-  await w.getByLabel('Load it in every task (always)').check();
-  await w.getByRole('button', { name: 'Save' }).click();
-  await w.locator('.skillbtn', { hasText: 'imported' }).getByText('always').waitFor();
-  // the Jira repository has a project folder of its own
-  assert.ok((await w.locator('select.projpick optgroup[label="Jira repositories"] option').count()) >= 1);
+  await toast(/Imported for every project: imported/);
+  assert.ok(existsSync(join(home, 'skills', 'imported', 'SKILL.md')));
+  await w.locator('.side a.q', { hasText: 'imported' }).click();
+  // the Jira repository is a place a skill can apply to
+  assert.ok((await w.getByLabel('Applies to').locator('option', { hasText: '(Jira repository)' }).count()) >= 1);
   await shot('13-skills');
+});
+
+test('goals of an issue, and a question with no project', async () => {
+  await go('#/jira/ABC-9');
+  await w.getByLabel('Add a goal').fill('Also log the second issue');
+  await w.getByRole('button', { name: 'Add goal', exact: true }).click();
+  await toast(/The goal is added/);
+  await w.locator('aside .goal', { hasText: 'Also log the second issue' }).getByText('Waiting').waitFor();
+  await w.getByRole('link', { name: 'Goals', exact: true }).click();
+  await w.getByRole('heading', { name: 'Goals' }).waitFor();
+  const row = w.locator('.table.goals .tr', { hasText: 'Also log the second issue' });
+  await row.waitFor();
+  await w.locator('.side a.item', { hasText: 'ABC-9' }).waitFor();
+  await shot('33-goals');
+  await row.getByRole('button', { name: /Delete goal/ }).click();
+  await w.locator('.empty', { hasText: 'No goal yet' }).waitFor();
+  // Ask: no project, the model answers; the panel keeps it under Today
+  await w.getByRole('link', { name: 'Ask', exact: true }).click();
+  await w.getByLabel('Question', { exact: true }).fill('What is a mutex?');
+  await w.getByLabel('Question', { exact: true }).press('Control+Enter');
+  await w.waitForFunction(() => /^#\/ask\/./.test(location.hash));
+  await w.locator('.answer').first().waitFor({ timeout: 60_000 });
+  await w.locator('.side .day', { hasText: 'Today' }).waitFor();
+  await w.locator('.side a.q', { hasText: 'What is a mutex?' }).waitFor();
+  await shot('34-ask');
+  await w.getByRole('button', { name: 'Delete' }).click();
+  await w.getByRole('alertdialog', { name: 'Delete the question?' }).getByRole('button', { name: 'Delete' }).click();
+  await w.locator('.side .note', { hasText: 'No question yet' }).waitFor();
+  // Projects: the panel lists the projects; one opens at once
+  await w.getByRole('link', { name: 'Projects', exact: true }).click();
+  const name = project.split(/[\\/]/).pop();
+  await w.locator('.side .proj a.pl', { hasText: name }).click();
+  await w.getByRole('heading', { name, exact: true }).first().waitFor();
+  await w.getByRole('group', { name: 'Mode' }).waitFor();
+  await shot('35-project');
+  assert.deepEqual(errors, []);
 });
 
 test('every screen renders in both themes without a script error', async () => {
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    for (const h of ['#/new', '#/jira', '#/jira/ABC-7', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
+    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/goals', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
@@ -582,7 +626,6 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
   await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).waitFor();
   assert.match(await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).textContent(), /Queued #1/);
-  await w.getByRole('link', { name: 'Queue' }).locator('.n', { hasText: '1' }).waitFor();
   await w.getByRole('link', { name: 'Queue' }).click();
   const row = w.locator('.qrow', { hasText: 'ABC-9' });
   await row.waitFor();
@@ -615,6 +658,8 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   await shot('31-bars-open');
 
   const name = project.split(/[\\/]/).pop();
+  // Home: the panel with the Jira issues and the projects with their sessions
+  await go('#/new');
   const files = () => readdirSync(join(home, 'sessions')).filter((f) => f.endsWith('.json'));
   const before = files().length;
   const row = w.locator('.side .sess').first();

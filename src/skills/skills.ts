@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { tokenize } from '../index/bm25.js';
 import { globToRegExp } from '../index/scanner.js';
-import { fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
+import { type FmValue, fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
 import { estimateTokens, truncateTokens } from '../util/text.js';
 
 /**
@@ -21,8 +21,25 @@ import { estimateTokens, truncateTokens } from '../util/text.js';
  *    (Qwen Code), planner choice per subtask, lexical fallback.
  */
 
+/**
+ * The step a skill is for. A tagged skill is given to the agent at that step by itself (no
+ * keyword needed); `general` skills are chosen by keyword, `always` or the model, as before.
+ */
+export const SKILL_TAGS = ['general', 'analysis', 'planning', 'coding', 'build', 'testing', 'formatting', 'review', 'deliver'] as const;
+export type SkillTag = (typeof SKILL_TAGS)[number];
+const TAG_ALIASES: Record<string, SkillTag> = { analyze: 'analysis', analyse: 'analysis', plan: 'planning', code: 'coding', coder: 'coding', test: 'testing', tests: 'testing', format: 'formatting', formatter: 'formatting', commit: 'deliver', mr: 'deliver', delivery: 'deliver' };
+
+/** `tag:` (or the first of `tags:`) of a skill's frontmatter; anything else is general. */
+export function skillTag(value: FmValue | undefined): SkillTag {
+  const raw = (fmString(value) ?? fmList(value)[0] ?? '').trim().toLowerCase();
+  if ((SKILL_TAGS as readonly string[]).includes(raw)) return raw as SkillTag;
+  return TAG_ALIASES[raw] ?? 'general';
+}
+
 export interface Skill {
   name: string;
+  /** the step it is for (frontmatter tag:) */
+  tag: SkillTag;
   description: string;
   /** absolute path of SKILL.md (or the legacy .md file) */
   path: string;
@@ -142,6 +159,7 @@ function loadSkillFile(file: string, source: string, scope: Skill['scope'], diag
     source,
     scope,
     format: isFolder ? 'folder' : 'file',
+    tag: skillTag(d.tag ?? d.tags),
     paths: [...fmList(d.paths), ...fmList(d.globs), ...fmList(d.applies_to)],
     keywords: fmList(d.keywords ?? d.triggers).map((k) => k.toLowerCase()),
     always: fmBool(d.always) ?? fmBool(d.alwaysApply) ?? fmBool(d['always-apply']) ?? false,
@@ -347,7 +365,7 @@ export interface SkillSelection {
  * Decide which skills a worker starts with.
  * explicit (--skill / $mention) > always > keyword trigger > planner choice > lexical (recommend only).
  */
-export function selectSkillsFor(reg: SkillRegistry, args: { text: string; files: string[]; explicit?: string[]; planned?: string[]; maxPreload?: number }): SkillSelection {
+export function selectSkillsFor(reg: SkillRegistry, args: { text: string; files: string[]; explicit?: string[]; planned?: string[]; maxPreload?: number; step?: 'coding' | 'fix' }): SkillSelection {
   const preload: Skill[] = [];
   const reasons: Record<string, string> = {};
   const add = (s: Skill | undefined, why: string) => {
@@ -356,10 +374,12 @@ export function selectSkillsFor(reg: SkillRegistry, args: { text: string; files:
     reasons[s.name] = why;
   };
   for (const n of args.explicit ?? []) add(reg.get(n), 'selected explicitly');
+  // the skills tagged for this step: given by themselves
+  for (const s of reg.visible()) if (STEP_TAGS[args.step ?? 'coding'].includes(s.tag) && SkillRegistry.matchesFiles(s, args.files)) add(s, `tag: ${s.tag}`);
   for (const s of reg.mentioned(args.text)) add(s, 'mentioned with $');
   const max = args.maxPreload ?? 3;
   for (const s of reg.visible()) if (s.always && SkillRegistry.matchesFiles(s, args.files)) add(s, 'always');
-  for (const s of reg.triggered(args.text)) if (preload.length < max + (args.explicit?.length ?? 0) && SkillRegistry.matchesFiles(s, args.files)) add(s, 'keyword match');
+  for (const s of reg.triggered(args.text)) if (s.tag === 'general' && preload.length < max + (args.explicit?.length ?? 0) && SkillRegistry.matchesFiles(s, args.files)) add(s, 'keyword match');
   for (const n of args.planned ?? []) {
     const s = reg.get(n);
     if (s && !s.hidden && preload.length < max + (args.explicit?.length ?? 0)) add(s, 'chosen by the planner');
@@ -375,9 +395,39 @@ export function selectSkillsFor(reg: SkillRegistry, args: { text: string; files:
   return { preload, recommended, reasons };
 }
 
+/** The tags whose skills an agent gets at each of its steps. */
+const STEP_TAGS: Record<'coding' | 'fix', SkillTag[]> = {
+  // writing the change: how to plan it, write it, test it and format it
+  coding: ['planning', 'coding', 'testing', 'formatting'],
+  // making a red build green
+  fix: ['build', 'testing', 'coding'],
+};
+
+/** The skills of these tags, as a section of a prompt (bodies without frontmatter, kept short). */
+export function stageGuidance(reg: SkillRegistry | undefined, tags: SkillTag[], maxChars = 6000): string {
+  const skills = reg?.visible().filter((s) => tags.includes(s.tag)) ?? [];
+  if (!skills.length) return '';
+  const parts: string[] = [];
+  let left = maxChars;
+  for (const s of skills) {
+    let body = '';
+    try {
+      body = parseFrontmatter(readFileSync(s.path, 'utf8')).body.trim();
+    } catch {
+      continue;
+    }
+    const piece = `## ${s.name}\n${body}`.slice(0, Math.max(0, left));
+    if (!piece) break;
+    parts.push(piece);
+    left -= piece.length;
+  }
+  return parts.length ? `# SKILLS FOR THIS STEP (follow them)\n${parts.join('\n\n')}` : '';
+}
+
 export const SKILL_TEMPLATE = (name: string, description: string) => `---
 name: ${name}
 description: ${description}
+# tag: general                       # the step it is for: analysis, planning, coding, build, testing, formatting, review, deliver – or general (by keywords)
 # keywords: [some, keywords]        # loaded automatically when the task mentions them
 # paths: ["src/drivers/**"]          # suggested only when working on these files
 # always: false                      # preload for every worker

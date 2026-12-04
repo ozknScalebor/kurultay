@@ -387,6 +387,30 @@ describe('desktop service', () => {
     assert.deepEqual(q.history, []);
   });
 
+  it('goals on top of an issue: it waits for them, the run takes them, a goal in use cannot be deleted', async () => {
+    type G = { goals: Array<{ id: string; key: string; text: string; state: string }> };
+    await assert.rejects(() => svc.call('goals.add', { key: 'nope', text: 'x' }), /not a Jira issue key/);
+    await assert.rejects(() => svc.call('goals.add', { key: 'ABC-7', text: ' ' }), /write the goal/);
+    let g = (await svc.call('goals.add', { key: 'ABC-7', text: 'Also clamp NaN to min' })) as G;
+    assert.deepEqual(g.goals.map((x) => [x.key, x.state]), [['ABC-7', 'waiting']]);
+    const row = ((await svc.call('jira.list')) as { issues: Array<{ key: string; state: string; detail: string }> }).issues.find((i) => i.key === 'ABC-7')!;
+    assert.equal(row.state, 'waiting');
+    await svc.call('jira.run', { key: 'ABC-7' });
+    // handed to the run: in use, and not deleted while it runs
+    g = await until(async () => {
+      const x = (await svc.call('goals.list')) as G;
+      return x.goals[0].state === 'in-use' ? x : undefined;
+    }, 30_000, 'the goal handed over');
+    await assert.rejects(() => svc.call('goals.remove', { id: g.goals[0].id }), /working on this goal/);
+    await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 180_000, 'the run');
+    g = (await svc.call('goals.list', { key: 'ABC-7' })) as G;
+    assert.equal(g.goals[0].state, 'done');
+    const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot };
+    assert.match(JSON.stringify(issue.log), /Goal added by the user in Kurultay/);
+    g = (await svc.call('goals.remove', { id: g.goals[0].id })) as G;
+    assert.deepEqual(g.goals, []);
+  });
+
   it('shows every state an issue can be in', async () => {
     const issue = { summary: fake.issue.fields.summary, description: fake.issue.fields.description };
     const { issueHash } = await import('../../src/integrations/jira-worker.js');
@@ -434,6 +458,51 @@ describe('desktop service', () => {
     // the first project is picked when none is named
     const first = (await svc.call('skills.list', { scope: 'project' })) as { project?: { path: string } };
     assert.ok(first.project);
+  });
+
+  it('every skill in one list, with its tag and where it applies; a skill moves to another project', async () => {
+    type All = { targets: Array<{ id: string; kind: string }>; skills: Array<{ name: string; tag: string; target: string; targetName: string }> };
+    const body = '---\ndescription: How we build offline\n---\nUse the mirror.\n';
+    await svc.call('skills.save', { target: 'global', previousTarget: '', name: 'mvn-offline', body, tag: 'build', keywords: [], enabled: true, always: false });
+    let all = (await svc.call('skills.all')) as All;
+    assert.equal(all.targets[0].id, 'global');
+    assert.ok(all.targets.some((t) => t.id === project));
+    const k = all.skills.find((x) => x.name === 'mvn-offline')!;
+    assert.deepEqual([k.tag, k.target, k.targetName], ['build', 'global', 'every project']);
+    assert.match(readFileSync(join(home, 'skills', 'mvn-offline', 'SKILL.md'), 'utf8'), /^tag: build$/m);
+    // applies to one project now: the folder moves there; general writes no tag
+    await svc.call('skills.save', { target: project, previousTarget: 'global', previous: 'mvn-offline', name: 'mvn-offline', body, tag: 'general', keywords: [], enabled: true, always: false });
+    all = (await svc.call('skills.all')) as All;
+    assert.deepEqual(all.skills.filter((x) => x.name === 'mvn-offline').map((x) => [x.target, x.tag]), [[project, 'general']]);
+    assert.ok(!existsSync(join(home, 'skills', 'mvn-offline')));
+    assert.doesNotMatch(readFileSync(join(project, '.kurultay', 'skills', 'mvn-offline', 'SKILL.md'), 'utf8'), /^tag:/m);
+    await svc.call('skills.delete', { scope: project, name: 'mvn-offline' });
+    assert.ok(!existsSync(join(project, '.kurultay', 'skills', 'mvn-offline')));
+  });
+
+  it('a question with no project: the model answers, it is kept, and deleted', async () => {
+    type T = { id: string; title: string; running: boolean; turns: Array<{ q: string; a?: string; model?: string; error?: string }> };
+    await assert.rejects(() => svc.call('ask.send', { text: '  ' }), /write the question/);
+    const { id } = (await svc.call('ask.send', { text: 'What is a mutex?' })) as { id: string };
+    const t = await until(async () => {
+      const x = (await svc.call('ask.get', { id })) as T;
+      return !x.running ? x : undefined;
+    }, 60_000, 'the answer');
+    assert.equal(t.title, 'What is a mutex?');
+    assert.ok(t.turns[0].a, JSON.stringify(t.turns[0]));
+    assert.ok(t.turns[0].model);
+    // the next question of the same thread
+    await svc.call('ask.send', { id, text: 'And a semaphore?' });
+    const t2 = await until(async () => {
+      const x = (await svc.call('ask.get', { id })) as T;
+      return !x.running ? x : undefined;
+    }, 60_000, 'the second answer');
+    assert.equal(t2.turns.length, 2);
+    const list = (await svc.call('ask.list')) as { threads: Array<{ id: string }> };
+    assert.deepEqual(list.threads.map((x) => x.id), [id]);
+    await svc.call('ask.remove', { id });
+    assert.deepEqual(((await svc.call('ask.list')) as { threads: unknown[] }).threads, []);
+    await assert.rejects(() => svc.call('ask.get', { id }), /no such question/);
   });
 
   it('Clean deletes the local copy of an issue: work tree, clone, project folder – global skills stay', async () => {

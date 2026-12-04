@@ -44,7 +44,10 @@ function add(el, kids) {
 const ICON = {
   logo: '<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="kbrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B8DEF"/><stop offset="1" stop-color="#9B7BFF"/></linearGradient></defs><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="url(#kbrand)" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="url(#kbrand)" stroke-width="2" stroke-linecap="round"/></svg>',
   // the rail: plain line icons in the text colour
-  sessions: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3.2A2 2 0 0 1 4 11z"/><path d="M19 8.5a2 2 0 0 1 1 1.7V15a2 2 0 0 1-1 1.7V20l-3.5-2.6H11a2 2 0 0 1-1.6-.8"/></svg>',
+  home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>',
+  folderbig: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></svg>',
+  goal: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
+  ask: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M10 9.3a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.4M12 14.2v.1"/></svg>',
   issues: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></svg>',
   queue: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3v3M16 3v3M4 9.5h16M10.5 20.5H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3.5"/><circle cx="17" cy="17" r="4"/><path d="M17 15.3V17l1.2 1.1"/></svg>',
   skills: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M11 3.5l2 5.3 5.3 2-5.3 2-2 5.3-2-5.3-5.3-2 5.3-2z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>',
@@ -121,7 +124,7 @@ const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orang
 // ---------- app state ----------
 
 const app = document.getElementById('app');
-const S = { info: null, status: null, projects: [], jira: null, queue: null, screen: null, refreshing: false };
+const S = { info: null, status: null, projects: [], jira: null, queue: null, goals: null, asks: null, skills: null, screen: null, refreshing: false };
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -132,39 +135,109 @@ function setTheme(t) {
   document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
 }
 
-// ---------- sidebar ----------
+// ---------- the rail and the panel beside it ----------
 
 const rail = h('nav', { class: 'rail', 'aria-label': 'Places' });
 const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 
-/** The rail: Sessions, Jira, Queue, Skills – Settings at the bottom. */
+/** The place a route belongs to: the rail button that is on, and what the panel shows. */
+function place(r = route()) {
+  if (r.name === 'new') return r.arg ? 'projects' : 'home';
+  if (r.name === 's' || r.name === 'projects') return 'projects';
+  return ['jira', 'queue', 'goals', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
+}
+
+const PLACES = [
+  ['home', '#/new', 'home', 'Home'],
+  ['projects', '#/projects', 'folderbig', 'Projects'],
+  ['jira', '#/jira', 'issues', 'Jira'],
+  ['queue', '#/queue', 'queue', 'Queue'],
+  ['goals', '#/goals', 'goal', 'Goals'],
+  ['ask', '#/ask', 'ask', 'Ask'],
+  ['skills', '#/skills', 'skills', 'Skills'],
+];
+
+/** The rail: one button per place, Settings at the bottom. */
 function renderRail() {
-  const r = route();
-  const jira = S.jira ?? { issues: [] };
-  const queued = S.queue?.items?.length ?? 0;
-  const item = (href, name, label, on, n) => h('a', { class: `ri${on ? ' on' : ''}`, href, title: label, 'aria-label': label, 'aria-current': on ? 'page' : undefined }, icon(name), n ? h('span', { class: 'n', 'aria-hidden': 'true' }, String(n)) : null);
+  const on = place();
+  const item = (id, href, name, label) => h('a', { class: `ri${on === id ? ' on' : ''}`, href, title: label, 'aria-label': label, 'aria-current': on === id ? 'page' : undefined }, icon(name));
   set(rail,
     h('a', { class: 'home', href: '#/new', title: `Kurultay v${S.info?.version ?? ''}`, 'aria-label': 'Kurultay', html: ICON.logo }),
-    item('#/new', 'sessions', 'Sessions', r.name === 'new' || r.name === 's'),
-    item('#/jira', 'issues', 'Jira issues', r.name === 'jira', jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length),
-    item('#/queue', 'queue', 'Queue', r.name === 'queue', queued),
-    item('#/skills', 'skills', 'Skills', r.name === 'skills'),
+    PLACES.map(([id, href, name, label]) => item(id, href, name, label)),
     h('span', { class: 'grow' }),
-    item('#/settings', 'settings', 'Settings', r.name === 'settings'),
+    item('settings', '#/settings', 'settings', 'Settings'),
   );
 }
 
 async function loadSide(refreshJira = false) {
-  const [status, projects, jira, queue] = await Promise.all([call('status.get').catch(() => null), call('projects.list').catch(() => []), call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })), call('jira.queue').catch(() => null)]);
-  Object.assign(S, { status, projects, jira, queue });
+  const p = place();
+  const [status, projects, jira, queue, goals, asks, skills] = await Promise.all([
+    call('status.get').catch(() => null),
+    call('projects.list').catch(() => []),
+    call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
+    call('jira.queue').catch(() => null),
+    p === 'goals' ? call('goals.list').catch(() => null) : S.goals,
+    p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
+    p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
+  ]);
+  Object.assign(S, { status, projects, jira, queue, goals, asks, skills });
   renderSide();
 }
+
+/** The panel's head: its name, an action or two, and the button that folds it. */
+function panelHead(title, ...actions) {
+  return h('div', { class: 'logo' }, h('div', { class: 'ptitle' }, title), h('span', { class: 'acts' }, ...actions));
+}
+
+function jiraItems(r, list) {
+  return list.map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state)));
+}
+
+function jiraSection(r, refreshBtn, all) {
+  const jira = S.jira ?? { issues: [] };
+  const open = jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length;
+  return [
+    h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'Jira'), h('span', { class: 'badge' }, String(open))), refreshBtn),
+    jira.configured
+      ? [
+          h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
+          jira.error ? h('div', { class: 'note', style: 'color:var(--red)' }, jira.error.slice(0, 140)) : null,
+          jiraItems(r, all ? jira.issues : jira.issues.slice(0, 8)),
+          jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
+        ]
+      : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
+  ];
+}
+
+/** A project with its sessions (each can be deleted). */
+function projectTree(r, p, opts = {}) {
+  return h('div', {},
+    h('div', { class: `proj${opts.on ? ' on' : ''}`, title: p.path },
+      opts.link ? h('a', { class: 'pl', href: `#/projects/${encodeURIComponent(p.path)}` }, icon('folder'), h('span', { class: 'nm' }, p.name)) : [icon('folder'), h('span', { class: 'nm' }, p.name)],
+      h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
+      h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash'))),
+    opts.sessions === false ? null : p.sessions.slice(0, 12).map((x) => h('div', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}` },
+      h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
+      h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),
+  );
+}
+
+/** The days of a list, newest first: Today, Yesterday, then the date. */
+function dayOf(iso) {
+  const d = new Date(iso);
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(d)) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
 function renderSide() {
   renderRail();
   const r = route();
-  const jira = S.jira ?? { issues: [] };
-  const open = jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length;
+  const p = place(r);
   const refreshBtn = h('button', { class: `iconbtn${S.refreshing ? ' spin' : ''}`, title: 'Refresh from Jira', 'aria-label': 'Refresh Jira issues', onclick: async () => {
     S.refreshing = true;
     renderSide();
@@ -174,34 +247,58 @@ function renderSide() {
     S.screen?.refresh?.('jira');
   } }, icon('refresh'));
   const projects = S.projects ?? [];
+  const newSession = h('button', { class: `new${r.name === 'new' && !r.arg ? ' on' : ''}`, onclick: () => (location.hash = '#/new') }, icon('pencil'), 'New session');
+  let head;
+  let body;
+  if (p === 'home') {
+    head = h('div', { class: 'logo' }, h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`)));
+    body = [newSession, h('div', { class: 'scroll' }, jiraSection(r, refreshBtn, false), h('div', { class: 'label' }, h('span', {}, 'Projects')), projects.map((x) => projectTree(r, x)))];
+  } else if (p === 'projects') {
+    const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
+    head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, async () => { const f = await openFolder(); if (f) location.hash = `#/projects/${encodeURIComponent(f)}`; }) }, icon('plus')));
+    body = [newSession, h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
+  } else if (p === 'jira') {
+    head = panelHead('Jira', refreshBtn);
+    body = h('div', { class: 'scroll' }, jiraSection(r, null, true).slice(1));
+  } else if (p === 'queue') {
+    const q = S.queue ?? { items: [] };
+    head = panelHead('Queue');
+    body = h('div', { class: 'scroll' }, h('div', { class: 'sub' }, `${q.items.length} in the queue${q.paused ? ' · paused' : ''}`), q.items.length ? q.items.map((i) => h('a', { class: 'item', href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'qn' }, String(i.position)), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title ?? '')), h('span', { class: 'st' }, i.state))) : h('div', { class: 'note' }, 'Nothing in the queue.'));
+  } else if (p === 'goals') {
+    const goals = S.goals?.goals ?? [];
+    const keys = [...new Set(goals.map((g) => g.key))];
+    head = panelHead('Goals');
+    body = h('div', { class: 'scroll' },
+      h('a', { class: `item${!r.arg ? ' on' : ''}`, href: '#/goals' }, h('span', { class: 'txt' }, 'All issues'), h('span', { class: 'badge' }, String(goals.length))),
+      keys.map((k) => h('a', { class: `item${r.arg === k ? ' on' : ''}`, href: `#/goals/${encodeURIComponent(k)}` }, h('span', { class: 'txt' }, h('span', { class: 'key' }, k), h('span', { class: 't' }, goals.find((g) => g.key === k)?.title ?? '')), h('span', { class: 'st' }, String(goals.filter((g) => g.key === k).length)))));
+  } else if (p === 'ask') {
+    const threads = S.asks?.threads ?? [];
+    const groups = [];
+    for (const t of threads) {
+      const d = dayOf(t.at);
+      (groups.at(-1)?.[0] === d ? groups.at(-1)[1] : groups[groups.push([d, []]) - 1][1]).push(t);
+    }
+    head = panelHead('Ask');
+    body = [h('button', { class: `new${r.name === 'ask' && !r.arg ? ' on' : ''}`, onclick: () => (location.hash = '#/ask') }, icon('pencil'), 'New question'),
+      h('div', { class: 'scroll', 'aria-label': 'Questions' }, threads.length ? groups.map(([d, list]) => [h('div', { class: 'day' }, d), list.map((t) => h('a', { class: `q${r.arg === t.id ? ' on' : ''}`, href: `#/ask/${encodeURIComponent(t.id)}`, title: t.title }, t.running ? mark('running', t.title) : null, h('span', {}, t.title)))]) : h('div', { class: 'note' }, 'No question yet.'))];
+  } else if (p === 'skills') {
+    const all = S.skills?.skills ?? [];
+    head = panelHead('Skills', h('button', { class: 'iconbtn', title: 'New skill', 'aria-label': 'New skill', onclick: () => (location.hash = '#/skills/new') }, icon('plus')));
+    body = h('div', { class: 'scroll' }, all.length
+      ? Object.keys(TAG_NAMES).filter((t) => all.some((k) => k.tag === t)).map((t) => [h('div', { class: 'day' }, TAG_NAMES[t]), all.filter((k) => k.tag === t).map((k) => {
+          const id = `${k.target}::${k.name}`;
+          return h('a', { class: `q${r.arg === id ? ' on' : ''}`, href: `#/skills/${encodeURIComponent(id)}`, title: `${k.name} · ${k.targetName}` }, h('span', {}, k.name, h('small', {}, ` · ${k.targetName}`)), k.enabled ? null : h('small', { class: 'off' }, 'off'));
+        })])
+      : h('div', { class: 'note' }, 'No skills yet – + writes one.'));
+  } else {
+    head = panelHead('Settings');
+    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
+  }
   const status = S.status ?? { models: [] };
-  set(side, 
+  set(side,
     foldButton(side, 'left', 'the sidebar'),
-    h('div', { class: 'logo' }, h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`))),
-    h('button', { class: `new${r.name === 'new' ? ' on' : ''}`, onclick: () => (location.hash = '#/new') }, icon('pencil'), 'New session'),
-    h('div', { class: 'scroll' },
-      h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'Jira issues'), h('span', { class: 'badge' }, String(open))), refreshBtn),
-      jira.configured
-        ? [
-            h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
-            jira.error ? h('div', { class: 'note', style: 'color:var(--red)' }, jira.error.slice(0, 140)) : null,
-            jira.issues.slice(0, 8).map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state))),
-            jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
-          ]
-        : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
-      h('div', { class: 'label' }, h('span', {}, 'Projects')),
-      projects.map((p) =>
-        h('div', {},
-          h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name),
-            h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
-            h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash'))),
-          p.sessions.slice(0, 12).map((x) => h('div', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}` },
-            h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
-            h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),
-        ),
-      ),
-      h('div', { class: 'legend', 'aria-label': 'What the marks mean' }, ...['done', 'running', 'failed', 'waiting'].map((m) => h('span', {}, h('span', { class: `smark ${m}`, 'aria-hidden': 'true' }), MARK_WORD[m]))),
-    ),
+    head,
+    body,
     h('div', { class: 'status' },
       status.models.length
         ? status.models.map((m) => {
@@ -320,7 +417,7 @@ function todoSection(todos, owner) {
 }
 
 /** A question in the app's own look (light/dark theme); resolves true for the main button. Esc or the backdrop: false. */
-function ask(title, body, { ok = 'OK', danger = false } = {}) {
+function ask(title, body, { ok = 'OK', danger = false, focus } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const done = (v) => {
@@ -340,7 +437,7 @@ function ask(title, body, { ok = 'OK', danger = false } = {}) {
         h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, 'Cancel'), yes)));
     document.body.append(back);
     document.addEventListener('keydown', key, true);
-    yes.focus();
+    (focus ?? yes).focus();
   });
 }
 
@@ -436,7 +533,7 @@ function renderAnswer(text) {
   return box;
 }
 
-function sessionScreen(id, projectArg) {
+function sessionScreen(id, projectArg, opts = {}) {
   let data;
   let picker;
   const logs = new Map();
@@ -449,15 +546,29 @@ function sessionScreen(id, projectArg) {
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : null, titleEl), pill, stop);
   const turns = h('div', { class: 'turns' });
   const input = h('textarea', { rows: '2', placeholder: 'Describe a task, or ask about the project …', 'aria-label': 'Task or question' });
-  const mode = h('select', { 'aria-label': 'Mode' }, h('option', { value: 'task' }, 'task'), h('option', { value: 'question' }, 'question'));
+  // Task: the agent changes the project · Question: it only reads it and answers (no stages)
+  const mode = { value: 'task' };
+  const modeBtns = ['task', 'question'].map((m) => h('button', { type: 'button', 'aria-pressed': String(m === 'task'), onclick: () => setMode(m) }, m === 'task' ? 'Task' : 'Question'));
+  const setMode = (m) => {
+    mode.value = m;
+    modeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(['task', 'question'][i] === m)));
+    input.placeholder = m === 'task' ? 'Describe a task …' : 'Ask about the project …';
+  };
+  const modeEl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Mode' }, ...modeBtns);
   const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
   // the model of the session: Auto (the best free one) or one the user picks
   let chosen = '';
   const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
   const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, h('label', { class: 'muted', style: 'font-size:12px' }, 'Mode'), mode, sendBtn));
-  const where = id ? null : h('div', { class: 'where' }, icon('folder'), projSelect);
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
+  // from Projects: the project is chosen already – no picker
+  const fixedProject = !id && opts.fixed ? (S.projects ?? []).find((x) => x.path === projectArg) : undefined;
+  const where = id || fixedProject ? null : h('div', { class: 'where' }, icon('folder'), projSelect);
+  if (fixedProject) {
+    titleEl.textContent = fixedProject.name;
+    titleEl.title = fixedProject.path;
+  }
 
   async function pickModel() {
     // one picker at a time
@@ -596,6 +707,10 @@ function sessionScreen(id, projectArg) {
 
   function renderTurns() {
     if (!id) {
+      if (fixedProject) {
+        set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · Task changes the project, Question only reads it.`)));
+        return;
+      }
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
@@ -607,7 +722,9 @@ function sessionScreen(id, projectArg) {
         logs.set(t.id, wl);
       }
       wl.update(t.log);
-      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, t.mode), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), wl.el, t.answer ? renderAnswer(t.answer) : null, resultBar(t, live));
+      // a question has no stages: only its answer (or that it is being read)
+      const q = t.mode === 'question';
+      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, q ? 'Question' : 'Task'), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, q ? null : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -761,7 +878,7 @@ function jiraScreen() {
   const body = h('div');
   const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Issues assigned to you whose description mentions the Kurultay word. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira Issues'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
+    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
     tabs, body, note));
   const groups = [['All', null], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
@@ -794,7 +911,7 @@ function jiraScreen() {
           h('span', { class: 'ell' }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
-          h('span', { class: 'acts' }, r.state === 'running' ? null : queueToggle(r, refresh), jiraAction(r, refresh)),
+          h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a goal to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add goal'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No issue is assigned to you that mentions the Kurultay word.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
@@ -823,13 +940,28 @@ function issueScreen(key) {
   const title = h('h1', {}, '');
   const actions = h('span', { style: 'display:contents' });
   const logcol = h('section', { class: 'logcol', 'aria-label': 'Work log' });
+  // a goal on top of the description: the running agent reads it at its next step
+  const goalIn = h('input', { class: 'goalin', placeholder: 'Add a goal for this issue – the agent takes it at its next step …', 'aria-label': 'Add a goal' });
+  const goalBtn = h('button', { class: 'btn small primary', onclick: () => addGoal() }, 'Add goal');
+  const goalBox = h('div', { class: 'goalbox' }, goalIn, goalBtn);
+  goalIn.addEventListener('keydown', (e) => e.key === 'Enter' && void addGoal());
+  async function addGoal() {
+    if (!goalIn.value.trim()) return goalIn.focus();
+    await act(goalBtn, async () => {
+      await call('goals.add', { key, text: goalIn.value });
+      goalIn.value = '';
+      toast('The goal is added.');
+      await refresh();
+    });
+  }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira Issues'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions),
-    h('div', { class: 'issuebody' }, logcol, rightBar(aside)));
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions),
+    h('div', { class: 'issuebody' }, h('div', { class: 'logwrap' }, logcol, goalBox), rightBar(aside)));
   let mention = '@kurultay';
   async function refresh() {
     let d;
+    const goals = (await call('goals.list', { key }).catch(() => ({ goals: [] }))).goals;
     try {
       d = await call('jira.issue', { key });
     } catch (e) {
@@ -870,12 +1002,130 @@ function issueScreen(key) {
     set(aside,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), highlightMention(d.issue.description || '(no description)', mention), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      goalsSection(goals, refresh),
       todoSection(d.todos, d.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
     );
   }
   void refresh();
-  return { el, refresh: (topic, id) => ((topic === 'issue' && id === key) || topic === 'jira' ? refresh() : undefined) };
+  return { el, refresh: (topic, id) => ((topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined) };
+}
+
+// ---------- goals ----------
+
+const GOAL_STATE = { waiting: ['Waiting', 's-waiting'], 'in-use': ['In use', 's-running'], done: ['Done', 's-mr'] };
+
+/** A goal for an issue: asked in a small window (the issue picked, or chosen there). */
+async function addGoalDialog(key) {
+  const issues = (S.jira?.issues ?? []).map((i) => [i.key, i.title]);
+  const pick = h('select', { class: 'inp', 'aria-label': 'Issue', style: 'width:100%' }, issues.map(([k, t]) => h('option', { value: k, selected: k === key }, `${k} – ${t}`)));
+  if (key && !issues.some(([k]) => k === key)) pick.prepend(h('option', { value: key, selected: true }, key));
+  const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Goal', placeholder: 'What should be done too, on top of the description …' });
+  const ok = await ask('Add a goal', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('p', { class: 'muted', style: 'margin:0' }, 'The agent takes it at its next step when the issue is running; otherwise when it runs.'),
+    key ? h('b', { class: 'mono' }, key) : pick, text), { ok: 'Add goal', focus: text });
+  if (!ok) return false;
+  await call('goals.add', { key: key || pick.value, text: text.value });
+  toast('The goal is added.');
+  return true;
+}
+
+/** The goals of an issue in its side bar: delete, except the one the agent works on. */
+function goalsSection(goals, after) {
+  return h('section', {}, h('h2', { class: 'cap' }, `GOALS · ${goals.length}`),
+    goals.length ? goals.map((g) => goalRow(g, after, true)) : h('span', { class: 'muted', style: 'font-size:12px' }, 'No goal added – write one under the work log.'));
+}
+
+function goalRow(g, after, compact) {
+  const locked = g.state === 'in-use' && g.running;
+  const st = GOAL_STATE[g.state] ?? GOAL_STATE.waiting;
+  const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the goal', 'aria-label': locked ? 'In use – cannot delete' : `Delete goal ${g.text.slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
+  return compact
+    ? h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, g.text), del)
+    : h('div', { class: 'tr', role: 'row' }, h('span', { class: 'gt' }, g.text), h('a', { class: 'k', href: `#/jira/${encodeURIComponent(g.key)}` }, g.key), h('span', {}, h('span', { class: `pill ${st[1]}` }, h('i'), st[0])), h('span', { class: 'muted', style: 'font-size:12px' }, relTime(g.added)), h('span', {}, del));
+}
+
+/** Every goal, of every issue (or of one): what waits, what the agent has, what is done. */
+function goalsScreen(key) {
+  const body = h('div');
+  const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, key ? `Goals · ${key}` : 'Goals')), h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { if (await addGoalDialog(key)) await refresh(); }) }, icon('plus'), 'Add goal')),
+    h('p', { class: 'lead' }, 'Goals you add to a Jira issue on top of its description. A running agent reads a new goal at its next step; an issue that waits takes its goals when it runs. A goal the agent is working on cannot be deleted.'),
+    body));
+  async function refresh() {
+    const d = await call('goals.list', key ? { key } : {}).catch((e) => (toast(e.message, true), { goals: [] }));
+    S.goals = key ? S.goals : d;
+    set(body, d.goals.length
+      ? h('div', { class: 'table goals', role: 'table', 'aria-label': 'Goals' }, h('div', { class: 'tr th', role: 'row' }, ...['GOAL', 'ISSUE', 'STATE', 'ADDED', ''].map((x) => h('span', { role: 'columnheader' }, x))), d.goals.map((g) => goalRow(g, refresh, false)))
+      : h('div', { class: 'empty' }, 'No goal yet. ', h('a', { href: '#/jira' }, 'Jira'), ' – + Add goal on an issue, or the box under its work log.'));
+  }
+  void refresh();
+  return { el, refresh: (topic) => (topic === 'goals' ? refresh() : undefined) };
+}
+
+// ---------- ask: questions with no project ----------
+
+function askScreen(id) {
+  const titleEl = h('h1', {}, id ? '' : 'New question');
+  const turns = h('div', { class: 'turns' });
+  const input = h('textarea', { rows: '2', placeholder: 'Ask anything – no project needed …', 'aria-label': 'Question' });
+  const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
+  let chosen = '';
+  // Auto: the best free model; or one picked here (kept with the question)
+  const modelBtn = h('select', { class: 'modelsel', 'aria-label': 'Model', onchange: () => (chosen = modelBtn.value) }, h('option', { value: '' }, 'Model: Auto'));
+  call('models.list').then((d) => {
+    add(modelBtn, d.models.map((m) => h('option', { value: m.name }, `Model: ${m.name}`)));
+    modelBtn.value = chosen;
+  }).catch(() => undefined);
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · the answer comes from the model only'), h('span', { class: 'grow' }), modelBtn, sendBtn));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void send();
+    }
+  });
+  const del = id ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
+    if (!(await ask('Delete the question?', h('p', {}, 'The question and its answers are deleted.'), { ok: 'Delete', danger: true }))) return;
+    await call('ask.remove', { id });
+    location.hash = '#/ask';
+  }) }, 'Delete') : null;
+  const el = h('main', { class: 'screen' },
+    h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'muted', style: 'font-size:12px' }, 'no project · nothing is read or changed'), del),
+    h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Questions and answers' }, turns, h('div', { class: 'box' }, composer)));
+  async function send() {
+    const text = input.value.trim();
+    if (!text) return input.focus();
+    await act(sendBtn, async () => {
+      const r = await call('ask.send', { id, text, model: chosen });
+      input.value = '';
+      if (!id) location.hash = `#/ask/${encodeURIComponent(r.id)}`;
+      else await refresh();
+    });
+  }
+  async function refresh() {
+    if (!id) {
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Ask ', h('span', { class: 'brandtext' }, 'anything')), h('div', { class: 'ask' }, 'A question with no project'), h('div', { class: 'more' }, 'The model answers from what it knows – no project is read and nothing is changed. Questions about a project go in its session, with Question.')));
+      return;
+    }
+    let t;
+    try {
+      t = await call('ask.get', { id });
+    } catch (e) {
+      set(turns, h('div', { class: 'empty' }, e.message));
+      return;
+    }
+    titleEl.textContent = t.title;
+    chosen = t.model ?? '';
+    modelBtn.value = chosen;
+    sendBtn.disabled = !!t.running;
+    set(turns, t.turns.map((x, i) => h('div', { class: 'turn' },
+      h('div', { class: 'bubble' }, x.q),
+      x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode' }, x.model) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
+      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …') : null)));
+    turns.scrollTop = turns.scrollHeight;
+  }
+  void refresh();
+  return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : undefined), focus: () => input.focus() };
 }
 
 // ---------- settings ----------
@@ -1124,7 +1374,7 @@ function settingsScreen(tabArg) {
   }
   panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('section', { class: 'card', 'aria-label': 'Appearance', style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Appearance'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Theme · saved in settings.json as "ui.theme"')), themeBtns),
-    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, search, h('span', { class: 'muted', style: 'font-size:12px' }, 'Every setting with its default is kept in ~/.kurultay/settings.json · ⓘ explains each one')),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, search),
     tabFields.general,
   );
 
@@ -1208,111 +1458,98 @@ function settingsScreen(tabArg) {
 
 // ---------- skills ----------
 
-function skillsScreen() {
-  let scope = 'project';
-  let project = '';
-  let pick = 0;
-  let draft = null;
+const TAG_USE = {
+  analysis: ['Project – analysis', 'how to read the architecture, modules to know'],
+  planning: ['Agent – before the first step', 'how to split the work, what to check first'],
+  coding: ['Agent – while editing', 'code style, patterns, APIs to use or avoid'],
+  build: ['Build & tests – the build', 'build commands, JDK, mirrors, profiles'],
+  testing: ['Build & tests – the tests', 'test commands, which tests, test data'],
+  formatting: ['Agent – after editing', 'formatter, line length, imports'],
+  review: ['Review (when it runs)', 'what to look for in the change'],
+  deliver: ['Deliver – commit and merge request', 'how commits, branches and merge requests are named'],
+  general: ['By keywords, as the task needs it', 'loaded when the task mentions its keywords, or always'],
+};
+
+/**
+ * Skills: picked in the panel (grouped by tag); here one is written – its tag (the step it is
+ * used at) and where it applies (every project, or one).
+ */
+function skillsScreen(arg) {
   let data;
-  const scopesEl = h('div', { class: 'scopes', role: 'tablist', 'aria-label': 'Where the skill applies' });
-  const targets = h('div');
-  const list = h('div', { class: 'skilllist' });
   const editor = h('section', { class: 'skilled', 'aria-label': 'Skill' });
-  const newBtn = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => {
-    const { body } = await call('skills.new', { name: 'new-skill' });
-    draft = { name: 'new-skill', description: '', how: 'on demand', keywords: [], enabled: true, always: false, path: '', src: 'new', editable: true, body, isNew: true };
-    renderEditor();
-  }) }, '+ New skill');
   const importBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => {
     const folder = await api.pickFolder();
     if (!folder) return;
-    const r = await call('skills.import', { scope, project: data?.project?.path ?? '', folder });
-    toast(`Imported: ${r.imported.join(', ') || 'nothing new'}`);
+    const r = await call('skills.import', { scope: 'global', project: '', folder });
+    toast(`Imported for every project: ${r.imported.join(', ') || 'nothing new'}`);
     await refresh();
   }) }, 'Import a folder');
+  const newBtn = h('a', { class: 'btn primary', href: '#/skills/new' }, icon('plus'), 'New skill');
+  const titleEl = h('h1', {}, 'Skills');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, 'Skills'), h('span', { class: 'muted', style: 'font-size:12px' }, 'How to do a piece of work, in a SKILL.md. The agent sees names and descriptions and opens a skill when it needs it.')), importBtn, newBtn),
-    h('div', { class: 'banner info' }, h('b', { style: 'color:var(--cyan)' }, 'i'), h('span', {}, 'Kurultay comes with no skills. Everything listed here was written by you, imported from a folder, or read from a repository.')),
-    scopesEl, targets,
-    h('div', { style: 'display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start' }, list, editor)));
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl), importBtn, newBtn),
+    editor));
 
   async function refresh() {
-    data = await call('skills.list', { scope, project });
-    if (data.project) project = data.project.path;
-    renderScopes();
-    renderList();
-    renderEditor();
+    data = await call('skills.all').catch((e) => (toast(e.message, true), { targets: [], skills: [] }));
+    S.skills = data;
+    renderSide();
+    render();
   }
-  function renderScopes() {
-    const p = data?.project;
-    set(scopesEl, ...[['global', 'Global', '~/.kurultay/skills · every project'], ['project', 'Project', p ? `${p.name} · ${p.kind === 'jira' ? 'project folder of the Jira work' : 'the project and its repository'}` : 'pick a project']].map(([k, label, where]) => h('button', { role: 'tab', 'aria-selected': String(scope === k), onclick: () => { scope = k; pick = 0; draft = null; void refresh(); } }, h('span', { style: 'font-weight:600' }, label), h('small', {}, where))));
-    set(targets);
-    if (scope !== 'project') return;
-    targets.append(h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;padding:14px 16px' },
-      h('span', { class: 'muted', style: 'font-size:12px' }, 'Pick the project the skill is for. Your own skills are saved in the project (.kurultay/skills), or in the project folder of a Jira repository.'),
-      data.projects.length
-        ? h('select', { class: 'projpick', 'aria-label': 'Project', title: data.project?.path ?? '', onchange: (e) => { project = e.target.value; pick = 0; draft = null; void refresh(); } },
-            ...[['local', 'Projects'], ['jira', 'Jira repositories']].map(([kind, label]) => {
-              const of = data.projects.filter((x) => (x.kind === 'jira') === (kind === 'jira'));
-              return of.length ? h('optgroup', { label }, ...of.map((x) => h('option', { value: x.path, selected: x.path === project, title: x.path }, x.name))) : null;
-            }))
-        : h('span', {}, 'No project yet – start a session with ', h('a', { href: '#/new' }, 'New session'), '.')));
-  }
-  function renderList() {
-    const skills = data?.skills ?? [];
-    set(list, 
-      skills.length ? null : h('div', { class: 'empty', style: 'text-align:left;padding:18px' }, h('b', { style: 'color:var(--text)' }, `No skills ${scope === 'global' ? 'for every project' : data?.project ? `for ${data.project.name}` : ''} yet.`), h('br'), 'Write one with + New skill, or import a folder of SKILL.md files. A repository can also carry its own skills (.agents/skills, .claude/skills …) – they show up here.'),
-      skills.map((k, i) => h('button', { class: 'skillbtn', 'aria-pressed': String(!draft && pick === i), onclick: () => { pick = i; draft = null; renderList(); renderEditor(); } },
-        h('span', { class: 'top' }, h('span', { class: 'nm' }, k.name), h('span', { class: `how ${k.how === 'always' ? 'always' : ''}` }, k.enabled ? k.how : 'off')),
-        h('span', { class: 'd' }, k.description),
-        h('span', { class: 'src' }, k.src),
-      )),
-    );
-  }
-  function renderEditor() {
-    const skills = data?.skills ?? [];
-    const k = draft ?? skills[Math.min(pick, skills.length - 1)];
-    if (!k) {
-      set(editor, h('span', { class: 'muted' }, 'Pick a skill on the left, or write a new one.'));
+  function render() {
+    const isNew = arg === 'new';
+    const k = isNew ? null : data.skills.find((x) => `${x.target}::${x.name}` === arg) ?? (arg ? null : data.skills[0]);
+    if (!isNew && !k) {
+      titleEl.textContent = 'Skills';
+      set(editor, h('div', { class: 'empty', style: 'text-align:left' }, h('b', { style: 'color:var(--text)' }, data.skills.length ? 'Pick a skill in the panel.' : 'No skills yet.'), h('br'), 'Kurultay comes with no skills: + New skill writes one, Import a folder copies SKILL.md folders. A repository can carry its own (.agents/skills, .claude/skills …) – they show up here, read-only.'));
       return;
     }
-    const ro = !k.editable;
-    const name = h('input', { class: 'inp mono', value: k.name, 'aria-label': 'Skill name', disabled: ro, style: 'flex:1;min-width:200px;font-size:15px;color:var(--magenta)' });
-    const enabled = h('input', { type: 'checkbox', checked: k.enabled, disabled: ro });
-    const always = h('input', { type: 'checkbox', checked: k.always, disabled: ro });
-    const kw = h('input', { class: 'inp', value: k.keywords.join(', '), placeholder: 'e.g. driver, uart', 'aria-label': 'Keywords', disabled: ro, style: 'flex:1;min-width:200px' });
-    const body = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
-    body.value = k.body;
-    const dirLabel = scope === 'global' ? '~/.kurultay/skills' : data?.dir ?? '';
-    set(editor, 
-      h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, name, h('span', { class: 'mono muted', style: 'font-size:12px;overflow-wrap:anywhere' }, k.path || `${dirLabel}/${k.name}/SKILL.md`)),
+    const ro = k ? !k.editable : false;
+    let body = k?.body;
+    if (isNew) body = null;
+    const name = h('input', { class: 'inp mono', value: k?.name ?? 'new-skill', 'aria-label': 'Skill name', disabled: ro, style: 'flex:1;min-width:220px;font-size:14px' });
+    let tag = k?.tag ?? 'general';
+    const tagBtns = Object.keys(TAG_NAMES).map((t) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(t === tag), disabled: ro, onclick: () => { tag = t; tagBtns.forEach((b, i) => b.setAttribute('aria-checked', String(Object.keys(TAG_NAMES)[i] === t))); set(tagNote, tagText(t)); } }, TAG_NAMES[t]));
+    const tagText = (t) => [h('b', {}, `${TAG_NAMES[t]} – `), `used at ${TAG_USE[t][0]}: ${TAG_USE[t][1]}.`];
+    const tagNote = h('div', { class: 'tagnote' }, tagText(tag));
+    const where = h('select', { class: 'inp', 'aria-label': 'Applies to', disabled: ro || (k && !k.editable), style: 'min-width:320px' },
+      data.targets.map((t) => h('option', { value: t.id, selected: t.id === (k?.target ?? 'global') }, t.kind === 'global' ? 'Every project (global)' : `${t.name}${t.kind === 'jira' ? ' (Jira repository)' : ' (this project only)'}`)));
+    const enabled = h('input', { type: 'checkbox', checked: k ? k.enabled : true, disabled: ro });
+    const always = h('input', { type: 'checkbox', checked: k ? k.always : false, disabled: ro });
+    const kw = h('input', { class: 'inp', value: (k?.keywords ?? []).join(', '), placeholder: 'e.g. driver, uart', 'aria-label': 'Keywords', disabled: ro, style: 'flex:1;min-width:200px' });
+    const text = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
+    if (body !== null && body !== undefined) text.value = body;
+    else call('skills.new', { name: 'new-skill' }).then((r) => (text.value = r.body)).catch(() => undefined);
+    titleEl.textContent = isNew ? 'New skill' : k.name;
+    set(editor,
       ro ? h('div', { class: 'banner warn' }, `This skill comes with the repository (${k.src.replace('from the repository · ', '')}) – change it there.`) : null,
+      h('div', { class: 'srow' }, name, k?.path ? h('span', { class: 'mono muted', style: 'font-size:12px;overflow-wrap:anywhere' }, k.path) : null),
+      h('div', { class: 'srow col' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Tag – the step where the skill is used'), h('div', { class: 'tags', role: 'radiogroup', 'aria-label': 'Tag' }, tagBtns), tagNote),
+      h('div', { class: 'srow' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Applies to'), where, h('span', { class: 'muted', style: 'font-size:12px' }, 'every project, one project or a Jira repository')),
       h('div', { class: 'checks' }, h('label', {}, enabled, 'Enabled'), h('label', {}, always, 'Load it in every task (always)')),
-      h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px' }, h('span', { class: 'muted' }, 'Loaded when the task mentions'), kw),
-      h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), body,
+      h('div', { class: 'srow' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Loaded when the task mentions'), kw),
+      h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), text,
       ro ? null : h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end' },
-        k.isNew ? h('button', { class: 'btn small', onclick: () => { draft = null; renderList(); renderEditor(); } }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
+        isNew ? h('a', { class: 'btn small', href: '#/skills' }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
           if (!(await ask(`Delete the skill "${k.name}"?`, h('p', {}, 'Its folder is removed.'), { ok: 'Delete', danger: true }))) return;
-          await call('skills.delete', { scope, project, name: k.name });
-          pick = 0;
-          await refresh();
+          await call('skills.delete', { scope: k.target === 'global' ? 'global' : 'project', project: k.target === 'global' ? '' : k.target, name: k.name });
           toast(`Deleted ${k.name}.`);
+          location.hash = '#/skills';
+          await refresh();
         }) }, 'Delete'),
         h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
-          await call('skills.save', { scope, project, name: name.value.trim(), previous: k.isNew ? '' : k.name, body: body.value, enabled: enabled.checked, always: always.checked, keywords: kw.value.split(',').map((x) => x.trim()).filter(Boolean) });
-          draft = null;
-          await refresh();
-          const i = (data.skills ?? []).findIndex((x) => x.name === name.value.trim());
-          if (i >= 0) pick = i;
-          renderList();
-          renderEditor();
+          const nm = name.value.trim();
+          await call('skills.save', { target: where.value, previousTarget: k ? k.target : '', previous: k ? k.name : '', name: nm, body: text.value, tag, enabled: enabled.checked, always: always.checked, keywords: kw.value.split(',').map((x) => x.trim()).filter(Boolean) });
           toast('Saved.');
+          const id = `${where.value}::${nm}`;
+          if (arg !== id) location.hash = `#/skills/${encodeURIComponent(id)}`;
+          else await refresh();
         }) }, 'Save'),
       ),
     );
   }
   void refresh();
-  return { el, refresh: (topic) => (topic === 'skills' || topic === 'projects' ? refresh() : undefined) };
+  return { el, refresh: (topic) => (topic === 'skills' ? refresh() : undefined) };
 }
 
 // ---------- routing ----------
@@ -1322,14 +1559,19 @@ function show() {
   const screen =
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :
+    r.name === 'projects' ? sessionScreen(undefined, r.arg || S.projects?.[0]?.path, { fixed: true }) :
+    r.name === 'goals' ? goalsScreen(r.arg) :
+    r.name === 'ask' ? askScreen(r.arg) :
     r.name === 'jira' ? (r.arg ? issueScreen(r.arg) : jiraScreen()) :
     r.name === 'settings' ? settingsScreen(r.arg) :
-    r.name === 'skills' ? skillsScreen() :
+    r.name === 'skills' ? skillsScreen(r.arg) :
     r.name === 'queue' ? queueScreen() :
     sessionScreen(undefined);
   S.screen = screen;
   set(app, rail, side, screen.el);
   renderSide();
+  // the panel of goals, questions and skills reads its list when it opens
+  if (['goals', 'ask', 'skills'].includes(place(r))) void loadSide();
   screen.focus?.();
 }
 
@@ -1340,7 +1582,7 @@ const refreshStatus = debounce(async () => {
   renderSide();
 }, 300);
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings', 'queue'].includes(c.topic)) refreshSide();
+  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   S.screen?.refresh?.(c.topic, c.id);
 });
