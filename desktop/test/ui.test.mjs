@@ -300,7 +300,10 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
   await w.locator('.side .proj', { hasText: name }).hover();
+  // the new-session screen is built again for the project: type only into the new one
+  const screen = await w.locator('main.screen').elementHandle();
   await w.getByRole('button', { name: `New session in ${name}` }).click();
+  await w.waitForFunction((el) => !el.isConnected, screen);
   assert.equal(await w.getByLabel('Project', { exact: true }).inputValue(), project);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Task or question').press('Control+Enter');
