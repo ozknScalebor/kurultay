@@ -1,0 +1,688 @@
+## Project – 726 files · 0 skills · build/test (0:02) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:01 ANALYSIS index: 726 files
+0:02 ANALYSIS architecture analysis up to date
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+0:02 SKILL no skills
+
+## Agent – 31 steps · 5 files (5:02) [done]
+0:02 INFO subtask T1: Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle
+    models: glm-5.3-flash
+0:35 WAIT still working · waiting for glm-5.3-flash for 3m 06s
+3:26 MODEL the agent starts on glm-5.3-flash
+3:30 TODO 5 items
+    [>] Explore selection table column architecture (multiple + single selection panes)
+    [ ] Add Folder column to the multiple-selection table
+    [ ] Add Folder display to single-selection tools if applicable
+    [ ] Add/extend tests for the new column
+    [ ] Run full verification (xvfb-run TestFX + plain verify)
+3:30 SEARCH browsing pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple
+    move/
+    DuplicateSelectedEvent.java
+    DuplicateType.java
+    FileColumn.java
+    IndexColumn.java
+    IntColumn.java
+    LoadingColumn.java
+    LongColumn.java
+    MultipleSelectionPane.java
+    PaceColumn.java
+    PageRangesColumn.java
+    ReverseColumn.java
+    SelectedPagesColumn.java
+    SelectionChangedEvent.java
+    SelectionTable.java
+    SelectionTableColumn.java
+    SelectionTableRowData.java
+    SelectionTableToolbar.java
+    TableColumnProvider.java
+    TooltippedTableCell.java
+    TooltippedTextFieldTableCell.java
+3:30 SEARCH searching "StringColumn table column"
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PageRangesColumn.java:51-85 (score 14.24)
+    51│     @Override
+    52│     public String getColumnTitle() {
+    53│         return i18n().tr("Page ranges");
+    54│     }
+    55│ 
+    56│     @Override
+    57│     public ObservableValue<String> getObservableValue(SelectionTableRowData data) {
+    58│         return data.pageSelection;
+    59│     }
+    60│ 
+    61│     @Override
+    62│     public String getTextValue(String item) {
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java:51-84 (score 14.17)
+    66│     }
+    67│ 
+    68│     @Override
+    69│     public TableColumn<SelectionTableRowData, String> getTableColumn() {
+    70│         TableColumn<SelectionTableRowData, String> tableColumn = SelectionTableColumn.super.getTableColumn();
+    71│         tableColumn.setEditable(true);
+    72│         tableColumn.setOnEditCommit(t -> t.getTableView().getItems().get(t.getTablePosition().getRow()).pace.set(
+    73│                 defaultIfBlank(t.getNewValue(), "1")));
+    74│         return tableColumn;
+    75│     }
+    76│ 
+    77│     @Override
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:51-110 (score 13.72)
+    52│     }
+    … 81 more lines
+3:32 READ reading F…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java (93 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 26/nov/2013
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.beans.property.ReadOnlyObjectWrapper;
+    22│ import javafx.beans.value.ObservableValue;
+    23│ import javafx.scene.control.TableCell;
+    24│ import javafx.scene.control.TableColumn;
+    25│ import javafx.scene.control.Tooltip;
+    26│ import javafx.util.Callback;
+    27│ import org.sejda.commons.util.NumericalSortFilenameComparator;
+    28│ 
+    29│ import java.io.File;
+    … 72 more lines
+3:32 READ reading S…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 27/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.animation.KeyFrame;
+     22│ import javafx.animation.Timeline;
+     23│ import javafx.application.Platform;
+     24│ import javafx.beans.binding.Bindings;
+     25│ import javafx.beans.property.IntegerProperty;
+     26│ import javafx.beans.property.SimpleIntegerProperty;
+     27│ import javafx.collections.FXCollections;
+     28│ import javafx.collections.ListChangeListener.Change;
+     29│ import javafx.collections.ObservableList;
+    … 748 more lines
+3:32 READ reading S…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java (106 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 15/giu/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.property.SimpleBooleanProperty;
+     22│ import javafx.beans.property.SimpleIntegerProperty;
+     23│ import javafx.beans.property.SimpleStringProperty;
+     24│ import org.apache.commons.lang3.StringUtils;
+     25│ import org.pdfsam.core.support.params.ConversionUtils;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.sejda.conversion.exception.ConversionException;
+     28│ import org.sejda.model.pdf.page.PageRange;
+     29│ 
+    … 85 more lines
+3:32 READ reading S…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java (109 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.value.ObservableValue;
+     22│ import javafx.scene.control.TableCell;
+     23│ import javafx.scene.control.TableColumn;
+     24│ import javafx.scene.control.TableColumn.CellDataFeatures;
+     25│ import javafx.util.Callback;
+     26│ 
+     27│ import java.util.Comparator;
+     28│ 
+     29│ import static java.util.Optional.ofNullable;
+    … 87 more lines
+3:36 SEARCH searching "FileColumn\.NAME"
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:53: super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:46: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:50: super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:49: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:51: assertEquals(file, FileColumn.NAME.getObservableValue(data).getValue());
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:56: assertThat(FileColumn.NAME.getTextValue(null)).isNullOrEmpty();
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:63: assertEquals("name", FileColumn.NAME.getTextValue(file));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:68: assertTrue(FileColumn.NAME.comparator().compare(new File("_a.pdf"), new File("0.pdf")) < 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:69: assertTrue(FileColumn.NAME.comparator().compare(new File("1192name.pdf"), new File("chuck.norris")) < 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:70: assertTrue(FileColumn.NAME.comparator().compare(new File("chuck.norris"), new File("1192name.pdf")) > 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:71: assertTrue(FileColumn.NAME.comparator().compare(new File("a.pdf"), new File("b.pdf")) < 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:72: assertTrue(FileColumn.NAME.comparator().compare(new File("b.pdf"), new File("a.pdf")) > 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:73: assertEquals(0, FileColumn.NAME.comparator().compare(new File("a.pdf"), new File("a.pdf")));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:74: assertTrue(FileColumn.NAME.comparator().compare(new File("A.pdf"), new File("b.pdf")) < 0);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:75: assertEquals(-1, FileColumn.NAME.comparator().compare(new File("1_name"), new File("2_name")));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:76: assertEquals
+    …
+3:36 SEARCH searching "new SelectionTable\("
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:61: table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:115: victim = new SelectionTable(MODULE, true, true,
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java:62: victim = new SelectionTable(MODULE, false, true,
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java:63: SelectionTable victim = new SelectionTable(MODULE, true, false,
+3:36 READ reading M…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.application.Platform;
+     22│ import javafx.beans.binding.IntegerExpression;
+     23│ import javafx.beans.binding.NumberBinding;
+     24│ import javafx.beans.property.SimpleIntegerProperty;
+     25│ import javafx.scene.AccessibleAttribute;
+     26│ import javafx.scene.control.Label;
+     27│ import javafx.scene.layout.BorderPane;
+     28│ import org.apache.commons.lang3.StringUtils;
+     29│ import org.pdfsam.eventstudio.ReferenceStrength;
+    … 94 more lines
+3:41 READ reading L…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java (134 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.property.SimpleLongProperty;
+     22│ import javafx.beans.value.ObservableValue;
+     23│ import javafx.scene.control.TableCell;
+     24│ import javafx.scene.control.TableColumn;
+     25│ import javafx.util.Callback;
+     26│ import org.apache.commons.io.FileUtils;
+     27│ import org.apache.commons.lang3.time.FastDateFormat;
+     28│ 
+     29│ import java.text.DateFormat;
+    … 113 more lines
+3:41 READ reading F…
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java (79 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 06/ago/2014
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import org.junit.jupiter.api.BeforeAll;
+    22│ import org.junit.jupiter.api.Test;
+    23│ import org.pdfsam.i18n.SetLocaleRequest;
+    24│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    25│ 
+    26│ import java.io.File;
+    27│ import java.util.Locale;
+    28│ 
+    29│ import static org.assertj.core.api.Assertions.assertThat;
+    … 58 more lines
+3:41 READ reading MergeSelectionPan…
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java (72 lines)
+    40│ /**
+    41│  * Selection panel for the merge module.
+    42│  *
+    43│  * @author Andrea Vacondio
+    44│  */
+    45│ public class MergeSelectionPane extends MultipleSelectionPane
+    46│         implements TaskParametersBuildStep<MergeParametersBuilder> {
+    47│     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    48│ 
+    49│     public MergeSelectionPane(String ownerModule) {
+    50│         super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    51│                 IntColumn.PAGES, new PageRangesColumn(
+    52│                         i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    53│                 new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    54│         this.showTotalPagesLabel();
+    55│     }
+    56│ 
+    57│     @Override
+    58│     public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+    59│         try {
+    60│             table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    61│                     .map(i -> new PdfMergeInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()))
+    62│                     .forEach(builder::addInput);
+    63│             if (!builder.hasInput()) {
+    64│                 onError.accept(i18n().tr("No PDF document has been selected"));
+    65│             }
+    66│         } catch (ConversionException e) {
+    67│             LOG.error(e.getMessage());
+    68│             onError.accept(e.getMessage());
+    … 13 more lines
+3:41 READ reading RotateSelection…
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java (69 lines)
+    40│  *
+    41│  * @author Andrea Vacondio
+    42│  */
+    43│ public class RotateSelectionPane extends MultipleSelectionPane
+    44│         implements TaskParametersBuildStep<RotateParametersBuilder> {
+    45│ 
+    46│     private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    47│ 
+    48│     public RotateSelectionPane(String ownerModule) {
+    49│         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    50│                 IntColumn.PAGES,
+    51│                 new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    52│                 LongColumn.LAST_MODIFIED);
+    53│     }
+    54│ 
+    55│     @Override
+    56│     public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+    57│         try {
+    58│             table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    59│                     .forEach(i -> builder.addInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()));
+    60│             if (!builder.hasInput()) {
+    61│                 onError.accept(i18n().tr("No PDF document has been selected"));
+    62│             }
+    63│         } catch (ConversionException e) {
+    64│             LOG.error(e.getMessage());
+    65│             onError.accept(e.getMessage());
+    66│         }
+    67│     }
+    68│ }
+    … 11 more lines
+3:41 READ reading ExtractSelect…
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java (63 lines)
+    36│  * Selection pane for the extract module
+    37│  *
+    38│  * @author Andrea Vacondio
+    39│  */
+    40│ public class ExtractSelectionPane extends MultipleSelectionPane
+    41│         implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    42│ 
+    43│     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    44│ 
+    45│     public ExtractSelectionPane(String ownerModule) {
+    46│         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    47│                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    48│     }
+    49│ 
+    50│     @Override
+    51│     public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+    52│         try {
+    53│             table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+    54│             if (!builder.hasInput()) {
+    55│                 onError.accept(i18n().tr("No PDF document has been selected"));
+    56│             }
+    57│         } catch (ConversionException e) {
+    58│             LOG.error(e.getMessage());
+    59│             onError.accept(e.getMessage());
+    60│         }
+    61│     }
+    62│ }
+    63│ 
+    
+    … 9 more lines
+3:41 READ reading Al…
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java (88 lines)
+    43│ 
+    44│ /**
+    45│  * @author Andrea Vacondio
+    46│  */
+    47│ public class AlternateMixSelectionPane extends MultipleSelectionPane
+    48│         implements TaskParametersBuildStep<AlternateMixParametersBuilder> {
+    49│ 
+    50│     private static final Logger LOG = LoggerFactory.getLogger(AlternateMixSelectionPane.class);
+    51│ 
+    52│     public AlternateMixSelectionPane(String ownerModule) {
+    53│         super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    54│                 IntColumn.PAGES, new PageRangesColumn(
+    55│                         i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+    56│                 new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    57│         this.showTotalPagesLabel();
+    58│     }
+    59│ 
+    60│     @Override
+    61│     public void apply(AlternateMixParametersBuilder builder, Consumer<String> onError) {
+    62│         try {
+    63│             var inputs = table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    64│                     .toList();
+    65│             if (inputs.isEmpty()) {
+    66│                 onError.accept(i18n().tr("No PDF document has been selected"));
+    67│             } else {
+    68│                 for (SelectionTableRowData row : inputs) {
+    69│                     String step = defaultIfBlank(row.pace.get(), "1").trim();
+    70│                     if (step.matches("[1-9]\\d*")) {
+    71│                         PdfMixInput input = new PdfMixInput(row.descriptor().toPdfFileSource(), row.reverse.get(),
+    … 15 more lines
+3:41 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+3:48 READ reading I…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java (83 lines)
+    39│         public String getColumnTitle() {
+    40│             return i18n().tr("Pages");
+    41│         }
+    42│ 
+    43│         @Override
+    44│         public ObservableValue<Integer> getObservableValue(SelectionTableRowData data) {
+    45│             return data.descriptor().pages();
+    46│         }
+    47│ 
+    48│         @Override
+    49│         public String getTextValue(Integer item) {
+    50│             if (item != null && item > 0) {
+    51│                 return item.toString();
+    52│             }
+    53│             return StringUtils.EMPTY;
+    54│         }
+    55│ 
+    56│         @Override
+    57│         public Comparator<Integer> comparator() {
+    58│             return Comparator.naturalOrder();
+    59│         }
+    60│ 
+    61│         @Override
+    62│         public Float prefWidth() {
+    63│             return 50F;
+    64│         }
+    65│ 
+    66│         @Override
+    67│         public Callback<TableColumn<SelectionTableRowData, Integer>, TableCell<SelectionTableRowData, Integer>> cellFactory() {
+    … 24 more lines
+3:48 SEARCH searching "newDescriptorNoPassword"
+    pdfsam-gui/src/main/java/org/pdfsam/gui/components/dialog/OpenWithDialog.java:131: event.pdfs().stream().map(Path::toFile).map(PdfDocumentDescriptor::newDescriptorNoPassword)
+    pdfsam-gui/src/main/java/org/pdfsam/gui/components/dnd/FilesDropController.java:86: .map(PdfDocumentDescriptor::newDescriptorNoPassword).forEach(loadEvent::add);
+    pdfsam-gui/src/main/java/org/pdfsam/gui/components/dnd/FilesDropController.java:115: .map(PdfDocumentDescriptor::newDescriptorNoPassword).findFirst().ifPresent(file -> {
+    pdfsam-gui/src/test/java/org/pdfsam/gui/components/info/InfoStageTest.java:90: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-gui/src/test/java/org/pdfsam/gui/components/info/KeywordsTabTest.java:59: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-gui/src/test/java/org/pdfsam/gui/components/info/KeywordsTabTest.java:72: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-gui/src/test/java/org/pdfsam/gui/components/info/SummaryTabTest.java:68: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-gui/src/test/java/org/pdfsam/gui/components/info/SummaryTabTest.java:81: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java:188: public static PdfDocumentDescriptor newDescriptorNoPassword(File file) {
+    pdfsam-model/src/test/java/org/pdfsam/model/pdf/PdfDocumentDescriptorTest.java:54: victimNoPwd = PdfDocumentDescriptor.newDescriptorNoPassword(file);
+    pdfsam-model/src/test/java/org/pdfsam/model/pdf/PdfDocumentDescriptorTest.java:59: assertThrows(IllegalArgumentException.class, () -> PdfDocumentDescriptor.newDescriptorNoPassword(null));
+    pdfsam-model/src/test/java/org/pdfsam/model/pdf/PdfLoadRequestTest.java:37: PdfDocumentDescriptor des
+    
+    … [5497 characters not shown] …
+    
+    tiple/SelectionTableRowDataTest.java:91: var descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:101: var descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:111: var descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:89: import static org.pdfsam.model.pdf.PdfDocumentDescriptor.newDescriptorNoPassword;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:398: loadEvent.add(newDescriptorNoPassword(pdf));
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:683
+    …
+3:54 SEARCH searching "getColumns\(\)"
+    No matches.
+3:54 SEARCH searching "Copy (file )?name|copySelecte…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:308: MenuItem copyItem = createMenuItem(i18n().tr("Copy to clipboard"), UniconsLine.COPY_ALT);
+4:01 EDIT editing F…
+    @@ -88,6 +88,53 @@
+                 var collator = Collator.getInstance();
+                 return new NumericalSortFilenameComparator(collator::compare);
+             }
+    +    },
+    +    FOLDER {
+    +        @Override
+    +        public String getColumnTitle() {
+    +            return i18n().tr("Folder");
+    +        }
+    +
+    +        @Override
+    +        public ObservableValue<File> getObservableValue(SelectionTableRowData data) {
+    +            return new ReadOnlyObjectWrapper<>(data.descriptor().getFile().getParentFile());
+    +        }
+    +
+    +        @Override
+    +        public String getTextValue(File item) {
+    +            return (item != null) ? item.getAbsolutePath() : "";
+    +        }
+    +
+    +        @Override
+    +        public Comparator<File> comparator() {
+    +            var collator = Collator.getInstance();
+    +            return Comparator.comparing(File::getAbsolutePath, collator::compare);
+    +        }
+    +
+    +        @Override
+    +        public Callback<TableColumn<SelectionTableRowData, File>, TableCell<SelectionTableRowData, File>> cellFactory() {
+    +            return param -> new TableCell<>() {
+    +                @Override
+    +                public void updateItem(final File item, boolean empty) {
+    +                    super.updateItem(item, empty);
+    +                    if (empty || item == null) {
+    +                        setText("");
+    +                        setTooltip(null);
+    +                        setAccessibleText(null);
+    +                    } else {
+    +                        var text = getTextValue(item);
+    +                        setText(text);
+    +                        setTooltip(new Tooltip(text));
+    +                        setAccessibleText(i18n().tr("Folder: {0}", text));
+    +                    }
+    +                }
+    +            };
+    +        }
+    +
+    +        @Override
+    +        public Float prefWidth() {
+    +            return 200F;
+    +        }
+         }
+     }
+4:10 EDIT editing MergeSelectionPan…
+    @@ -47,8 +47,8 @@
+         private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+     
+         public MergeSelectionPane(String ownerModule) {
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, new PageRangesColumn(
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    +                LongColumn.SIZE, IntColumn.PAGES, new PageRangesColumn(
+                             i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                     new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+             this.showTotalPagesLabel();
+4:11 EDIT editing RotateSelection…
+    @@ -46,8 +46,8 @@
+         private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+     
+         public RotateSelectionPane(String ownerModule) {
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES,
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    +                LongColumn.SIZE, IntColumn.PAGES,
+                     new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+                     LongColumn.LAST_MODIFIED);
+         }
+4:11 EDIT editing ExtractSelect…
+    @@ -43,8 +43,8 @@
+         private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+     
+         public ExtractSelectionPane(String ownerModule) {
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    +                LongColumn.SIZE, IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+         }
+     
+         @Override
+4:12 EDIT editing Al…
+    @@ -50,8 +50,8 @@
+         private static final Logger LOG = LoggerFactory.getLogger(AlternateMixSelectionPane.class);
+     
+         public AlternateMixSelectionPane(String ownerModule) {
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, new PageRangesColumn(
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    +                LongColumn.SIZE, IntColumn.PAGES, new PageRangesColumn(
+                             i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+                     new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+             this.showTotalPagesLabel();
+4:17 TODO 5 items
+    [x] Explore selection table column architecture (multiple + single selection panes)
+    [x] Add Folder column to the multiple-selection table
+    [>] Check for any other file tables (GUI/tools) needing the column
+    [ ] Add/extend tests for the new column
+    [ ] Run full verification (xvfb-run TestFX + plain verify)
+4:17 SEARCH searching "getColumns|FileColumn|Multipl…"
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:22: import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:53: super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:22: import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:46: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:22: import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:50: super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:22: import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:49: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+4:17 SEARCH searching "MultipleSelectionPane\(|Selec…"
+    No matches.
+4:17 WARN 3 of 12 steps left – told to stop exploring and finish with its result
+4:29 EDIT editing F…
+    ! pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java: the search text was not found in the file. Read the file again and copy the lines exactly.
+    ! Closest match (line 59, 100% similar):
+    !     @Test
+    !     public void getTextValue() {
+    !         File file = mock(File.class);
+    !         when(file.getName()).thenReturn("name");
+    !         assertEquals("name", FileColumn.NAME.getTextValue(file));
+    !     }
+    ! 
+    ! Read the file again with read_file first; your assumption does not match its real content.
+4:33 EDIT editing F…
+    ! The last edit of pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java did not match; read the file again with read_file before editing it.
+4:34 READ reading F…
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java (79 lines)
+    66│     @Test
+    67│     public void comparator() {
+    68│         assertTrue(FileColumn.NAME.comparator().compare(new File("_a.pdf"), new File("0.pdf")) < 0);
+    69│         assertTrue(FileColumn.NAME.comparator().compare(new File("1192name.pdf"), new File("chuck.norris")) < 0);
+    70│         assertTrue(FileColumn.NAME.comparator().compare(new File("chuck.norris"), new File("1192name.pdf")) > 0);
+    71│         assertTrue(FileColumn.NAME.comparator().compare(new File("a.pdf"), new File("b.pdf")) < 0);
+    72│         assertTrue(FileColumn.NAME.comparator().compare(new File("b.pdf"), new File("a.pdf")) > 0);
+    73│         assertEquals(0, FileColumn.NAME.comparator().compare(new File("a.pdf"), new File("a.pdf")));
+    74│         assertTrue(FileColumn.NAME.comparator().compare(new File("A.pdf"), new File("b.pdf")) < 0);
+    75│         assertEquals(-1, FileColumn.NAME.comparator().compare(new File("1_name"), new File("2_name")));
+    76│         assertEquals(-1, FileColumn.NAME.comparator().compare(new File("001_name"), new File("1_name")));
+    77│     }
+    78│ }
+    79│ 
+    
+    Used here, defined elsewhere in the project:
+    - public enum FileColumn implements SelectionTableColumn<File>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:40)
+4:54 INFO the step limit is reached – its report: ## Rapor
+4:54 WARN the agent stopped (max_steps) – 5 files changed
+5:04 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [INFO] PDFsam internationalization ........................ FAILURE [ ] · [INFO] BUILD FAILURE · [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:..:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+5:04 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 3.1 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-04T19:54:08Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+5:04 WARN skipped – `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [INFO] PDFsam internationalization ........................ FAILURE [ ] · [INFO] BUILD FAILURE · [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:..:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. T…
+
+## Apply – discarded (0:00) [done]
+5:04 WAIT 5 files, +55/-8 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+5:04 WARN discarded – your folder is unchanged

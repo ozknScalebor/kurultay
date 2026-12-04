@@ -1,0 +1,1024 @@
+## Project – 726 files · 0 skills · build/test (0:02) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:01 ANALYSIS index: 726 files
+0:02 ANALYSIS architecture analysis up to date
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+0:02 SKILL no skills
+
+## Agent – 50 steps · 2 files (7:37) [done]
+0:02 INFO subtask T1: Extract aracının dosya tablosundan Size sütununu kaldır
+    models: glm-5.3-flash
+0:35 WAIT still working · waiting for glm-5.3-flash for 26 s
+0:42 CHANGE you wrote: Last modified sütununu da kaldır
+1:15 WAIT still working · waiting for glm-5.3-flash for 1m 11s
+1:30 MODEL the agent starts on glm-5.3-flash
+1:30 CHANGE the agent read the change and follows it from now on
+1:35 TODO 4 items
+    [>] Read ExtractSelectionPane, its test, and MultipleSelectionPane/LongColumn to understand the columns wiring
+    [ ] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from ExtractSelectionPane constructor
+    [ ] Extend ExtractSelectionPaneTest to assert the new column set
+    [ ] Run module tests and full verification build
+1:35 READ reading ExtractSelect…
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java (63 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 28 ago 2016
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.extract;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.sejda.conversion.exception.ConversionException;
+    28│ import org.slf4j.Logger;
+    29│ import org.slf4j.LoggerFactory;
+    … 43 more lines
+1:35 READ reading ExtractSelect…
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java (101 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28 ago 2016
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.tools.extract;
+     20│ 
+     21│ import org.junit.jupiter.api.BeforeEach;
+     22│ import org.junit.jupiter.api.Test;
+     23│ import org.junit.jupiter.api.extension.ExtendWith;
+     24│ import org.junit.jupiter.api.extension.RegisterExtension;
+     25│ import org.junit.jupiter.api.io.TempDir;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     28│ import org.pdfsam.test.ClearEventStudioExtension;
+     29│ import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    … 80 more lines
+1:35 READ reading L…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java (134 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.property.SimpleLongProperty;
+     22│ import javafx.beans.value.ObservableValue;
+     23│ import javafx.scene.control.TableCell;
+     24│ import javafx.scene.control.TableColumn;
+     25│ import javafx.util.Callback;
+     26│ import org.apache.commons.io.FileUtils;
+     27│ import org.apache.commons.lang3.time.FastDateFormat;
+     28│ 
+     29│ import java.text.DateFormat;
+    … 113 more lines
+1:37 READ reading M…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.application.Platform;
+     22│ import javafx.beans.binding.IntegerExpression;
+     23│ import javafx.beans.binding.NumberBinding;
+     24│ import javafx.beans.property.SimpleIntegerProperty;
+     25│ import javafx.scene.AccessibleAttribute;
+     26│ import javafx.scene.control.Label;
+     27│ import javafx.scene.layout.BorderPane;
+     28│ import org.apache.commons.lang3.StringUtils;
+     29│ import org.pdfsam.eventstudio.ReferenceStrength;
+    … 94 more lines
+1:39 READ reading S…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 27/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.animation.KeyFrame;
+     22│ import javafx.animation.Timeline;
+     23│ import javafx.application.Platform;
+     24│ import javafx.beans.binding.Bindings;
+     25│ import javafx.beans.property.IntegerProperty;
+     26│ import javafx.beans.property.SimpleIntegerProperty;
+     27│ import javafx.collections.FXCollections;
+     28│ import javafx.collections.ListChangeListener.Change;
+     29│ import javafx.collections.ObservableList;
+    … 748 more lines
+1:43 READ reading S…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java (109 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.value.ObservableValue;
+     22│ import javafx.scene.control.TableCell;
+     23│ import javafx.scene.control.TableColumn;
+     24│ import javafx.scene.control.TableColumn.CellDataFeatures;
+     25│ import javafx.util.Callback;
+     26│ 
+     27│ import java.util.Comparator;
+     28│ 
+     29│ import static java.util.Optional.ofNullable;
+    … 87 more lines
+1:43 SEARCH searching "getColumns\(\)"
+    No matches.
+1:47 READ reading L…
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LongColumnTest.java (76 lines)
+    40│         Arrays.stream(LongColumn.values()).forEach(v -> assertEquals(-1, v.comparator().compare(1, 10)));
+    41│     }
+    42│ 
+    43│     @Test
+    44│     public void getNullTextValue() {
+    45│         Arrays.stream(LongColumn.values()).forEach(v -> assertThat(v.getTextValue(null)).isEmpty());
+    46│     }
+    47│ 
+    48│     @Test
+    49│     public void size() {
+    50│         assertEquals("1 MB", LongColumn.SIZE.getTextValue(1024 * 1024));
+    51│     }
+    52│ 
+    53│     @Test
+    54│     public void lastModified() {
+    55│         assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    56│     }
+    57│ 
+    58│     @Test
+    59│     public void getSizeObservableValue() {
+    60│         File file = mock(File.class);
+    … (showing lines 40-60 of 76; continue with start_line=61)
+    
+    Used here, defined elsewhere in the project:
+    - public List<T> values()  (pdfsam-test/src/main/java/org/pdfsam/test/ValuesRecorder.java:38)
+    - public Comparator<File> comparator()  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:87)
+    - public String getTextValue(File item)  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:54)
+    - public enum LongColumn implements SelectionTableColumn<Number>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:39)
+1:53 SEARCH searching "getColumnTitle|new TableColumn"
+    No matches.
+1:54 READ reading I…
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IndexColumn.java (66 lines)
+     1│ /* 
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 23 ott 2017
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as 
+     8│  * published by the Free Software Foundation, either version 3 of the 
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.scene.control.TableCell;
+    22│ import javafx.scene.control.TableColumn;
+    23│ import javafx.util.Callback;
+    24│ import org.pdfsam.model.ObservableAtomicReference;
+    25│ 
+    26│ import static org.pdfsam.i18n.I18nContext.i18n;
+    27│ 
+    28│ /**
+    29│  * Index column showing a row header with the row index
+    … 46 more lines
+1:57 SEARCH searching "assertj|junit-jupiter|mockito"
+    No matches.
+1:57 SEARCH searching "assertj"
+    pom.xml:442: <groupId>org.assertj</groupId>
+    pom.xml:443: <artifactId>assertj-core</artifactId>
+1:58 READ reading pom.xml
+    pdfsam-tools/pdfsam-extract/pom.xml (96 lines)
+     1│ <?xml version="1.0" encoding="UTF-8"?>
+     2│ <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+     3│ 	<modelVersion>4.0.0</modelVersion>
+     4│ 	<description>PDFsam extract tool</description>
+     5│ 	<url>https://pdfsam.org/rotate-pdf/</url>
+     6│ 	<parent>
+     7│ 		<groupId>org.pdfsam</groupId>
+     8│ 		<artifactId>pdfsam-parent</artifactId>
+     9│ 		<version>6.0.12-SNAPSHOT</version>
+    10│ 		<relativePath>../../pom.xml</relativePath>
+    11│ 	</parent>
+    12│ 
+    13│ 	<artifactId>pdfsam-extract</artifactId>
+    14│ 	<packaging>jar</packaging>
+    15│ 	<name>PDFsam extract tool</name>
+    16│ 
+    17│ 	<build>
+    18│ 		<plugins>
+    19│ 			<plugin>
+    20│ 				<groupId>org.apache.maven.plugins</groupId>
+    21│ 				<artifactId>maven-jar-plugin</artifactId>
+    22│ 				<configuration>
+    23│ 					<archive>
+    24│ 						<manifestEntries>
+    25│ 							<Automatic-Module-Name>org.pdfsam.tools.extract</Automatic-Module-Name>
+    26│ 						</manifestEntries>
+    27│ 					</archive>
+    28│ 				</configuration>
+    29│ 			</plugin>
+    … 73 more lines
+2:00 READ reading pom.xml
+    pom.xml (485 lines)
+    400│             <dependency>
+    401│                 <groupId>org.pdfsam</groupId>
+    402│                 <artifactId>javafx-monocle</artifactId>
+    403│                 <version>${monocle.version}</version>
+    404│                 <scope>test</scope>
+    405│             </dependency>
+    406│             <dependency>
+    407│                 <groupId>org.openjfx</groupId>
+    408│                 <artifactId>javafx-swing</artifactId>
+    409│                 <version>${javafx.version}</version>
+    410│                 <scope>test</scope>
+    411│             </dependency>
+    412│         </dependencies>
+    413│     </dependencyManagement>
+    414│ 
+    415│     <dependencies>
+    416│         <dependency>
+    417│             <groupId>org.slf4j</groupId>
+    418│             <artifactId>slf4j-api</artifactId>
+    419│         </dependency>
+    420│         <dependency>
+    421│             <groupId>org.sejda</groupId>
+    422│             <artifactId>sejda-commons</artifactId>
+    423│         </dependency>
+    424│         <!-- test depts -->
+    425│         <dependency>
+    426│             <groupId>org.sejda</groupId>
+    427│             <artifactId>sejda-tests</artifactId>
+    428│             <version>${sejda.version}</version>
+    … 46 more lines
+2:04 SEARCH searching "i18n\(\)\.tr\("
+    No matches.
+2:04 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+2:05 SEARCH searching "return i18n\(\)\.tr\("
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:45: return i18n().tr("Name");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java:40: return i18n().tr("Pages");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:44: return i18n().tr("Size");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:88: return i18n().tr("Modified");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java:45: return i18n().tr("Pace");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PageRangesColumn.java:53: return i18n().tr("Page ranges");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/ReverseColumn.java:35: return i18n().tr("Reverse");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectedPagesColumn.java:45: return i18n().tr("Selected pages");
+2:08 EDIT editing ExtractSelect…
+    @@ -43,8 +43,7 @@
+         private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+     
+         public ExtractSelectionPane(String ownerModule) {
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+         }
+     
+         @Override
+2:10 EDIT editing ExtractSelect…
+    @@ -22,7 +22,6 @@
+     import org.pdfsam.ui.components.selection.multiple.FileColumn;
+     import org.pdfsam.ui.components.selection.multiple.IntColumn;
+     import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+     import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+     import org.sejda.conversion.exception.ConversionException;
+     import org.slf4j.Logger;
+2:16 TODO 4 items
+    [x] Read ExtractSelectionPane, its test, and MultipleSelectionPane/LongColumn to understand the columns wiring
+    [x] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from ExtractSelectionPane constructor
+    [>] Extend ExtractSelectionPaneTest to assert the new column set
+    [ ] Run module tests and full verification build
+2:16 EDIT editing ExtractSelect…
+    @@ -91,6 +91,14 @@
+             verify(onError, never()).accept(anyString());
+         }
+     
+    +    @Test
+    +    public void sizeAndModifiedColumnsNotShown() {
+    +        List<String> titles = victim.table().getColumns().stream().map(TableColumn::getText)
+    +                .collect(Collectors.toList());
+    +        assertThat(titles).hasSize(4).doesNotContain(LongColumn.SIZE.getColumnTitle(),
+    +                LongColumn.LAST_MODIFIED.getColumnTitle());
+    +    }
+    +
+         private void populate() throws Exception {
+             File file = Files.createTempFile(folder, null, "temp.pdf").toFile();
+             var loadEvent = new PdfLoadRequest(TOOL);
+2:21 EDIT editing ExtractSelect…
+    @@ -18,6 +18,7 @@
+      */
+     package org.pdfsam.tools.extract;
+     
+    +import javafx.scene.control.TableColumn;
+     import org.junit.jupiter.api.BeforeEach;
+     import org.junit.jupiter.api.Test;
+     import org.junit.jupiter.api.extension.ExtendWith;
+    @@ -27,13 +28,17 @@
+     import org.pdfsam.model.pdf.PdfLoadRequest;
+     import org.pdfsam.test.ClearEventStudioExtension;
+     import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    +import org.pdfsam.ui.components.selection.multiple.LongColumn;
+     import org.sejda.conversion.exception.ConversionException;
+     
+     import java.io.File;
+     import java.nio.file.Files;
+     import java.nio.file.Path;
+    +import java.util.List;
+     import java.util.function.Consumer;
+    +import java.util.stream.Collectors;
+     
+    +import static org.assertj.core.api.Assertions.assertThat;
+     import static org.mockito.ArgumentMatchers.any;
+     import static org.mockito.ArgumentMatchers.anyString;
+     import static org.mockito.ArgumentMatchers.eq;
+2:26 RUN running `mvn --batch-mode --update-snapshots -pl…`
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract -am -DskipTe…
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract -am -DskipTests verify 2>&1 | tail -30
+    [exit code 0]
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode(Launcher.java:361)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.main(Launcher.java:314)
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.272 s]
+    [INFO] PDFsam internationalization ........................ FAILURE [  1.488 s]
+    [INFO] PDFsam model ....................................... SKIPPED
+    [INFO] PDFsam persistence ................................. SKIPPED
+    [INFO] PDFsam themes ...................................... SKIPPED
+    [INFO] PDFsam test ........................................ SKIPPED
+    [INFO] PDFsam core ........................................ SKIPPED
+    [INFO] PDFsam JavaFx components ........................... SKIPPED
+    [INFO] PDFsam extract tool ................................ SKIPPED
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  1.992 s
+    [INFO] Finished at: 2026-12-04T19:56:39Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    … 3 more lines
+2:32 RUN running `mvn --batch-mode --update-snapshots -pl…`
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-i18n -DskipTests verify 2>&1 | gr…
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-i18n -DskipTests verify 2>&1 | grep -A 20 "maven-jar-plugin\|ERROR.*jar\|jar tool" | head -50
+    [exit code 0]
+    [INFO] Set Build-Jdk-Spec based on toolchain in maven-jar-plugin JDK[/usr/lib/jvm/temurin-25-jdk-amd64]
+    [INFO] Building jar: /home/runner/work/_temp/scenario-work/pdfsam/pdfsam/pdfsam-i18n/target/pdfsam-i18n-6.0.12-SNAPSHOT.jar
+    java.lang.module.InvalidModuleDescriptorException: Unsupported major.minor version 69.0
+    	at java.base/jdk.internal.module.ModuleInfo.invalidModuleDescriptor(ModuleInfo.java:1212)
+    	at java.base/jdk.internal.module.ModuleInfo.doRead(ModuleInfo.java:193)
+    	at java.base/jdk.internal.module.ModuleInfo.read(ModuleInfo.java:145)
+    	at java.base/java.lang.module.ModuleDescriptor.read(ModuleDescriptor.java:2531)
+    	at jdk.jartool/sun.tools.jar.Main.addExtendedModuleAttributes(Main.java:2084)
+    	at jdk.jartool/sun.tools.jar.Main.update(Main.java:1024)
+    	at jdk.jartool/sun.tools.jar.Main.run(Main.java:354)
+    	at jdk.jartool/sun.tools.jar.JarToolProvider.run(JarToolProvider.java:37)
+    	at java.base/java.util.spi.ToolProvider.run(ToolProvider.java:138)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+    	at org.codehaus.plexus.archiver.jar.JarToolModularJarArchiver.postCreateArchive(JarToolModularJarArchiver.java:132)
+    	at org.codehaus.plexus.archiver.AbstractArchiver.createArchive(AbstractArchiver.java:920)
+    	at org.apache.maven.archiver.MavenArchiver.createArchive(MavenArchiver.java:603)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.createArchive(AbstractJarMojo.java:333)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.execute(AbstractJarMojo.java:358)
+    --
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    … 2 more lines
+2:41 RUN running `git status --porcelain; echo ---; java …`
+    $ git status --porcelain; echo ---; java -version 2>&1; echo ---; grep -n "maven.c…
+    $ git status --porcelain; echo ---; java -version 2>&1; echo ---; grep -n "maven.compiler\|<release>\|jdk.version\|java.version" pom.xml | head -20
+    [exit code 0]
+    ?? .kurultay/
+    ---
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    ---
+    119:                            <release>25</release>
+    237:                <artifactId>maven-compiler-plugin</artifactId>
+    239:                    <release>25</release>
+    261:                    <artifactId>maven-compiler-plugin</artifactId>
+2:50 RUN running `ls /usr/lib/jvm/ 2>/dev/null; echo ---;…`
+    $ ls /usr/lib/jvm/ 2>/dev/null; echo ---; grep -n "LongColumn" pdfsam-tools/pdfsam…
+    $ ls /usr/lib/jvm/ 2>/dev/null; echo ---; grep -n "LongColumn" pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java; echo "exit=$?"; cat ~/.m2/toolchains.xml 2>/dev/null | head -30
+    [exit code 0]
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    ---
+    exit=1
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>/usr/lib/jvm/temurin-17-jdk-amd64</jdkHome>
+        </configuration>
+      </toolchain>
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>25</version>
+          <vendor>temurin</vendor>
+          <id>temurin_25</id>
+        </provides>
+    … 6 more lines
+2:53 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; mvn --batch-mode --update-sn…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; mvn --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract -am -DskipTests verify 2>&1 | tail -15
+    [exit code 0]
+    [INFO] PDFsam ............................................. SUCCESS [  0.258 s]
+    [INFO] PDFsam internationalization ........................ SUCCESS [  1.209 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  1.602 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  0.072 s]
+    [INFO] PDFsam themes ...................................... SUCCESS [  0.117 s]
+    [INFO] PDFsam test ........................................ SUCCESS [  0.176 s]
+    [INFO] PDFsam core ........................................ SUCCESS [  0.768 s]
+    [INFO] PDFsam JavaFx components ........................... SUCCESS [  1.856 s]
+    [INFO] PDFsam extract tool ................................ SUCCESS [  0.353 s]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  6.652 s
+    [INFO] Finished at: 2026-12-04T19:57:11Z
+    [INFO] ------------------------------------------------------------------------
+3:04 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract verify 2>&1 | grep -E "Tests run|ERROR|FAIL|BUILD" | head -20
+    [exit code 0]
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.653 s -- in org.pdfsam.tools.extract.ExtractParametersBuilderTest
+    19:57:19.531 [main] ERROR org.pdfsam.tools.extract.ExtractSelectionPane::apply - message
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.554 s -- in org.pdfsam.tools.extract.ExtractSelectionPaneTest
+    [ERROR] Tests run: 5, Failures: 0, Errors: 5, Skipped: 0, Time elapsed: 1.051 s <<< FAILURE! -- in org.pdfsam.tools.extract.ExtractOptionsPaneTest
+    [ERROR] org.pdfsam.tools.extract.ExtractOptionsPaneTest.validSteps -- Time elapsed: 0.217 s <<< ERROR!
+    [ERROR] org.pdfsam.tools.extract.ExtractOptionsPaneTest.applyError -- Time elapsed: 0.206 s <<< ERROR!
+    [ERROR] org.pdfsam.tools.extract.ExtractOptionsPaneTest.reset -- Time elapsed: 0.206 s <<< ERROR!
+    [ERROR] org.pdfsam.tools.extract.ExtractOptionsPaneTest.saveState -- Time elapsed: 0.206 s <<< ERROR!
+    [ERROR] org.pdfsam.tools.extract.ExtractOptionsPaneTest.restoreState -- Time elapsed: 0.205 s <<< ERROR!
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.295 s -- in org.pdfsam.tools.extract.TestCycles
+    [ERROR] Errors: 
+    [ERROR]   ExtractOptionsPaneTest.applyError » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   ExtractOptionsPaneTest.reset » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   ExtractOptionsPaneTest.restoreState » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   ExtractOptionsPaneTest.saveState » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   ExtractOptionsPaneTest.validSteps » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR] Tests run: 11, Failures: 0, Errors: 5, Skipped: 0
+    [INFO] BUILD FAILURE
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project pdfsam-extract: 
+    [ERROR]
+3:18 RUN running `cd pdfsam && git status --porcelain && …`
+    $ cd pdfsam && git status --porcelain && echo "--- tracked:" && git ls-files pdfsa…
+    $ cd pdfsam && git status --porcelain && echo "--- tracked:" && git ls-files pdfsam-tools/pdfsam-extract | head -5; git diff --stat | head
+    [exit code 0]
+    bash: line 1: cd: pdfsam: No such file or directory
+3:20 RUN running `pwd; git rev-parse --show-toplevel 2>&1…`
+    $ pwd; git rev-parse --show-toplevel 2>&1; git status --porcelain | head; echo "--…
+    $ pwd; git rev-parse --show-toplevel 2>&1; git status --porcelain | head; echo "--- tracked:"; git ls-files pdfsam-tools/pdfsam-extract | head -5
+    [exit code 0]
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+    ?? .kurultay/
+    --- tracked:
+3:27 SEARCH searching "monocle"
+    No matches.
+3:27 READ reading ExtractOption…
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractOptionsPaneTest.java (124 lines)
+    19│ package org.pdfsam.tools.extract;
+    20│ 
+    21│ import javafx.scene.Scene;
+    22│ import javafx.scene.control.CheckBox;
+    23│ import javafx.scene.input.KeyCode;
+    24│ import javafx.stage.Stage;
+    25│ import org.junit.jupiter.api.BeforeEach;
+    26│ import org.junit.jupiter.api.Tag;
+    27│ import org.junit.jupiter.api.Test;
+    28│ import org.junit.jupiter.api.extension.ExtendWith;
+    29│ import org.pdfsam.test.ClearEventStudioExtension;
+    30│ import org.pdfsam.ui.components.commons.ValidableTextField;
+    31│ import org.testfx.api.FxRobot;
+    32│ import org.testfx.framework.junit5.ApplicationExtension;
+    33│ import org.testfx.framework.junit5.Start;
+    34│ import org.testfx.util.WaitForAsyncUtils;
+    35│ 
+    36│ import java.util.HashMap;
+    37│ import java.util.Map;
+    38│ import java.util.function.Consumer;
+    39│ 
+    40│ import static org.junit.jupiter.api.Assertions.assertEquals;
+    41│ import static org.junit.jupiter.api.Assertions.assertFalse;
+    42│ import static org.junit.jupiter.api.Assertions.assertTrue;
+    43│ import static org.mockito.ArgumentMatchers.anySet;
+    44│ import static org.mockito.ArgumentMatchers.anyString;
+    45│ import static org.mockito.Mockito.mock;
+    46│ import static org.mockito.Mockito.never;
+    47│ import static org.mockito.Mockito.verify;
+    … 22 more lines
+3:30 SEARCH searching "NoHeadless|excludedGroups|sur…"
+    pom.xml:50: <artifactId>maven-surefire-plugin</artifactId>
+    pom.xml:52: <excludedGroups>NoHeadless</excludedGroups>
+    pom.xml:280: <artifactId>maven-surefire-plugin</artifactId>
+3:31 READ reading pom.xml
+    pom.xml (485 lines)
+    40│             <activation>
+    41│                 <property>
+    42│                     <name>env.CI</name>
+    43│                     <value>true</value>
+    44│                 </property>
+    45│             </activation>
+    46│             <id>no-headless-failing-tests</id>
+    47│             <build>
+    48│                 <plugins>
+    49│                     <plugin>
+    50│                         <artifactId>maven-surefire-plugin</artifactId>
+    51│                         <configuration>
+    52│                             <excludedGroups>NoHeadless</excludedGroups>
+    53│                             <useModulePath>false</useModulePath>
+    54│                         </configuration>
+    55│                     </plugin>
+    56│                 </plugins>
+    57│             </build>
+    58│             <dependencies>
+    59│                 <dependency>
+    60│                     <groupId>org.pdfsam</groupId>
+    61│                     <artifactId>javafx-monocle</artifactId>
+    62│                     <scope>test</scope>
+    63│                 </dependency>
+    64│             </dependencies>
+    65│         </profile>
+    66│         <profile>
+    67│             <id>toolchain</id>
+    68│             <activation>
+    … 12 more lines
+3:31 READ reading pom.xml
+    pom.xml (485 lines)
+    255│         </plugins>
+    256│ 
+    257│         <pluginManagement>
+    258│             <plugins>
+    259│                 <plugin>
+    260│                     <groupId>org.apache.maven.plugins</groupId>
+    261│                     <artifactId>maven-compiler-plugin</artifactId>
+    262│                 </plugin>
+    263│                 <plugin>
+    264│                     <groupId>org.codehaus.mojo</groupId>
+    265│                     <artifactId>exec-maven-plugin</artifactId>
+    266│                     <version>3.6.4</version>
+    267│                 </plugin>
+    268│                 <plugin>
+    269│                     <groupId>org.apache.maven.plugins</groupId>
+    270│                     <artifactId>maven-antrun-plugin</artifactId>
+    271│                     <version>3.2.0</version>
+    272│                 </plugin>
+    273│                 <plugin>
+    274│                     <groupId>org.codehaus.mojo</groupId>
+    275│                     <artifactId>build-helper-maven-plugin</artifactId>
+    276│                     <version>3.6.2</version>
+    277│                 </plugin>
+    278│                 <plugin>
+    279│                     <groupId>org.apache.maven.plugins</groupId>
+    280│                     <artifactId>maven-surefire-plugin</artifactId>
+    281│                     <configuration>
+    282│                         <useModulePath>false</useModulePath>
+    283│                         <argLine>--enable-preview
+    … 18 more lines
+3:52 TODO 4 items
+    [x] Read ExtractSelectionPane, its test, and MultipleSelectionPane/LongColumn to understand the columns wiring
+    [x] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from ExtractSelectionPane constructor
+    [x] Extend ExtractSelectionPaneTest to assert the new column set
+    [>] Run module tests and full verification build
+3:52 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; export CI=true; xvfb-run mvn…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; export CI=true; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify 2>&1 | tail -60
+    [exit code 0]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-themes >----------------------
+    [INFO] Building PDFsam themes 6.0.12-SNAPSHOT                            [5/21]
+    [INFO]   from pdfsam-themes/pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-themes ---
+    [INFO] Copying 20 resources from src/main/resources to target/classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-themes ---
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 8 source files with javac [debug release 25 module-path] to target/classes
+    [INFO] -------------------------------------------------------------
+    [ERROR] COMPILATION ERROR : 
+    [INFO] -------------------------------------------------------------
+    [ERROR] module not found: javafx.base
+    [INFO] 1 error
+    [INFO] -------------------------------------------------------------
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.253 s]
+    [INFO] PDFsam internationalization ........................ SUCCESS [  3.841 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  4.655 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  3.111 s]
+    [INFO] PDFsam themes ...................................... FAILURE [  0.045 s]
+    [INFO] PDFsam test ........................................ SKIPPED
+    [INFO] PDFsam core ........................................ SKIPPED
+    … 33 more lines
+4:17 READ reading pom.xml
+    pom.xml (485 lines)
+     20│         <tag>v6.0.2</tag>
+     21│     </scm>
+     22│ 
+     23│     <licenses>
+     24│         <license>
+     25│             <name>GNU Affero General Public License</name>
+     26│             <url>https://www.gnu.org/licenses/agpl-3.0.html</url>
+     27│             <distribution>repo</distribution>
+     28│             <comments>AGPLv3</comments>
+     29│         </license>
+     30│     </licenses>
+     31│ 
+     32│     <parent>
+     33│         <groupId>com.soberlemur</groupId>
+     34│         <artifactId>soberlemur-parent</artifactId>
+     35│         <version>1.0.26</version>
+     36│     </parent>
+     37│ 
+     38│     <profiles>
+     39│         <profile>
+     40│             <activation>
+     41│                 <property>
+     42│                     <name>env.CI</name>
+     43│                     <value>true</value>
+     44│                 </property>
+     45│             </activation>
+     46│             <id>no-headless-failing-tests</id>
+     47│             <build>
+     48│                 <plugins>
+    … 58 more lines
+4:17 SEARCH searching "javafx|openjfx"
+    pdfsam-basic/pom.xml:85: java.base,java.logging,java.naming,java.sql,java.desktop,java.xml,java.management,jdk.unsupported,java.prefs,jdk.localedata,javafx.controls,javafx.base,javafx.graphics,javafx.media
+    pdfsam-gui/pom.xml:147: <groupId>org.openjfx</groupId>
+    pdfsam-gui/pom.xml:148: <artifactId>javafx-controls</artifactId>
+    pdfsam-gui/pom.xml:151: <groupId>org.openjfx</groupId>
+    pdfsam-gui/pom.xml:152: <artifactId>javafx-media</artifactId>
+    pdfsam-gui/pom.xml:164: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-i18n/pom.xml:76: <groupId>org.openjfx</groupId>
+    pdfsam-i18n/pom.xml:77: <artifactId>javafx-base</artifactId>
+    pdfsam-model/pom.xml:51: <groupId>org.openjfx</groupId>
+    pdfsam-model/pom.xml:52: <artifactId>javafx-controls</artifactId>
+    pdfsam-model/pom.xml:59: <groupId>org.openjfx</groupId>
+    pdfsam-model/pom.xml:60: <artifactId>javafx-swing</artifactId>
+    pdfsam-test/pom.xml:52: <groupId>org.openjfx</groupId>
+    pdfsam-test/pom.xml:53: <artifactId>javafx-swing</artifactId>
+    pdfsam-tools/pdfsam-alternate-mix/pom.xml:57: <groupId>org.openjfx</groupId>
+    pdfsam-tools/pdfsam-alternate-mix/pom.xml:58: <artifactId>javafx-controls</artifactId>
+    pdfsam-tools/pdfsam-alternate-mix/pom.xml:74: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-tools/pdfsam-backpages/pom.xml:58: <groupId>org.openjfx</groupId>
+    pdfsam-tools/pdfsam-backpages/pom.xml:59: <artifactId>javafx-controls</artifactId>
+    pdfsam-tools/pdfsam-backpages/pom.xml:75: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-tools/pdfsam-extract/pom.xml:58: <groupId>org.openjfx</groupId>
+    pdfsam-tools/pdfsam-extract/pom.xml:59: <artifactId>javafx-controls</artifactId>
+    pdfsam-tools/pdfsam-extract/pom.xml:75: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-tools/pdfsam-merge/pom.xml:58: <groupId>org.openjfx</groupId>
+    pdfsam-tools/pdfsam-merge/pom.xml:59: <artifactId>javafx-controls</artifactId>
+    pdfsam-tools/pdfsam-merge/pom.xml:75: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-tools/pdfsam-rotate/pom.xml:58: <groupId>org.openjfx</groupId>
+    pdfsam-tools/pdfsam-rotate/pom.xml:59: <artifactId>javafx-controls</artifactId>
+    pdfsam-tools/pdfsam-rotate/pom.xml:75: <artifactId>ikonli-javafx</artifactId>
+    pdfsam-tools/pdfsam-simple-split/pom.xml:58: <groupId>org.openjfx</groupId>
+    … 47 more lines
+4:20 READ reading pom.xml
+    pom.xml (485 lines)
+    150│                     <plugin>
+    151│                         <groupId>org.sonatype.central</groupId>
+    152│                         <artifactId>central-publishing-maven-plugin</artifactId>
+    153│                         <extensions>true</extensions>
+    154│                         <configuration>
+    155│                             <publishingServerId>pdfsam-central</publishingServerId>
+    156│                             <autoPublish>true</autoPublish>
+    157│                         </configuration>
+    158│                     </plugin>
+    159│                 </plugins>
+    160│             </build>
+    161│         </profile>
+    162│         <profile>
+    163│             <id>ci-javafx-provided</id>
+    164│             <activation>
+    165│                 <property>
+    166│                     <name>env.CI</name>
+    167│                     <value>true</value>
+    168│                 </property>
+    169│             </activation>
+    170│ 
+    171│             <dependencyManagement>
+    172│                 <dependencies>
+    173│                     <dependency>
+    174│                         <groupId>org.openjfx</groupId>
+    175│                         <artifactId>javafx-base</artifactId>
+    176│                         <version>${javafx.version}</version>
+    177│                         <scope>provided</scope>
+    178│                     </dependency>
+    … 62 more lines
+4:37 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Pno-headless-failing-tests --batch-mode --update-snapshots verify 2>&1 | grep -E "Tests run:|BUILD|Reactor Summary|SUCCESS \[|FAILURE|ERROR\]" | tail -50
+    [exit code 0]
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.078 s -- in org.pdfsam.tools.splitbysize.SizeUnitRadioTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.581 s -- in org.pdfsam.tools.splitbysize.SplitBySizeParametersBuilderTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.219 s -- in org.pdfsam.tools.splitbysize.TestCycles
+    [INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.652 s -- in org.pdfsam.tools.splitbybookmarks.SplitByOutlineLevelParametersBuilderTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.318 s -- in org.pdfsam.tools.splitbybookmarks.TestCycles
+    [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.618 s -- in org.pdfsam.tools.alternatemix.AlternateMixParametersBuilderTest
+    [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.540 s -- in org.pdfsam.tools.alternatemix.AlternateMixSelectionPaneTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.171 s -- in org.pdfsam.tools.alternatemix.TestCycles
+    [INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.652 s -- in org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.808 s -- in org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    [ERROR] Tests run: 6, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.179 s <<< FAILURE! -- in org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    [ERROR] org.pdfsam.tools.rotate.RotateSelectionPaneTest.noLastModifiedColumn -- Time elapsed: 0.009 s <<< FAILURE!
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.265 s -- in org.pdfsam.tools.rotate.TestCycles
+    [ERROR] Failures: 
+    [ERROR]   RotateSelectionPaneTest.noLastModifiedColumn:127 expected: <6> but was: <8>
+    [ERROR] Tests run: 14, Failures: 1, Errors: 0, Skipped: 0
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] PDFsam ............................................. SUCCESS [  0.252 s]
+    [INFO] PDFsam internationalization ........................ SUCCESS [  2.749 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  5.161 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  2.611 s]
+    [INFO] PDFsam themes ...................................... SUCCESS [  0.106 s]
+    [INFO] PDFsam test ........................................ SUCCESS [  0.390 s]
+    [INFO] PDFsam core .................................
+    …
+5:10 WAIT still working
+6:03 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+6:14 RUN running `sed -n '40,60p' pdfsam-tools/pdfsam-rot…`
+    $ sed -n '40,60p' pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate…
+    ! $ sed -n '40,60p' pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java; echo ===; git status --porcelain | grep -v kurultay
+    ! [exit code 1]
+    !  *
+    !  * @author Andrea Vacondio
+    !  */
+    ! public class RotateSelectionPane extends MultipleSelectionPane
+    !         implements TaskParametersBuildStep<RotateParametersBuilder> {
+    ! 
+    !     private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    ! 
+    !     public RotateSelectionPane(String ownerModule) {
+    !         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+    !                 LongColumn.SIZE, IntColumn.PAGES,
+    !                 new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    !                 LongColumn.LAST_MODIFIED);
+    !     }
+    ! 
+    !     @Override
+    !     public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+    !         try {
+    !             table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    !                     .forEach(i -> builder.addInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()));
+    !             if (!builder.hasInput()) {
+    ! ===
+6:18 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Pno-headless-failing-tests --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract verify 2>&1 | grep -E "Tests run:|Running|BUILD" | head -20
+    [exit code 0]
+    [INFO] Running org.pdfsam.tools.extract.ExtractParametersBuilderTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.636 s -- in org.pdfsam.tools.extract.ExtractParametersBuilderTest
+    [INFO] Running org.pdfsam.tools.extract.ExtractSelectionPaneTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.562 s -- in org.pdfsam.tools.extract.ExtractSelectionPaneTest
+    [INFO] Running org.pdfsam.tools.extract.TestCycles
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.227 s -- in org.pdfsam.tools.extract.TestCycles
+    [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+6:33 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Pno-headless-failing-tests --batch-mode --update-snapshots -rf :pdfsam-tools/pdfsam-extract verify 2>&1 | grep -E "Reactor Summary|SUCCESS \[|FAILURE|Tests run: [0-9]+, Fail.*Errors: [1-9]|BUILD" | tail -30
+    [exit code 0]
+    (the command ran successfully and printed nothing)
+6:37 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Pno-headless-failing-tests --batch-mode --update-snapshots -rf :pdfsam-tools/pdfsam-extract verify > /tmp/resume.log 2>&1; echo "exit=$?"; tail -40 /tmp/resume.log
+    [exit code 0]
+    exit=1
+    [INFO] Scanning for projects...
+    [ERROR] [ERROR] Could not find project to resume reactor build from: :pdfsam-tools/pdfsam-extract vs org.pdfsam:pdfsam-parent, org.pdfsam:pdfsam-i18n, org.pdfsam:pdfsam-model, org.pdfsam:pdfsam-persistence, org.pdfsam:pdfsam-themes, org.pdfsam:pdfsam-test, org.pdfsam:pdfsam-core, org.pdfsam:pdfsam-ui-components, org.pdfsam:pdfsam-service, org.pdfsam:pdfsam-merge, org.pdfsam:pdfsam-simple-split, o…
+    [ERROR] Could not find project to resume reactor build from: :pdfsam-tools/pdfsam-extract vs org.pdfsam:pdfsam-parent, org.pdfsam:pdfsam-i18n, org.pdfsam:pdfsam-model, org.pdfsam:pdfsam-persistence, org.pdfsam:pdfsam-themes, org.pdfsam:pdfsam-test, org.pdfsam:pdfsam-core, org.pdfsam:pdfsam-ui-components, org.pdfsam:pdfsam-service, org.pdfsam:pdfsam-merge, org.pdfsam:pdfsam-simple-split, org.pdfsa…
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MavenExecutionException
+6:41 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.head…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Pno-headless-failing-tests --batch-mode --update-snapshots -rf :pdfsam-extract verify > /tmp/resume.log 2>&1; echo "exit=$?"; grep -E "Reactor Summary|SUCCESS \[|FAILURE|BUILD" /tmp/resume.log | tail -15; grep -E "Tests run: [0-9]+, Failures: [0…
+    [exit code 0]
+    exit=1
+    [INFO] Reactor Summary for PDFsam extract tool 6.0.12-SNAPSHOT:
+    [INFO] PDFsam extract tool ................................ SUCCESS [  4.727 s]
+    [INFO] PDFsam backpages tool .............................. SUCCESS [  3.459 s]
+    [INFO] PDFsam GUI ......................................... FAILURE [  0.580 s]
+    [INFO] BUILD FAILURE
+6:54 RUN running `grep -B3 -A12 "ERROR.*gui\|COMPILATION …`
+    $ grep -B3 -A12 "ERROR.*gui\|COMPILATION ERROR\|BUILD FAILURE" /tmp/resume.log | h…
+    $ grep -B3 -A12 "ERROR.*gui\|COMPILATION ERROR\|BUILD FAILURE" /tmp/resume.log | head -40
+    [exit code 0]
+    [INFO] PDFsam Basic Edition application ................... SKIPPED
+    [INFO] PDFsam docs ........................................ SKIPPED
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  9.014 s
+    [INFO] Finished at: 2026-12-04T20:01:01Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal on project pdfsam-gui: Could not resolve dependencies for project org.pdfsam:pdfsam-gui:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-service:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-service:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-merge:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-merge:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-simple-split:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-simple-split:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-split-by-size:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-split-by-size:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-split-by-bookmarks:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-split-by-bookmarks:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-alternate-mix:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-alternate-mix:jar:6.0.12-SNAPSHOT
+    --
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-gui
+7:02 RUN running `export JAVA_HOME=/usr/lib/jvm/temurin-2…`
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; mvn --batch-mode --update-sn…
+    $ export JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64; mvn --batch-mode --update-snapshots -DskipTests verify > /tmp/full.log 2>&1; echo "exit=$?"; grep -E "SUCCESS \[|FAILURE|BUILD" /tmp/full.log | tail -25
+    [exit code 0]
+    exit=0
+    [INFO] PDFsam ............................................. SUCCESS [  0.246 s]
+    [INFO] PDFsam internationalization ........................ SUCCESS [  1.787 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  1.088 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  0.300 s]
+    [INFO] PDFsam themes ...................................... SUCCESS [  0.183 s]
+    [INFO] PDFsam test ........................................ SUCCESS [  0.177 s]
+    [INFO] PDFsam core ........................................ SUCCESS [  0.682 s]
+    [INFO] PDFsam JavaFx components ........................... SUCCESS [  1.653 s]
+    [INFO] PDFsam service ..................................... SUCCESS [  0.935 s]
+    [INFO] PDFsam merge tool .................................. SUCCESS [  0.432 s]
+    [INFO] PDFsam simple split tool ........................... SUCCESS [  0.347 s]
+    [INFO] PDFsam split by size tool .......................... SUCCESS [  0.255 s]
+    [INFO] PDFsam split by bookmarks tool ..................... SUCCESS [  0.437 s]
+    [INFO] PDFsam alternate mix tool .......................... SUCCESS [  0.278 s]
+    [INFO] PDFsam rotate tool ................................. SUCCESS [  0.262 s]
+    [INFO] PDFsam extract tool ................................ SUCCESS [  0.286 s]
+    [INFO] PDFsam backpages tool .............................. SUCCESS [  0.229 s]
+    [INFO] PDFsam GUI ......................................... SUCCESS [  0.895 s]
+    [INFO] PDFsam fonts ....................................... SUCCESS [  2.143 s]
+    [INFO] PDFsam Basic Edition application ................... SUCCESS [  0.697 s]
+    [INFO] PDFsam docs ........................................ SUCCESS [  0.002 s]
+    [INFO] BUILD SUCCESS
+7:23 TODO 4 items
+    [x] Read ExtractSelectionPane, its test, and MultipleSelectionPane/LongColumn to understand the columns wiring
+    [x] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from ExtractSelectionPane constructor
+    [x] Extend ExtractSelectionPaneTest to assert the new column set
+    [x] Run module tests and full verification build
+7:29 OK finishing up
+7:29 OK the agent is done – 2 files changed
+7:39 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [INFO] PDFsam internationalization ........................ FAILURE [ ] · [INFO] BUILD FAILURE · [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:..:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+7:39 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 3.2 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-04T20:01:49Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+7:39 WARN skipped – `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [INFO] PDFsam internationalization ........................ FAILURE [ ] · [INFO] BUILD FAILURE · [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:..:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. T…
+
+## Apply – discarded (0:01) [done]
+7:39 WAIT 2 files, +14/-3 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+7:40 WARN discarded – your folder is unchanged

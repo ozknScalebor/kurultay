@@ -1,0 +1,27 @@
+## Project – 726 files · 0 skills · build/test (0:03) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on minimaxai/minimax-m3.1-flash (the best free model)
+0:01 ANALYSIS index: 726 files
+0:03 ANALYSIS architecture analysis up to date
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+0:03 SKILL no skills
+
+## Agent – 2 agents · 0 steps (0:29) [failed]
+0:03 INFO subtask T1: Alternate mix aracının dosya tablosundan Pace sütununu kaldır
+    models: glm-5.3-flash
+0:32 WARN localisation skipped: aborted
+0:32 MODEL the agent starts on glm-5.3-flash
+0:32 WARN the agent stopped (failed)
+0:32 WARN no candidate produced changes; retrying with minimaxai/minimax-m3.1-flash@nvidia
+0:32 MODEL T1r-1 · the agent starts on minimaxai/minimax-m3.1-flash
+0:32 WARN T1r-1 · the agent stopped (failed)
+0:32 WARN stopped by you
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done
