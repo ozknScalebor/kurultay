@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.3
 
 - Desktop: a new look – a rail of icons (Sessions, Jira issues, Queue, Skills, Settings), a panel beside it, neutral colours with a blue-violet accent, light primary buttons, a slim bar with the name of each page; a new session shows the box in the middle with the project under it.
 - Desktop: the Jira queue – issues put in it are done one after another by themselves, also after a restart; the Queue page orders them and shows what the done ones came to. Stop pauses the queue.
