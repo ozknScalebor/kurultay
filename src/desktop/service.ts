@@ -946,6 +946,9 @@ export class DesktopService extends EventEmitter {
       log.begin('project');
       log.step('info', `folder ${root}`, [], { stage: 'project' });
       let app = await this.openProject(root, bus, s);
+      // the whole turn in the session's event log: the model measurement, the analysis and an Ask
+      // answer too, not only the agent's run (which writes to the same file)
+      bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       // models without a capability profile are measured once (saved for every project)
       const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);

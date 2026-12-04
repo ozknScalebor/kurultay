@@ -105,9 +105,11 @@ describe('command policy', () => {
     await executeTool('run_command', { command: `node -e "console.log('[INFO] BUILD FAILURE')" | tail -5` }, ctx);
     await executeTool('run_command', { command: `node -e "console.log('[INFO] BUILD SUCCESS')" | tail -5` }, ctx);
     await executeTool('run_command', { command: `node -e "console.log('BUILD FAILURE is the word to grep for')"` }, ctx);
+    // mvn -q: no BUILD FAILURE line, only the goal that failed
+    await executeTool('run_command', { command: `node -e "console.log('[ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain')" | tail -5` }, ctx);
     const failed = bus.ofType('tool.command.failed');
-    assert.equal(failed.length, 1, JSON.stringify(failed));
-    assert.equal(failed[0].data?.piped, true);
+    assert.equal(failed.length, 2, JSON.stringify(failed));
+    assert.ok(failed.every((e) => e.data?.piped === true));
   });
 
   it('runs inside bubblewrap without network when available', { skip: !realBwrap && 'bubblewrap yok' }, async () => {

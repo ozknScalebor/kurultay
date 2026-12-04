@@ -947,19 +947,37 @@ export class AgentWorker {
   private async finalReport(why = 'The step limit is reached:'): Promise<string> {
     if (this.signal?.aborted) return '';
     const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in ${requestLanguage(this.spec.task) ?? 'the language of the request'}: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
-    try {
-      const tools = this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined;
-      const r = await this.router.chat(
-        { messages: [...this.messages, { role: 'user', content: ask }], tools, toolChoice: tools ? 'none' : undefined, temperature: 0.2, maxTokens: 2000, purpose: `worker:${this.spec.id}:report`, signal: this.signal },
-        { prefer: [this.currentModel], role: 'coder', fallback: true },
-      );
-      const text = r.content.trim();
+    const emit = (text: string): string => {
       if (text) this.bus?.emitEvent('worker.report', { source: this.spec.id, message: text.split('\n')[0].slice(0, 160), data: { chars: text.length } });
       return text;
+    };
+    try {
+      const tools = this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined;
+      const ask1 = (withTools: boolean) =>
+        this.router.chat(
+          { messages: [...this.messages, { role: 'user', content: ask }], tools: withTools ? tools : undefined, toolChoice: withTools && tools ? 'none' : undefined, temperature: 0.2, maxTokens: 2000, purpose: `worker:${this.spec.id}:report`, signal: this.signal },
+          { prefer: [this.currentModel], role: 'coder', fallback: true },
+        );
+      let r = await ask1(true);
+      // some servers ignore tool_choice "none" and answer with a tool call: a finish call carries the report
+      let text = r.content.trim() || reportFromCalls(r.toolCalls);
+      if (!text && tools && !this.signal?.aborted) {
+        r = await ask1(false);
+        text = r.content.trim() || reportFromCalls(r.toolCalls);
+      }
+      return emit(text || this.fallbackReport());
     } catch (e) {
       this.bus?.warn(this.spec.id, `no report at the step limit: ${errorMessage(e)}`);
-      return '';
+      return emit(this.fallbackReport());
     }
+  }
+
+  /** No model wrote a report: what the work left behind, so it is not lost – the changed files. */
+  private fallbackReport(): string {
+    if (this.signal?.aborted) return '';
+    const files = this.spec.overlay.changedFiles();
+    if (!files.length) return '';
+    return `Changed so far (the model wrote no report):\n${files.map((f) => `- ${f}`).join('\n')}\nCheck these changes: the work may not be complete.`;
   }
 
   /** Per-model failure counters (/stats, REPORT.md): which models fight the tool interface. */
@@ -990,6 +1008,20 @@ export class AgentWorker {
     this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, ...(res.noChange ? { noChange: true, summary: summary.slice(0, 600) } : {}), steps, files: res.changedFiles.length, models: res.models, skills: res.skills.map((s) => s.name) } });
     return res;
   }
+}
+
+/** The summary of a finish call among tool calls: the report of a model that answered with a tool anyway. */
+export function reportFromCalls(calls: Array<{ function: { name: string; arguments: string } }> | undefined): string {
+  for (const c of calls ?? []) {
+    if (c.function.name !== 'finish') continue;
+    try {
+      const a = JSON.parse(c.function.arguments || '{}') as { summary?: unknown };
+      if (typeof a.summary === 'string' && a.summary.trim()) return a.summary.trim();
+    } catch {
+      /* a broken call carries no report */
+    }
+  }
+  return '';
 }
 
 /** What a tool answered, for the live work log: at most 30 lines and 3000 characters. */

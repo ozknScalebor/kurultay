@@ -608,6 +608,15 @@ describe('connection errors say why', () => {
     assert.equal(connectionText('HTTP 401: unauthorised'), 'HTTP 401: unauthorised', 'other errors stay as they are');
   });
 
+  it('says what an HTTP error of a model server means', async () => {
+    const { httpText } = await import('../../src/util/async.js');
+    assert.match(httpText('HTTP 503 (kimi@nvidia): {"message":"router policy queue max_wait_ms limit reached","type":"Overloaded"}'), /^Busy \(HTTP 503\) – the provider is overloaded/);
+    assert.match(httpText('HTTP 401 (m@x): invalid key'), /^Refused \(HTTP 401\) – the API key/);
+    assert.match(httpText('HTTP 429 (m@x): slow down'), /^Rate limited/);
+    assert.match(httpText('HTTP 404 (m@x): no such model'), /model name and the address/);
+    assert.equal(httpText('something else'), 'something else');
+  });
+
   it('a stage opened again keeps its first start: its time is the whole stage', () => {
     let now = 0;
     const log = new WorkLog('session', () => now);
@@ -637,7 +646,8 @@ describe('connection errors say why', () => {
     const rows = modelRows(cfg, [{ key: 'm@main', model: 'm', reachable: false, notes: ['unreachable: connection error (m@main): fetch failed (connect ECONNREFUSED 10.0.0.5:8000)'] } as never, { key: 'n@main', model: 'n', reachable: false, notes: ['unreachable: HTTP 401'] } as never, { key: 'o@main', model: 'o', reachable: false, notes: [] } as never]);
     assert.equal(rows[0].error, 'Not connected – nothing answers at this address and port – is the server running, is the port right?');
     assert.match(rows[0].detail!, /ECONNREFUSED 10\.0\.0\.5:8000/, 'the error as it came stays as the detail');
-    assert.equal(rows[1].error, 'HTTP 401');
+    assert.match(rows[1].error!, /^Refused \(HTTP 401\) – the API key/, 'an HTTP error in plain words');
+    assert.equal(rows[1].detail, 'HTTP 401', 'the status as it came stays as the detail');
     assert.equal(rows[2].error, undefined);
   });
 });

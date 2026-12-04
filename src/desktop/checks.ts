@@ -7,7 +7,7 @@ import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
 import { runProbe } from '../probe/profile.js';
-import { connectionText, errorMessage, networkHint } from '../util/async.js';
+import { connectionText, errorMessage, httpText, networkHint } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -265,6 +265,7 @@ function unreachable(notes: string[]): { error?: string; detail?: string } {
   const n = notes.find((x) => x.startsWith('unreachable:'));
   if (!n) return {};
   const text = n.replace(/^unreachable:\s*/, '');
-  const plain = connectionText(text);
+  const conn = connectionText(text);
+  const plain = conn === text ? httpText(text) : conn;
   return plain === text ? { error: text } : { error: plain, detail: text };
 }

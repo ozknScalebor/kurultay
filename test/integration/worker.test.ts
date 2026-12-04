@@ -182,6 +182,15 @@ describe('AgentWorker', () => {
     assert.equal(r.steps, 4);
   });
 
+  it('keeps the report at the step limit when the model answers with a finish call instead of text', async () => {
+    // the report request asks for no tools; this model calls finish anyway – its summary is the report
+    const { make } = await setup([{ id: 'loop', script: (n, q) => (/no more tools/.test(lastUser(q.messages)) ? call('finish', { summary: 'Found the table in Pane.java:12' }) : call('list_dir', { path: '.' })) }]);
+    const { w } = make('loop', { maxSteps: 4 });
+    const r = await w.run();
+    assert.equal(r.status, 'max_steps');
+    assert.match(r.summary, /Found the table in Pane\.java:12/);
+  });
+
   it('read-only workers cannot modify files', async () => {
     const { make, s } = await setup([{ id: 'ro', script: (n) => [call('write_file', { path: 'src/a.c', content: 'hacked' }), call('finish', { summary: 'reviewed' })][n] }]);
     const { w, overlay } = make('ro', { readOnly: true });

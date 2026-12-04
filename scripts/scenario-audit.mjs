@@ -76,8 +76,9 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
     if (!budget.length && limit.some((e) => (e.data?.steps ?? 0) >= 10)) add('fail', 'budget note', 'the agent hit its limit without being told its steps run out');
   }
   if (budget.length) {
-    const after = tools.filter((t) => t.ts > budget[0].ts && t.source === budget[0].source && t.data?.tool !== 'finish' && t.data?.tool !== 'todo_write');
-    add(after.length > 4 ? 'warn' : 'ok', 'after the budget note', `${after.length} tool call(s) after "${budget[0].message}"${after.length > 4 ? ' – it went on exploring' : ''}`);
+    // finishing is editing and checking: only reading and searching count as exploring on
+    const after = tools.filter((t) => t.ts > budget[0].ts && t.source === budget[0].source && !/^(finish|todo_write|write_file|edit_file|replace_lines|delete_file|rename_symbol|run_command)$/.test(t.data?.tool ?? ''));
+    add(after.length > 4 ? 'warn' : 'ok', 'after the budget note', `${after.length} read/search call(s) after "${budget[0].message}"${after.length > 4 ? ' – it went on exploring' : ''}`);
   }
   // the same call again
   const seen = new Map();
@@ -146,7 +147,9 @@ export function auditExpect(sc) {
   const turns = sc.turns ?? [];
   const first = turns[0];
   if (sc.error) add('fail', 'run', sc.error.split('\n')[0]);
-  if (x.mode && first) add(first.mode === x.mode ? 'ok' : 'fail', 'mode', `${first.mode}${first.autoMode ? ' (switched from task)' : ''} – expected ${x.mode}`);
+  // a request that reads both ways ("is anything missing?") may expect either mode: ["plan", "question"]
+  const modes = [x.mode].flat().filter(Boolean);
+  if (modes.length && first) add(modes.includes(first.mode) ? 'ok' : 'fail', 'mode', `${first.mode}${first.autoMode ? ' (switched from task)' : ''} – expected ${modes.join(' or ')}`);
   if (x.autoMode && first) add(first.autoMode ? 'ok' : 'fail', 'mode switched', first.autoMode ? 'the task was recognised as a question' : 'the task was not recognised as a question');
   const allDiff = turns.map((t) => t.diff ?? '').join('\n');
   const files = diffFiles(allDiff);
@@ -201,7 +204,11 @@ export function auditExpect(sc) {
       // what the person reads is the row's error; the raw one may stay as its detail
       const plain = dead && !dead.reachable && /Not connected/.test(dead.error ?? '') && !/ECONNREFUSED|net::ERR|fetch failed/.test(dead.error ?? '');
       add(plain ? 'ok' : 'fail', 'dead endpoint', dead ? `${dead.reachable ? 'reachable?' : 'unreachable'}: "${dead.error ?? ''}"` : 'no row for the dead endpoint');
-      add(rows.filter((r) => !/dead/.test(r.name ?? '')).every((r) => r.reachable) ? 'ok' : 'fail', 'the others', 'the other models still measured');
+      // the dead endpoint must not hold the others: each has its own result (a busy provider is its own answer)
+      const others = rows.filter((r) => !/dead/.test(r.name ?? ''));
+      const down = others.filter((r) => !r.reachable);
+      const own = down.every((r) => r.error && !/dead/.test(r.error));
+      add(!others.length || !own ? 'fail' : down.length ? 'warn' : 'ok', 'the others', down.length ? `the other models measured; ${down.map((r) => `${r.name}: ${r.error}`).join(' · ')}` : 'the other models still measured');
     }
   }
   return f;

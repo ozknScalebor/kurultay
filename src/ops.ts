@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from './app.js';
+import type { Router } from './llm/router.js';
 import type { ProjectIndex } from './index/project-index.js';
 import { councilAnswer } from './orchestrator/council.js';
 import { focusTerms } from './orchestrator/orchestrator.js';
-import { requestLanguage } from './util/text.js';
+import { requestLanguage, truncateTokens } from './util/text.js';
 
 export interface AskTurn {
   question: string;
@@ -22,7 +23,11 @@ export async function askProject(
   const notes = join(app.stateDir, 'PROJECT_NOTES.md');
   // follow-up questions ("peki bunu nerede çağırıyor?") need the previous turns for retrieval too
   const recent = (opts.history ?? []).slice(-3);
-  const retrieval = [...recent.map((t) => t.question), question].join('\n');
+  const asked = [...recent.map((t) => t.question), question].join('\n');
+  // the code is named in English, the question may not be ("seçim tablosu" → SelectionTable):
+  // a fast model names what to look for, so the search finds the code the question is about
+  const terms = await codeSearchTerms(app.router, asked, existsSync(arch) ? readFileSync(arch, 'utf8') : '', opts.signal);
+  const retrieval = terms.length ? `${asked}\n${terms.join(' ')}` : asked;
   const focus = focusTerms(retrieval);
   const hits = await index.hybridSearch(retrieval, 6, undefined, opts.signal);
   const ctx = [
@@ -48,4 +53,23 @@ export async function askProject(
   });
   app.router.learned?.save();
   return answer;
+}
+
+/**
+ * What to search the code for, for a question in plain words: likely class, function and file
+ * names (English, as code is named) and plain English words. [] when no fast model answers – the
+ * search then runs on the question alone.
+ */
+export async function codeSearchTerms(router: Router, question: string, architecture: string, signal?: AbortSignal): Promise<string[]> {
+  const prompt = `A question about a codebase. List the words to search its code for: the likely class, function, field and file names (as they would be written in the code, e.g. SelectionTable, loadPages, pdf_loader) and plain English words for the concepts. One line, at most 12 terms, separated by spaces, nothing else.\n\n${architecture ? `Project overview (abridged):\n${truncateTokens(architecture, 1500)}\n\n` : ''}Question:\n${question.slice(0, 2000)}`;
+  try {
+    const r = await router.chat(
+      { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 200, purpose: 'ask.terms', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000) },
+      { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
+    );
+    const words = r.content.match(/[A-Za-z_][\w.-]*/g) ?? [];
+    return [...new Set(words.filter((w) => w.length > 2))].slice(0, 12);
+  } catch {
+    return [];
+  }
 }

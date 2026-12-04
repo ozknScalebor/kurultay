@@ -220,7 +220,8 @@ function numbered(content: string, start: number, end: number): string {
 }
 
 /** what build tools print when the build failed (Maven, Gradle, Ant, make, npm, MSBuild, cargo) */
-const BUILD_FAILED = /^\[INFO\] BUILD FAILURE|^BUILD FAILED|^FAILURE: Build failed|make(?:\[\d+\])?: \*\*\*|^npm ERR!|^Build FAILED\.|^error: could not compile/m;
+// mvn -q prints no BUILD FAILURE line, only the failed goal; gradle says "What went wrong"
+const BUILD_FAILED = /^\[INFO\] BUILD FAILURE|^\[ERROR\] Failed to execute goal|^\* What went wrong:|^BUILD FAILED|^FAILURE: Build failed|make(?:\[\d+\])?: \*\*\*|^npm ERR!|^Build FAILED\.|^error: could not compile/m;
 
 export interface ShellOptions {
   /** environment to use instead of process.env (e.g. scrubbed of secrets) */

@@ -209,6 +209,22 @@ export function connectionText(message: string): string {
   return message;
 }
 
+/**
+ * An HTTP error of a model server as a person reads it: what the status usually means and what to
+ * do. Other messages stay as they are.
+ */
+export function httpText(message: string): string {
+  const m = message.match(/\bHTTP (\d{3})\b/);
+  if (!m) return message;
+  const code = Number(m[1]);
+  if (code === 401 || code === 403) return `Refused (HTTP ${code}) – the API key is wrong, expired or not allowed for this model`;
+  if (code === 404) return 'Not found (HTTP 404) – check the model name and the address (often /v1 is missing or extra)';
+  if (code === 429) return 'Rate limited (HTTP 429) – too many requests or the quota is used up; it works again later';
+  if (code === 503 || code === 529 || /overload|capacity|queue/i.test(message)) return `Busy (HTTP ${code}) – the provider is overloaded right now; the next check tries again`;
+  if (code >= 500) return `Server error (HTTP ${code}) – the model server has a problem; the next check tries again`;
+  return message;
+}
+
 export interface QuorumOptions {
   signal?: AbortSignal;
   /** once this many have answered, the rest get a grace period (default 1) */
