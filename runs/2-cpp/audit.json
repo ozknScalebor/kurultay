@@ -1,0 +1,89 @@
+{
+  "summary": "3 scenarios: 0 pass, 0 warn, 3 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 60.752,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "button NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "broken build told",
+          "detail": "the build did not fail here (nothing to tell)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "linux",
+      "seconds": 60.736,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ NOT found in the answer"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work (Ask)",
+      "platform": "linux",
+      "seconds": 60.748,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/draw|nvg/ NOT found in the answer"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}

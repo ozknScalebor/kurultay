@@ -1,0 +1,18 @@
+{
+  "id": "C3-how",
+  "group": "cpp",
+  "title": "How does something work (Ask)",
+  "expect": {
+    "mode": "question",
+    "answer": [
+      "draw|nvg"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-04T23:28:03.863Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "error": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3\n    at prepareProject (file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:55:17)\n    at main (file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:102:36)\n    at async file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:248:81",
+  "seconds": 60.748
+}

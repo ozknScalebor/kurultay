@@ -1,0 +1,20 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-04T23:27:03.127Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "error": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3\n    at prepareProject (file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:55:17)\n    at main (file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:102:36)\n    at async file:///home/runner/work/kurultay/kurultay/scripts/scenarios.mjs:248:81",
+  "seconds": 60.736
+}
