@@ -339,6 +339,29 @@ describe('Orchestrator', () => {
     assert.match(report.subtasks[0].candidates[0].summary, /a\.txt:1/);
   });
 
+  it('an agent that ignores its budget note still leaves its findings: the note, then the report at the limit', async () => {
+    let asked = 0;
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step, q) => {
+        if (/step limit is reached: no more tools/.test(lastUser(q.messages))) return { content: 'Found so far: a.txt:1 holds the value; not checked: b.txt.' };
+        asked++;
+        // it hears the note and keeps searching – the bad habit seen with fast models
+        return call('grep', { pattern: `x${step}` });
+      },
+    };
+    const { run, bus } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 10, maxIterations: 1 } } });
+    const report = await run('why is it so', { mode: 'single' });
+    const c = report.subtasks[0].candidates[0];
+    assert.ok(asked >= 10, `${asked} requests`);
+    assert.equal(c.status, 'max_steps');
+    assert.match(c.summary, /^Found so far: a\.txt:1/);
+    // every agent that ran (a second try may follow) heard its budget once and wrote its report
+    const budgets = bus.history.filter((e) => e.type === 'worker.budget').length;
+    assert.ok(budgets >= 1);
+    assert.equal(bus.history.filter((e) => e.type === 'worker.report').length, budgets);
+  });
+
   it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {
     const failing = 'node -e "process.exit(1)"';
     let told = '';

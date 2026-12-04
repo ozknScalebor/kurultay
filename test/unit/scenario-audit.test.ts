@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+type Finding = { level: string; check: string; detail: string };
+type Audit = {
+  guttedMethods: (diff: string) => string[];
+  diffFiles: (diff: string) => string[];
+  auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string) => Finding[];
+  auditExpect: (sc: unknown) => Finding[];
+};
+const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
+const ev = (type: string, data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ ts: Date.now(), type, source: 'T1', data, ...extra });
+const tool = (name: string, args: Record<string, unknown>) => ev('worker.tool', { tool: name, args });
+const levels = (f: Finding[], check: string) => f.filter((x) => x.check === check).map((x) => x.level);
+
+describe('scenario audit: how the agent worked', () => {
+  it('finds a method whose body was taken out while the method stays – the change belongs where it is called', async () => {
+    const a = await load();
+    const gutted = [
+      '--- a/src/Columns.java',
+      '+++ b/src/Columns.java',
+      '@@ -40,9 +40,6 @@ public enum LongColumn',
+      '     public String getTextValue(Number item) {',
+      '-        if (item == null) return "";',
+      '-        return FileUtils.byteCountToDisplaySize(item.longValue());',
+      '+        return "";',
+      '     }',
+      '',
+    ].join('\n');
+    assert.deepEqual(a.guttedMethods(gutted), ['getTextValue']);
+    const atTheCall = [
+      '--- a/src/MergeSelectionPane.java',
+      '+++ b/src/MergeSelectionPane.java',
+      '@@ -48,7 +48,6 @@',
+      '     public MergeSelectionPane(String ownerModule) {',
+      '-        super(ownerModule, true, true, FileColumn.NAME, LongColumn.SIZE,',
+      '+        super(ownerModule, true, true, FileColumn.NAME,',
+      '                 IntColumn.PAGES);',
+      '     }',
+      '',
+    ].join('\n');
+    assert.deepEqual(a.guttedMethods(atTheCall), []);
+    assert.deepEqual(a.diffFiles(atTheCall), ['src/MergeSelectionPane.java']);
+  });
+
+  it('a step limit without a report, without a budget note, the same search three times, ls on Windows, a link', async () => {
+    const a = await load();
+    const evs = [
+      ...Array.from({ length: 3 }, () => tool('grep', { pattern: 'opacity' })),
+      tool('run_command', { command: 'ls -la && pwd' }),
+      tool('run_command', { command: 'mklink /J external D:\\other\\external' }),
+      ev('worker.end', { status: 'max_steps', steps: 40 }),
+    ];
+    const f = a.auditTurn({ mode: 'task', text: 'neden kararıyor', result: { status: 'failed' } }, evs, '', '', '', 'win32');
+    assert.deepEqual(levels(f, 'step limit'), ['fail']);
+    assert.deepEqual(levels(f, 'budget note'), ['fail']);
+    assert.deepEqual(levels(f, 'repeated calls'), ['fail']);
+    assert.deepEqual(levels(f, 'Unix commands on Windows'), ['fail']);
+    assert.deepEqual(levels(f, 'links made'), ['fail']);
+    assert.deepEqual(levels(f, 'no result'), ['fail']);
+  });
+
+  it('a good turn: the budget note heard, a report, the broken build told – nothing to fail', async () => {
+    const a = await load();
+    const evs = [tool('read_file', { path: 'a.java' }), ev('worker.budget', { left: 8, maxSteps: 40 }, { message: '8 steps left' }), tool('finish', { summary: 'x' }), ev('worker.end', { status: 'done', steps: 33 })];
+    const log = '`mvn package` does not build the project here, also without the changes – the agent is told not to repair it';
+    const f = a.auditTurn({ mode: 'plan', text: 'neden kararıyor', result: { status: 'planned' } }, evs, log, '', 'Bulgu: HMIPresentationHandler.java:214 – ekran bu yüzden kararıyor', 'win32');
+    assert.deepEqual(f.filter((x) => x.level === 'fail'), []);
+    assert.deepEqual(levels(f, 'broken build told'), ['ok']);
+  });
+
+  it('the expectations: the mode, where the change is, the stop, the dead endpoint', async () => {
+    const a = await load();
+    const diff = '--- a/x/MergeSelectionPane.java\n+++ b/x/MergeSelectionPane.java\n@@ -1 +1 @@\n-a\n+b\n--- a/x/LongColumn.java\n+++ b/x/LongColumn.java\n@@ -1 +1 @@\n-a\n+b\n';
+    const f = a.auditExpect({
+      expect: { mode: 'plan', autoMode: true, changes: { include: ['MergeSelectionPane.java'], exclude: ['LongColumn.java'] }, stopWithinSec: 10, deadRow: true },
+      turns: [{ mode: 'task', autoMode: false, diff, stopLatency: 25 }],
+      models: [{ kind: 'quick', rows: [{ name: 'dead-model', reachable: false, error: 'connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:9)' }, { name: 'glm', reachable: true }] }],
+    });
+    assert.deepEqual(levels(f, 'mode'), ['fail']);
+    assert.deepEqual(levels(f, 'mode switched'), ['fail']);
+    assert.deepEqual(levels(f, 'changed where expected'), ['ok']);
+    assert.deepEqual(levels(f, 'changed where it should not'), ['fail']);
+    assert.deepEqual(levels(f, 'stop'), ['fail']);
+    assert.deepEqual(levels(f, 'dead endpoint'), ['fail'], 'a raw ECONNREFUSED is not plain words');
+    assert.deepEqual(levels(f, 'the others'), ['ok']);
+  });
+});

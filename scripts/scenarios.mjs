@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+/* global setTimeout */
+// Real-life scenarios with real models, driven through the desktop app's own service (the same
+// code the app runs: sessions, Task / Plan / Ask, Implement, Pause, the model tests).
+//
+//   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
+//
+// $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
+// log, events, changes and answer are kept under <out>/<scenario>/, then audited
+// (scripts/scenario-audit.mjs) into <out>/audit.json and <out>/SCENARIOS.md.
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { auditAll } from './scenario-audit.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const safe = (s) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+
+function flags(argv) {
+  const f = {};
+  for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) f[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+  return f;
+}
+
+/** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
+export function prepareProject(p, key, work, fresh) {
+  const dir = join(work, fresh ? `${key}-${Date.now()}` : key, p.dir ?? key);
+  if (existsSync(dir) && !fresh) return dir;
+  mkdirSync(dir, { recursive: true });
+  if (p.repo) {
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60_000 });
+    git('init', '-q');
+    git('remote', 'add', 'origin', p.repo);
+    git('fetch', '-q', '--depth', '1', 'origin', p.commit);
+    git('checkout', '-q', 'FETCH_HEAD');
+  } else if (p.fixture) {
+    cpSync(join(root, 'samples', 'scenarios', 'fixtures', p.fixture), dir, { recursive: true });
+  }
+  return dir;
+}
+
+const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
+
+async function main() {
+  const f = flags(process.argv.slice(2));
+  const out = resolve(f.out ?? 'scenario-out');
+  const work = resolve(f.work ?? 'scenario-work');
+  const catalog = JSON.parse(readFileSync(resolve(f.catalog ?? join(root, 'samples', 'scenarios', 'scenarios.json')), 'utf8'));
+  const only = f.only ? String(f.only).split(',') : undefined;
+  const groups = f.group ? String(f.group).split(',') : undefined;
+  const skip = f.skip ? String(f.skip).split(',') : [];
+  const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id));
+  mkdirSync(out, { recursive: true });
+  const home = process.env.KURULTAY_HOME;
+  if (!home) throw new Error('KURULTAY_HOME is not set');
+  const { DesktopService } = await import(pathToFileURL(join(root, 'dist', 'src', 'desktop', 'service.js')).href);
+  const { startFaultProxy } = await import(pathToFileURL(join(root, 'scripts', 'fault-proxy.mjs')).href);
+  const { SETTINGS_CATALOG } = await import(pathToFileURL(join(root, 'dist', 'src', 'settings-catalog.js')).href);
+  const defaults = (keys) => Object.fromEntries(keys.map((k) => [k, SETTINGS_CATALOG.find((d) => d.path === k)?.default]));
+  const cfgFile = join(home, 'config.json');
+  const cfgSaved = readFileSync(cfgFile, 'utf8');
+  const svc = new DesktopService({});
+  const changes = [];
+  svc.on('change', (c) => changes.push({ at: Date.now(), ...c }));
+  let proxy;
+
+  for (const sc of list) {
+    const dirOut = join(out, sc.id);
+    rmSync(dirOut, { recursive: true, force: true });
+    mkdirSync(dirOut, { recursive: true });
+    const rec = { id: sc.id, group: sc.group, title: sc.title, expect: sc.expect ?? {}, platform: process.platform, started: new Date().toISOString(), turns: [], models: [], events: [], error: undefined };
+    const t0 = Date.now();
+    log(`▶ ${sc.id} – ${sc.title}`);
+    try {
+      if (sc.settings) await svc.call('settings.save', { values: sc.settings });
+      const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
+      rec.project = project;
+      let id;
+      for (const step of sc.steps) {
+        if (step.config) {
+          if (step.config === 'restore') {
+            writeFileSync(cfgFile, cfgSaved);
+            await proxy?.close();
+            proxy = undefined;
+          } else if (step.config === 'dead-endpoint') {
+            const c = JSON.parse(cfgSaved);
+            c.endpoints.push({ name: 'dead', baseUrl: 'http://127.0.0.1:59999/v1', apiKey: 'none', models: ['dead-model'] });
+            writeFileSync(cfgFile, JSON.stringify(c, null, 2));
+          } else if (/^hang-main-after-(\d+)$/.test(step.config)) {
+            const after = Number(step.config.match(/(\d+)$/)[1]);
+            const c = JSON.parse(cfgSaved);
+            const main = c.endpoints[0];
+            const key = (v) => (typeof v === 'string' ? v.replace(/\$\{(\w+)\}/g, (_, n) => process.env[n] ?? '') : v);
+            proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: c.orchestrator?.primaryModel ?? main.models[0], mode: 'hang', after });
+            c.endpoints[0] = { ...main, baseUrl: proxy.url, apiKey: 'none' };
+            writeFileSync(cfgFile, JSON.stringify(c, null, 2));
+            rec.events.push({ at: Date.now() - t0, what: `the main model hangs after ${after} of its requests (fault proxy)` });
+          }
+          continue;
+        }
+        if (step.startup) {
+          const s0 = Date.now();
+          await svc.startupChecks();
+          const r = JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')).models;
+          rec.models.push({ kind: 'startup', seconds: (Date.now() - s0) / 1000, ...r });
+          continue;
+        }
+        if (step.models) {
+          const s0 = Date.now();
+          const call = () => svc.call('test.models', { kind: step.models });
+          if (step.stopAfterSec) {
+            const p = call();
+            await sleep(step.stopAfterSec * 1000);
+            const stopAt = Date.now();
+            const running = (await svc.call('test.status')).running;
+            await svc.call('test.stop');
+            const r = await p;
+            rec.models.push({ kind: step.models, seconds: (Date.now() - s0) / 1000, ...(running ? { stopLatency: (Date.now() - stopAt) / 1000 } : { finishedBeforeStop: true }), ...r });
+          } else if (step.twice) {
+            const [a, b] = await Promise.all([call(), (async () => (await sleep(50), call()))()]);
+            rec.models.push({ kind: step.models, seconds: (Date.now() - s0) / 1000, ...a, joined: a.at === b.at });
+          } else {
+            const r = await call();
+            rec.models.push({ kind: step.models, seconds: (Date.now() - s0) / 1000, ...r });
+          }
+          continue;
+        }
+        if (step.implement) {
+          const s = await svc.call('sessions.get', { id });
+          const plan = [...s.turns].reverse().find((t) => t.mode === 'plan');
+          if (!plan) throw new Error('no plan to implement');
+          await svc.call('sessions.implement', { id, turn: plan.id });
+        } else if (step.send) {
+          if (!id) id = (await svc.call('sessions.start', { project, text: step.send, mode: step.mode ?? 'task' })).id;
+          else await svc.call('sessions.send', { id, text: step.send, mode: step.mode ?? 'task' });
+        }
+        await drive(svc, id, step, rec, dirOut, project, t0);
+      }
+    } catch (e) {
+      rec.error = String(e?.stack ?? e);
+      log(`  ✖ ${sc.id}: ${e?.message ?? e}`);
+    } finally {
+      if (sc.settings) await svc.call('settings.save', { values: defaults(Object.keys(sc.settings)) }).catch(() => undefined);
+      writeFileSync(cfgFile, cfgSaved);
+      await proxy?.close();
+      proxy = undefined;
+    }
+    rec.seconds = (Date.now() - t0) / 1000;
+    writeFileSync(join(dirOut, 'scenario.json'), JSON.stringify(rec, null, 2));
+    log(`  ■ ${sc.id} in ${Math.round(rec.seconds)} s`);
+  }
+  await svc.dispose?.();
+  const audit = auditAll(out);
+  log(`audit: ${audit.summary}`);
+  process.exit(0);
+}
+
+/** One turn: wait for it, stop it or write to it when the step says so, answer the apply question (discard), keep its record. */
+async function drive(svc, id, step, rec, dirOut, project, t0) {
+  const before = (await svc.call('sessions.get', { id })).turns.length;
+  const start = Date.now();
+  let stopAt;
+  let messaged = false;
+  let agentAt;
+  const limit = (step.maxMinutes ?? 45) * 60_000;
+  let s;
+  for (;;) {
+    await sleep(2000);
+    s = await svc.call('sessions.get', { id });
+    const t = s.turns[s.turns.length - 1];
+    const agent = t?.log?.stages?.find((x) => x.id === 'agent');
+    if (agent && agent.st !== 'pend' && !agentAt) agentAt = Date.now();
+    const project_ = t?.log?.stages?.find((x) => x.id === 'project');
+    const inStage = !step.stopInStage || (step.stopInStage === 'project' && project_?.st === 'running');
+    if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000 && inStage) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
+      stopAt = Date.now();
+      rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
+      await svc.call('sessions.stop', { id });
+    }
+    if (!messaged && step.messageAfterAgentSec && agentAt && Date.now() - agentAt > step.messageAfterAgentSec[0] * 1000 && s.running) {
+      messaged = true;
+      rec.events.push({ at: Date.now() - t0, what: `message: ${step.messageAfterAgentSec[1]}` });
+      await svc.call('sessions.send', { id, text: step.messageAfterAgentSec[1], mode: 'task' });
+    }
+    if (s.waitingApply) {
+      const { diff } = await svc.call('sessions.diff', { id });
+      rec.events.push({ at: Date.now() - t0, what: 'apply asked – discarded (the project stays as it is)' });
+      writeFileSync(join(dirOut, `turn-${s.turns.length}.diff`), diff);
+      await svc.call('sessions.apply', { id, apply: false });
+      continue;
+    }
+    if (!s.running && s.turns.length >= before) break;
+    if (Date.now() - start > limit) {
+      rec.events.push({ at: Date.now() - t0, what: `turn limit of ${step.maxMinutes ?? 45} min – stopped` });
+      await svc.call('sessions.stop', { id });
+      await sleep(5000);
+      s = await svc.call('sessions.get', { id });
+      break;
+    }
+  }
+  const stopLatency = stopAt ? (Date.now() - stopAt) / 1000 : undefined;
+  // every turn this step made (Implement adds one)
+  for (const t of s.turns.slice(rec.turns.length)) {
+    const n = rec.turns.length + 1;
+    const { text } = await svc.call('log.text', { log: t.log });
+    writeFileSync(join(dirOut, `turn-${n}.log.txt`), text);
+    if (t.answer) writeFileSync(join(dirOut, `turn-${n}.answer.md`), t.answer);
+    const sdir = join(project, '.kurultay', 'sessions', `desktop-${safe(t.id)}`);
+    let events = 0;
+    if (existsSync(join(sdir, 'events.jsonl'))) {
+      cpSync(join(sdir, 'events.jsonl'), join(dirOut, `turn-${n}.events.jsonl`));
+      events = readFileSync(join(sdir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length;
+    }
+    if (existsSync(join(sdir, 'changes.diff')) && !existsSync(join(dirOut, `turn-${n}.diff`))) cpSync(join(sdir, 'changes.diff'), join(dirOut, `turn-${n}.diff`));
+    rec.turns.push({ n, id: t.id, text: t.text, mode: t.mode, autoMode: !!t.autoMode, fromPlan: t.fromPlan, implemented: !!t.implemented, model: t.model, result: t.result, hasAnswer: !!t.answer, events, stopLatency: n === rec.turns.length + 1 ? stopLatency : undefined, seconds: (Date.now() - start) / 1000 });
+  }
+  const last = rec.turns[rec.turns.length - 1];
+  if (last && stopLatency !== undefined) last.stopLatency = stopLatency;
+  rec.architecture = existsSync(join(project, '.kurultay', 'ARCHITECTURE.md'));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

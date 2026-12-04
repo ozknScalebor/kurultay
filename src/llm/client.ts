@@ -1,6 +1,6 @@
 import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
-import { withTimeout } from '../util/async.js';
+import { errorMessage, withTimeout } from '../util/async.js';
 import { stripThinking } from '../util/text.js';
 import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from '../agent/repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
@@ -234,7 +234,8 @@ export function toLlmError(e: unknown, model: string): LlmError {
   if (err?.name === 'AbortError' && /timeout/i.test(String((err as { cause?: unknown }).cause ?? ''))) {
     return new LlmError(`timeout (${model})`, 'timeout', undefined, model);
   }
-  return new LlmError(`connection error (${model}): ${m}${err?.cause?.code ? ' [' + err.cause.code + ']' : ''}`, 'network', undefined, model);
+  // the cause says why (ECONNREFUSED, ENOTFOUND … – also inside an AggregateError of several addresses)
+  return new LlmError(`connection error (${model}): ${errorMessage(e)}`, 'network', undefined, model);
 }
 
 function fromNonStream(json: OpenAIResponse, started: number, model: string, onToken?: (s: string) => void): ChatResult {

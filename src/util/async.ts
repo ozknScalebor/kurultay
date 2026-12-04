@@ -203,7 +203,10 @@ export function connectionText(message: string): string {
   if (/ERR_INTERNET_DISCONNECTED|ENETDOWN|ERR_NETWORK_IO_SUSPENDED/i.test(message)) return 'Not connected – this computer has no network connection';
   if (/ERR_NETWORK_CHANGED/i.test(message)) return 'Not connected – the network changed (VPN or Wi-Fi); the next look tries again';
   const hint = networkHint(message);
-  return hint ? `Not connected – ${hint}` : message;
+  if (hint) return `Not connected – ${hint}`;
+  // a connection that failed with no cause given
+  if (/connection error \([^)]*\): fetch failed\s*$|^fetch failed\s*$|socket hang up|other side closed/i.test(message)) return 'Not connected – the server does not answer (check the address, the network or the VPN)';
+  return message;
 }
 
 export interface QuorumOptions {

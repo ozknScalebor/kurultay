@@ -1406,7 +1406,7 @@ function settingsScreen(tabArg) {
         m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
         m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'),
         // why it could not be reached, under the row
-        m.error ? h('span', { class: 'c-fail', 'data-error': m.name, style: 'grid-column:1/-1;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere' }, m.error) : null,
+        m.error ? h('span', { class: 'c-fail', 'data-error': m.name, title: m.detail ?? '', style: 'grid-column:1/-1;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere' }, m.error) : null,
       )) : h('div', { class: 'tr' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, 'Not measured yet – Quick test checks every model in about 30 seconds.')),
     );
     if (at) progress.textContent = `measured ${relTime(at)}`;

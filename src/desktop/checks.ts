@@ -7,7 +7,7 @@ import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
 import { runProbe } from '../probe/profile.js';
-import { errorMessage, networkHint } from '../util/async.js';
+import { connectionText, errorMessage, networkHint } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -208,8 +208,10 @@ export interface ModelRow {
   key: string;
   role: 'primary' | 'backup' | 'helper';
   reachable: boolean;
-  /** why it could not be reached, with what it usually means */
+  /** why it could not be reached, in plain words */
   error?: string;
+  /** the error as it came (net::ERR_…, ECONNREFUSED …) – for whoever has to fix it */
+  detail?: string;
   ttftMs?: number;
   tokensPerSec?: number;
   nativeTools?: boolean;
@@ -257,10 +259,11 @@ export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bu
   return { at, rows: modelRows(cfg, run?.measured.models ?? []) };
 }
 
-function unreachable(notes: string[]): { error?: string } {
+/** Why a model could not be reached, in plain words ("Not connected – …"); the error itself stays as the detail. */
+function unreachable(notes: string[]): { error?: string; detail?: string } {
   const n = notes.find((x) => x.startsWith('unreachable:'));
   if (!n) return {};
   const text = n.replace(/^unreachable:\s*/, '');
-  const hint = networkHint(text);
-  return { error: hint ? `${text} – ${hint}` : text };
+  const plain = connectionText(text);
+  return plain === text ? { error: text } : { error: plain, detail: text };
 }

@@ -635,7 +635,8 @@ describe('connection errors say why', () => {
     assert.match((await testJira({ url: 'https://jira.local', token: 't' }, { fetch: quiet, timeoutMs: 1000 })).rows[0].detail, /no answer within 1 s – no connection – a firewall/);
     const cfg = parseConfig({ baseUrl: 'http://a/v1', models: ['m'] });
     const rows = modelRows(cfg, [{ key: 'm@main', model: 'm', reachable: false, notes: ['unreachable: connection error (m@main): fetch failed (connect ECONNREFUSED 10.0.0.5:8000)'] } as never, { key: 'n@main', model: 'n', reachable: false, notes: ['unreachable: HTTP 401'] } as never, { key: 'o@main', model: 'o', reachable: false, notes: [] } as never]);
-    assert.match(rows[0].error!, /ECONNREFUSED.*– nothing answers at this address/);
+    assert.equal(rows[0].error, 'Not connected – nothing answers at this address and port – is the server running, is the port right?');
+    assert.match(rows[0].detail!, /ECONNREFUSED 10\.0\.0\.5:8000/, 'the error as it came stays as the detail');
     assert.equal(rows[1].error, 'HTTP 401');
     assert.equal(rows[2].error, undefined);
   });
