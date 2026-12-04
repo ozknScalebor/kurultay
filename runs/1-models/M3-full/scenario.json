@@ -1,0 +1,62 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "linux",
+  "started": "2026-12-04T18:57:47.559Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 861.044,
+      "at": "2026-12-04T18:57:47.560Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": false,
+          "error": "HTTP 429 (glm-5.3-flash@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}",
+          "notes": [
+            "unreachable: HTTP 429 (glm-5.3-flash@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}"
+          ]
+        },
+        {
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "key": "mistralai/mistral-large-4-1t-a52b@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 0,
+          "tokensPerSec": 0,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "streaming failed: timeout (mistralai/mistral-large-4-1t-a52b@nvidia): total time of 120 s exceeded",
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 185,
+          "tokensPerSec": 142.4,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 861.044
+}
