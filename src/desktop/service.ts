@@ -82,6 +82,8 @@ export interface JiraRow {
   last: string;
   url: string;
   mr?: string;
+  /** place in the queue (1 = next) */
+  queued?: number;
 }
 
 interface IssueStateFile {
@@ -111,6 +113,16 @@ const sessionsDir = () => join(kurultayHome(), 'sessions');
 const jiraLogDir = () => join(kurultayHome(), 'jira-logs');
 const checksFile = () => join(kurultayHome(), 'checks.json');
 const jiraStateFile = () => join(kurultayHome(), 'jira-state.json');
+const jiraQueueFile = () => join(kurultayHome(), 'jira-queue.json');
+
+/** Issues handed to Kurultay to do one after another, and what the done ones came to. */
+interface JiraQueue {
+  items: Array<{ key: string; title?: string; added: string }>;
+  /** stopped by you (or a run you stopped): nothing starts until you go on */
+  paused?: boolean;
+  history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string }>;
+}
+const QUEUE_HISTORY = 30;
 
 /** Versions up to 0.2.4 kept the app's files in ~/.kurultay/desktop: moved to the common places once. */
 export function migrateDesktopFolder(home = kurultayHome()): void {
@@ -223,7 +235,7 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   private best?: { at: number; model?: string };
@@ -320,6 +332,24 @@ export class DesktopService extends EventEmitter {
         return this.jiraWatch(p.on === true);
       case 'jira.issue':
         return this.jiraIssue(s('key'));
+      case 'jira.queue':
+        return this.queueView();
+      case 'jira.queue.add':
+        return this.queueAdd(s('key'), s('title') || undefined);
+      case 'jira.queue.remove':
+        return this.queueEdit((q) => void (q.items = q.items.filter((i) => i.key !== s('key'))));
+      case 'jira.queue.move':
+        return this.queueEdit((q) => {
+          const at = q.items.findIndex((i) => i.key === s('key'));
+          const to = at + (Number(p.by) < 0 ? -1 : 1);
+          // the issue being worked on stays first
+          const fixed = this.jira?.queued && this.jira.key === q.items[0]?.key ? 1 : 0;
+          if (at >= fixed && to >= fixed && to < q.items.length) q.items.splice(to, 0, ...q.items.splice(at, 1));
+        });
+      case 'jira.queue.pause':
+        return this.queueEdit((q) => void (q.paused = p.paused === true));
+      case 'jira.queue.clearHistory':
+        return this.queueEdit((q) => void (q.history = []));
       case 'jira.clean':
         return this.jiraClean(s('key'));
       case 'skills.list':
@@ -987,6 +1017,8 @@ export class DesktopService extends EventEmitter {
     const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg));
     // an issue being worked on that the query no longer returns is still shown
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', detail: this.liveDetail(), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
+    const queued = new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
+    for (const r of rows) if (queued.has(r.key)) r.queued = queued.get(r.key);
     return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, watching: !!this.watchCtl, running: this.jira?.key, busy: !!this.jira, fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
   }
 
@@ -1072,12 +1104,14 @@ export class DesktopService extends EventEmitter {
       .pass()
       .then((r) => {
         const last = r.done.find((d) => d.key === run.key);
+        run.result = { status: last?.status ?? 'no-change', mr: last?.mr, error: last?.error };
         if (last?.status === 'merge-request') this.emit('notify', { title: `Kurultay: ${last.key}`, body: `merge request ${last.mr ?? 'opened'}` });
         else if (last?.status === 'failed') this.emit('notify', { title: `Kurultay: ${last.key} failed`, body: (last.error ?? '').slice(0, 200) });
         finishLog(last?.status === 'waiting' ? 'waiting' : last?.status === 'failed' || last?.status === 'no-repo' ? 'failed' : last?.status === 'working' ? 'waiting' : 'done');
       })
       .catch((e: unknown) => {
         run.log?.step(ctl.signal.aborted ? 'warn' : 'fail', ctl.signal.aborted ? 'stopped by you – the next run goes on from here' : errorMessage(e));
+        run.result = { status: ctl.signal.aborted ? 'stopped' : 'failed', error: ctl.signal.aborted ? undefined : errorMessage(e) };
         this.jiraError = ctl.signal.aborted ? undefined : errorMessage(e);
         finishLog(ctl.signal.aborted ? 'waiting' : 'failed');
       })
@@ -1089,9 +1123,82 @@ export class DesktopService extends EventEmitter {
         this.jiraFetchedAt = 0;
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
+        this.queueAfter(run);
       });
     this.changed('jira');
     return { ok: true };
+  }
+
+  // ---------- the queue: issues done one after another ----------
+
+  private queue(): JiraQueue {
+    const q = readJson<Partial<JiraQueue>>(jiraQueueFile());
+    return { items: Array.isArray(q?.items) ? q.items.filter((i) => typeof i?.key === 'string') : [], paused: q?.paused === true, history: Array.isArray(q?.history) ? q.history : [] };
+  }
+
+  private queueEdit(change: (q: JiraQueue) => void) {
+    const q = this.queue();
+    change(q);
+    writeJson(jiraQueueFile(), q);
+    this.changed('queue');
+    this.pumpQueue();
+    return this.queueView();
+  }
+
+  private queueAdd(key: string, title?: string) {
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
+    return this.queueEdit((q) => {
+      if (!q.items.some((i) => i.key === key)) q.items.push({ key, title: title ?? this.jiraIssues.find((i) => i.key === key)?.summary, added: new Date().toISOString() });
+    });
+  }
+
+  private queueView() {
+    const q = this.queue();
+    const running = this.jira?.queued ? this.jira.key : undefined;
+    return {
+      paused: q.paused,
+      running,
+      items: q.items.map((i, n) => ({ ...i, state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: this.liveDetail() } : {}) })),
+      history: q.history,
+    };
+  }
+
+  /** Start the first issue of the queue when nothing else is worked on. */
+  private pumpQueue(): void {
+    if (this.jira) return;
+    const q = this.queue();
+    const next = q.items[0];
+    if (q.paused || !next) return;
+    try {
+      this.jiraRun(next.key);
+      this.jira!.queued = true;
+      this.changed('queue');
+    } catch (e) {
+      // not set up: the queue waits, and says why
+      q.paused = true;
+      q.history.unshift({ key: next.key, title: next.title, status: 'not started', at: new Date().toISOString(), error: errorMessage(e) });
+      q.history = q.history.slice(0, QUEUE_HISTORY);
+      writeJson(jiraQueueFile(), q);
+      this.changed('queue');
+    }
+  }
+
+  /** A queued issue is done: off the queue, into its history; the next one starts. Stopped by you: the queue waits. */
+  private queueAfter(run: NonNullable<DesktopService['jira']>): void {
+    if (run.queued && run.key) {
+      const q = this.queue();
+      const r = run.result ?? { status: 'failed' };
+      if (r.status === 'stopped' || run.ctl.signal.aborted) q.paused = true;
+      else {
+        const item = q.items.find((i) => i.key === run.key);
+        q.items = q.items.filter((i) => i.key !== run.key);
+        q.history.unshift({ key: run.key, title: item?.title, status: r.status, at: new Date().toISOString(), ...(r.mr ? { mr: r.mr } : {}), ...(r.error ? { error: r.error.slice(0, 300) } : {}) });
+        q.history = q.history.slice(0, QUEUE_HISTORY);
+      }
+      writeJson(jiraQueueFile(), q);
+      this.changed('queue');
+    }
+    this.pumpQueue();
   }
 
   private jiraStop() {
@@ -1160,6 +1267,8 @@ export class DesktopService extends EventEmitter {
 
   /** Start watching when the app opens, if it was on when it closed. */
   resumeWatch(): void {
+    // the queue goes on where it stopped when the app closed
+    this.pumpQueue();
     if (this.desktopState().jiraWatch) this.jiraWatch(true);
   }
 

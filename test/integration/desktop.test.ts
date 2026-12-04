@@ -349,6 +349,44 @@ describe('desktop service', () => {
     await second.dispose();
   });
 
+  it('a queue of issues: done one after another, into its history; stopped, it waits', async () => {
+    type Q = { paused: boolean; running?: string; items: Array<{ key: string; state: string; position: number }>; history: Array<{ key: string; status: string; mr?: string }> };
+    await assert.rejects(() => svc.call('jira.queue.add', { key: 'not a key' }), /not a Jira issue key/);
+    // queued while paused: nothing starts
+    await svc.call('jira.queue.pause', { paused: true });
+    let q = (await svc.call('jira.queue.add', { key: 'ABC-7' })) as Q;
+    assert.deepEqual(q.items.map((i) => [i.key, i.state, i.position]), [['ABC-7', 'paused', 1]]);
+    assert.equal(((await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; queued?: number }> }).issues[0].queued, 1);
+    assert.equal(((await svc.call('jira.list')) as { busy: boolean }).busy, false);
+    // go on: it runs, then leaves the queue for its history
+    q = (await svc.call('jira.queue.pause', { paused: false })) as Q;
+    assert.equal(q.running, 'ABC-7');
+    assert.equal(q.items[0].state, 'running');
+    const done = await until(async () => {
+      const x = (await svc.call('jira.queue')) as Q;
+      return !x.items.length ? x : undefined;
+    }, 180_000, 'the queued issue');
+    assert.equal(done.history[0].key, 'ABC-7');
+    assert.match(done.history[0].status, /^(merge-request|no-change)$/, 'what the run came to');
+    assert.ok(existsSync(join(home, 'jira-queue.json')), 'the queue is kept');
+    // stopped by you: the queue waits with the issue first
+    fake.issue.fields.description += '\nOne more thing.';
+    await svc.call('jira.list', { refresh: true });
+    await svc.call('jira.queue.add', { key: 'ABC-7' });
+    await until(async () => ((await svc.call('jira.list')) as { busy: boolean }).busy, 10_000, 'the queued run');
+    await svc.call('jira.stop');
+    q = await until(async () => {
+      const x = (await svc.call('jira.queue')) as Q;
+      return x.paused && !x.running ? x : undefined;
+    }, 60_000, 'the stop');
+    assert.deepEqual(q.items.map((i) => [i.key, i.state]), [['ABC-7', 'paused']]);
+    q = (await svc.call('jira.queue.remove', { key: 'ABC-7' })) as Q;
+    assert.deepEqual(q.items, []);
+    await svc.call('jira.queue.pause', { paused: false });
+    q = (await svc.call('jira.queue.clearHistory')) as Q;
+    assert.deepEqual(q.history, []);
+  });
+
   it('shows every state an issue can be in', async () => {
     const issue = { summary: fake.issue.fields.summary, description: fake.issue.fields.description };
     const { issueHash } = await import('../../src/integrations/jira-worker.js');

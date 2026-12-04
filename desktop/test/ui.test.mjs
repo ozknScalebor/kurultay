@@ -407,7 +407,7 @@ test('a new session from the sidebar, stopped while it works', async () => {
 });
 
 test('Jira Issues: list, filters, watch, run an issue to the merge request', async () => {
-  await w.locator('.side .head a', { hasText: 'JIRA ISSUES' }).click();
+  await w.locator('.side .head a', { hasText: 'Jira issues' }).click();
   await w.getByRole('heading', { name: 'Jira Issues' }).waitFor();
   await w.getByText('Watch every 7 min').waitFor();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).waitFor({ timeout: 30_000 });
@@ -568,6 +568,30 @@ test('every screen renders in both themes without a script error', async () => {
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
     }
   }
+  assert.deepEqual(errors, []);
+});
+
+test('the queue: issues are put in it from Jira, shown in order, and taken off', async () => {
+  // paused, so nothing starts while the test looks at it
+  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+  await go('#/queue');
+  await w.getByRole('heading', { name: 'Queue' }).waitFor();
+  await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+  await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).waitFor();
+  assert.match(await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).textContent(), /Queued #1/);
+  await w.getByRole('link', { name: 'Queue' }).locator('.n', { hasText: '1' }).waitFor();
+  await w.getByRole('link', { name: 'Queue' }).click();
+  const row = w.locator('.qrow', { hasText: 'ABC-9' });
+  await row.waitFor();
+  assert.match(await row.locator('.pill').textContent(), /Paused/);
+  assert.match(await w.locator('.toolbar b').first().textContent(), /1 issue in the queue · paused/);
+  await w.getByRole('button', { name: 'Go on' }).waitFor();
+  await shot('32-queue');
+  await row.getByRole('button', { name: 'Remove ABC-9 from the queue' }).click();
+  await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
+  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
   assert.deepEqual(errors, []);
 });
 

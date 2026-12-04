@@ -42,13 +42,20 @@ function add(el, kids) {
 }
 
 const ICON = {
-  logo: '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  logo: '<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="kbrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B8DEF"/><stop offset="1" stop-color="#9B7BFF"/></linearGradient></defs><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="url(#kbrand)" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="url(#kbrand)" stroke-width="2" stroke-linecap="round"/></svg>',
+  // the rail: plain line icons in the text colour
+  sessions: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3.2A2 2 0 0 1 4 11z"/><path d="M19 8.5a2 2 0 0 1 1 1.7V15a2 2 0 0 1-1 1.7V20l-3.5-2.6H11a2 2 0 0 1-1.6-.8"/></svg>',
+  issues: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></svg>',
+  queue: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3v3M16 3v3M4 9.5h16M10.5 20.5H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3.5"/><circle cx="17" cy="17" r="4"/><path d="M17 15.3V17l1.2 1.1"/></svg>',
+  skills: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M11 3.5l2 5.3 5.3 2-5.3 2-2 5.3-2-5.3-5.3-2 5.3-2z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>',
+  settings: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.5"/><path d="M12 2.8v2.7M12 18.5v2.7M21.2 12h-2.7M5.5 12H2.8M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9M18.5 18.5l-1.9-1.9M7.4 7.4L5.5 5.5"/></svg>',
+  pencil: '<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L12 14.8l-3.6.8.8-3.6z"/></svg>',
+  up: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5L6 4.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   plus: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   refresh: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2M11.5 2v2.6H8.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   folder: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3.5h4l1.5 1.5h5.5v6.5h-11z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
-  skills: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.4 6.1 6.1 2.4-6.1 2.4L12 19.5l-2.4-6.1L3.5 11l6.1-2.4z" fill="none" stroke="var(--magenta)" stroke-width="1.8" stroke-linejoin="round"/><path d="M19 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" fill="var(--magenta)"/></svg>',
-  settings: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="var(--cyan)" stroke-width="1.8"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5" stroke="var(--cyan)" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="var(--cyan)" stroke-width="1.8"/></svg>',
-  send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="var(--on-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash: '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9M5.5 3.5V2h3v1.5M3.5 3.5l.6 8.5h5.8l.6-8.5M6 6v4M8 6v4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   x: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
@@ -114,7 +121,7 @@ const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orang
 // ---------- app state ----------
 
 const app = document.getElementById('app');
-const S = { info: null, status: null, projects: [], jira: null, screen: null, refreshing: false };
+const S = { info: null, status: null, projects: [], jira: null, queue: null, screen: null, refreshing: false };
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -127,15 +134,34 @@ function setTheme(t) {
 
 // ---------- sidebar ----------
 
+const rail = h('nav', { class: 'rail', 'aria-label': 'Places' });
 const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 
+/** The rail: Sessions, Jira, Queue, Skills – Settings at the bottom. */
+function renderRail() {
+  const r = route();
+  const jira = S.jira ?? { issues: [] };
+  const queued = S.queue?.items?.length ?? 0;
+  const item = (href, name, label, on, n) => h('a', { class: `ri${on ? ' on' : ''}`, href, title: label, 'aria-label': label, 'aria-current': on ? 'page' : undefined }, icon(name), n ? h('span', { class: 'n', 'aria-hidden': 'true' }, String(n)) : null);
+  set(rail,
+    h('a', { class: 'home', href: '#/new', title: `Kurultay v${S.info?.version ?? ''}`, 'aria-label': 'Kurultay', html: ICON.logo }),
+    item('#/new', 'sessions', 'Sessions', r.name === 'new' || r.name === 's'),
+    item('#/jira', 'issues', 'Jira issues', r.name === 'jira', jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length),
+    item('#/queue', 'queue', 'Queue', r.name === 'queue', queued),
+    item('#/skills', 'skills', 'Skills', r.name === 'skills'),
+    h('span', { class: 'grow' }),
+    item('#/settings', 'settings', 'Settings', r.name === 'settings'),
+  );
+}
+
 async function loadSide(refreshJira = false) {
-  const [status, projects, jira] = await Promise.all([call('status.get').catch(() => null), call('projects.list').catch(() => []), call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message }))]);
-  Object.assign(S, { status, projects, jira });
+  const [status, projects, jira, queue] = await Promise.all([call('status.get').catch(() => null), call('projects.list').catch(() => []), call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })), call('jira.queue').catch(() => null)]);
+  Object.assign(S, { status, projects, jira, queue });
   renderSide();
 }
 
 function renderSide() {
+  renderRail();
   const r = route();
   const jira = S.jira ?? { issues: [] };
   const open = jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length;
@@ -151,10 +177,10 @@ function renderSide() {
   const status = S.status ?? { models: [] };
   set(side, 
     foldButton(side, 'left', 'the sidebar'),
-    h('div', { class: 'logo' }, h('span', { style: 'color:var(--cyan);display:inline-flex', html: ICON.logo }), h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`))),
-    h('button', { class: 'new', onclick: () => (location.hash = '#/new') }, icon('plus'), 'New session'),
+    h('div', { class: 'logo' }, h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`))),
+    h('button', { class: `new${r.name === 'new' ? ' on' : ''}`, onclick: () => (location.hash = '#/new') }, icon('pencil'), 'New session'),
     h('div', { class: 'scroll' },
-      h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'JIRA ISSUES'), h('span', { class: 'badge' }, String(open))), refreshBtn),
+      h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'Jira issues'), h('span', { class: 'badge' }, String(open))), refreshBtn),
       jira.configured
         ? [
             h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
@@ -163,7 +189,7 @@ function renderSide() {
             jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
           ]
         : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
-      h('div', { class: 'label' }, h('span', {}, 'PROJECTS')),
+      h('div', { class: 'label' }, h('span', {}, 'Projects')),
       projects.map((p) =>
         h('div', {},
           h('div', { class: 'proj', title: p.path }, icon('folder'), h('span', { class: 'nm' }, p.name),
@@ -189,10 +215,6 @@ function renderSide() {
       // Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
       ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].filter(([, name]) => name).map(([k, name, ok]) =>
         h('div', { 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name)),
-    ),
-    h('div', { class: 'bottom' },
-      h('a', { href: '#/skills', class: r.name === 'skills' ? 'on' : '' }, icon('skills'), 'Skills'),
-      h('a', { href: '#/settings', class: r.name === 'settings' ? 'on' : '' }, icon('settings'), 'Settings'),
     ),
   );
 }
@@ -422,8 +444,9 @@ function sessionScreen(id, projectArg) {
   const projEl = h('span', { class: 'muted', style: 'font-size:12px' });
   const pill = h('span', { class: 'pill', style: 'display:none' }, h('i'), h('span'));
   const stop = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop');
-  const projSelect = h('select', { class: 'inp', 'aria-label': 'Project', style: 'min-width:260px' });
-  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : h('span', { class: 'muted', style: 'font-size:12px' }, 'Project'), id ? titleEl : projSelect), pill, stop);
+  const projSelect = h('select', { 'aria-label': 'Project' });
+  // a new session picks its project under the box, like a folder chip
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : null, titleEl), pill, stop);
   const turns = h('div', { class: 'turns' });
   const input = h('textarea', { rows: '2', placeholder: 'Describe a task, or ask about the project …', 'aria-label': 'Task or question' });
   const mode = h('select', { 'aria-label': 'Mode' }, h('option', { value: 'task' }, 'task'), h('option', { value: 'question' }, 'question'));
@@ -434,6 +457,7 @@ function sessionScreen(id, projectArg) {
   const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
   const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
   const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, h('label', { class: 'muted', style: 'font-size:12px' }, 'Mode'), mode, sendBtn));
+  const where = id ? null : h('div', { class: 'where' }, icon('folder'), projSelect);
 
   async function pickModel() {
     const close = () => back.remove();
@@ -484,8 +508,8 @@ function sessionScreen(id, projectArg) {
     }
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
-  const conv = h('section', { class: 'conv', 'aria-label': 'Conversation' }, turns, composer);
-  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, rightBar(aside)));
+  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, composer, where));
+  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   async function send() {
     const text = input.value.trim();
@@ -570,7 +594,7 @@ function sessionScreen(id, projectArg) {
 
   function renderTurns() {
     if (!id) {
-      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'What should Kurultay do?'), h('div', {}, 'Pick the project above, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
     const nodes = data.turns.map((t, i) => {
@@ -644,25 +668,106 @@ function jiraAction(row, after) {
   } }, label);
 }
 
+/** Add an issue to the queue, or take it off (a queued one shows its place). */
+function queueToggle(row, after) {
+  const queued = row.queued;
+  return h('button', { class: 'btn small', title: queued ? `#${queued} in the queue – click to take it off` : 'Do it after the ones before it, by itself', 'aria-label': queued ? `Remove ${row.key} from the queue` : `Add ${row.key} to the queue`, onclick: (e) => {
+    e.stopPropagation();
+    void act(e.currentTarget, async () => {
+      await call(queued ? 'jira.queue.remove' : 'jira.queue.add', { key: row.key, title: row.title });
+      toast(queued ? `${row.key} is off the queue.` : `${row.key} is in the queue.`);
+      await after?.();
+    });
+  } }, icon(queued ? 'x' : 'queue'), queued ? `Queued #${queued}` : 'Queue');
+}
+
+const QSTATE = { running: ['Running', 's-running'], queued: ['Queued', 's-waiting'], paused: ['Paused', 's-paused'] };
+const DONE_STATE = { 'merge-request': ['Merge request', 's-mr'], 'no-change': ['No change', 's-nochange'], failed: ['Failed', 's-failed'], 'no-repo': ['No repository', 's-failed'], waiting: ['Waiting for a model', 's-paused'], working: ['Interrupted', 's-paused'], 'not started': ['Not started', 's-failed'] };
+
+/** The queue: Jira issues done one after another, by themselves – and what the done ones came to. */
+function queueScreen() {
+  const count = h('b', { style: 'font-size:14px' });
+  const pause = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.pause', { paused: !data?.paused }); await refresh(); }) });
+  const list = h('div', { class: 'qlist', role: 'list', 'aria-label': 'Queued issues' });
+  const hist = h('div', { class: 'qlist', role: 'list', 'aria-label': 'Done' });
+  const clear = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.clearHistory'); await refresh(); }) }, 'Clear');
+  let data;
+  const el = h('main', { class: 'screen' },
+    h('header', { class: 'topbar' }, h('h1', {}, 'Queue')),
+    h('div', { class: 'page' },
+      h('p', { class: 'lead' }, 'Jira issues done one after another, by themselves: when one is done the next one starts – also after the app was closed. Add issues with Queue on Jira issues; Stop on a running one pauses the queue.'),
+      h('div', { class: 'toolbar' }, count, h('span', { class: 'grow' }),
+        h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, () => refresh()) }, icon('refresh'), 'Refresh'),
+        pause,
+        h('a', { class: 'btn primary', href: '#/jira' }, icon('plus'), 'Add issues')),
+      list,
+      h('div', { class: 'toolbar', style: 'margin-top:10px' }, h('b', { style: 'font-size:14px' }, 'Done'), h('span', { class: 'grow' }), clear),
+      hist));
+  async function refresh() {
+    data = await call('jira.queue').catch((e) => (toast(e.message, true), { items: [], history: [] }));
+    S.queue = data;
+    renderRail();
+    count.textContent = `${data.items.length} ${data.items.length === 1 ? 'issue' : 'issues'} in the queue${data.paused ? ' · paused' : ''}`;
+    pause.textContent = data.paused ? 'Go on' : 'Pause';
+    pause.className = `btn${data.paused ? ' soft' : ''}`;
+    pause.disabled = !data.items.length && !data.paused;
+    const move = (k, by, label, dis) => h('button', { class: 'iconbtn', title: label, 'aria-label': `${label}: ${k}`, disabled: dis, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.move', { key: k, by }); await refresh(); }) }, icon(by < 0 ? 'up' : 'down'));
+    set(list, data.items.length
+      ? data.items.map((i, n) => h('div', { class: `qrow${i.state === 'running' ? ' live' : ''}`, role: 'listitem' },
+          h('span', { class: 'qpos' }, String(i.position)),
+          h('a', { class: 'qmain', href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.title ?? ''), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
+          h('span', { class: `pill ${QSTATE[i.state][1]}` }, h('i'), QSTATE[i.state][0]),
+          h('span', { class: 'qact' },
+            i.state === 'running' ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => { await call('jira.stop'); await refresh(); }) }, 'Stop') : [
+              move(i.key, -1, 'Move up', n === 0 || data.items[n - 1]?.state === 'running'),
+              move(i.key, 1, 'Move down', n === data.items.length - 1),
+              h('button', { class: 'iconbtn', title: 'Take it off the queue', 'aria-label': `Remove ${i.key} from the queue`, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.remove', { key: i.key }); await refresh(); }) }, icon('x')),
+            ])))
+      : h('div', { class: 'empty' }, 'Nothing in the queue. ', h('a', { href: '#/jira' }, 'Jira issues'), ' – Queue on an issue puts it here.'));
+    clear.disabled = !data.history.length;
+    set(hist, data.history.length
+      ? data.history.map((x) => {
+          const st = DONE_STATE[x.status] ?? [x.status, 's-waiting'];
+          return h('div', { class: 'qrow', role: 'listitem' },
+            h('span', { class: 'qpos done' }, '✓'),
+            h('a', { class: 'qmain', href: `#/jira/${encodeURIComponent(x.key)}` }, h('span', { class: 'mono qkey' }, x.key), h('span', { class: 'qt' }, x.title ?? ''), h('small', {}, `${relTime(x.at)}${x.error ? ` · ${x.error}` : ''}`)),
+            h('span', { class: `pill ${st[1]}` }, h('i'), st[0]),
+            h('span', { class: 'qact' }, x.mr ? h('button', { class: 'btn small', onclick: () => api.openExternal(x.mr) }, 'Open merge request') : null));
+        })
+      : h('div', { class: 'empty' }, 'No issue done from the queue yet.'));
+  }
+  void refresh();
+  return { el, refresh: (topic) => (topic === 'queue' || topic === 'jira' ? refresh() : undefined) };
+}
+
 function jiraScreen() {
   let filter = 'All';
-  const watch = h('input', { type: 'checkbox', style: 'width:18px;height:18px;accent-color:var(--cyan)' });
+  let last;
+  const watch = h('input', { type: 'checkbox', class: 'switch' });
   watch.addEventListener('change', () => act(null, async () => { await call('jira.watch', { on: watch.checked }); await refresh(); }));
   const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
   const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
+  const queueAll = h('button', { class: 'btn', title: 'Put every waiting issue in the queue, in this order', onclick: (e) => act(e.currentTarget, async () => {
+    const waiting = (last?.issues ?? []).filter((i) => i.state === 'waiting' && !i.queued);
+    for (const i of waiting) await call('jira.queue.add', { key: i.key, title: i.title });
+    toast(waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'issue' : 'issues'} in the queue.` : 'No waiting issue to queue.');
+    await refresh();
+  }) }, icon('queue'), 'Queue all waiting');
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
   const watchLabel = h('span', {}, 'Watch every 5 min');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
   const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Issues assigned to you whose description mentions the Kurultay word. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira Issues'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, runAll),
+    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira Issues'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
     tabs, body, note));
   const groups = [['All', null], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
+    last = j;
     const status = S.status ?? {};
     watch.checked = !!j.watching;
+    queueAll.disabled = !j.configured;
     runAll.disabled = !j.configured || !!j.busy;
     refreshBtn.disabled = !j.configured;
     set(chips, 
@@ -687,7 +792,7 @@ function jiraScreen() {
           h('span', { class: 'ell' }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
-          h('span', {}, jiraAction(r, refresh)),
+          h('span', { class: 'acts' }, r.state === 'running' ? null : queueToggle(r, refresh), jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No issue is assigned to you that mentions the Kurultay word.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
@@ -752,7 +857,7 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, jiraAction(d.row, refresh));
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), jiraAction(d.row, refresh));
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {
@@ -1218,9 +1323,10 @@ function show() {
     r.name === 'jira' ? (r.arg ? issueScreen(r.arg) : jiraScreen()) :
     r.name === 'settings' ? settingsScreen(r.arg) :
     r.name === 'skills' ? skillsScreen() :
+    r.name === 'queue' ? queueScreen() :
     sessionScreen(undefined);
   S.screen = screen;
-  set(app, side, screen.el);
+  set(app, rail, side, screen.el);
   renderSide();
   screen.focus?.();
 }
@@ -1232,7 +1338,7 @@ const refreshStatus = debounce(async () => {
   renderSide();
 }, 300);
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings'].includes(c.topic)) refreshSide();
+  if (['projects', 'status', 'jira', 'session', 'settings', 'queue'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   S.screen?.refresh?.(c.topic, c.id);
 });
