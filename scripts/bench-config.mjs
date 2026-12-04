@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global fetch, AbortSignal */
+/* global fetch, AbortSignal, setTimeout */
 // Writes $KURULTAY_HOME/config.json for the bench from the API keys in the environment and prints
 // GitHub step outputs: label, qwen_base, qwen_model, qwen_key_env, solo_config.
 //
@@ -98,7 +98,20 @@ async function firstAnswering(name, base, key, ids, prefer, forced) {
     const r = results[i];
     console.error(`${name}: ${id} → ${r.ok ? `answered in ${(r.ms / 1000).toFixed(1)} s` : `${r.error} after ${(r.ms / 1000).toFixed(0)} s`}`);
   });
-  return list.find((_, i) => results[i].ok);
+  const first = list.find((_, i) => results[i].ok);
+  if (first) return first;
+  // a rate limit (one key shared with another job, or the burst of pings above) is no answer
+  // either way: the rate-limited models are asked again, one at a time, after a pause
+  const limited = list.filter((_, i) => results[i].error === 'HTTP 429');
+  for (const wait of limited.length ? [20_000, 45_000, 90_000] : []) {
+    await new Promise((r) => setTimeout(r, wait));
+    for (const id of limited) {
+      const r = await ping(base, key, id, 30_000);
+      console.error(`${name}: ${id} (again, after ${wait / 1000} s) → ${r.ok ? `answered in ${(r.ms / 1000).toFixed(1)} s` : `${r.error} after ${(r.ms / 1000).toFixed(0)} s`}`);
+      if (r.ok) return id;
+    }
+  }
+  return undefined;
 }
 
 async function listModels(base, key) {

@@ -9,7 +9,7 @@
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
 // (scripts/scenario-audit.mjs) into <out>/audit.json and <out>/SCENARIOS.md.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { auditAll } from './scenario-audit.mjs';
@@ -22,6 +22,15 @@ function flags(argv) {
   const f = {};
   for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) f[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
   return f;
+}
+
+/** A folder copied file by file: Node 22's cpSync loses a Windows path with Turkish letters. */
+function copyTree(src, dst) {
+  mkdirSync(dst, { recursive: true });
+  for (const e of readdirSync(src, { withFileTypes: true })) {
+    if (e.isDirectory()) copyTree(join(src, e.name), join(dst, e.name));
+    else copyFileSync(join(src, e.name), join(dst, e.name));
+  }
 }
 
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
@@ -51,7 +60,7 @@ export function prepareProject(p, key, work, fresh) {
     git('checkout', '-q', 'FETCH_HEAD');
     if (!fresh) writeFileSync(ready, p.commit);
   } else if (p.fixture) {
-    cpSync(join(root, 'samples', 'scenarios', 'fixtures', p.fixture), dir, { recursive: true });
+    copyTree(join(root, 'samples', 'scenarios', 'fixtures', p.fixture), dir);
   }
   return dir;
 }
@@ -225,10 +234,10 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     const sdir = join(project, '.kurultay', 'sessions', `desktop-${safe(t.id)}`);
     let events = 0;
     if (existsSync(join(sdir, 'events.jsonl'))) {
-      cpSync(join(sdir, 'events.jsonl'), join(dirOut, `turn-${n}.events.jsonl`));
+      copyFileSync(join(sdir, 'events.jsonl'), join(dirOut, `turn-${n}.events.jsonl`));
       events = readFileSync(join(sdir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length;
     }
-    if (existsSync(join(sdir, 'changes.diff')) && !existsSync(join(dirOut, `turn-${n}.diff`))) cpSync(join(sdir, 'changes.diff'), join(dirOut, `turn-${n}.diff`));
+    if (existsSync(join(sdir, 'changes.diff')) && !existsSync(join(dirOut, `turn-${n}.diff`))) copyFileSync(join(sdir, 'changes.diff'), join(dirOut, `turn-${n}.diff`));
     rec.turns.push({ n, id: t.id, text: t.text, mode: t.mode, autoMode: !!t.autoMode, fromPlan: t.fromPlan, implemented: !!t.implemented, model: t.model, result: t.result, hasAnswer: !!t.answer, events, stopLatency: n === rec.turns.length + 1 ? stopLatency : undefined, seconds: (Date.now() - start) / 1000 });
   }
   const last = rec.turns[rec.turns.length - 1];
