@@ -360,7 +360,7 @@ test('the same session: a question, then a task that is discarded', async () => 
 });
 
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
-  await w.getByRole('button', { name: 'Model' }).click();
+  await w.getByRole('button', { name: 'Model', exact: true }).click();
   const dlg = w.getByRole('dialog', { name: 'Choose the model' });
   await dlg.locator('.pickrow[data-model="mock-coder-weak"]').waitFor();
   assert.equal(await dlg.locator('.pickrow').count(), 3, 'Auto and the two models');
@@ -368,19 +368,20 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await shot('09b-model-picker');
   await dlg.locator('.pickrow[data-model="mock-coder-weak"]').click();
   await toast(/From the next task on: mock-coder-weak/);
-  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: mock-coder-weak');
-  await w.getByRole('button', { name: 'Model' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
+  await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="auto"]').click();
-  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: Auto');
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: Auto' }).waitFor();
   // a new session takes the choice with it
   await w.getByRole('button', { name: 'New session' }).click();
-  await w.getByRole('button', { name: 'Model' }).click();
+  await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
   await w.getByLabel('Mode', { exact: true }).selectOption('question');
   await w.getByLabel('Task or question').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
-  assert.equal(await w.getByRole('button', { name: 'Model' }).textContent(), 'Model: mock-coder-weak');
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
   await w.locator('.worklog .what', { hasText: 'works on mock-coder-weak (your choice)' }).first().waitFor();
 });
 

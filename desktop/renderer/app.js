@@ -460,6 +460,8 @@ function sessionScreen(id, projectArg) {
   const where = id ? null : h('div', { class: 'where' }, icon('folder'), projSelect);
 
   async function pickModel() {
+    // one picker at a time
+    if (document.querySelector('.modal[aria-label="Choose the model"]')) return;
     const close = () => back.remove();
     const body = h('div', { class: 'picker' });
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
