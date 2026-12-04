@@ -61,6 +61,9 @@ const ICON = {
   send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash: '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9M5.5 3.5V2h3v1.5M3.5 3.5l.6 8.5h5.8l.6-8.5M6 6v4M8 6v4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  // the size of a work log: as tall as the window, and back
+  maximize: '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
+  minimize: '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/></svg>',
   x: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
 };
 const icon = (name, cls) => h('span', { class: cls, html: ICON[name], style: 'display:inline-flex' });
@@ -133,6 +136,8 @@ function route() {
 
 function setTheme(t) {
   document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
+  // the window's title bar too
+  void api.theme?.(t)?.catch?.(() => undefined);
 }
 
 // ---------- the rail and the panel beside it ----------
@@ -441,7 +446,7 @@ function ask(title, body, { ok = 'OK', danger = false, focus } = {}) {
   });
 }
 
-function workLog(maxHeight) {
+function workLog(maxHeight, opts = {}) {
   const follow = h('input', { type: 'checkbox', checked: true, style: 'width:16px;height:16px;accent-color:var(--cyan)' });
   const prog = h('span', { style: 'display:contents' });
   let snap;
@@ -462,13 +467,36 @@ function workLog(maxHeight) {
     }
     update(snap);
   } }, 'Collapse all');
-  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy), log);
+  // a log in a session is a box among the turns: it can be made as tall as the window, and back
+  let big = false;
+  const sizeBtn = opts.resizable ? h('button', { class: 'btn small', 'data-size': '', 'aria-label': 'Maximize', title: 'Maximize the log', 'aria-pressed': 'false', style: 'padding:0 8px', onclick: () => {
+    big = !big;
+    log.style.maxHeight = big ? 'calc(100vh - 150px)' : `${maxHeight}px`;
+    log.style.minHeight = big ? 'calc(100vh - 150px)' : '';
+    set(sizeBtn, icon(big ? 'minimize' : 'maximize'));
+    sizeBtn.setAttribute('aria-label', big ? 'Minimize' : 'Maximize');
+    sizeBtn.title = big ? 'Minimize the log' : 'Maximize the log';
+    sizeBtn.setAttribute('aria-pressed', String(big));
+    if (big) el.scrollIntoView({ block: 'start' });
+    stick();
+  } }, icon('maximize')) : null;
+  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy, sizeBtn), log);
+  // only the user's own scrolling (wheel, keys, the scroll bar) changes following: scrolling up stops it,
+  // back at the end it follows again; the log growing or being redrawn never switches it off
+  let byUser = 0;
+  let setTop = -1;
+  const userScroll = () => {
+    byUser = Date.now();
+    setTop = -1;
+  };
+  for (const ev of ['wheel', 'touchmove', 'keydown', 'pointerdown']) log.addEventListener(ev, userScroll, { passive: true });
   log.addEventListener('scroll', () => {
-    // scrolling up stops following; back at the end it follows again
+    if (log.scrollTop === setTop || Date.now() - byUser > 1000) return;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-    if (!atEnd && follow.checked && log.dataset.auto !== '1') follow.checked = false;
-    log.dataset.auto = '';
+    if (follow.checked !== atEnd) follow.checked = atEnd;
   });
+  // ticking it goes to the end at once
+  follow.addEventListener('change', () => stick());
   function update(s) {
     snap = s;
     if (!s) return;
@@ -510,8 +538,14 @@ function workLog(maxHeight) {
   /** at the end when following (also after the log is put on the page) */
   function stick() {
     if (!follow.checked) return;
-    log.dataset.auto = '1';
     log.scrollTop = log.scrollHeight;
+    setTop = log.scrollTop;
+    // again once the page has laid it out (a log just put on the page has no height yet)
+    window.requestAnimationFrame(() => {
+      if (!follow.checked) return;
+      log.scrollTop = log.scrollHeight;
+      setTop = log.scrollTop;
+    });
   }
   return { el, update, stick };
 }
@@ -718,7 +752,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const live = data.running && i === data.turns.length - 1;
       let wl = logs.get(t.id);
       if (!wl) {
-        wl = workLog(430);
+        wl = workLog(430, { resizable: true });
         logs.set(t.id, wl);
       }
       wl.update(t.log);

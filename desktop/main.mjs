@@ -1,7 +1,7 @@
 // Kurultay desktop: the Electron main process. It runs Kurultay itself (core/, a copy of the built
 // package) and shows the window (renderer/). The window asks through the preload bridge; nothing
 // in the window can reach Node, the file system or the network on its own.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, shell, utilityProcess } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -173,13 +173,22 @@ async function start() {
 
   const info = await service.call('app.info');
   Menu.setApplicationMenu(null);
+  // the title bar of the window follows the theme of the app (Windows draws it dark or light)
+  const BG = { dark: '#0B0B0C', light: '#FAFAFA' };
+  const theme = (t) => (t === 'light' ? 'light' : 'dark');
+  nativeTheme.themeSource = theme(info.theme);
+  ipcMain.handle('theme', (_e, t) => {
+    nativeTheme.themeSource = theme(t);
+    win?.setBackgroundColor(BG[theme(t)]);
+    return true;
+  });
   win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1000,
     minHeight: 640,
     title: 'Kurultay',
-    backgroundColor: info.theme === 'light' ? '#F7F8FA' : '#0F1115',
+    backgroundColor: BG[theme(info.theme)],
     icon: existsSync(join(here, 'build', 'icon.png')) ? join(here, 'build', 'icon.png') : undefined,
     show: false,
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },

@@ -265,6 +265,9 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('Language servers', { exact: true }).fill('{"clangd": {"command": "clangd", "extensions": [".cpp"]}}');
   await w.getByRole('radio', { name: /Light/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
+  // the window's title bar follows it
+  for (let i = 0; i < 50 && (await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)) !== 'light'; i++) await w.waitForTimeout(50);
+  assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'light');
   // an earlier "Saved." may still be on screen: wait for the file itself
   await w.locator('.toast').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
   await w.getByRole('button', { name: 'Save' }).click();
@@ -324,8 +327,29 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // follow the end / copy log
   const follow = w.getByLabel('Follow the end');
   assert.equal(await follow.isChecked(), true);
-  await follow.uncheck();
+  const log = w.locator('.worklog .log').first();
+  const fromEnd = () => log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
+  const scrolls = await log.evaluate((e) => e.scrollHeight > e.clientHeight + 40);
+  if (scrolls) {
+    assert.ok((await fromEnd()) < 8, 'following: at the end');
+    // the wheel up stops following, back at the end it follows again
+    await log.hover();
+    await w.mouse.wheel(0, -400);
+    await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
+    await w.mouse.wheel(0, 100000);
+    await w.waitForFunction(() => document.querySelector('.worklog input[type=checkbox]').checked);
+    await w.mouse.wheel(0, -400);
+    await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
+  } else await follow.uncheck();
   await follow.check();
+  // ticking it goes to the end at once
+  if (scrolls) await w.waitForFunction(() => { const e = document.querySelector('.worklog .log'); return e.scrollHeight - e.scrollTop - e.clientHeight < 8; });
+  // the log of a task grows to the window and back
+  const small = await log.evaluate((e) => e.getBoundingClientRect().height);
+  await w.getByRole('button', { name: 'Maximize' }).click();
+  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) > small + 100);
+  await w.getByRole('button', { name: 'Minimize' }).click();
+  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);
   await w.getByRole('button', { name: 'Copy log' }).click();
   await toast(/clipboard/);
   assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /## Project[\s\S]*## Agent[\s\S]*## Build & tests/);

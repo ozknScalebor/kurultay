@@ -206,28 +206,28 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .worklog .bar .prog b { font-weight: 700; }
 .worklog .bar .grow { flex: 1; }
 .worklog .bar label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
-.worklog .log { overflow-y: auto; padding: 18px 22px; border-radius: 6px; background: var(--log); border: 1px solid var(--line2); font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; font-size: 12.5px; line-height: 1.65; }
+.worklog .log { overflow-y: auto; padding: 18px 22px; border-radius: 6px; background: var(--log); border: 1px solid var(--line2); font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; font-size: 9.5px; line-height: 1.65; }
 .worklog .stage { display: flex; flex-direction: column; gap: 4px; padding-bottom: 18px; }
 .worklog .stage:last-child { padding-bottom: 0; }
 .worklog h2.st { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line3); font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-weight: 400; }
-.worklog h2.st .mark { font-size: 13px; }
+.worklog h2.st .mark { font-size: 10px; }
 .worklog h2.st .fold { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 10px; border-radius: 6px; }
 .worklog h2.st .fold:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .worklog h2.st .fold:hover .name { text-decoration: underline; text-underline-offset: 3px; }
-.worklog h2.st .chev { display: inline-block; width: 12px; color: var(--muted); font-size: 12px; transition: transform .15s; }
+.worklog h2.st .chev { display: inline-block; width: 12px; color: var(--muted); font-size: 9px; transition: transform .15s; }
 .worklog .stage.folded h2.st .chev { transform: rotate(-90deg); }
 .worklog .stage.folded { padding-bottom: 8px; }
 .worklog h2.st .hidden-n { color: var(--muted); }
-.worklog h2.st .name { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
-.worklog h2.st .sum { font-size: 13px; color: var(--text2); flex: 1; min-width: 200px; }
-.worklog h2.st .time { font-size: 12px; color: var(--muted); }
+.worklog h2.st .name { font-size: 12px; font-weight: 700; letter-spacing: 0.3px; }
+.worklog h2.st .sum { font-size: 10px; color: var(--text2); flex: 1; min-width: 200px; }
+.worklog h2.st .time { font-size: 9px; color: var(--muted); }
 .worklog .step { display: flex; flex-direction: column; padding: 4px 0 6px; }
-.worklog h3 { margin: 0; display: flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 600; }
-.worklog h3 .tt { flex: none; width: 38px; font-weight: 400; color: var(--dim); }
-.worklog h3 .tag { flex: none; min-width: 70px; color: var(--fg); }
+.worklog h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 10px; font-weight: 600; }
+.worklog h3 .tt { flex: none; width: 29px; font-weight: 400; color: var(--dim); }
+.worklog h3 .tag { flex: none; min-width: 53px; color: var(--fg); }
 .worklog h3 .what { min-width: 0; flex: 1; font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--text); overflow-wrap: anywhere; }
 .worklog .step.dim h3 .what { color: var(--muted); font-weight: 400; }
-.worklog .ln { padding-left: 118px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.worklog .ln { padding-left: 89px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .worklog .ln.add { color: var(--green); }
 .worklog .ln.del { color: var(--red); }
 .worklog .ln.cmd { color: var(--cyan); }
@@ -247,12 +247,12 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .sessionbody { display: flex; flex: 1; min-height: 0; }
 .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .turns { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 22px; }
-.bubble { align-self: flex-end; max-width: 720px; background: var(--bubble); border: 1px solid var(--line); border-radius: 6px 6px 2px 6px; padding: 12px 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { align-self: flex-end; max-width: 720px; background: var(--bubble); border: 1px solid var(--line); border-radius: 6px 6px 2px 6px; padding: 9px 12px; font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn { display: flex; flex-direction: column; gap: 12px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .meta .mode { padding: 3px 9px; border-radius: 6px; background: var(--bubble); color: var(--text2); }
-.answer { padding: 14px 18px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line2); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.answer code, .answer pre { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px; }
+.answer { padding: 11px 14px; font-size: 10.5px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line2); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer code, .answer pre { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 9.5px; }
 .answer pre { background: var(--log); padding: 10px 12px; border-radius: 4px; overflow-x: auto; white-space: pre; }
 .result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 4px; border: 1px solid; }
 .result span.txt { flex: 1; min-width: 220px; line-height: 1.5; }
