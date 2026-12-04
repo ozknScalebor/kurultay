@@ -1,0 +1,242 @@
+## Project – 0 files · 0 skills (5:05) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/empty-1796426978190/boş proje
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, moonshotai/kimi-k3.1-pro, nvidia/nemotron-3.5-lightning-30b-a3b
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    moonshotai/kimi-k3.1-pro: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-5.3-flash: tool calling
+    glm-5.3-flash: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-5.3-flash: instructions
+    moonshotai/kimi-k3.1-pro: speed
+    glm-5.3-flash: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    moonshotai/kimi-k3.1-pro: tool calling
+    glm-5.3-flash: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    glm-5.3-flash: editing
+    moonshotai/kimi-k3.1-pro: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    moonshotai/kimi-k3.1-pro: instructions
+    moonshotai/kimi-k3.1-pro: context window
+    moonshotai/kimi-k3.1-pro: coding
+    moonshotai/kimi-k3.1-pro: editing
+0:30 WAIT still working
+4:59 MODEL works on glm-5.3-flash (the best free model)
+4:59 ANALYSIS index: 0 files
+5:05 ANALYSIS 0 files to summarise
+    done
+5:05 ANALYSIS architecture analysis: 0 files summarised, 0 modules
+    /home/runner/work/_temp/scenario-work/empty-1796426978190/boş proje/.kurultay/ARCHITECTURE.md
+5:05 SKILL no skills
+
+## Agent – 5 steps · 11 tool calls · 3 files (1:00) [done]
+5:05 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+5:05 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: glm-5.3-flash
+5:05 MODEL the agent starts on glm-5.3-flash
+5:31 TODO 4 items
+    [>] Klasör içeriğini doğrula (boş mu)
+    [ ] average.py aracını yaz (CLI + average fonksiyonu)
+    [ ] test_average.py test dosyasını yaz
+    [ ] .kurultay-scratch/ altında self-check yaz ve çalıştır
+5:31 SEARCH browsing .
+    Empty or not found: .
+5:46 TODO 4 items
+    [x] Klasör içeriğini doğrula (boş mu)
+    [>] average.py aracını yaz (CLI + average fonksiyonu)
+    [ ] test_average.py test dosyasını yaz
+    [ ] .kurultay-scratch/ altında self-check yaz ve çalıştır
+5:46 WRITE writing average.py
+    @@ -0,0 +1,43 @@
+    +#!/usr/bin/env python3
+    +"""Komut satırından verilen sayıların ortalamasını yazdırır.
+    +
+    +Kullanım:
+    +    python average.py 1 2 3
+    +"""
+    +
+    +import sys
+    +
+    +
+    +def average(numbers):
+    +    if not numbers:
+    +        raise ValueError("ortalaması alınacak sayı yok")
+    +    return sum(numbers) / len(numbers)
+    +
+    +
+    +def parse_numbers(args):
+    +    numbers = []
+    +    for arg in args:
+    +        try:
+    +            numbers.append(float(arg))
+    +        except ValueError:
+    +            raise ValueError("geçersiz sayı: %r" % arg) from None
+    +    return numbers
+    +
+    +
+    +def main(argv=None):
+    +    args = sys.argv[1:] if argv is None else list(argv)
+    +    if not args:
+    +        print("kullanım: average.py <sayı> [<sayı> ...]", file=sys.stderr)
+    +        return 1
+    +    try:
+    +        numbers = parse_numbers(args)
+    +    except ValueError as exc:
+    +        print("hata: %s" % exc, file=sys.stderr)
+    +        return 1
+    +    print(average(numbers))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+    +
+5:46 WRITE writing test_average.py
+    @@ -0,0 +1,74 @@
+    +import io
+    +import subprocess
+    +import sys
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +from pathlib import Path
+    +
+    +from average import average, main
+    +
+    +
+    +class AverageFunctionTests(unittest.TestCase):
+    +    def test_average_of_three_numbers(self):
+    +        self.assertEqual(average([1.0, 2.0, 3.0]), 2.0)
+    +
+    +    def test_average_of_single_number(self):
+    +        self.assertEqual(average([7.5]), 7.5)
+    +
+    +    def test_average_of_negative_and_decimal(self):
+    +        self.assertEqual(average([-2.0, 0.5, 1.5]), 0.0)
+    +
+    +    def test_empty_list_raises(self):
+    +        with self.assertRaises(ValueError):
+    +            average([])
+    +
+    +
+    +class MainFunctionTests(unittest.TestCase):
+    +    def run_main(self, args):
+    +        out, err = io.StringIO(), io.StringIO()
+    +        with redirect_stdout(out), redirect_stderr(err):
+    +            code = main(args)
+    +        return code, out.getvalue(), err.getvalue()
+    +
+    +    def test_prints_average(self):
+    +        code, out, err = self.run_main(["1", "2", "3"])
+    +        self.assertEqual(code, 0)
+    +        self.assertEqual(out.strip(), "2.0")
+    +        self.assertEqual(err, "")
+    +
+    +    def test_no_args_is_usage_error(self):
+    +        code, out, err = self.run_main([])
+    +        self.assertEqual(code, 1)
+    +        self.assertEqual(out, "")
+    +        self.assertIn("kullanım", err)
+    +
+    +    def test_invalid_number_is_error(self):
+    +        code, out, err = self.run_main(["1", "abc"])
+    +        self.assertEqual(code, 1)
+    +        self.assertEqual(out, "")
+    +        self.assertIn("abc", err)
+    +
+    +
+    +class CliTests(unittest.TestCase):
+    +    def run_cli(self, args):
+    +        script = Path(__file__).with_name("average.py")
+    +        return subprocess.run(
+    +            [sys.executable, str(script)] + args,
+    +            capture_output=True,
+    +            text=True,
+    +        )
+    +
+    +    def test_cli_prints_average(self):
+    +        proc = self.run_cli(["1", "2", "4"])
+    +        self.assertEqual(proc.returncode, 0)
+    +        self.assertEqual(proc.stdout.strip(), "2.3333333333333335")
+    +
+    +    def test_cli_empty_input_fails(self):
+    +        proc = self.run_cli([])
+    +        self.assertNotEqual(proc.returncode, 0)
+    +        self.assertTrue(proc.stderr.strip())
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main()
+    +
+5:46 WRITE writing self_check.py
+    @@ -0,0 +1,15 @@
+    +import pathlib
+    +import subprocess
+    +import sys
+    +
+    +root = pathlib.Path(__file__).resolve().parent.parent
+    +result = subprocess.run(
+    +    [sys.executable, "-m", "unittest", "test_average", "-v"],
+    +    cwd=root,
+    +    capture_output=True,
+    +    text=True,
+    +)
+    +print(result.stdout)
+    +print(result.stderr, file=sys.stderr)
+    +sys.exit(result.returncode)
+    +
+5:51 TODO 4 items
+    [x] Klasör içeriğini doğrula (boş mu)
+    [x] average.py aracını yaz (CLI + average fonksiyonu)
+    [x] test_average.py test dosyasını yaz
+    [>] .kurultay-scratch/ altında self-check yaz ve çalıştır
+5:51 RUN running `python3 .kurultay-scratch/self_check.py…`
+    $ python3 .kurultay-scratch/self_check.py; echo "EXIT=$?"
+    $ python3 .kurultay-scratch/self_check.py; echo "EXIT=$?"
+    [exit code 0]
+    test_average_of_negative_and_decimal (test_average.AverageFunctionTests.test_average_of_negative_and_decimal) ... ok
+    test_average_of_single_number (test_average.AverageFunctionTests.test_average_of_single_number) ... ok
+    test_average_of_three_numbers (test_average.AverageFunctionTests.test_average_of_three_numbers) ... ok
+    test_empty_list_raises (test_average.AverageFunctionTests.test_empty_list_raises) ... ok
+    test_cli_empty_input_fails (test_average.CliTests.test_cli_empty_input_fails) ... ok
+    test_cli_prints_average (test_average.CliTests.test_cli_prints_average) ... ok
+    test_invalid_number_is_error (test_average.MainFunctionTests.test_invalid_number_is_error) ... ok
+    test_no_args_is_usage_error (test_average.MainFunctionTests.test_no_args_is_usage_error) ... ok
+    test_prints_average (test_average.MainFunctionTests.test_prints_average) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 9 tests in 0.021s
+    
+    OK
+    
+    
+    EXIT=0
+5:56 RUN running `python3 average.py 1 2 3; python3 avera…`
+    $ python3 average.py 1 2 3; python3 average.py -2 0.5 1.5; python3 average.py; ech…
+    $ python3 average.py 1 2 3; python3 average.py -2 0.5 1.5; python3 average.py; echo "EMPTY_EXIT=$?"; python3 average.py 1 abc; echo "BAD_EXIT=$?"
+    [exit code 0]
+    2.0
+    0.0
+    kullanım: average.py <sayı> [<sayı> ...]
+    EMPTY_EXIT=1
+    hata: geçersiz sayı: 'abc'
+    BAD_EXIT=1
+6:05 TODO 4 items
+    [x] Klasör içeriğini doğrula (boş mu)
+    [x] average.py aracını yaz (CLI + average fonksiyonu)
+    [x] test_average.py test dosyasını yaz
+    [x] .kurultay-scratch/ altında self-check yaz ve çalıştır
+6:05 OK finishing up
+6:05 OK the agent is done – 3 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+6:05 WARN no build/test commands – the changes are not compiled or tested
+
+## Apply – discarded (0:01) [done]
+6:05 WAIT 2 files, +117/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+6:06 WARN discarded – your folder is unchanged

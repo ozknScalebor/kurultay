@@ -1,0 +1,123 @@
+--- /dev/null
++++ b/average.py
+@@ -0,0 +1,43 @@
++#!/usr/bin/env python3
++"""Komut satırından verilen sayıların ortalamasını yazdırır.
++
++Kullanım:
++    python average.py 1 2 3
++"""
++
++import sys
++
++
++def average(numbers):
++    if not numbers:
++        raise ValueError("ortalaması alınacak sayı yok")
++    return sum(numbers) / len(numbers)
++
++
++def parse_numbers(args):
++    numbers = []
++    for arg in args:
++        try:
++            numbers.append(float(arg))
++        except ValueError:
++            raise ValueError("geçersiz sayı: %r" % arg) from None
++    return numbers
++
++
++def main(argv=None):
++    args = sys.argv[1:] if argv is None else list(argv)
++    if not args:
++        print("kullanım: average.py <sayı> [<sayı> ...]", file=sys.stderr)
++        return 1
++    try:
++        numbers = parse_numbers(args)
++    except ValueError as exc:
++        print("hata: %s" % exc, file=sys.stderr)
++        return 1
++    print(average(numbers))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
++
+--- /dev/null
++++ b/test_average.py
+@@ -0,0 +1,74 @@
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++
++from average import average, main
++
++
++class AverageFunctionTests(unittest.TestCase):
++    def test_average_of_three_numbers(self):
++        self.assertEqual(average([1.0, 2.0, 3.0]), 2.0)
++
++    def test_average_of_single_number(self):
++        self.assertEqual(average([7.5]), 7.5)
++
++    def test_average_of_negative_and_decimal(self):
++        self.assertEqual(average([-2.0, 0.5, 1.5]), 0.0)
++
++    def test_empty_list_raises(self):
++        with self.assertRaises(ValueError):
++            average([])
++
++
++class MainFunctionTests(unittest.TestCase):
++    def run_main(self, args):
++        out, err = io.StringIO(), io.StringIO()
++        with redirect_stdout(out), redirect_stderr(err):
++            code = main(args)
++        return code, out.getvalue(), err.getvalue()
++
++    def test_prints_average(self):
++        code, out, err = self.run_main(["1", "2", "3"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "2.0")
++        self.assertEqual(err, "")
++
++    def test_no_args_is_usage_error(self):
++        code, out, err = self.run_main([])
++        self.assertEqual(code, 1)
++        self.assertEqual(out, "")
++        self.assertIn("kullanım", err)
++
++    def test_invalid_number_is_error(self):
++        code, out, err = self.run_main(["1", "abc"])
++        self.assertEqual(code, 1)
++        self.assertEqual(out, "")
++        self.assertIn("abc", err)
++
++
++class CliTests(unittest.TestCase):
++    def run_cli(self, args):
++        script = Path(__file__).with_name("average.py")
++        return subprocess.run(
++            [sys.executable, str(script)] + args,
++            capture_output=True,
++            text=True,
++        )
++
++    def test_cli_prints_average(self):
++        proc = self.run_cli(["1", "2", "4"])
++        self.assertEqual(proc.returncode, 0)
++        self.assertEqual(proc.stdout.strip(), "2.3333333333333335")
++
++    def test_cli_empty_input_fails(self):
++        proc = self.run_cli([])
++        self.assertNotEqual(proc.returncode, 0)
++        self.assertTrue(proc.stderr.strip())
++
++
++if __name__ == "__main__":
++    unittest.main()
++

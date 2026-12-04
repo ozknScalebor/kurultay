@@ -1,0 +1,139 @@
+{
+  "summary": "3 scenarios: 1 pass, 1 warn, 1 fail",
+  "results": [
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "platform": "linux",
+      "seconds": 368.064,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "average.py",
+            "test_average.py"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 368.057
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "platform": "linux",
+      "seconds": 302.09,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"node test.js; echo \\\"exit=$?\\\"\"} ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "build and tests",
+          "detail": "passed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "stats.js"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 302.046
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "platform": "linux",
+      "seconds": 358.441,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "read_file {\"path\":\"stats.js\"} ×2; read_file {\"path\":\"test.js\"} ×2"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "stats.js NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "answered",
+          "verify": "not run (no build/test commands)",
+          "files": [],
+          "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "seconds": 358.054
+        }
+      ]
+    }
+  ]
+}

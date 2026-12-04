@@ -1,0 +1,60 @@
+{
+  "id": "F1-empty-folder",
+  "group": "fixtures",
+  "title": "A new tool in an empty folder",
+  "expect": {
+    "mode": "task",
+    "changes": {
+      "include": [
+        "\\.py$"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-04T23:29:38.189Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-04T23-29-38-1",
+      "text": "Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir araç ve onun testini yaz",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "average.py",
+            "added": 43,
+            "removed": 0
+          },
+          {
+            "path": "test_average.py",
+            "added": 74,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/scenario-work/empty-1796426978190/boş proje/.kurultay/sessions/desktop-2026-12-04T23-29-38-1/changes.diff",
+        "tokens": 26355,
+        "requests": 5,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 121,
+      "seconds": 368.057
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 366062,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/scenario-work/empty-1796426978190/boş proje",
+  "architecture": true,
+  "seconds": 368.064
+}
