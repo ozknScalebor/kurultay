@@ -1,0 +1,183 @@
+{
+  "summary": "4 scenarios: 0 pass, 1 warn, 3 fail",
+  "results": [
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "win32",
+      "seconds": 0.302,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: Command failed: git fetch -q --depth 1 origin e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ NOT found in the answer"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "platform": "win32",
+      "seconds": 1140.898,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "failing tools",
+          "detail": "6 tool calls failed in a row"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "stats.js NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "build and tests",
+          "detail": "not run (no build/test commands)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "answered",
+          "verify": "not run (no build/test commands)",
+          "files": [],
+          "model": "nvidia/nemotron-3-ultra-550b-a55b",
+          "seconds": 1140.89
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem, sent as a task",
+      "platform": "win32",
+      "seconds": 2188.794,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/\\.java/ NOT found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "nvidia/nemotron-3-ultra-550b-a55b",
+          "seconds": 2187.255
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code, sent as a task",
+      "platform": "win32",
+      "seconds": 1170.633,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "language",
+          "detail": "a Turkish request, an answer not in Turkish"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question (switched from task) – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": true,
+          "status": "answered",
+          "files": [],
+          "seconds": 1170.627
+        }
+      ]
+    }
+  ]
+}

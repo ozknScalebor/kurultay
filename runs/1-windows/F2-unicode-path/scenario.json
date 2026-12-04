@@ -1,0 +1,45 @@
+{
+  "id": "F2-unicode-path",
+  "group": "fixtures",
+  "title": "A fix in a folder with spaces and Turkish letters",
+  "expect": {
+    "mode": "task",
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    },
+    "verifyPass": true
+  },
+  "platform": "win32",
+  "started": "2026-12-04T21:00:08.984Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-04T21-00-08-1",
+      "text": "average fonksiyonu boş dizide NaN dönüyor, 0 dönmesi lazım. Düzelt.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "D:\\a\\_temp\\scenario-work\\unicode\\çalışma alanı\\kütüphane projesi\\.kurultay\\sessions\\desktop-2026-12-04T21-00-08-1\\changes.diff",
+        "tokens": 22978,
+        "requests": 5,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 63,
+      "seconds": 1140.89
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\scenario-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "architecture": true,
+  "seconds": 1140.898
+}

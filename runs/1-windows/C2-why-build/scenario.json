@@ -1,0 +1,20 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-04T21:00:08.682Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "error": "Error: Command failed: git fetch -q --depth 1 origin e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3\nfatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3\n\n    at genericNodeError (node:internal/errors:983:15)\n    at wrappedFn (node:internal/errors:537:14)\n    at checkExecSyncError (node:child_process:916:11)\n    at execFileSync (node:child_process:952:15)\n    at git (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:33:27)\n    at prepareProject (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:36:5)\n    at main (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:78:36)\n    at async file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:224:81",
+  "seconds": 0.302
+}
