@@ -375,6 +375,11 @@ describe('settings: every setting in settings.json and on the screen', () => {
       if (d.type === 'number') assert.equal(typeof d.default, 'number', d.path);
       if (d.type === 'boolean') assert.equal(typeof d.default, 'boolean', d.path);
     }
+    // the screen shows what a user changes; the rest stays in settings.json
+    const shown = SETTINGS_CATALOG.filter((d) => !d.advanced).map((d) => d.path);
+    assert.ok(shown.length >= 20 && shown.length <= 40, `a short list on the screen (${shown.length})`);
+    for (const p of ['tools.javaRelease', 'orchestrator.raceWidth', 'tools.osSandbox', 'embeddings.mode']) assert.ok(!shown.includes(p), `${p} is for special cases`);
+    for (const p of ['verify.build', 'verify.test', 'orchestrator.maxStepsPerWorker', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
     // the new settings of this version are there
     for (const p of ['tools.syntaxGate', 'orchestrator.subagents', 'orchestrator.subagentSteps', 'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'lsp.servers']) assert.ok(paths.includes(p), p);
   });

@@ -252,17 +252,34 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('Fix rounds for a failing pipeline', { exact: true }).fill('1');
   await w.locator('button.info[data-about="Follow the pipeline"]').focus();
   assert.match(await tip.innerText(), /Failed because of the change: a fix round/);
-  // General: search, a choice, a switch, a JSON field
+  // General: only what a user changes – the settings for special cases stay in settings.json
   await w.locator('.side a.q', { hasText: /^General$/ }).click();
-  await w.getByLabel('Find a setting', { exact: true }).fill('syntax');
-  assert.equal(await w.locator('.setrow[data-path="tools.syntaxGate"]').isVisible(), true);
+  assert.equal(await w.locator('.setrow[data-path="tools.javaRelease"]').count(), 0);
+  assert.equal(await w.locator('.setrow[data-path="orchestrator.raceWidth"]').count(), 0);
+  assert.match(await w.getByText(/more settings for special cases are in settings\.json/).textContent(), /^\d+ more/);
+  await w.getByRole('button', { name: 'Open settings.json' }).click();
+  for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.endsWith('settings.json')))); i++) await w.waitForTimeout(50);
+  assert.ok(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.endsWith('settings.json'))));
+  // one column: every card under the one before, the fields in one line
+  const lefts = await w.locator('.setcard').evaluateAll((cs) => [...new Set(cs.map((c) => Math.round(c.getBoundingClientRect().left)))]);
+  assert.equal(lefts.length, 1);
+  // search, a choice, a switch, a JSON field
+  await w.getByLabel('Find a setting', { exact: true }).fill('build');
+  assert.equal(await w.locator('.setrow[data-path="verify.build"]').isVisible(), true);
   assert.equal(await w.locator('.setrow[data-path="orchestrator.maxStepsPerWorker"]').isVisible(), false);
-  await w.locator('button.info[data-about="Edit that breaks the syntax"]').hover();
-  assert.match(await tip.innerText(), /reject – The edit is taken back[\s\S]*warn – The edit stays/);
-  await w.getByLabel('Edit that breaks the syntax', { exact: true }).selectOption('warn');
   await w.getByLabel('Find a setting', { exact: true }).fill('');
+  await w.locator('button.info[data-about="Language of the analysis"]').hover();
+  assert.match(await tip.innerText(), /en – English[\s\S]*tr – Turkish/);
+  await w.getByLabel('Language of the analysis', { exact: true }).selectOption('tr');
   await w.getByLabel('Explore helper', { exact: true }).uncheck();
-  await w.getByLabel('Language servers', { exact: true }).fill('{"clangd": {"command": "clangd", "extensions": [".cpp"]}}');
+  await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
+  // Editor: the theme and the size of the work area's text
+  await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
+  await w.getByRole('radio', { name: '125 %' }).click();
+  assert.equal(await w.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ts').trim()), '1.25');
+  for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.textSize !== 125; i++) await w.waitForTimeout(50);
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.textSize, 125);
+  await w.getByRole('radio', { name: '100 % (default)' }).click();
   await w.getByRole('radio', { name: /Light/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
   // the window's title bar follows it
@@ -278,22 +295,24 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
-  assert.equal(s.tools.syntaxGate, 'warn');
+  assert.equal(s.index.summaryLanguage, 'tr');
   assert.equal(s.orchestrator.subagents, false);
-  assert.deepEqual(s.lsp.servers, { clangd: { command: 'clangd', extensions: ['.cpp'] } });
+  assert.deepEqual(s.mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
   await shot('05-general-light');
   // a wrong value is named and not written
-  await w.getByLabel('Language servers', { exact: true }).fill('{ not json');
+  await w.locator('.side a.q', { hasText: /^General$/ }).click();
+  await w.getByLabel('MCP servers', { exact: true }).fill('{ not json');
   await w.getByRole('button', { name: 'Save' }).click();
-  await w.locator('.banner.warn', { hasText: 'Language servers: not valid JSON' }).waitFor();
-  assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).lsp.servers, { clangd: { command: 'clangd', extensions: ['.cpp'] } });
-  await w.getByLabel('Language servers', { exact: true }).fill('{}');
+  await w.locator('.banner.warn', { hasText: 'MCP servers: not valid JSON' }).waitFor();
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
+  await w.getByLabel('MCP servers', { exact: true }).fill('{}');
   await w.getByLabel('Explore helper', { exact: true }).check();
-  await w.getByLabel('Edit that breaks the syntax', { exact: true }).selectOption('reject');
+  await w.getByLabel('Language of the analysis', { exact: true }).selectOption('en');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved\.$/);
+  await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: /Dark/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await w.waitForTimeout(200);
@@ -354,6 +373,18 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const small = await log.evaluate((e) => e.getBoundingClientRect().height);
   await w.getByRole('button', { name: 'Maximize' }).click();
   assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) > small + 100);
+  // maximized it covers the conversation: scrolling in it never moves the conversation behind
+  const turnsTop = () => w.evaluate(() => document.querySelector('.turns').scrollTop);
+  const before = await turnsTop();
+  await log.evaluate((e) => (e.scrollTop = 0));
+  await log.hover();
+  await w.mouse.wheel(0, -2000);
+  await w.waitForTimeout(300);
+  assert.equal(await turnsTop(), before);
+  await w.keyboard.press('Escape');
+  await w.getByRole('button', { name: 'Maximize' }).waitFor();
+  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);
+  await w.getByRole('button', { name: 'Maximize' }).click();
   await w.getByRole('button', { name: 'Minimize' }).click();
   assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);
   await w.getByRole('button', { name: 'Copy log' }).click();
@@ -666,7 +697,7 @@ test('notes on an issue, and a question with no project', async () => {
 test('every screen renders in both themes without a script error', async () => {
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/general', '#/skills']) {
+    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/editor', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);

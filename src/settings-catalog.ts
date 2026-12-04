@@ -44,6 +44,8 @@ export interface SettingDef {
   options?: SettingOption[];
   /** example shown as the placeholder */
   example?: string;
+  /** a setting for special cases: in settings.json (and found by the search), not in the screen's cards */
+  advanced?: boolean;
 }
 
 const s = 1000;
@@ -460,3 +462,19 @@ export function deletePath(o: Record<string, unknown>, path: string): void {
   }
   if (cur && typeof cur === 'object') delete (cur as Record<string, unknown>)[keys[keys.length - 1]];
 }
+
+/**
+ * The settings the screen shows: what a user of the app changes. The rest are for special cases –
+ * they stay in settings.json with their defaults and the screen's search finds them.
+ */
+const SHOWN = new Set([
+  'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
+  'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
+  'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url',
+  'orchestrator.maxIterations', 'orchestrator.maxStepsPerWorker', 'orchestrator.subagents', 'orchestrator.testFirst', 'orchestrator.maxMinutes',
+  'verify.build', 'verify.test', 'verify.timeoutMs', 'verify.fixFailures', 'verify.earlyBaseline',
+  'tools.allowCommands', 'tools.commandTimeoutMs', 'tools.allowNetworkCommands',
+  'index.exclude', 'index.summaryLanguage',
+  'skills.paths', 'mcp.servers',
+]);
+for (const d of SETTINGS_CATALOG) if (!SHOWN.has(d.path)) d.advanced = true;

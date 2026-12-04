@@ -155,6 +155,17 @@ async function start() {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
     return r.canceled ? undefined : r.filePaths[0];
   });
+  // Settings › General: settings.json in the editor the system opens .json files with
+  ipcMain.handle('openSettingsFile', async () => {
+    const info = await service.call('app.info');
+    const file = join(info.home, 'settings.json');
+    if (test) opened.push(file);
+    else {
+      const err = await shell.openPath(file);
+      if (err) throw new Error(err);
+    }
+    return true;
+  });
   ipcMain.handle('openExternal', async (_e, url) => {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
     if (test) opened.push(url);

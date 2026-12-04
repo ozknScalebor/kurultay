@@ -58,6 +58,8 @@ export interface SettingsView {
   access: AccessForm;
   general: GeneralForm;
   theme: Theme;
+  /** size of the work area's text in percent (Settings › Editor; 100: the default) */
+  textSize: number;
   /** every setting with a default (settings.json), described for the screen */
   fields: SettingField[];
 }
@@ -122,6 +124,7 @@ export function readSettingsView(): SettingsView {
     buildTestMinutes: num(settings, raw, 'verify.timeoutMs', T('verify.timeoutMs')) / 60_000,
   };
   const theme = str(obj(settings.ui).theme) === 'light' ? 'light' : 'dark';
+  const textSize = textSizeOf(obj(settings.ui).textSize);
   const fields: SettingField[] = SETTINGS_CATALOG.map((d) => {
     const inConfig = getPath(raw, d.path);
     const inSettings = getPath(settings, d.path);
@@ -145,8 +148,17 @@ export function readSettingsView(): SettingsView {
     },
     general,
     theme,
+    textSize,
     fields,
   };
+}
+
+/** the text sizes the Editor tab offers, in percent of the default */
+export const TEXT_SIZES = [80, 90, 100, 110, 125, 150];
+
+export function textSizeOf(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return TEXT_SIZES.includes(n) ? n : 100;
 }
 
 /** A stored value as the screen shows it. */
@@ -288,7 +300,7 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
   return out;
 }
 
-export function applyGeneral(settings: Record<string, unknown>, g: Partial<GeneralForm>, theme?: Theme): Record<string, unknown> {
+export function applyGeneral(settings: Record<string, unknown>, g: Partial<GeneralForm>, theme?: Theme, textSize?: number): Record<string, unknown> {
   const out: Record<string, unknown> = structuredClone(Object.keys(settings).length ? settings : SETTINGS_TEMPLATE);
   const set = (path: string, v: number | undefined, scale = 1) => {
     if (v === undefined || !Number.isFinite(v) || v < 0) return;
@@ -310,6 +322,7 @@ export function applyGeneral(settings: Record<string, unknown>, g: Partial<Gener
   set('tools.commandTimeoutMs', g.commandMinutes, 60_000);
   set('verify.timeoutMs', g.buildTestMinutes, 60_000);
   if (theme) out.ui = { ...obj(out.ui), theme };
+  if (textSize !== undefined) out.ui = { ...obj(out.ui), textSize: textSizeOf(textSize) };
   return out;
 }
 
@@ -320,7 +333,7 @@ export interface SaveResult {
 }
 
 /** Write the screen's values: config.json (access) and settings.json (general, theme). */
-export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; values?: Record<string, unknown> }): SaveResult {
+export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; textSize?: number; values?: Record<string, unknown> }): SaveResult {
   const problems: string[] = [];
   if (input.access) {
     let raw: Record<string, unknown> = {};
@@ -340,7 +353,7 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     }
     writeJson(userConfigPath(), next);
   }
-  if (input.general || input.theme) {
+  if (input.general || input.theme || input.textSize !== undefined) {
     ensureSettingsFile();
     let s: Record<string, unknown> = {};
     try {
@@ -348,7 +361,7 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     } catch {
       /* replaced */
     }
-    writeJson(settingsPath(), applyGeneral(s, input.general ?? {}, input.theme));
+    writeJson(settingsPath(), applyGeneral(s, input.general ?? {}, input.theme, input.textSize));
   }
   if (input.values && Object.keys(input.values).length) {
     ensureSettingsFile();

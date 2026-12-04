@@ -470,7 +470,7 @@ export class DesktopService extends EventEmitter {
   private info() {
     const pkg = readJson<{ version: string }>(fileURLToPath(new URL('../../../package.json', import.meta.url)));
     const v = readSettingsView();
-    return { version: pkg?.version ?? '?', home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
+    return { version: pkg?.version ?? '?', home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
   }
 
   /** whether Jira is watched: kept in jira-state.json with the issues */
@@ -532,7 +532,7 @@ export class DesktopService extends EventEmitter {
 
   private saveSettings(p: Record<string, unknown>) {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
-    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, values });
+    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, values });
     this.jiraFetchedAt = 0;
     this.changed('status');
     this.changed('settings');

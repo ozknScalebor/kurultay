@@ -152,6 +152,12 @@ describe('desktop service', () => {
     writeFileSync(saved.view.configPath, JSON.stringify(raw));
     assert.equal(((await svc.call('app.info')) as { configured: boolean; theme: string }).configured, true);
     assert.equal(((await svc.call('app.info')) as { theme: string }).theme, 'light');
+    // the size of the work area's text (Settings › Editor): one of the offered sizes, else the default
+    assert.equal(((await svc.call('app.info')) as { textSize: number }).textSize, 100);
+    await svc.call('settings.save', { textSize: 125 });
+    assert.equal(((await svc.call('app.info')) as { textSize: number }).textSize, 125);
+    await svc.call('settings.save', { textSize: 133 });
+    assert.equal(((await svc.call('settings.get')) as { textSize: number }).textSize, 100);
 
     const steps: string[] = [];
     const onTest = (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id);

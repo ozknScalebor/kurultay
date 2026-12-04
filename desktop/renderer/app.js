@@ -134,6 +134,11 @@ function route() {
   return { name: parts[0] || 'new', arg: parts.slice(1).join('/') };
 }
 
+/** The size of the work area's text: percent of the default (Settings › Editor). */
+function setTextSize(n) {
+  document.documentElement.style.setProperty('--ts', String((Number(n) || 100) / 100));
+}
+
 function setTheme(t) {
   document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
   // the window's title bar too
@@ -297,7 +302,7 @@ function renderSide() {
       : h('div', { class: 'note' }, 'No skills yet – + writes one.'));
   } else {
     head = panelHead('Settings');
-    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
+    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
   }
   const status = S.status ?? { models: [] };
   set(side,
@@ -470,16 +475,25 @@ function workLog(maxHeight, opts = {}) {
   // a log in a session is a box among the turns: it can be made as tall as the window, and back
   let big = false;
   const sizeBtn = opts.resizable ? h('button', { class: 'btn small', 'data-size': '', 'aria-label': 'Maximize', title: 'Maximize the log', 'aria-pressed': 'false', style: 'padding:0 8px', onclick: () => {
-    big = !big;
-    log.style.maxHeight = big ? 'calc(100vh - 150px)' : `${maxHeight}px`;
-    log.style.minHeight = big ? 'calc(100vh - 150px)' : '';
+    resize(!big);
+  } }, icon('maximize')) : null;
+  // maximized, the log covers the conversation (its scrolling stays in it); Esc or the button brings it back
+  function resize(on) {
+    big = on;
+    el.classList.toggle('max', big);
     set(sizeBtn, icon(big ? 'minimize' : 'maximize'));
     sizeBtn.setAttribute('aria-label', big ? 'Minimize' : 'Maximize');
-    sizeBtn.title = big ? 'Minimize the log' : 'Maximize the log';
+    sizeBtn.title = big ? 'Minimize the log (Esc)' : 'Maximize the log';
     sizeBtn.setAttribute('aria-pressed', String(big));
-    if (big) el.scrollIntoView({ block: 'start' });
+    if (big) document.addEventListener('keydown', onEsc);
+    else document.removeEventListener('keydown', onEsc);
     stick();
-  } }, icon('maximize')) : null;
+  }
+  function onEsc(e) {
+    if (e.key !== 'Escape') return;
+    if (!el.isConnected) return document.removeEventListener('keydown', onEsc);
+    resize(false);
+  }
   const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy, sizeBtn), log);
   // only the user's own scrolling (wheel, keys, the scroll bar) changes following: scrolling up stops it,
   // back at the end it follows again; the log growing or being redrawn never switches it off
@@ -1306,9 +1320,9 @@ function settingControl(d) {
 }
 
 function settingsScreen(tabArg) {
-  let tab = ['models', 'jira', 'gitlab', 'general'].includes(tabArg) ? tabArg : 'models';
+  let tab = ['models', 'jira', 'gitlab', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
   let view;
-  const TAB_NAMES = { models: 'Models', jira: 'Jira', gitlab: 'GitLab', general: 'General' };
+  const TAB_NAMES = { models: 'Models', jira: 'Jira', gitlab: 'GitLab', editor: 'Editor', general: 'General' };
   const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
@@ -1415,7 +1429,7 @@ function settingsScreen(tabArg) {
     h('div', { class: 'card grid-form' }, f('Test repository', gRepo, 'gitRepo'), f('Access token (scope api)', gToken, 'gitToken'), f('Test target branch', gTarget, 'gitTarget')), gitTest.el, tabFields.gitlab);
   // --- general
   let theme = 'dark';
-  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Find a setting – e.g. timeout, pipeline, java', 'aria-label': 'Find a setting', style: 'flex:1;min-width:220px' });
+  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Find a setting – e.g. timeout, build, commands', 'aria-label': 'Find a setting', style: 'flex:1;min-width:220px' });
   search.addEventListener('input', () => {
     const q = search.value.trim().toLowerCase();
     for (const c of controls) c.row.hidden = !!q && !`${c.d.label} ${c.d.help} ${c.d.path} ${c.d.section}`.toLowerCase().includes(q);
@@ -1438,10 +1452,29 @@ function settingsScreen(tabArg) {
         h('span', { class: 'mn' }, h('span', { style: `height:8px;width:60%;background:${p.text}` }), h('span', { style: `height:20px;border-radius:5px;background:${p.panel};border:1px solid ${p.line}` }), h('span', { style: 'display:flex;gap:6px;height:8px' }, h('span', { style: `width:28px;height:8px;background:${p.a}` }), h('span', { style: `width:40px;height:8px;background:${p.b}` }), h('span', { style: `width:22px;height:8px;background:${p.c}` })))),
       h('span', { class: 'radio' }, h('i'), h('b', {}, p.label), h('span', { class: 'muted', style: 'font-size:12px' }, p.note)))));
   }
+  // --- editor: how the app looks – the theme and the size of the work area's text
+  let textSize = 100;
+  const sizeBtns = h('div', { class: 'tags sizes', role: 'radiogroup', 'aria-label': 'Text size' });
+  function renderSizes() {
+    set(sizeBtns, ...[80, 90, 100, 110, 125, 150].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(textSize === n), onclick: () => act(null, async () => {
+      textSize = n;
+      setTextSize(n);
+      renderSizes();
+      await call('settings.save', { textSize: n });
+    }) }, n === 100 ? '100 % (default)' : `${n} %`)));
+  }
+  const sample = h('div', { class: 'worklog', 'aria-hidden': 'true' }, h('div', { class: 'log', style: 'max-height:none' },
+    h('div', { class: 'step t-read' }, h('h3', {}, h('span', { class: 'tt' }, '0:04'), h('span', { class: 'tag' }, 'READ'), h('span', { class: 'what' }, 'reading src/main.c')), h('div', { class: 'ln' }, '42| int main(void) {'))));
+  const card = (title, note, ...body) => h('section', { class: 'card', 'aria-label': title, style: 'display:flex;flex-direction:column;gap:12px;max-width:980px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, title), h('span', { class: 'muted', style: 'font-size:12px' }, note)), ...body);
+  panes.editor = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
+    card('Theme', 'saved in settings.json as "ui.theme"', themeBtns),
+    card('Text size', 'the work log, the questions and the answers in the middle · "ui.textSize"', sizeBtns, sample),
+  );
+  const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;max-width:980px' });
   panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
-    h('section', { class: 'card', 'aria-label': 'Appearance', style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Appearance'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Theme · saved in settings.json as "ui.theme"')), themeBtns),
-    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, search),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:980px' }, search),
     tabFields.general,
+    more,
   );
 
   function access() {
@@ -1492,8 +1525,11 @@ function settingsScreen(tabArg) {
     gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch;
     const first = !controls.length;
     if (first) {
-      for (const d of v.fields) controls.push(settingControl(d));
+      // the settings for special cases stay in settings.json: the screen shows the ones a user changes
+      for (const d of v.fields) if (!d.advanced) controls.push(settingControl(d));
       for (const t of Object.keys(tabFields)) set(tabFields[t], cards(t));
+      const hidden = v.fields.filter((d) => d.advanced).length;
+      set(more, `${hidden} more settings for special cases are in settings.json, with their explanations.`, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api.openSettingsFile()) }, 'Open settings.json'));
     }
     for (const c of controls) {
       const field = v.fields.find((x) => x.path === c.d.path);
@@ -1507,6 +1543,8 @@ function settingsScreen(tabArg) {
     }
     theme = v.theme;
     renderThemes();
+    textSize = v.textSize ?? 100;
+    renderSizes();
     showModels(v.checks.models?.rows ?? v.profile, v.checks.models?.at);
     jiraTest.show(v.checks.jira);
     gitTest.show(v.checks.gitlab);
@@ -1678,6 +1716,7 @@ document.addEventListener('click', (e) => {
   try {
     S.info = await call('app.info');
     setTheme(S.info.theme);
+    setTextSize(S.info.textSize);
   } catch (e) {
     toast(e.message, true);
   }

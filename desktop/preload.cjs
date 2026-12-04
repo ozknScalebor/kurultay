@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld('kurultay', {
   copy: (text) => ipcRenderer.invoke('copy', text),
   confirm: (message) => ipcRenderer.invoke('confirm', message),
   theme: (t) => ipcRenderer.invoke('theme', t),
+  openSettingsFile: () => ipcRenderer.invoke('openSettingsFile'),
 });
