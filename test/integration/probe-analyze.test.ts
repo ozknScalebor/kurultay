@@ -61,7 +61,8 @@ describe('probe – edge cases', () => {
     assert.ok(by['house-model'].notes.some((n) => /minimal probe/.test(n)));
     assert.ok(by['house-model'].nativeTools);
     const chats = s.log.filter((l) => (l.body as { model?: string }).model === 'house-model').length;
-    assert.ok(chats <= 6, `few requests (${chats})`);
+    assert.equal(chats, 4, 'four requests – no parallel ones');
+    assert.equal(by['house-model'].maxConcurrency, 1, 'one at a time until a full probe measures it');
   });
 
   it('waits out a 429 during the context test instead of reading it as a small window', async () => {

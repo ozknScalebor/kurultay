@@ -98,10 +98,20 @@ interface IssueStateFile {
   issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number }>;
 }
 
+export interface ModelTestResult {
+  at: string;
+  rows: ModelRow[];
+  error?: string;
+}
+
 export interface DesktopOptions {
   fetch?: typeof fetch;
   /** heartbeat of the live logs (default 5 s) */
   heartbeatMs?: number;
+  /** a quick test of the models is stopped after this long (default 5 min) */
+  quickLimitMs?: number;
+  /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
+  startupRetryMs?: number;
   /** quiet time before a "still working" step (default 30 s) */
   quietMs?: number;
   /** discovery timeout of a run without a capability profile (default 20 s) */
@@ -276,7 +286,8 @@ export class DesktopService extends EventEmitter {
   private jiraReadOkAt = 0;
   private jiraError: string | undefined;
   private watchCtl?: AbortController;
-  private modelTest?: AbortController;
+  /** the model test that runs: a second request for it waits for the same one */
+  private modelTest?: { kind: 'quick' | 'full'; ctl: AbortController; done: Promise<ModelTestResult>; step?: string };
   private disposed = false;
 
   constructor(private readonly opts: DesktopOptions = {}) {
@@ -328,8 +339,10 @@ export class DesktopService extends EventEmitter {
       case 'test.models':
         return this.testModels(s('kind') === 'full' ? 'full' : 'quick');
       case 'test.stop':
-        this.modelTest?.abort(new Error('stopped'));
+        this.modelTest?.ctl.abort(new Error('stopped'));
         return { ok: true };
+      case 'test.status':
+        return { running: !!this.modelTest, kind: this.modelTest?.kind, step: this.modelTest?.step };
       case 'projects.list':
         return this.projects();
       case 'projects.add':
@@ -441,7 +454,8 @@ export class DesktopService extends EventEmitter {
     }
     this.watchCtl?.abort();
     this.jira?.ctl.abort(new Error('Kurultay was closed'));
-    this.modelTest?.abort();
+    this.modelTest?.ctl.abort(new Error('Kurultay was closed'));
+    this.startupCtl.abort();
     await this.jira?.done.catch(() => undefined);
     for (const t of this.pendingChange.values()) clearTimeout(t);
     this.disposed = true;
@@ -539,24 +553,52 @@ export class DesktopService extends EventEmitter {
     return r;
   }
 
-  private async testModels(kind: 'quick' | 'full'): Promise<{ at: string; rows: ModelRow[]; error?: string }> {
-    if (this.modelTest) throw new Error('a model test is already running');
-    const ctl = new AbortController();
-    this.modelTest = ctl;
-    try {
-      const cfg = this.userConfig();
-      const bus = new EventBus();
-      bus.on('event', this.track('test', 'model test', 'test'));
-      const r = await testModels(cfg, kind, bus, { signal: ctl.signal, onStep: (key, step, i, n) => this.emit('change', { topic: 'test', id: `${short(key)}: ${step} (${i}/${n})` }) });
-      this.saveCheck('models', r);
-      this.changed('status');
-      return r;
-    } catch (e) {
-      return { at: new Date().toISOString(), rows: [], error: errorMessage(e) };
-    } finally {
-      this.endUsage('test');
-      this.modelTest = undefined;
+  /**
+   * Quick test or full probe of the models. One runs at a time: pressing the button while one runs
+   * (the one of the start-up, say) waits for it – a full probe answers a quick test too; a full
+   * probe asked during a quick test starts when that one ends. A quick test is stopped after
+   * quickLimitMs (5 min) with a reason, and test.stop stops either.
+   */
+  private async testModels(kind: 'quick' | 'full'): Promise<ModelTestResult> {
+    for (let i = 0; i < 3 && this.modelTest; i++) {
+      const cur = this.modelTest;
+      if (cur.kind === kind || cur.kind === 'full') return cur.done;
+      await cur.done.catch(() => undefined);
     }
+    if (this.modelTest) return this.modelTest.done;
+    const ctl = new AbortController();
+    const limit = kind === 'quick' ? (this.opts.quickLimitMs ?? 5 * 60_000) : 0;
+    const timer = limit ? setTimeout(() => ctl.abort(new Error(`the quick test took more than ${Math.round(limit / 6000) / 10} min and was stopped – a model or the server answers too slowly (see the rows that are measured)`)), limit) : undefined;
+    timer?.unref?.();
+    const test = { kind, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined };
+    this.modelTest = test;
+    test.done = (async () => {
+      await Promise.resolve();
+      try {
+        const cfg = this.userConfig();
+        const bus = new EventBus();
+        bus.on('event', this.track('test', 'model test', 'test'));
+        const r = await testModels(cfg, kind, bus, {
+          signal: ctl.signal,
+          onStep: (key, step, i, n) => {
+            test.step = `${short(key)}: ${step} (${i}/${n})`;
+            this.emit('change', { topic: 'test', id: test.step });
+          },
+        });
+        if (ctl.signal.aborted) return { ...r, error: errorMessage(ctl.signal.reason) };
+        this.saveCheck('models', r);
+        return r;
+      } catch (e) {
+        return { at: new Date().toISOString(), rows: [], error: errorMessage(ctl.signal.aborted ? (ctl.signal.reason ?? e) : e) };
+      } finally {
+        clearTimeout(timer);
+        this.endUsage('test');
+        if (this.modelTest === test) this.modelTest = undefined;
+        this.changed('status');
+        this.emit('change', { topic: 'test', id: '' });
+      }
+    })();
+    return test.done;
   }
 
   // ---------- projects and sessions ----------
@@ -1464,10 +1506,20 @@ export class DesktopService extends EventEmitter {
         /* the result (or the error) is shown on the Settings tab and in the sidebar */
       }
     };
-    if (cfg.jira?.url) await run('test.jira');
-    if (cfg.gitlab?.repo) await run('test.gitlab');
-    if (cfg.endpoints.some((e) => !e.disabled)) await run('test.models', { kind: 'quick' });
+    // side by side: a Jira or GitLab that answers slowly does not hold the models' test back
+    const models = async () => {
+      if (!cfg.endpoints.some((e) => !e.disabled)) return;
+      const r = (await this.call('test.models', { kind: 'quick' }).catch((e: unknown) => ({ rows: [], error: errorMessage(e) }))) as ModelTestResult;
+      // right after the PC starts, the network (VPN, Wi-Fi) or the model server may not be ready yet: once more a bit later
+      if (!r.error && r.rows.every((x) => x.reachable)) return;
+      await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
+      if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
+    };
+    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo ? run('test.gitlab') : undefined, models()]);
   }
+
+  /** ends the wait of the start-up checks when the app closes */
+  private readonly startupCtl = new AbortController();
 
   /** Start watching when the app opens, if it was on when it closed. */
   resumeWatch(): void {

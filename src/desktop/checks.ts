@@ -249,7 +249,8 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
 export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bus?: EventBus, opts: { signal?: AbortSignal; onStep?: (key: string, step: string, i: number, n: number) => void } = {}): Promise<{ at: string; rows: ModelRow[] }> {
   const at = new Date().toISOString();
   if (kind === 'quick') {
-    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 300 });
+    // a model the network or the server is not ready for yet gets 1 s and 2 s more; one answer may take 90 s
+    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: 90_000 });
     return { at, rows: modelRows(cfg, file.models) };
   }
   const run = await runProbe(cfg, bus, { scope: 'all', signal: opts.signal, onStep: opts.onStep });

@@ -1344,10 +1344,23 @@ function settingsScreen(tabArg) {
   const progress = h('span', { class: 'muted', style: 'font-size:12px' });
   const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · 30 s');
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
+  // a test that runs (the one of the start-up too) can be stopped
+  const stopTest = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('test.stop')) }, 'Stop');
+  const testing = (on) => {
+    quick.disabled = full.disabled = on;
+    stopTest.style.display = on ? '' : 'none';
+  };
+  call('test.status').then((st) => {
+    if (!st.running) return;
+    testing(true);
+    progress.textContent = st.step || 'the test is running …';
+    // the result comes with the test that runs: wait for it like the button does
+    call('test.models', { kind: st.kind }).then((r) => (r.error ? toast(r.error, true) : showModels(r.rows, r.at))).catch((e) => toast(e.message, true)).finally(() => testing(false));
+  }).catch(() => undefined);
   panes.models = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl, 'baseUrl'), f('API key', apiKey, 'apiKey'), f('Helper server (summaries only, optional)', helperUrl, 'helperUrl'), f('Helper models', helperModels, 'helperModels')),
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
-    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
     h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7;max-width:900px' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
     tabFields.models,
@@ -1373,14 +1386,15 @@ function settingsScreen(tabArg) {
   }
   async function testModels(kind, btn) {
     await save(false);
-    quick.disabled = full.disabled = true;
+    testing(true);
     progress.textContent = 'starting…';
     try {
       const r = await call('test.models', { kind });
+      // what was measured before a stop or a failure is still shown
+      if (r.rows?.length) showModels(r.rows, r.at);
       if (r.error) throw new Error(r.error);
-      showModels(r.rows, r.at);
     } finally {
-      quick.disabled = full.disabled = false;
+      testing(false);
       btn.disabled = false;
     }
   }
@@ -1510,7 +1524,7 @@ function settingsScreen(tabArg) {
     tab = TAB_NAMES[t] ? t : 'models';
     showTab();
   };
-  return { el, setTab, refresh: (topic, id) => (topic === 'test' ? (progress.textContent = id) : undefined) };
+  return { el, setTab, refresh: (topic, id) => (topic === 'test' && id ? (progress.textContent = id) : undefined) };
 }
 
 // ---------- skills ----------

@@ -27,6 +27,8 @@ export interface ProbeOptions {
   minimal?: boolean;
   /** base delay between reachability retries while a model is loading (default 1000 ms) */
   retryDelayMs?: number;
+  /** how long one request may take (default 120 s) */
+  requestTimeoutMs?: number;
   signal?: AbortSignal;
   /** probe only these models (keys "model@endpoint"); others are left out of the result */
   only?: (key: string) => boolean;
@@ -85,7 +87,7 @@ class ModelProber {
     for (let attempt = 1; ; attempt++) {
       await this.opts.limiter?.take(this.opts.signal);
       try {
-        return await this.client.chat(this.caps.model, { timeoutMs: 120_000, signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
+        return await this.client.chat(this.caps.model, { timeoutMs: this.opts.requestTimeoutMs ?? 120_000, signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
       } catch (e) {
         if (!(e instanceof LlmError) || e.kind !== 'rate_limit' || attempt >= 4) throw e;
         const base = (this.opts.rateLimitDelayMs ?? 10_000) * 2 ** (attempt - 1);
@@ -461,7 +463,10 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
     out.push(r);
   }
   const reachable = out.filter((c) => c.reachable);
-  if (reachable.length) {
+  // a minimal probe sends no parallel requests: the endpoint's setting, or one at a time until a full probe measures it
+  if (opts.minimal) {
+    for (const c of out) c.maxConcurrency = ep.maxConcurrency && ep.maxConcurrency > 0 ? ep.maxConcurrency : 1;
+  } else if (reachable.length) {
     const fastest = [...reachable].sort((a, b) => b.tokensPerSec - a.tokensPerSec)[0];
     const ov = cfg.models[fastest.key] ?? cfg.models[fastest.model];
     const conc = ep.maxConcurrency && ep.maxConcurrency > 0

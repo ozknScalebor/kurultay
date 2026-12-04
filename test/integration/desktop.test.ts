@@ -156,7 +156,8 @@ describe('desktop service', () => {
     const steps: string[] = [];
     const onTest = (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id);
     svc.on('change', onTest);
-    const quick = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<{ name: string; reachable: boolean; role: string; nativeTools: boolean }> };
+    const quick = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<{ name: string; reachable: boolean; role: string; nativeTools: boolean }>; error?: string };
+    assert.equal(quick.error, undefined);
     svc.off('change', onTest);
     assert.deepEqual(quick.rows.map((r) => [r.name, r.reachable, r.role, r.nativeTools]), [['mock-coder-strong', true, 'primary', true]]);
     assert.ok(steps.length >= 2, 'the steps of the test are told as they go');
@@ -174,8 +175,14 @@ describe('desktop service', () => {
     const view = (await svc.call('settings.get')) as { checks: { jira: unknown; gitlab: unknown; models: unknown }; access: { models: string[] } };
     assert.ok(view.checks.jira && view.checks.gitlab && view.checks.models, 'the last results are kept for the screen');
     assert.deepEqual(view.access.models, ['mock-coder-strong']);
-    await assert.rejects(Promise.all([svc.call('test.models', { kind: 'quick' }), svc.call('test.models', { kind: 'quick' })]), /already running/);
+    // a second press while a test runs waits for the same test (the one of the start-up, say)
+    const [first, second] = (await Promise.all([svc.call('test.models', { kind: 'quick' }), svc.call('test.status'), svc.call('test.models', { kind: 'quick' })])) as Array<{ at: string; running?: boolean; kind?: string }>;
+    assert.equal(first.at, second.at === undefined ? first.at : second.at);
+    assert.deepEqual(await svc.call('test.status'), { running: false, kind: undefined, step: undefined });
     assert.deepEqual(await svc.call('test.stop'), { ok: true });
+    // a quick test that takes too long is stopped with the reason
+    const slow = (await new DesktopService({ quickLimitMs: 1 }).call('test.models', { kind: 'quick' })) as { error?: string };
+    assert.match(slow.error ?? '', /the quick test took more than .* and was stopped/);
   });
 
   it('does a task in a project, asks before it changes the folder, answers questions', async () => {
@@ -588,6 +595,26 @@ describe('desktop service: the Jira work keeps its model', () => {
     assert.ok(stage(s.turns[0].log, 'project').lines.some((l) => l.k === 'model' && l.what === 'works on mock-coder-weak (your choice)'));
     assert.deepEqual(await svc.call('sessions.setModel', { id, model: '' }), { model: '' });
     assert.equal((await session(id)).model, undefined);
+  });
+
+  it('the start-up test runs once more a little later when a model did not answer', async () => {
+    const cfgFile = join(home, 'config.json');
+    const saved = readFileSync(cfgFile, 'utf8');
+    const raw = JSON.parse(saved);
+    raw.models = ['mock-coder-strong', 'no-such-model'];
+    writeFileSync(cfgFile, JSON.stringify(raw));
+    try {
+      const late = new DesktopService({ startupRetryMs: 20 });
+      let tests = 0;
+      late.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && c.id === '' && tests++);
+      await late.startupChecks();
+      assert.equal(tests, 2, 'the quick test and its repeat');
+      const rows = ((await late.call('settings.get')) as { checks: { models: { rows: Array<{ name: string; reachable: boolean }> } } }).checks.models.rows;
+      assert.deepEqual(rows.map((r) => [r.name, r.reachable]), [['mock-coder-strong', true], ['no-such-model', false]]);
+      await late.dispose();
+    } finally {
+      writeFileSync(cfgFile, saved);
+    }
   });
 
   it('never gives a project session the model the Jira work runs on', async () => {
