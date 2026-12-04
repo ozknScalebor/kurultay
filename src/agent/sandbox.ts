@@ -1,7 +1,8 @@
-import { type Dirent, constants, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { type Dirent, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { Semaphore } from '../util/async.js';
 import type { Overlay } from './workspace.js';
+import { copyTree } from '../util/fs-copy.js';
 
 /**
  * Isolated build/test directories ("sandboxes") so parallel workers can run
@@ -118,7 +119,7 @@ export class SandboxPool {
     const dst = join(sb.dir, rel);
     mkdirSync(dirname(dst), { recursive: true });
     // reflink when possible (instant, no extra space), real copy otherwise
-    cpSync(src, dst, { mode: constants.COPYFILE_FICLONE, force: true });
+    copyFileSync(src, dst, constants.COPYFILE_FICLONE);
   }
 
   /** Create the copy (first use) or refresh it with project changes since the last use. */
@@ -154,7 +155,7 @@ export class SandboxPool {
         try {
           symlinkSync(src, dst, process.platform === 'win32' ? 'junction' : 'dir');
         } catch {
-          cpSync(src, dst, { recursive: true });
+          copyTree(src, dst);
         }
       }
     }

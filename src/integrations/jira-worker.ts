@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { onlyComments } from '../agent/comment-only.js';
@@ -22,6 +22,7 @@ import { runProbe } from '../probe/profile.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, RunNarrator, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
+import { copyTree } from '../util/fs-copy.js';
 
 /**
  * `kurultay jira`: the issues assigned to the user whose description mentions @kurultay are
@@ -890,7 +891,7 @@ ${mine[0].excerpt.slice(-1500)}
 function syncSkills(from: string, to: string): void {
   try {
     rmSync(to, { recursive: true, force: true });
-    if (existsSync(from)) cpSync(from, to, { recursive: true });
+    if (existsSync(from)) copyTree(from, to);
   } catch {
     /* best effort: the copy made at the start stays */
   }

@@ -1,4 +1,5 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyTree } from '../util/fs-copy.js';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { runShell } from '../agent/tools.js';
@@ -149,13 +150,13 @@ function copyProject(src: string, dst: string): void {
   const skipTop = /^(\.build|build|out|target|cmake-build-.*)$/;
   for (const name of readdirSync(src)) {
     if (skipTop.test(name) || name === '.kurultay' || name === 'node_modules') continue;
-    cpSync(join(src, name), join(dst, name), { recursive: true, filter: (p) => !['.kurultay', 'node_modules'].includes(basename(p)) });
+    copyTree(join(src, name), join(dst, name), (p) => !['.kurultay', 'node_modules'].includes(basename(p)));
   }
 }
 
 function addHidden(suiteDir: string, task: EvalTask, work: string): void {
   const dir = join(suiteDir, task.hidden ?? join('hidden', task.id));
-  if (existsSync(dir)) cpSync(dir, work, { recursive: true });
+  if (existsSync(dir)) copyTree(dir, work);
 }
 
 async function check(cmd: string, cwd: string, timeoutSec: number): Promise<{ ok: boolean; output: string }> {
@@ -273,7 +274,7 @@ export async function validateSuite(opts: EvalOptions): Promise<Array<{ task: st
       const fixed = join(root, t.id, 'solution');
       copyProject(join(opts.suiteDir, suite.project), fixed);
       if (suite.setup) await runShell(suite.setup, fixed, 600_000);
-      cpSync(sol, fixed, { recursive: true });
+      copyTree(sol, fixed);
       addHidden(opts.suiteDir, t, fixed);
       const s = await check(cmd, fixed, t.timeoutSec ?? 600);
       solutionPasses = s.ok;

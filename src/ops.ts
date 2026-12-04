@@ -4,6 +4,7 @@ import type { App } from './app.js';
 import type { ProjectIndex } from './index/project-index.js';
 import { councilAnswer } from './orchestrator/council.js';
 import { focusTerms } from './orchestrator/orchestrator.js';
+import { requestLanguage } from './util/text.js';
 
 export interface AskTurn {
   question: string;
@@ -43,7 +44,7 @@ export async function askProject(
     bus: app.bus,
     signal: opts.signal,
     // the user's own language: a Turkish question gets a Turkish answer, whatever the UI language
-    language: 'the language the question is written in',
+    language: requestLanguage(question) ?? 'the language the question is written in',
   });
   app.router.learned?.save();
   return answer;

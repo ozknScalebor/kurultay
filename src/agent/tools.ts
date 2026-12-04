@@ -16,6 +16,7 @@ import { bwrapArgs, checkCommand, osSandboxFor, scrubEnv } from './command-polic
 import { gateEdit, type EditGate } from './compile-check.js';
 import { safeRelPath, type Materializer, type Overlay } from './workspace.js';
 import { lspClientFor, type LspClient, type LspLocation } from '../lsp/client.js';
+import { StringDecoder } from 'node:string_decoder';
 
 export interface ToolContext {
   workerId: string;
@@ -246,7 +247,10 @@ export function runShell(command: string, cwd: string, timeoutMs: number, signal
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
     // On Windows let Node build the cmd.exe invocation itself (correct quoting of the whole command line)
-    const [bin, argv] = isWin ? [command, []] : opts.bwrap ? ['bwrap', bwrapArgs(command, cwd, opts.bwrap)] : ['bash', ['-lc', command]];
+    // cmd.exe's own commands (dir, type) write in the OEM code page, which is not UTF-8: a folder
+    // named "çalışma alanı" would come back garbled and the agent would use the garbled path.
+    // Code page 65001 makes them write UTF-8.
+    const [bin, argv] = isWin ? [`chcp 65001>nul & ${command}`, []] : opts.bwrap ? ['bwrap', bwrapArgs(command, cwd, opts.bwrap)] : ['bash', ['-lc', command]];
     const child = spawn(bin, argv, {
       shell: isWin ? true : false,
       windowsHide: true,
@@ -258,11 +262,12 @@ export function runShell(command: string, cwd: string, timeoutMs: number, signal
     });
     let out = '';
     const cap = 400_000;
-    const onData = (d: Buffer) => {
-      if (out.length < cap) out += d.toString('utf8');
+    // one decoder per stream: a letter split between two chunks is not turned into two '�'
+    const onData = (dec: StringDecoder) => (d: Buffer) => {
+      if (out.length < cap) out += dec.write(d);
     };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
+    child.stdout.on('data', onData(new StringDecoder('utf8')));
+    child.stderr.on('data', onData(new StringDecoder('utf8')));
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

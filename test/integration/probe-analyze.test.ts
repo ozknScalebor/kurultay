@@ -185,6 +185,19 @@ describe('analyze – batching, failures, incrementality', () => {
     assert.match(readFileSync(join(root, '.kurultay', 'INDEX.md'), 'utf8'), /src\/main\.c/);
   });
 
+  it('an empty folder is analysed without asking a model', async () => {
+    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 8000 }]);
+    const root = tmpProject({});
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
+    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 8000 })]);
+    const idx = new ProjectIndex(root, join(root, '.kurultay'));
+    idx.build();
+    const r = await new ProjectAnalyzer(idx, router, cfg).run({ pipelineVars: false });
+    assert.equal(s.log.length, 0, 'no request for a folder with no files');
+    assert.equal(r.modules, 0);
+    assert.match(readFileSync(r.architecturePath, 'utf8'), /no source files yet/);
+  });
+
   it('a stop ends the analysis at once: no more requests, no architecture document from what failed', async () => {
     const ctl = new AbortController();
     let asked = 0;

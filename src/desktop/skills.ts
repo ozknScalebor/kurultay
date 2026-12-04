@@ -1,8 +1,9 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { kurultayHome } from '../config.js';
 import { PROJECT_SKILL_ROOTS, skillTag, type SkillTag } from '../skills/skills.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
+import { copyTree } from '../util/fs-copy.js';
 
 /**
  * Skills screen: global skills (~/.kurultay/skills, every project) and the skills of one project.
@@ -173,7 +174,7 @@ export function saveSkill(input: SaveSkillInput): string {
     if (existsSync(folder)) throw new Error(`there is already a skill called ${name} there`);
     if (existsSync(old)) {
       mkdirSync(input.dir, { recursive: true });
-      cpSync(old, folder, { recursive: true });
+      copyTree(old, folder);
       rmSync(old, { recursive: true, force: true });
     }
   } else if (input.previous && input.previous !== name) {
@@ -210,7 +211,7 @@ export function importSkills(from: string, dir: string): string[] {
   for (const r of roots) {
     const name = basename(r);
     if (resolve(r) === resolve(dir, name)) continue;
-    cpSync(r, join(dir, name), { recursive: true, filter: (p) => !relative(r, p).split(sep).some((x) => x === 'node_modules' || x === '.git') });
+    copyTree(r, join(dir, name), (p) => !relative(r, p).split(sep).some((x) => x === 'node_modules' || x === '.git'));
     done.push(name);
   }
   return done;

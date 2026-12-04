@@ -143,3 +143,15 @@ export function plural(n: number, noun: string): string {
   if (n === 1) return `${n} ${noun}`;
   return `${n} ${/[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + 's'}`;
 }
+
+/**
+ * The language a request is written in, when it is plain from its letters and words (undefined
+ * otherwise). Weak models answer in English when they are told "the language of the request"
+ * under a long English prompt; naming the language keeps the answer in the user's own.
+ */
+export function requestLanguage(text: string): string | undefined {
+  const t = text.toLowerCase();
+  if (/[ğış]|İ/.test(text) || /\b(bir|ve|bu|şu|ne|neden|nedir|nasıl|hangi|nerede|değil|ile|gibi|olan|olabilir|yok|ekle|düzelt|yaz)\b/.test(t)) return 'Turkish';
+  if (/[äöüß]/.test(t) && /\b(und|der|die|das|nicht|ist|warum|wie)\b/.test(t)) return 'German';
+  return undefined;
+}

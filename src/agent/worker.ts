@@ -5,7 +5,7 @@ import { LlmError, type ChatMessage, type ChatRequest, type ChatResult, type Too
 import { SkillRegistry, type Skill } from '../skills/skills.js';
 import { errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
-import { estimateTokens, truncateMiddle, tryExtractJson } from '../util/text.js';
+import { estimateTokens, requestLanguage, truncateMiddle, tryExtractJson } from '../util/text.js';
 import { LoopGuard } from './loop-guard.js';
 import { normalizeModelId } from '../llm/known-windows.js';
 import { TOOLSHIM_SCHEMA } from '../llm/schemas.js';
@@ -312,6 +312,8 @@ export class AgentWorker {
     const verify = [this.cfg.verify.build, this.cfg.verify.test, this.cfg.verify.lint].filter(Boolean);
     const parts = [BASE_SYSTEM];
     if (this.spec.roleInstructions) parts.push(this.spec.roleInstructions);
+    const lang = requestLanguage(this.spec.task);
+    if (lang) parts.push(`The user wrote the request in ${lang}: write your finish summary and every report in ${lang} (code, identifiers and file names stay as they are).`);
     parts.push(shellNote());
     if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}\nFix what your change breaks. When they fail for reasons outside your change (dependencies or plugins cannot be downloaded, a tool, a variable or a setting is missing), do not try to repair the build or its environment: say so in finish.`);
     else parts.push('No build or test commands are given for this project: do not build it or run its tests yourself, and do not try to set up a build – check your change by reading it.');
@@ -944,7 +946,7 @@ export class AgentWorker {
   /** At the step limit: one answer with no tools – what was found, changed and is left – for the user. */
   private async finalReport(why = 'The step limit is reached:'): Promise<string> {
     if (this.signal?.aborted) return '';
-    const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in the language of the request: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
+    const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in ${requestLanguage(this.spec.task) ?? 'the language of the request'}: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
     try {
       const tools = this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined;
       const r = await this.router.chat(

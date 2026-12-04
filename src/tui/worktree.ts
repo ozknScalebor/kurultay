@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { copyTree } from '../util/fs-copy.js';
 
 /**
  * Git worktrees for isolated work (Qwen Code --worktree, Claude Code worktrees):
@@ -85,7 +86,7 @@ export function copySharedState(src: string, dst: string): number {
   for (const item of SHARED_STATE) {
     if (!existsSync(join(src, item))) continue;
     try {
-      cpSync(join(src, item), join(dst, item), { recursive: true });
+      copyTree(join(src, item), join(dst, item));
       n++;
     } catch {
       /* best effort: the work tree builds what is missing */
