@@ -6,7 +6,7 @@
 - Desktop: the quick test of the models – a second press while one runs (the start-up one too) waits for it instead of doing nothing; Settings shows a running test with **Stop**. When the app opens, Jira, GitLab and the models are tested side by side, and a model that did not answer is tested once more a minute later. The quick test sends no parallel requests, waits at most 90 s for an answer and stops after 5 minutes with the reason.
 - Desktop: Settings › Editor – the theme and the size of the work area's text (80–150 %); the default is 10 % larger than in v0.3.5.
 - Desktop: the settings screen shows the settings a user changes, in one column; the ones for special cases (Java version, multi-model races, sandboxes …) stay in settings.json – **Open settings.json** opens it.
-- Desktop: a maximized work log covers the conversation, and scrolling in it no longer moves the conversation behind; Esc brings it back.
+- Desktop: a maximized work log fills the conversation above the box – the stage bar stays on top, the log scrolls in itself without moving the conversation behind, and the box stays in reach to write to the agent; Esc brings it back.
 - Desktop: a new session has an **Open project folder** button beside the project picker; with no project the picker is empty and cannot be opened.
 - Desktop: the skill editor takes the whole width; its text grows with the window.
 
