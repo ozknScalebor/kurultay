@@ -999,7 +999,11 @@ export function outputPreview(text: string, maxLines = 30, maxChars = 3000): str
 
 function summarizeArgs(a: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(a)) out[k] = typeof v === 'string' && v.length > 80 ? v.slice(0, 80) + '…' : v;
+  // a path stays whole: the log tells which file was read, and two files are never one
+  for (const [k, v] of Object.entries(a)) {
+    const max = /path|file|dir|cwd/i.test(k) ? 400 : 80;
+    out[k] = typeof v === 'string' && v.length > max ? v.slice(0, max) + '…' : v;
+  }
   return out;
 }
 
