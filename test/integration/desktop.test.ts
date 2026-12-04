@@ -283,6 +283,23 @@ describe('desktop service', () => {
     assert.equal(implemented.turns[4].fromPlan, p.id);
     assert.equal(implemented.turns[4].text, 'Fix clamp');
     await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /implemented already/);
+
+    // a task that asks no change: a question about the code is answered, the cause of a problem is planned
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'task' });
+    const asked = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 6 ? x : undefined;
+    }, 60_000, 'the answer of the question sent as a task');
+    assert.deepEqual([asked.turns[5].mode, asked.turns[5].autoMode, asked.turns[5].result?.status], ['question', true, 'answered']);
+    assert.match(asked.turns[5].answer ?? '', /src\/mathutil\.js/);
+    await svc.call('sessions.send', { id, text: 'Why does clamp ignore the max bound?', mode: 'task' });
+    const planned2 = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 7 ? x : undefined;
+    }, 60_000, 'the plan of the problem sent as a task');
+    assert.deepEqual([planned2.turns[6].mode, planned2.turns[6].autoMode, planned2.turns[6].result?.status], ['plan', true, 'planned']);
+    assert.ok(stage(planned2.turns[6].log, 'project').lines.some((l) => /asks for the cause of a problem/.test(l.what)));
+    assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changed');
     assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: false });
     const list = (await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>;
     assert.equal(list[0].sessions[0].id, id);

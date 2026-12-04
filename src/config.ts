@@ -212,6 +212,8 @@ export interface OrchestratorConfig {
   /** plan → execute → verify → requirement-check loops */
   maxIterations: number;
   maxStepsPerWorker: number;
+  /** the desktop app: a task that asks no change is answered (a question) or planned (the cause of a problem) instead (default true) */
+  autoPlan?: boolean;
   /** stop a worker after this many failing tool calls in a row */
   maxConsecutiveErrors?: number;
   /** the explore tool: a read-only helper agent with a fresh context answers broad questions (default true) */

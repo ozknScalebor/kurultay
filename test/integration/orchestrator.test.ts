@@ -321,6 +321,24 @@ describe('Orchestrator', () => {
     assert.match(c.summary, /step limit reached – 3 steps/);
   });
 
+  it('with a fifth of its steps left the agent is told to stop exploring and finish', async () => {
+    const seen: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step, q) => {
+        seen[step] = lastUser(q.messages);
+        if (/steps are left/.test(seen[step])) return call('finish', { summary: 'the cause is in a.txt:1', status: 'done' });
+        return call('read_file', { path: step % 2 ? 'a.txt' : 'b.txt' });
+      },
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 10, maxIterations: 1 } } });
+    const report = await run('why is it so', { mode: 'single' });
+    assert.equal(seen.findIndex((x) => /steps are left/.test(x ?? '')), 7, 'at step 8 of 10 (the 8th request)');
+    assert.match(seen[7], /3 of your 10 steps are left\. Stop exploring/);
+    assert.equal(report.subtasks[0].candidates[0].status, 'done');
+    assert.match(report.subtasks[0].candidates[0].summary, /a\.txt:1/);
+  });
+
   it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {
     const failing = 'node -e "process.exit(1)"';
     let told = '';

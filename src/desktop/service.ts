@@ -24,6 +24,7 @@ import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { withHistory } from '../orchestrator/planner.js';
+import { requestKind } from '../orchestrator/request-kind.js';
 import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
@@ -52,6 +53,8 @@ export interface Turn {
   /** a task: the plan turn it implements; a plan: whether it was implemented */
   fromPlan?: string;
   implemented?: boolean;
+  /** sent as a task, but it asked no change: answered (question) or planned (problem) instead */
+  autoMode?: boolean;
   log: WorkLogSnapshot;
   answer?: string;
   todos: Array<{ content: string; status: string }>;
@@ -957,6 +960,17 @@ export class DesktopService extends EventEmitter {
       await this.waitForModel(app, s, log, ctl.signal);
       const { index, stats } = loadOrBuildIndex(app);
       log.step('analysis', `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`, [], { stage: 'project' });
+      // a task that asks no change: a question about the code is answered (Ask); the cause of a problem is planned – the finding and the fix, Implement does it
+      if (t.mode === 'task' && !t.fromPlan && app.config.orchestrator.autoPlan !== false) {
+        const kind = await requestKind(app.router, t.text, ctl.signal);
+        if (kind === 'question' || kind === 'problem') {
+          t.mode = kind === 'question' ? 'question' : 'plan';
+          t.autoMode = true;
+          log.step('info', kind === 'question' ? 'the request asks about the code, it changes nothing – answered as a question (Ask)' : 'the request asks for the cause of a problem, not for a change yet – planned: the finding and the fix; nothing is changed, Implement under the plan does the work', [], { stage: 'project' });
+          this.save(s);
+          this.changed('session', s.id);
+        }
+      }
       if (t.mode === 'question') {
         // a question only reads the project and answers: no analysis, build or apply
         log.end('project', 'done', plural(index.files.length, 'file'));
@@ -1055,13 +1069,16 @@ export class DesktopService extends EventEmitter {
       if (said.length) t.answer = said.join('\n\n');
       const files = diffFiles(readDiff(report.diffPath));
       const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'failed') : 'not run';
-      t.result = { status: report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name) };
+      // nothing changed but the agent reported what it found (a look into a bug, the step limit): its report is the result, not a failure
+      const reported = !report.changedFiles.length && said.length > 0;
+      const failed = report.status === 'failed' && !reported;
+      t.result = { status: reported ? 'answered' : report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name) };
       if (!report.changedFiles.length) {
-        log.step(report.status === 'failed' ? 'fail' : 'warn', `no change${report.stopReason ? ` – ${report.stopReason}` : ''}`, [], { stage: 'apply' });
-        log.end('apply', report.status === 'failed' ? 'failed' : 'done', 'nothing to apply');
+        log.step(failed ? 'fail' : reported ? 'info' : 'warn', reported ? 'nothing changed – the agent\'s report is under the work log' : `no change${report.stopReason ? ` – ${report.stopReason}` : ''}`, [], { stage: 'apply' });
+        log.end('apply', failed ? 'failed' : 'done', reported ? 'nothing to apply · the report is the result' : 'nothing to apply');
       }
-      log.finish(report.status === 'failed' ? 'failed' : 'done');
-      s.status = report.status === 'failed' ? 'failed' : 'done';
+      log.finish(failed ? 'failed' : 'done');
+      s.status = failed ? 'failed' : 'done';
     } catch (e) {
       const stopped = ctl.signal.aborted;
       log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)));

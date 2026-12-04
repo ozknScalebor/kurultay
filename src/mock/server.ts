@@ -196,6 +196,10 @@ function respond(model: MockModel, body: { messages: Msg[]; tools?: unknown[]; r
     return { content: '```json\n' + JSON.stringify({ understanding: `plan by ${model.id}`, acceptance_criteria: ['clamp works', 'tests pass'], subtasks: [{ id: 'T1', title: 'Implement clamp', description: 'Implement clamp(value,min,max) in src/mathutil.js', files: ['src/mathutil.js'], depends_on: [], critical: true }] }) + '\n```' };
   }
   if (/strict senior code reviewer in a review council/.test(u)) return { content: reviewAnswer(u) };
+  if (/Answer with one word: change, problem or question\./.test(u)) {
+    const req = u.match(/"{3}\n([\s\S]*?)\n"{3}/)?.[1] ?? '';
+    return { content: /\b(why|neden)\b/i.test(req) ? 'problem' : /^(where|which|what|how|nerede|hangi)\b/i.test(req.trim()) ? 'question' : 'change' };
+  }
   if (/final acceptance judge/.test(u)) {
     const ok = /Math\.min\(Math\.max/.test(u);
     return { content: JSON.stringify(ok ? { complete: true, missing: [] } : { complete: false, missing: ['clamp must respect the max bound'] }) };

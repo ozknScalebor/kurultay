@@ -1316,7 +1316,9 @@ function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | un
 }
 
 /** what the agent of Plan mode is told */
-const PLAN_ROLE = `You plan a change; you do not make it. You cannot change files: search and read the code until you know how the task would be done, then call finish – its summary is the plan the user reads and approves. Write it in Markdown, in the language of the request:
+const PLAN_ROLE = `You plan a change; you do not make it. You cannot change files: search and read the code until you know how the task would be done, then call finish – its summary is the plan the user reads and approves. Write it in Markdown, in the language of the request. When the request asks a question (why something happens, where or how something works, whether something is missing), begin with:
+## Finding
+The answer: the cause or the facts, with file:line, and how sure you are. Then plan what would fix or complete it.
 ## Goal
 One or two sentences: what is different when the work is done.
 ## Steps

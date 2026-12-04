@@ -756,6 +756,7 @@ export class AgentWorker {
       if (this.signal?.aborted) return this.result('failed', 'cancelled', step, finalText, 'aborted');
       this.addLateHint();
       this.readInbox();
+      this.budgetNote(step, maxSteps);
       await this.condense();
       let r: ChatResult;
       try {
@@ -890,6 +891,21 @@ export class AgentWorker {
     // what the steps found is not lost: the model writes it down once more, with no tools
     const report = await this.finalReport();
     return this.result('max_steps', report ? `${report}\n\n(step limit reached – ${maxSteps} steps)` : `step limit reached (${maxSteps})`, maxSteps, finalText);
+  }
+
+  /**
+   * The agent knows its steps: with a fifth of them left it is told to stop exploring and finish
+   * what it has – instead of searching on until the limit cuts it off.
+   */
+  private budgetNote(step: number, maxSteps: number): void {
+    if (maxSteps < 10 || step !== Math.ceil(maxSteps * 0.8)) return;
+    const left = maxSteps - step + 1;
+    const note = `[Kurultay] ${left} of your ${maxSteps} steps are left. Stop exploring: finish what you started${this.spec.readOnly ? '' : ' (and check it)'}, then call finish with your result – for a question, the answer with file:line and what is still uncertain.`;
+    this.interventions.push('budget');
+    this.bus?.emitEvent('worker.budget', { source: this.spec.id, message: `${left} steps left`, data: { left, maxSteps } });
+    const last = this.messages[this.messages.length - 1];
+    if (last?.role === 'user' && typeof last.content === 'string') last.content += `\n${note}`;
+    else this.messages.push({ role: 'user', content: note });
   }
 
   /** At the step limit: one answer with no tools – what was found, changed and is left – for the user. */
