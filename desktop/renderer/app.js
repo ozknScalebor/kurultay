@@ -42,7 +42,7 @@ function add(el, kids) {
 }
 
 const ICON = {
-  logo: '<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="kbrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B8DEF"/><stop offset="1" stop-color="#9B7BFF"/></linearGradient></defs><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="url(#kbrand)" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="url(#kbrand)" stroke-width="2" stroke-linecap="round"/></svg>',
+  logo: '<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="kbrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#92ACE2"/><stop offset="1" stop-color="#B4A6E0"/></linearGradient></defs><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="url(#kbrand)" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="url(#kbrand)" stroke-width="2" stroke-linecap="round"/></svg>',
   // the rail: plain line icons in the text colour
   home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>',
   folderbig: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></svg>',
@@ -1357,8 +1357,8 @@ function settingsScreen(tabArg) {
   });
   const themeBtns = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' });
   const PREVIEW = {
-    dark: { label: 'Dark', note: 'default', bg: '#0F1115', side: '#12151B', panel: '#151A21', line: '#262C36', text: '#E6E9EF', muted: '#2F3744', a: '#D27BEA', b: '#4ADE80', c: '#F5C451' },
-    light: { label: 'Light', note: 'for bright rooms', bg: '#F7F8FA', side: '#EEF1F5', panel: '#FFFFFF', line: '#D5DAE1', text: '#1B2028', muted: '#C9D0DA', a: '#9B3FB8', b: '#1E8E4A', c: '#A87508' },
+    dark: { label: 'Dark', note: 'default', bg: '#0B0B0C', side: '#0F0F11', panel: '#141416', line: '#26262A', text: '#EDEDEF', muted: '#2E2E34', a: '#B2A5DC', b: '#8CCBA2', c: '#DCC28A' },
+    light: { label: 'Light', note: 'for bright rooms', bg: '#FAFAFA', side: '#F4F4F5', panel: '#FFFFFF', line: '#E4E4E7', text: '#18181B', muted: '#D4D4D8', a: '#7563A8', b: '#3E8A5C', c: '#8F7230' },
   };
   function renderThemes() {
     set(themeBtns, ...Object.entries(PREVIEW).map(([idk, p]) => h('button', { class: 'theme', role: 'radio', 'aria-checked': String(theme === idk), onclick: () => act(null, async () => {
@@ -1368,7 +1368,7 @@ function settingsScreen(tabArg) {
       await call('settings.save', { theme });
     }) },
       h('span', { class: 'pv', 'aria-hidden': 'true', style: `background:${p.bg};border-color:${p.line}` },
-        h('span', { class: 'sb', style: `background:${p.side};border-color:${p.line}` }, h('span', { style: 'height:10px;background:#4FD1E0' }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` })),
+        h('span', { class: 'sb', style: `background:${p.side};border-color:${p.line}` }, h('span', { style: 'height:10px;background:#8AA6E0' }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` })),
         h('span', { class: 'mn' }, h('span', { style: `height:8px;width:60%;background:${p.text}` }), h('span', { style: `height:20px;border-radius:5px;background:${p.panel};border:1px solid ${p.line}` }), h('span', { style: 'display:flex;gap:6px;height:8px' }, h('span', { style: `width:28px;height:8px;background:${p.a}` }), h('span', { style: `width:40px;height:8px;background:${p.b}` }), h('span', { style: `width:22px;height:8px;background:${p.c}` })))),
       h('span', { class: 'radio' }, h('i'), h('b', {}, p.label), h('span', { class: 'muted', style: 'font-size:12px' }, p.note)))));
   }

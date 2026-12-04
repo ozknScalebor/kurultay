@@ -7,31 +7,31 @@
   --bg: #0B0B0C; --side: #0F0F11; --panel: #141416; --panel2: #19191C; --line: #26262A; --line2: #222226; --line3: #1B1B1E;
   --text: #EDEDEF; --text2: #C9C9CE; --muted: #9B9BA3; --dim: #7B7B84; --faint: #46464D;
   --chip: #1F1F23; --input: #161618; --input-line: #303036; --log: #0E0E10; --bubble: #1D1D21;
-  --cyan: #5B8DEF; --cyan-bg: #172238; --cyan-text: #AFC6FF; --on-cyan: #FFFFFF;
-  --magenta: #A78BFA; --magenta-bg: #221C34; --magenta-text: #C9B8FF;
-  --green: #4ADE80; --green-bg: #102A1C; --green-line: #1F5236; --on-green: #0B140E;
-  --yellow: #F5C451; --yellow-bg: #33290F; --yellow-line: #5C4A1B;
-  --red: #F87171; --red-bg: #3A1618; --red-line: #5A2A2E;
-  --blue: #7AA2F7; --blue-bg: #172338; --grey-bg: #1F1F23; --grey: #B0B0B8; --orange: #FB923C;
+  --cyan: #8AA6E0; --cyan-bg: #1A2130; --cyan-text: #B9CAEC; --on-cyan: #0B0B0C;
+  --magenta: #B2A5DC; --magenta-bg: #211E2B; --magenta-text: #CBC1E8;
+  --green: #8CCBA2; --green-bg: #15231B; --green-line: #2C4636; --on-green: #0B140E;
+  --yellow: #DCC28A; --yellow-bg: #2A2518; --yellow-line: #4A4029;
+  --red: #E09A9A; --red-bg: #2D1C1D; --red-line: #4C3132;
+  --blue: #97AEDD; --blue-bg: #1A2130; --grey-bg: #1F1F23; --grey: #B0B0B8; --orange: #E0AA80;
   --scroll: #2E2E34; --scroll-hover: #4A4A52;
   /* the brand: blue into violet; primary buttons are light on dark */
-  --brand: linear-gradient(90deg, #5B8DEF 0%, #9B7BFF 100%);
-  --primary: #EDEDEF; --on-primary: #0B0B0C; --rail: #0D0D0F; --ring: rgba(91, 141, 239, 0.55); --glow: rgba(91, 141, 239, 0.16);
+  --brand: linear-gradient(90deg, #92ACE2 0%, #B4A6E0 100%);
+  --primary: #EDEDEF; --on-primary: #0B0B0C; --rail: #0D0D0F; --ring: rgba(138, 166, 224, 0.45); --glow: rgba(138, 166, 224, 0.10);
   color-scheme: dark;
 }
 :root[data-theme='light'] {
   --bg: #FAFAFA; --side: #F4F4F5; --panel: #FFFFFF; --panel2: #F4F4F5; --line: #E4E4E7; --line2: #E7E7EA; --line3: #EFEFF1;
   --text: #18181B; --text2: #34343A; --muted: #5F5F68; --dim: #7A7A83; --faint: #BDBDC4;
   --chip: #EBEBEE; --input: #FFFFFF; --input-line: #D4D4D8; --log: #FCFCFD; --bubble: #F0F0F2;
-  --cyan: #2F6BDB; --cyan-bg: #E6EEFC; --cyan-text: #1E4FAF; --on-cyan: #FFFFFF;
-  --magenta: #7C3AED; --magenta-bg: #F1E9FE; --magenta-text: #5B21B6;
-  --green: #1E8E4A; --green-bg: #E2F5E9; --green-line: #A7DDBA; --on-green: #FFFFFF;
-  --yellow: #A87508; --yellow-bg: #FBF1D9; --yellow-line: #E8D29B;
-  --red: #C93C3C; --red-bg: #FBE5E5; --red-line: #EBB5B5;
-  --blue: #3B63C9; --blue-bg: #E4EBFA; --grey-bg: #EDEDF0; --grey: #5F5F68; --orange: #D9640F;
+  --cyan: #4C6FB0; --cyan-bg: #EDF1F8; --cyan-text: #3A5891; --on-cyan: #FFFFFF;
+  --magenta: #7563A8; --magenta-bg: #F2EFF8; --magenta-text: #5D4E8C;
+  --green: #3E8A5C; --green-bg: #EAF4EE; --green-line: #BBD9C6; --on-green: #FFFFFF;
+  --yellow: #8F7230; --yellow-bg: #F8F2E3; --yellow-line: #E2D3AC;
+  --red: #B05A5A; --red-bg: #F8ECEC; --red-line: #E5C2C2;
+  --blue: #5470A8; --blue-bg: #EDF1F8; --grey-bg: #EDEDF0; --grey: #5F5F68; --orange: #B07040;
   --scroll: #D4D4D8; --scroll-hover: #A1A1AA;
-  --brand: linear-gradient(90deg, #2F6BDB 0%, #7C3AED 100%);
-  --primary: #18181B; --on-primary: #FFFFFF; --rail: #EFEFF1; --ring: rgba(47, 107, 219, 0.5); --glow: rgba(47, 107, 219, 0.12);
+  --brand: linear-gradient(90deg, #4C6FB0 0%, #7563A8 100%);
+  --primary: #18181B; --on-primary: #FFFFFF; --rail: #EFEFF1; --ring: rgba(76, 111, 176, 0.4); --glow: rgba(76, 111, 176, 0.08);
   color-scheme: light;
 }
 
@@ -305,7 +305,7 @@ aside.details section { display: flex; flex-direction: column; gap: 8px; }
 
 /* ---------- jira ---------- */
 .table { border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; background: var(--bg); }
-.table .tr { display: grid; grid-template-columns: 110px minmax(0, 3fr) minmax(0, 1.2fr) 130px 70px 380px; gap: 14px; align-items: center; padding: 13px 18px; border-top: 1px solid var(--line2); min-width: 1120px; cursor: pointer; }
+.table .tr { display: grid; grid-template-columns: 104px minmax(0, 2.4fr) minmax(0, 1fr) 124px 64px 360px; gap: 12px; align-items: center; padding: 13px 16px; border-top: 1px solid var(--line2); min-width: 960px; cursor: pointer; }
 .table .tr:hover { background: var(--panel); }
 .table .th { padding: 10px 18px; background: var(--panel); font-size: 11px; font-weight: 600; letter-spacing: 0.7px; color: var(--muted); border-top: none; cursor: default; }
 .table .th:hover { background: var(--panel); }
