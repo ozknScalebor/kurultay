@@ -276,7 +276,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // Editor: the theme and the size of the work area's text
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: '125 %' }).click();
-  assert.equal(await w.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ts').trim()), '1.25');
+  assert.equal(await w.evaluate(() => window.getComputedStyle(document.documentElement).getPropertyValue('--ts').trim()), '1.25');
   for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.textSize !== 125; i++) await w.waitForTimeout(50);
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.textSize, 125);
   await w.getByRole('radio', { name: '100 % (default)' }).click();
