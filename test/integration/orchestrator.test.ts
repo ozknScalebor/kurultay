@@ -70,8 +70,9 @@ async function setup(brain: Brain, files: Record<string, string>, opts: { models
   const router = routerFor(cfg, ids.map((id) => caps(id, 'e', { maxConcurrency: 4, ...(opts.caps?.[id] ?? {}) })), bus);
   const index = new ProjectIndex(root, join(root, cfg.stateDir));
   index.build();
-  const run = (task: string, o: RunOptions = {}) => new Orchestrator(root, cfg, router, new Materializer(root, join(root, cfg.stateDir)), index, bus).run(task, o);
-  return { s, root, bus, run, cfg };
+  const make = () => new Orchestrator(root, cfg, router, new Materializer(root, join(root, cfg.stateDir)), index, bus);
+  const run = (task: string, o: RunOptions = {}) => make().run(task, o);
+  return { s, root, bus, run, cfg, make };
 }
 
 const read = (root: string, p: string) => readFileSync(join(root, p), 'utf8');
@@ -274,6 +275,34 @@ describe('Orchestrator', () => {
     assert.match(system, new RegExp(`Platform: ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'}\\. run_command runs in`));
     assert.match(system, /Change a behaviour where it comes from/);
     assert.match(system, /not by emptying or bending the methods that place calls/);
+  });
+
+  it('plan mode: a read-only agent writes the plan; an approved plan is followed by one agent, no planner', async () => {
+    let planSystem = '';
+    let task = '';
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'X1', title: 'planner must not be asked', description: 'x' }] },
+      agent: (_id, step, q) => {
+        if (/You plan a change/.test(String(q.messages[0].content))) return [call('read_file', { path: 'a.txt' }), call('finish', { summary: '## Goal\nb exists\n## Steps\n1. Write b.txt\n2. Check it', status: 'done' })][step];
+        return [call('write_file', { path: 'b.txt', content: 'b' })][step];
+      },
+      record: (kind, prompt) => {
+        if (kind !== 'agent') return;
+        if (/You plan a change/.test(prompt) && !planSystem) planSystem = prompt;
+        else if (!task && /APPROVED PLAN/.test(prompt)) task = prompt;
+      },
+    };
+    const { run, make, root } = await setup(brain, { 'a.txt': 'a' });
+    const p = await make().planOnly('write b');
+    assert.ok(!existsSync(join(root, 'b.txt')), 'a plan writes nothing');
+    assert.equal(p.status, 'done');
+    assert.match(p.plan, /^## Goal\nb exists\n## Steps\n1\. Write b\.txt/);
+    assert.match(planSystem, /You cannot change files/);
+    const report = await run('write b', { approvedPlan: p.plan });
+    assert.deepEqual(report.plan.subtasks.map((s) => s.title), ['write b'], 'the title is the request, the plan is not the planner\'s');
+    assert.match(task, /# APPROVED PLAN – the user read and approved it: follow it step by step/);
+    assert.match(task, /1\. Write b\.txt/);
+    assert.ok(!report.plan.acceptance.some((a) => /Write b\.txt/.test(a)), 'the plan\'s steps are not requirements of the request');
   });
 
   it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {

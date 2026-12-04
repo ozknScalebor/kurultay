@@ -46,8 +46,12 @@ export interface FileChange {
 export interface Turn {
   id: string;
   text: string;
-  mode: 'task' | 'question';
+  /** plan: the agent only reads the project and writes how it would do the task (nothing changes) */
+  mode: 'task' | 'question' | 'plan';
   at: string;
+  /** a task: the plan turn it implements; a plan: whether it was implemented */
+  fromPlan?: string;
+  implemented?: boolean;
   log: WorkLogSnapshot;
   answer?: string;
   todos: Array<{ content: string; status: string }>;
@@ -57,6 +61,9 @@ export interface Turn {
   model?: string;
   result?: { status: string; files: FileChange[]; verify?: string; applied?: boolean; error?: string; diffPath?: string; tokens?: number; requests?: number; skills?: string[] };
 }
+
+/** the mode a session turn asks for (an unknown one is a task) */
+const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
 export interface SessionData {
   id: string;
@@ -330,9 +337,11 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(s('path'));
       case 'sessions.start':
-        return this.startSession(s('project'), s('text'), s('mode') === 'question' ? 'question' : 'task', s('model'));
+        return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'));
       case 'sessions.send':
-        return this.send(s('id'), s('text'), s('mode') === 'question' ? 'question' : 'task', typeof p.model === 'string' ? (p.model as string) : undefined);
+        return this.send(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined);
+      case 'sessions.implement':
+        return this.implement(s('id'), s('turn'));
       case 'sessions.setModel':
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
@@ -672,6 +681,18 @@ export class DesktopService extends EventEmitter {
     return { queued: false };
   }
 
+  /** "Implement": the approved plan of a plan turn becomes a task turn that follows it. */
+  private implement(id: string, turnId: string) {
+    const s = this.get(id);
+    if (this.running.has(id)) throw new Error('the session is still working – wait until it is done');
+    const p = s.turns.find((t) => t.id === turnId && t.mode === 'plan');
+    if (!p?.answer) throw new Error('there is no plan to implement');
+    if (p.implemented) throw new Error('this plan was implemented already');
+    p.implemented = true;
+    this.turn(s, p.text, 'task', { fromPlan: p.id });
+    return { ok: true };
+  }
+
   /** The model of a session: a model name, or '' for the best free model (used from the next turn on). */
   private setModel(id: string, model: string) {
     const s = this.get(id);
@@ -835,13 +856,13 @@ export class DesktopService extends EventEmitter {
   private taskOf(s: SessionData, text: string): string {
     const before = s.turns.slice(0, -1).filter((t) => t.result);
     if (!before.length) return text;
-    const lines = before.slice(-6).map((t) => `- ${t.mode === 'question' ? 'Question' : 'Task'}: ${t.text.split('\n')[0].slice(0, 200)} → ${t.mode === 'question' ? (t.answer ?? '').slice(0, 300).replace(/\s+/g, ' ') : `${t.result?.status}${t.result?.files.length ? ` (${t.result.files.map((f) => f.path).join(', ')})` : ''}${t.result?.applied === false ? ', not applied' : ''}`}`);
+    const lines = before.slice(-6).map((t) => `- ${t.mode === 'question' ? 'Question' : t.mode === 'plan' ? 'Plan' : 'Task'}: ${t.text.split('\n')[0].slice(0, 200)} → ${t.mode === 'plan' ? `planned${t.implemented ? ', implemented' : ''}` : t.mode === 'question' ? (t.answer ?? '').slice(0, 300).replace(/\s+/g, ' ') : `${t.result?.status}${t.result?.files.length ? ` (${t.result.files.map((f) => f.path).join(', ')})` : ''}${t.result?.applied === false ? ', not applied' : ''}`}`);
     return withHistory(lines, text);
   }
 
-  private turn(s: SessionData, text: string, mode: Turn['mode']): void {
+  private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
     const log = new WorkLog('session');
-    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode, at: new Date().toISOString(), log: log.snapshot(), todos: [] };
+    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode, at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
     s.turns.push(t);
     s.status = 'running';
     s.waitingApply = false;
@@ -908,6 +929,7 @@ export class DesktopService extends EventEmitter {
         s.status = 'done';
         return;
       }
+      const plan = t.fromPlan ? s.turns.find((x) => x.id === t.fromPlan)?.answer : undefined;
       const pending = filesToSummarise(index).length;
       const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
       const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
@@ -935,6 +957,19 @@ export class DesktopService extends EventEmitter {
       if ((!app.verifyFrom || app.verifyFrom.startsWith('skill ')) && (app.config.verify.build || app.config.verify.test)) log.step('run', `build/test commands from ${app.verifyFrom ? `the ${app.verifyFrom}` : 'the configuration'}`, [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
       log.end('project', 'done', `${plural(index.files.length, 'file')} · ${plural(vis.length, 'skill')}${app.config.verify.test || app.config.verify.build ? ' · build/test' : ''}`);
 
+      if (t.mode === 'plan') {
+        // a plan only reads the project and writes how the task would be done: nothing changes
+        log.begin('agent', 'plan');
+        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}` });
+        if (!r.plan) throw new Error(`no plan came back (${r.status}${r.error ? `: ${r.error}` : ''})`);
+        t.answer = r.plan;
+        log.step('ok', 'the plan is ready – nothing in the project was changed', [], { stage: 'agent' });
+        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a plan');
+        log.finish('done');
+        t.result = { status: 'planned', files: [] };
+        s.status = 'done';
+        return;
+      }
       app.config.orchestrator.confirmMerge = true;
       const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text), {
         signal: ctl.signal,
@@ -947,6 +982,7 @@ export class DesktopService extends EventEmitter {
         },
         inbox: live.inbox,
         sessionId: `desktop-${safe(t.id)}`,
+        approvedPlan: plan,
         confirm: (summary) => {
           log.begin('apply');
           log.step('wait', summary.replace(/ Apply to the project\?$/, ''), ['Apply to project writes them into your folder; Discard leaves it as it is.'], { stage: 'apply' });

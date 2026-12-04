@@ -585,13 +585,15 @@ function sessionScreen(id, projectArg, opts = {}) {
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : null, titleEl), pill, stop);
   const turns = h('div', { class: 'turns' });
   const input = h('textarea', { rows: '2', placeholder: 'Describe a task, or ask about the project …', 'aria-label': 'Task or question' });
-  // Task: the agent changes the project · Question: it only reads it and answers (no stages)
+  // Plan: the agent only reads the project and writes how it would do the task – Implement runs it ·
+  // Task: the agent changes the project · Ask: it only reads it and answers (no stages)
   const mode = { value: 'task' };
-  const modeBtns = ['task', 'question'].map((m) => h('button', { type: 'button', 'aria-pressed': String(m === 'task'), onclick: () => setMode(m) }, m === 'task' ? 'Task' : 'Question'));
+  const MODES = [['plan', 'Plan', 'Describe what to plan – nothing is changed …'], ['task', 'Task', 'Describe a task …'], ['question', 'Ask', 'Ask about the project …']];
+  const modeBtns = MODES.map(([m, label]) => h('button', { type: 'button', 'aria-pressed': String(m === 'task'), onclick: () => setMode(m) }, label));
   const setMode = (m) => {
     mode.value = m;
-    modeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(['task', 'question'][i] === m)));
-    input.placeholder = m === 'task' ? 'Describe a task …' : 'Ask about the project …';
+    modeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === m)));
+    input.placeholder = MODES.find((x) => x[0] === m)[2];
   };
   const modeEl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Mode' }, ...modeBtns);
   const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
@@ -603,7 +605,14 @@ function sessionScreen(id, projectArg, opts = {}) {
   const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
   // from Projects: the project is chosen already – no picker
   const fixedProject = !id && opts.fixed ? (S.projects ?? []).find((x) => x.path === projectArg) : undefined;
-  const where = id || fixedProject ? null : h('div', { class: 'where' }, icon('folder'), projSelect);
+  // a folder is opened with the button beside the picker; with no project the picker has nothing to pick
+  const openBtn = h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, async () => {
+    const p = await openFolder();
+    if (!p) return;
+    projectArg = p;
+    fillProjects();
+  }) }, icon('plus'), 'Open project folder');
+  const where = id || fixedProject ? null : h('div', { class: 'where' }, icon('folder'), projSelect, openBtn);
   if (fixedProject) {
     titleEl.textContent = fixedProject.name;
     titleEl.title = fixedProject.path;
@@ -685,18 +694,20 @@ function sessionScreen(id, projectArg, opts = {}) {
   function fillProjects() {
     const projects = S.projects ?? [];
     const want = projectArg || projSelect.value || projects[0]?.path || '';
-    set(projSelect, 
-      ...projects.map((p) => h('option', { value: p.path, selected: p.path === want }, `${p.name} – ${p.path}`)),
-      h('option', { value: '__open' }, 'Open a folder …'),
-    );
-    if (!projects.length) projSelect.value = '__open';
+    projSelect.disabled = !projects.length;
+    set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want }, `${p.name} – ${p.path}`)) : h('option', { value: '' }, 'No project yet'));
   }
-  projSelect.addEventListener('change', async () => {
-    if (projSelect.value !== '__open') return;
-    const p = await act(null, openFolder);
-    projectArg = p || projectArg;
-    fillProjects();
-  });
+
+  /** Under a plan: implement it (a task that follows it) – once, when the session is not working. */
+  function planBar(t, live) {
+    if (live || t.result?.status !== 'planned') return t.result?.error ? h('div', { class: `result ${t.result.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, `${t.result.status === 'stopped' ? 'Stopped' : 'Failed'}: ${t.result.error}`)) : null;
+    if (t.implemented) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, 'Implemented – the task follows this plan.'));
+    return h('div', { class: 'result wait' }, h('span', { class: 'txt' }, 'Implement this plan? The agent works it through as a task; you still apply the changes yourself.'),
+      h('button', { class: 'btn small green', disabled: data.running, onclick: (e) => act(e.currentTarget, async () => {
+        await call('sessions.implement', { id, turn: t.id });
+        await refresh();
+      }) }, 'Implement'));
+  }
 
   function resultBar(t, live) {
     const r = t.result;
@@ -747,7 +758,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   function renderTurns() {
     if (!id) {
       if (fixedProject) {
-        set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · Task changes the project, Question only reads it.`)));
+        set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · Plan only plans, Task changes the project, Ask only reads it.`)));
         return;
       }
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
@@ -761,9 +772,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         logs.set(t.id, wl);
       }
       wl.update(t.log);
-      // a question has no stages: only its answer (or that it is being read)
+      // a question has no stages: only its answer (or that it is being read); a plan has its stages, its plan and Implement
       const q = t.mode === 'question';
-      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, q ? 'Question' : 'Task'), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, q ? null : resultBar(t, live));
+      const label = q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task';
+      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -1143,7 +1155,7 @@ function askScreen(id) {
   }
   async function refresh() {
     if (!id) {
-      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Ask ', h('span', { class: 'brandtext' }, 'anything')), h('div', { class: 'ask' }, 'A question with no project'), h('div', { class: 'more' }, 'The model answers from what it knows – no project is read and nothing is changed. Questions about a project go in its session, with Question.')));
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Ask ', h('span', { class: 'brandtext' }, 'anything')), h('div', { class: 'ask' }, 'A question with no project'), h('div', { class: 'more' }, 'The model answers from what it knows – no project is read and nothing is changed. Questions about a project go in its session, with Ask.')));
       return;
     }
     let t;

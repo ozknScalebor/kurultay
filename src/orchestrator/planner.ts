@@ -53,10 +53,19 @@ export function withHistory(history: string[], request: string): string {
   return history.length ? `Earlier in this session:\n${history.join('\n')}${NOW}${request}` : request;
 }
 
-/** The request itself, without the session history before it: its title and its requirements come from it. */
+const APPROVED = '\n\n# APPROVED PLAN';
+
+/** A request with the plan the user approved for it (Plan mode): the agent follows the plan's steps. */
+export function withApprovedPlan(request: string, plan: string): string {
+  return `${request}${APPROVED} – the user read and approved it: follow it step by step and make your todo list from its steps. Where the code shows that a step is wrong or something is missing, adapt it and say so in your finish summary.\n${plan.trim()}`;
+}
+
+/** The request itself, without the session history before it or an approved plan after it: its title and its requirements come from it. */
 export function currentRequest(task: string): string {
   const i = task.startsWith('Earlier in this session:') ? task.indexOf(NOW) : -1;
-  return i < 0 ? task : task.slice(i + NOW.length);
+  const req = i < 0 ? task : task.slice(i + NOW.length);
+  const p = req.indexOf(APPROVED);
+  return p < 0 ? req : req.slice(0, p);
 }
 
 /**

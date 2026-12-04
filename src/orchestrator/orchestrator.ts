@@ -20,7 +20,7 @@ import { crossTest } from './cross-test.js';
 import { localize, type Localization } from './localize.js';
 import { splitRequirements } from '../agent/tools.js';
 import { councilReview, type Candidate, type CouncilVerdict } from './council.js';
-import { cleanTitle, consolidatePlan, currentRequest, filesOf, makePlan, type Plan, type SubTask } from './planner.js';
+import { cleanTitle, consolidatePlan, currentRequest, filesOf, makePlan, withApprovedPlan, type Plan, type SubTask } from './planner.js';
 import { isBuildCommand } from './pipeline.js';
 import { renderVerify, verifyFailureText, verifyOverlay, type VerifyResult } from './verify.js';
 
@@ -28,6 +28,8 @@ export interface RunOptions {
   mode?: RunMode;
   /** extra requirement text (e.g. contents of a requirements file) */
   requirements?: string;
+  /** a plan the user approved (Plan mode): one agent works the task through along it – no planner */
+  approvedPlan?: string;
   /** do not write results to the project – keep them in the session folder */
   dryRun?: boolean;
   /** asked before merging when config.orchestrator.confirmMerge is set */
@@ -354,10 +356,32 @@ export class Orchestrator {
   private inbox: Inbox | undefined;
   private onCheckpoint: ((s: WorkSnapshot) => void) | undefined;
 
+  /**
+   * Plan mode: one agent reads the code – it cannot change anything – and writes how the task
+   * would be done, step by step. Approved, the plan goes back in as RunOptions.approvedPlan.
+   */
+  async planOnly(task: string, opts: { signal?: AbortSignal; sessionId?: string; skillRegistry?: SkillRegistry } = {}): Promise<{ plan: string; status: WorkerResult['status']; model?: string; error?: string }> {
+    this.begin(opts.sessionId ?? `plan-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`, { signal: opts.signal, skillRegistry: opts.skillRegistry }, task);
+    const mk = this.pickCoders(1)[0]?.caps.key;
+    if (!mk) throw new Error('no model can plan the task');
+    const title = cleanTitle(currentRequest(task).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
+    const st: SubTask = { id: 'P1', title, description: task, files: [], dependsOn: [], critical: false };
+    const context = this.buildContext(task, [], this.contextBudget(0.3, [mk]), await this.retrieve(task, opts.signal));
+    const w = new AgentWorker(
+      { id: 'plan', task, context, model: mk, overlay: new Overlay('plan', this.root), readOnly: true, maxSteps: Math.min(30, this.cfg.orchestrator.maxStepsPerWorker), roleInstructions: PLAN_ROLE, skills: this.skillsFor(st, task) },
+      this.router,
+      this.cfg,
+      { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: opts.signal, external: this.external },
+    );
+    const r = await w.run();
+    return { plan: (r.status === 'done' ? r.summary : r.summary || r.finalText).trim(), status: r.status, model: r.finalModel || r.models[0], error: r.error };
+  }
+
   async run(task: string, opts: RunOptions = {}): Promise<RunReport> {
     const sessionId = opts.sessionId ?? new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     this.begin(sessionId, opts, task);
-    const fullTask = opts.requirements ? `${task}\n\n# REQUIREMENTS DOCUMENT\n${opts.requirements}` : task;
+    const asked = opts.requirements ? `${task}\n\n# REQUIREMENTS DOCUMENT\n${opts.requirements}` : task;
+    const fullTask = opts.approvedPlan ? withApprovedPlan(asked, opts.approvedPlan) : asked;
     this.bus.emitEvent('run.start', { message: task, data: { sessionId, models: this.router.size } });
     this.warnUnverified();
     const meter = this.startMeter(emptyUsage(), opts);
@@ -589,8 +613,9 @@ export class Orchestrator {
 
   /** Plan with the council of planners; with approvePlan the user may revise it before any code is written. */
   private async planWithApproval(fullTask: string, opts: RunOptions, signal: AbortSignal | undefined): Promise<{ plan: Plan; mode: RunMode } | undefined> {
-    const requested = opts.mode ?? this.cfg.orchestrator.defaultMode;
-    if (!opts.approvePlan && (requested === 'auto' || requested === 'single')) {
+    // an approved plan is the plan: one agent follows it
+    const requested = opts.mode ?? (opts.approvedPlan ? 'single' : this.cfg.orchestrator.defaultMode);
+    if (opts.approvedPlan || (!opts.approvePlan && (requested === 'auto' || requested === 'single'))) {
       // one agent works the whole task through, keeping its own todo list (Qwen Code): no
       // planner, no localisation request – it explores the code itself
       const title = cleanTitle(currentRequest(fullTask).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
@@ -1289,6 +1314,18 @@ function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | un
   const list = signals.filter((x): x is AbortSignal => !!x);
   return list.length > 1 ? AbortSignal.any(list) : list[0];
 }
+
+/** what the agent of Plan mode is told */
+const PLAN_ROLE = `You plan a change; you do not make it. You cannot change files: search and read the code until you know how the task would be done, then call finish – its summary is the plan the user reads and approves. Write it in Markdown, in the language of the request:
+## Goal
+One or two sentences: what is different when the work is done.
+## Steps
+Numbered, in the order they would be done. Each step: what changes, where (file and function or class) and why. Start at the place that brings in what the task is about, and say what the change leaves unused that goes too.
+## Checks
+How the change is verified: the build and test commands, the tests to add or run.
+## Risks and open questions
+Only real ones; leave the section out when there are none.
+Name only files and symbols you have seen. Short code excerpts where they make a step clear – no full implementation.`;
 
 const BUG_WORDS = /\b(fix|bug|crash|wrong|incorrect|broken|regression|leak|overflow|race|deadlock|hata|düzelt|yanlış|çök|sızıntı|taşma|bozuk)/i;
 

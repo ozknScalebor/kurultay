@@ -104,6 +104,11 @@ function agentStep(model: MockModel, messages: Msg[]): { text?: string; call?: {
   const target = pathMatch?.[1] ?? 'src/mathutil.js';
   const fixing = /has problems that must be fixed|fail verification/.test(first);
   const verifyCmd = sys.match(/run_command before finishing\):\n- (.+)/)?.[1];
+  // Plan mode: read, then the plan as the summary – nothing is written
+  if (/You plan a change; you do not make it/.test(sys)) {
+    if (toolResults === 0) return { call: { name: 'read_file', args: { path: target } } };
+    return { call: { name: 'finish', args: { summary: `## Goal\nclamp keeps the value within [min, max] (plan by ${model.id}).\n## Steps\n1. In ${target}, clamp: return Math.min(Math.max(value, min), max).\n2. Run the tests.\n## Checks\n- node test.js`, status: 'done' } } };
+  }
   if (toolResults === 0) return { call: { name: 'read_file', args: { path: target } } };
   if (toolResults === 1) {
     const good = model.quality === 'good' || fixing;

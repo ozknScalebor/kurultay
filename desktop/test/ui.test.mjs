@@ -303,9 +303,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
 test('a project: open the folder, do a task, look at the diff, apply', async () => {
   await pick(project);
   await go('#/new');
-  // a folder is opened from the session's project picker (the sidebar has no button for it)
-  assert.equal(await w.getByRole('button', { name: '+ Open a project folder' }).count(), 0);
-  await w.getByLabel('Project', { exact: true }).selectOption('__open');
+  // with no project the picker has nothing to pick; the button beside it opens a folder
+  const picker = w.getByLabel('Project', { exact: true });
+  assert.equal(await picker.isDisabled(), true);
+  assert.equal(await picker.locator('option').textContent(), 'No project yet');
+  await w.locator('.where').getByRole('button', { name: 'Open project folder' }).click();
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
   await w.locator('.side .proj', { hasText: name }).hover();
@@ -377,7 +379,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
 });
 
 test('the same session: a question, then a task that is discarded', async () => {
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Question' }).click();
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
   await w.getByLabel('Task or question').fill('Where is clamp defined?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
@@ -391,6 +393,29 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.locator('.turn').count(), 3);
   await shot('09-question-and-discard');
+});
+
+test('plan mode: a plan, nothing changed; Implement works it through as a task', async () => {
+  const before = readFileSync(join(project, 'src/mathutil.js'), 'utf8');
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Plan' }).click();
+  await w.getByLabel('Task or question').fill('Fix clamp so it keeps the value within min and max');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.turn').last().locator('.answer', { hasText: '## Steps' }).waitFor({ timeout: 60_000 });
+  const turn = w.locator('.turn').nth((await w.locator('.turn').count()) - 1);
+  assert.equal(await turn.locator('.meta .mode').first().textContent(), 'Plan');
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'a plan changes nothing');
+  await turn.getByText(/^Implement this plan\?/).waitFor();
+  await shot('09c-plan');
+  await turn.getByRole('button', { name: 'Implement' }).click();
+  await turn.getByText(/^Implemented – the task follows this plan/).waitFor();
+  const task = w.locator('.turn').last();
+  assert.equal(await task.locator('.meta .mode').first().textContent(), 'Task · the plan');
+  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
+  await w.getByRole('button', { name: 'Discard' }).click();
+  await w.getByText(/^Discarded – your folder is unchanged/).last().waitFor({ timeout: 30_000 });
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
+  // the plan is implemented once
+  assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
 });
 
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
@@ -411,7 +436,7 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.getByRole('button', { name: 'New session' }).click();
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Question' }).click();
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
   await w.getByLabel('Task or question').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });

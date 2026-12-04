@@ -243,6 +243,33 @@ describe('desktop service', () => {
     assert.equal(discarded.turns[2].result?.applied, false);
     assert.ok(stage(discarded.turns[2].log, 'apply').lines.some((l) => /discarded/.test(l.what)));
     await assert.rejects(() => svc.call('sessions.apply', { id }), /nothing waits/);
+
+    // a plan: the project is read, nothing changes; Implement makes it a task that follows it
+    await svc.call('sessions.send', { id, text: 'Fix clamp', mode: 'plan' });
+    const planned = await until(async () => {
+      const s = await session(id);
+      return !s.running && s.turns.length === 4 ? s : undefined;
+    }, 60_000, 'the plan');
+    const p = planned.turns[3];
+    assert.equal(p.mode, 'plan');
+    assert.equal(p.result?.status, 'planned');
+    assert.match(p.answer ?? '', /## Steps\n1\. In /);
+    assert.equal(stage(p.log, 'apply').summary, 'not needed for a plan');
+    assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'a plan changes nothing');
+    await assert.rejects(() => svc.call('sessions.implement', { id, turn: planned.turns[2].id }), /no plan to implement/);
+    await svc.call('sessions.implement', { id, turn: p.id });
+    await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /still working|implemented already/);
+    await until(async () => (await session(id)).waitingApply, 90_000, 'the apply question of the task of the plan');
+    await svc.call('sessions.apply', { id, apply: false });
+    const implemented = await until(async () => {
+      const s = await session(id);
+      return !s.running ? s : undefined;
+    }, 30_000, 'the end of the task of the plan');
+    assert.equal(implemented.turns[3].implemented, true);
+    assert.equal(implemented.turns[4].mode, 'task');
+    assert.equal(implemented.turns[4].fromPlan, p.id);
+    assert.equal(implemented.turns[4].text, 'Fix clamp');
+    await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /implemented already/);
     assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: false });
     const list = (await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>;
     assert.equal(list[0].sessions[0].id, id);
