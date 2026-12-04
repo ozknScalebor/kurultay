@@ -1,0 +1,47 @@
+## Project – index · analysis · skills · test command (0:47) [failed]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam-1796420701022/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, mistralai/mistral-large-4-1t-a52b, nvidia/nemotron-3.5-lightning-30b-a3b
+    mistralai/mistral-large-4-1t-a52b: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-5.3-flash: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-5.3-flash: speed
+    glm-5.3-flash: tool calling
+    mistralai/mistral-large-4-1t-a52b: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-5.3-flash: JSON
+    glm-5.3-flash: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    glm-5.3-flash: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    glm-5.3-flash: coding
+    mistralai/mistral-large-4-1t-a52b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    mistralai/mistral-large-4-1t-a52b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    glm-5.3-flash: editing
+    mistralai/mistral-large-4-1t-a52b: instructions
+    mistralai/mistral-large-4-1t-a52b: context window
+    mistralai/mistral-large-4-1t-a52b: coding
+    mistralai/mistral-large-4-1t-a52b: editing
+0:30 WAIT still working
+0:46 WARN concurrency 1 failed: aborted
+0:46 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:46 MODEL works on glm-5.3-flash (the best free model)
+0:47 ANALYSIS index: 726 files (726 new)
+0:47 WARN stopped by you
+
+## Agent [next]
+PEND starts when the project is ready
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done

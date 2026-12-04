@@ -1,0 +1,37 @@
+{
+  "id": "J3-where",
+  "group": "java",
+  "title": "A question about the code, sent as a task",
+  "expect": {
+    "mode": "question",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-04T22:25:45.956Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-04T22-25-45-1",
+      "text": "Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı hangi sınıfta okunuyor?",
+      "mode": "question",
+      "autoMode": true,
+      "implemented": false,
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 28.29
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/scenario-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 28.293
+}
