@@ -524,7 +524,6 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `skills.paths`, `disabled`, `includeUser`, `maxPreload` | –, –, `true`, `3` | Extra skill folders, skills to ignore, read `~/.agents/skills` etc., most skills preloaded per agent |
 | `mcp.servers` | – | stdio MCP servers: `{"jira": {"command": "node", "args": ["jira-mcp.js"], "readOnlyTools": ["search"]}}`; their tools appear as `mcp__<server>__<tool>` |
 | `lsp.servers` | – | `{"clangd": {"command": "clangd", "extensions": [".c", ".cpp", ".h", ".hpp"]}}`; diagnostics after every edit (the compiler check takes over when it cannot start) and the `find_definition` / `find_references` / `rename_symbol` tools. clangd with `--background-index` writes `.cache/clangd` into the project – add it to `.gitignore` |
-| `language` | `en` | Console language |
 | `stateDir` | `.kurultay` | Per-project state folder (never committed: it is added to `.git/info/exclude`) |
 
 `jira` and `gitlab` are described in [Jira → merge request](#jira--merge-request).

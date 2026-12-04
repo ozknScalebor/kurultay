@@ -421,12 +421,6 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     values: 'Tokens.' },
 
   // ---------------------------------------------------------------- general: other
-  { path: 'language', tab: 'general', section: 'Other', label: 'Console language', type: 'enum', default: 'en',
-    help: 'Language of the interactive console.',
-    options: [
-      { value: 'en', label: 'English', help: 'English.' },
-      { value: 'tr', label: 'Türkçe', help: 'Turkish.' },
-    ] },
   { path: 'stateDir', tab: 'general', section: 'Other', label: 'Project state folder', type: 'text', default: '.kurultay', example: '.kurultay',
     help: 'The folder in every project where Kurultay keeps its index, sessions and sandboxes (never committed – it is added to .git/info/exclude). Changing it leaves the old folder behind.',
     values: 'A folder name relative to the project root.' },

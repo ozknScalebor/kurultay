@@ -435,8 +435,6 @@ export interface KurultayConfig {
   jira?: JiraConfig;
   /** GitLab access for the Jira work: clone, push, merge request */
   gitlab?: GitLabConfig;
-  /** UI language */
-  language: 'tr' | 'en';
   /** where per-project state lives (relative to project root) */
   stateDir: string;
 }
@@ -489,7 +487,6 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
     stickyFailover: true,
     samplingPresets: true,
   },
-  language: 'en',
   stateDir: '.kurultay',
 };
 
@@ -794,5 +791,4 @@ export const SAMPLE_CONFIG = {
   verify: { build: '', test: '', lint: '' },
   orchestrator: { defaultMode: 'auto', raceWidth: 3, councilSize: 3, maxIterations: 4, maxStepsPerWorker: 40, confirmMerge: false },
   index: { include: [], exclude: [], summaryLanguage: 'en', repoMapTokens: 2048 },
-  language: 'en',
 };
