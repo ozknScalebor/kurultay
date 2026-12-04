@@ -201,7 +201,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const inbox = new Inbox();
     inbox.post('one');
     inbox.post('  ');
-    assert.deepEqual(inbox.take(0), { texts: ['one'], cursor: 1 });
+    assert.deepEqual(inbox.take(0), { texts: ['one'], notes: [], cursor: 1 });
     inbox.post('two');
     assert.deepEqual(inbox.unread(), ['two']);
     inbox.clear();

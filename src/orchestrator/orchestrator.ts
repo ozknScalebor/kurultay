@@ -6,7 +6,7 @@ import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
 import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '../agent/rules.js';
 import { AgentWorker, type WorkerResult } from '../agent/worker.js';
 import { CheckpointRecorder } from '../agent/checkpoint.js';
-import type { Inbox, WorkSnapshot } from '../agent/inbox.js';
+import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { Overlay, type Materializer, type MergeReport } from '../agent/workspace.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
@@ -20,7 +20,8 @@ import { crossTest } from './cross-test.js';
 import { localize, type Localization } from './localize.js';
 import { splitRequirements } from '../agent/tools.js';
 import { councilReview, type Candidate, type CouncilVerdict } from './council.js';
-import { cleanTitle, consolidatePlan, filesOf, makePlan, type Plan, type SubTask } from './planner.js';
+import { cleanTitle, consolidatePlan, currentRequest, filesOf, makePlan, type Plan, type SubTask } from './planner.js';
+import { isBuildCommand } from './pipeline.js';
 import { renderVerify, verifyFailureText, verifyOverlay, type VerifyResult } from './verify.js';
 
 export interface RunOptions {
@@ -345,7 +346,8 @@ export class Orchestrator {
     for (const n of opts.skills ?? []) if (!this.skills.get(n)) this.bus.warn('skills', `requested skill not found: ${n}`);
     if (this.skills.size) this.bus.info('skills', `${this.skills.size} skills found${this.explicitSkills.length ? `; selected: ${this.explicitSkills.join(', ')}` : ''}`);
     this.stopReason = undefined;
-    this.inbox = opts.inbox;
+    // Kurultay's own notes for the agents (what the build without the changes says) come this way too
+    this.inbox = opts.inbox ?? new Inbox();
     this.onCheckpoint = opts.onCheckpoint;
   }
 
@@ -533,7 +535,8 @@ export class Orchestrator {
 
   /** The requirements of a short task as acceptance criteria (no model call); empty for a one-rule task. */
   private requirementsOf(task: string): string[] {
-    const items = splitRequirements(task);
+    // what was done before in the session is context, not something to do again
+    const items = splitRequirements(currentRequest(task));
     return items.length >= 3 ? items : [];
   }
 
@@ -554,7 +557,7 @@ export class Orchestrator {
     const o = this.cfg.orchestrator;
     if (o.fastPath === false || opts.requirements || (opts.mode ?? o.defaultMode) !== 'multi') return undefined;
     if (fullTask.length > 1500 || !this.index) return undefined;
-    const title = cleanTitle(fullTask.split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
+    const title = cleanTitle(currentRequest(fullTask).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
     let files: string[] = [];
     if (this.index.files.length >= 8 && o.localize !== false && o.parallelLocalize !== false) {
       // short task: the coders start at once with the repo map and the search hits; the
@@ -590,7 +593,7 @@ export class Orchestrator {
     if (!opts.approvePlan && (requested === 'auto' || requested === 'single')) {
       // one agent works the whole task through, keeping its own todo list (Qwen Code): no
       // planner, no localisation request – it explores the code itself
-      const title = cleanTitle(fullTask.split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
+      const title = cleanTitle(currentRequest(fullTask).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
       const plan: Plan = { understanding: '', acceptance: this.requirementsOf(fullTask), subtasks: [{ id: 'T1', title, description: fullTask, files: [], dependsOn: [], critical: false }], authors: [] };
       this.bus.emitEvent('run.plan', { data: { mode: 'single', subtasks: [title], acceptance: plan.acceptance, round: 1, fast: true } });
       return { plan, mode: 'single' };
@@ -665,6 +668,39 @@ export class Orchestrator {
     return undefined;
   }
 
+  /**
+   * The build without the changes, started when a build an agent runs fails (verify.earlyBaseline):
+   * when it fails too, the agents learn it at their next step – instead of minutes of trying to
+   * repair a build that cannot run here (a missing dependency, an SDK of another version). The
+   * result is the baseline the build after the work is compared with: no second build then.
+   */
+  private checkBaseline(signal?: AbortSignal): void {
+    const v = this.cfg.verify;
+    if (v.earlyBaseline === false || (!v.build && !v.test)) return;
+    const key = `${v.build ?? ''}\n${v.test ?? ''}`;
+    if (this.baselines.has(key)) return;
+    const p = this.verify(new Overlay('baseline', this.root), signal);
+    this.baselines.set(key, p);
+    const forget = () => {
+      if (this.baselines.get(key) === p) this.baselines.delete(key);
+    };
+    p.then((base) => {
+      if (signal?.aborted) return forget();
+      if (base.skipped || base.ok) return;
+      const bs = base.steps.find((x) => !x.ok);
+      if (!bs) return;
+      const why = firstErrors(bs.output).slice(0, 4).join('\n');
+      const errors = why ? `\n${why}` : '';
+      if (bs.name === 'build') {
+        this.bus.warn('verify', `\`${bs.command}\` does not build the project here, also without the changes – the agent is told not to repair it`);
+        this.inbox?.note(`The project does not build here even WITHOUT any change: Kurultay ran \`${bs.command}\` on the untouched project and it failed:${errors}\nThis is the environment (a dependency, SDK or setting that differs here), not your work. Do not try to repair the build, its dependencies or the environment (no links, no copies from other folders, no new build settings), and do not run the build again. Check your change by reading the code, then finish – say in the summary that the build could not run here.`);
+      } else {
+        this.bus.warn('verify', `\`${bs.command}\` fails also without the changes – the agent is told those failures are not its own`);
+        this.inbox?.note(`The tests already fail WITHOUT any change: Kurultay ran \`${bs.command}\` on the untouched project and it failed:${errors}\nThese failures are not yours and not part of the task: do not try to fix them. Make sure your change adds no new failure.`);
+      }
+    }, forget);
+  }
+
   /** Build and test an overlay; a switch to other build commands (their build passes) is said once. */
   private async verify(overlay: Overlay, signal?: AbortSignal): Promise<VerifyResult> {
     try {
@@ -679,6 +715,24 @@ export class Orchestrator {
 
   /** execute → verify → requirement-check loop, then merge; persists after every subtask. */
   private async drive(st: SessionState, opts: RunOptions, meter: ReturnType<Orchestrator['startMeter']>, resumed = false): Promise<RunReport> {
+    // a build an agent runs fails: the untouched project is built beside it, until the run ends
+    const early = new AbortController();
+    const earlySignal = anySignal(opts.signal, meter.signal, early.signal);
+    const onFailed = (e: KEvent) => {
+      const cmd = String(e.message ?? '');
+      const own = [this.cfg.verify.build, this.cfg.verify.test].some((c) => c && cmd.includes(c));
+      if (own || isBuildCommand(cmd)) this.checkBaseline(earlySignal);
+    };
+    this.bus.on('tool.command.failed', onFailed);
+    try {
+      return await this.driveWork(st, opts, meter, resumed);
+    } finally {
+      this.bus.off('tool.command.failed', onFailed);
+      early.abort();
+    }
+  }
+
+  private async driveWork(st: SessionState, opts: RunOptions, meter: ReturnType<Orchestrator['startMeter']>, resumed: boolean): Promise<RunReport> {
     const signal = anySignal(opts.signal, meter.signal);
     const integration = Overlay.fromJSON(this.root, st.overlay);
     const save = () => this.persist(st, integration);

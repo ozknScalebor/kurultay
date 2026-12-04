@@ -304,7 +304,7 @@ const TOOLS: Record<string, ToolDef> = {
       const content = spilled ?? ctx.overlay.read(path);
       if (content === undefined) {
         const near = ctx.index?.files.map((f) => f.path).filter((f) => f.includes(path.split('/').pop()!.replace(/\.[^.]+$/, ''))).slice(0, 5) ?? [];
-        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}`, isError: true };
+        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}. read_file reads the project's own files and your changes – not what a command made in the work folder, a link it made, or anything outside the project.`, isError: true };
       }
       ctx.readFiles?.add(path);
       ctx.staleFiles?.delete(path);
@@ -642,7 +642,7 @@ const TOOLS: Record<string, ToolDef> = {
       type: 'function',
       function: {
         name: 'run_command',
-        description: 'Run a shell command (build, tests, linters, scripts) in the project root with your pending changes applied. Non-interactive only.',
+        description: `Run a shell command (build, tests, linters, scripts) in the project root with your pending changes applied. Non-interactive only.${process.platform === 'win32' ? ' The shell is cmd.exe (dir, type, findstr – no Unix tools).' : ''}`,
         parameters: { type: 'object', properties: { command: { type: 'string' }, timeout_sec: { type: 'integer' } }, required: ['command'] },
       },
     },
@@ -665,6 +665,7 @@ const TOOLS: Record<string, ToolDef> = {
       };
       const r = await ctx.materializer.execute(ctx.overlay, (cwd) => runShell(cmd, cwd, timeout, ctx.signal, shellOpts), ctx.signal);
       const status = r.timedOut ? 'TIMED OUT' : `exit code ${r.code}`;
+      if (r.code !== 0 && !r.timedOut) ctx.bus?.emitEvent('tool.command.failed', { source: ctx.workerId, message: cmd, data: { code: r.code } });
       // long output is spilled to a file by executeTool; keep a hard ceiling for memory only
       const text = truncateMiddle(ctx.materializer.rewriteOutput(r.output), 2_000_000);
       // SWE-agent: an explicit message for silent commands keeps weak models from re-running them

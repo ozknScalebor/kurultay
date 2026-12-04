@@ -23,6 +23,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
+import { withHistory } from '../orchestrator/planner.js';
 import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
@@ -835,7 +836,7 @@ export class DesktopService extends EventEmitter {
     const before = s.turns.slice(0, -1).filter((t) => t.result);
     if (!before.length) return text;
     const lines = before.slice(-6).map((t) => `- ${t.mode === 'question' ? 'Question' : 'Task'}: ${t.text.split('\n')[0].slice(0, 200)} → ${t.mode === 'question' ? (t.answer ?? '').slice(0, 300).replace(/\s+/g, ' ') : `${t.result?.status}${t.result?.files.length ? ` (${t.result.files.map((f) => f.path).join(', ')})` : ''}${t.result?.applied === false ? ', not applied' : ''}`}`);
-    return `Earlier in this session:\n${lines.join('\n')}\n\nNow:\n${text}`;
+    return withHistory(lines, text);
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode']): void {

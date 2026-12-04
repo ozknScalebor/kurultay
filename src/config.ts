@@ -150,6 +150,12 @@ export interface VerifyConfig {
    * also without the changes – is never "fixed": the build/test step is skipped
    */
   fixFailures?: boolean;
+  /**
+   * when a build command an agent runs fails, build (and test) the untouched project once beside
+   * it (default true): when that fails too, the agents are told at once not to repair the build
+   * or its environment
+   */
+  earlyBaseline?: boolean;
 }
 
 /** auto = single: one model at a time; multi = several models (race/split chosen per task), opt-in */

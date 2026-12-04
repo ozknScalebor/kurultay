@@ -395,7 +395,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'orchestrator.raceGrace': 0.5, 'orchestrator.raceGraceMinSeconds': 90, 'orchestrator.raceGraceVerified': 0.15, 'orchestrator.raceGraceVerifiedMinSeconds': 15,
         'tools.syntaxGate': 'reject', 'tools.javaRelease': 0, 'tools.readAhead': true, 'tools.readCache': true, 'tools.maxToolOutputChars': 8000, 'tools.toolOutputPreviewChars': 4000,
         'tools.commandPolicy': 'deny', 'tools.allowPatterns': [], 'tools.allowNetworkCommands': false, 'tools.scrubEnv': true, 'tools.envPassthrough': [], 'tools.osSandbox': 'off', 'tools.osSandboxNetwork': false, 'tools.osSandboxWritable': [],
-        'verify.fromPipeline': true, 'verify.fromBuildSystem': true, 'verify.fixFailures': true, 'verify.variables': {},
+        'verify.fromPipeline': true, 'verify.fromBuildSystem': true, 'verify.fixFailures': true, 'verify.earlyBaseline': true, 'verify.variables': {},
         'embeddings.mode': 'auto', 'lsp.servers': {}, 'mcp.servers': {}, 'tools.mcpToolBudgetTokens': 1500,
       };
       // "Kurultay decides" and empty texts are the same as leaving the setting out
@@ -499,5 +499,44 @@ describe('a change of comments alone', () => {
     assert.ok(onlyComments('pom.xml', '<a>1</a>\n', '<!-- note -->\n<a>1</a>\n'));
     assert.ok(!onlyComments('README.md', 'a\n', 'b\n'), 'an unknown language counts as a change');
     assert.ok(!onlyComments('src/new.c', undefined, '// only a comment\n'), 'a new file is a change');
+  });
+});
+
+describe('a task given in a session with earlier turns', () => {
+  it('its title and requirements come from the request, not from the history before it', async () => {
+    const { currentRequest, withHistory } = await import('../../src/orchestrator/planner.js');
+    const task = withHistory(['- Question: projeyi indexle → The following is the index', '- Question: selam → Selam!'], 'unit testlerde eksik var mı sence ?');
+    assert.match(task, /^Earlier in this session:\n- Question: projeyi indexle/);
+    assert.equal(currentRequest(task), 'unit testlerde eksik var mı sence ?');
+    assert.equal(withHistory([], 'just this'), 'just this');
+    assert.equal(currentRequest('no history\n\nNow:\nnot a marker here'), 'no history\n\nNow:\nnot a marker here');
+  });
+
+  it('a build or test command is told apart from other commands', async () => {
+    const { isBuildCommand } = await import('../../src/orchestrator/pipeline.js');
+    assert.ok(isBuildCommand('cmake --preset clangcl-msvc-release 2>&1 | findstr /i error'));
+    assert.ok(isBuildCommand('cd build && ninja'));
+    assert.ok(isBuildCommand('mvnw.cmd -q verify'));
+    assert.ok(!isBuildCommand('dir /b C:\\projects & echo ===='));
+    assert.ok(!isBuildCommand('type CMakePresets.json'));
+  });
+
+  it('Kurultay\'s notes reach the agents but are not changes of the request', async () => {
+    const { Inbox } = await import('../../src/agent/inbox.js');
+    const box = new Inbox();
+    box.note('the build cannot run here');
+    assert.equal(box.changedSince(0), false, 'a note does not hold a finish back');
+    assert.deepEqual(box.unread(), [], 'a note is never handed over after the run');
+    box.post('also set b to 3');
+    assert.equal(box.changedSince(1), true);
+    const r = box.take(0);
+    assert.deepEqual(r, { texts: ['also set b to 3'], notes: ['the build cannot run here'], cursor: 2 });
+    assert.deepEqual(box.unread(), []);
+  });
+
+  it('on Windows the agent is told its commands run in cmd.exe', async () => {
+    const { shellNote } = await import('../../src/agent/worker.js');
+    assert.match(shellNote('win32'), /cmd\.exe.*no ls, cat, grep, head, tail, pwd/);
+    assert.equal(shellNote('linux'), '');
   });
 });

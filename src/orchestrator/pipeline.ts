@@ -47,6 +47,11 @@ const SCRIPT_KEYS = new Set(['script', 'before_script', 'run', 'bash', 'commands
 const VAR_KEYS = new Set(['variables', 'env']);
 
 /** build and test tools (a command must start with one, after VAR=value prefixes) */
+/** Whether a shell command runs a build or test tool (in any of its `&&`, `;`, `|` parts). */
+export function isBuildCommand(cmd: string): boolean {
+  return cmd.split(/&&|\|\||[;&|]/).some((part) => TOOL.test(part.trim()));
+}
+
 const TOOL = /^(?:\.[\\/])?(?:mvnw?|gradlew?|ant|make|gmake|cmake|ctest|ninja|meson|npm|yarn|pnpm|dotnet|msbuild|go|cargo|pytest|tox|nox|bazel|bazelisk|sbt|qmake|scons|phpunit|jest|vitest|python3?\s+-m\s+(?:pytest|unittest|tox|build)|eclipsec?(?:\.exe)?|xvfb-run)(?:\.(?:bat|cmd|exe))?(?:\s|$)/i;
 /** never run as a check: they change something outside the work tree, or need the network */
 const UNSAFE = /\brelease:\S|semantic-release|\brun\s+release\b|\b(?:deploy|publish|upload|push|docker|podman|buildah|kaniko|kubectl|helm|scp|ssh|rsync|curl|wget|sonar\S*|twine|terraform|gcloud|aws|az|gh|jfrog|nexus|artifactory|install\s+-g|login)\b|\b(?:npm|yarn|pnpm)\s+(?:ci|install|i|add)\b|\bpip3?\s+install\b|\bapt(?:-get)?\b|\byum\b|\bdnf\b|\bapk\b|\bchoco\b|\bsudo\b|\brm\s+-rf\s+\//i;

@@ -88,6 +88,13 @@ Principles:
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified).`;
 
+/** What the agent's commands run in, when it is not a Unix shell (models write ls, cat and tail out of habit). */
+export function shellNote(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32'
+    ? 'run_command runs in cmd.exe on Windows: use dir, type, findstr, where, more and set – there is no ls, cat, grep, head, tail, pwd, which or other Unix tool, and no `2>/dev/null` (it is `2>nul`). Paths use backslashes.'
+    : '';
+}
+
 /** families whose reasoning is sent back with their tool calls */
 const REASONING_ROUND_TRIP = /^(?:kimi-|k3[.-]|deepseek|glm-|minimax-)/;
 
@@ -302,6 +309,8 @@ export class AgentWorker {
     const verify = [this.cfg.verify.build, this.cfg.verify.test, this.cfg.verify.lint].filter(Boolean);
     const parts = [BASE_SYSTEM];
     if (this.spec.roleInstructions) parts.push(this.spec.roleInstructions);
+    const shell = shellNote();
+    if (shell) parts.push(shell);
     if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}\nFix what your change breaks. When they fail for reasons outside your change (dependencies or plugins cannot be downloaded, a tool, a variable or a setting is missing), do not try to repair the build or its environment: say so in finish.`);
     else parts.push('No build or test commands are given for this project: do not build it or run its tests yourself, and do not try to set up a build – check your change by reading it.');
     const sk = this.spec.skills;
@@ -615,15 +624,17 @@ export class AgentWorker {
   /** Messages that came for the run since the last step: the request changed, follow it from now on. */
   private readInbox(): void {
     if (!this.inbox || this.spec.readOnly) return;
-    const { texts, cursor } = this.inbox.take(this.inboxCursor);
+    const { texts, notes, cursor } = this.inbox.take(this.inboxCursor);
     this.inboxCursor = cursor;
-    if (!texts.length) return;
-    const text = `[Kurultay] The user changed the request while you were working. Follow it from now on – it overrides the earlier text where they differ; keep what you did that still fits, change what does not${this.toolCtx.todos ? ', and update the todo list (todo_write)' : ''}:\n\n${texts.join('\n\n---\n\n')}`;
+    if (!texts.length && !notes.length) return;
+    const parts = notes.map((n) => `[Kurultay] ${n}`);
+    if (texts.length) parts.push(`[Kurultay] The user changed the request while you were working. Follow it from now on – it overrides the earlier text where they differ; keep what you did that still fits, change what does not${this.toolCtx.todos ? ', and update the todo list (todo_write)' : ''}:\n\n${texts.join('\n\n---\n\n')}`);
+    const text = parts.join('\n\n');
     const last = this.messages[this.messages.length - 1];
     if (last?.role === 'user') last.content = `${last.content ?? ''}\n\n${text}`;
     else this.messages.push({ role: 'user', content: text });
     this.interventions.push('inbox');
-    this.bus?.emitEvent('worker.inbox', { source: this.spec.id, message: texts[0].split('\n')[0].slice(0, 120), data: { messages: texts.length } });
+    if (texts.length) this.bus?.emitEvent('worker.inbox', { source: this.spec.id, message: texts[0].split('\n')[0].slice(0, 120), data: { messages: texts.length } });
   }
 
   /** Save what was done so far (files, todo list, last words) – an interrupted job goes on from here. */
@@ -824,7 +835,7 @@ export class AgentWorker {
         }
         if (out.finished) {
           // the request changed while the model was finishing: not done yet, the next step reads the change
-          if (out.finished.status !== 'blocked' && this.inbox && !this.spec.readOnly && this.inbox.size > this.inboxCursor) {
+          if (out.finished.status !== 'blocked' && this.inbox && !this.spec.readOnly && this.inbox.changedSince(this.inboxCursor)) {
             const wait = 'Not finished yet: the user changed the request meanwhile – read the update below and continue.';
             if (useNative) this.messages.push({ role: 'tool', tool_call_id: c.id, content: wait });
             else results.push(`<tool_result name="finish" error="true">\n${wait}\n</tool_result>`);

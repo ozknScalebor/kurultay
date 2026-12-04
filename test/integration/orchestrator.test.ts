@@ -237,6 +237,45 @@ describe('Orchestrator', () => {
     assert.ok(bus.history.some((e) => /failed after the work – reported, not fixed by further rounds \(verify\.fixFailures is false\)/.test(e.message ?? '')));
   });
 
+  it('the agent\'s build fails and so does the untouched project\'s: the agent is told at once not to repair it', async () => {
+    const failing = 'node -e "console.error(\'error: no member named L_IUPW in namespace P_UKSS_PSM\');process.exit(1)"';
+    let told = '';
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (id, step, q) => {
+        if (id !== 'T1') return undefined;
+        if (step === 2) told = JSON.stringify(q.messages);
+        return [call('run_command', { command: failing }), call('run_command', { command: 'node -e "setTimeout(() => {}, 2500)"' }), call('write_file', { path: 'b.txt', content: 'b' })][step];
+      },
+    };
+    const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing }, orchestrator: { maxIterations: 4 } } });
+    const report = await run('write b', { mode: 'single' });
+    assert.match(told, /does not build here even WITHOUT any change/);
+    assert.match(told, /L_IUPW/);
+    assert.match(told, /Do not try to repair the build/);
+    assert.doesNotMatch(told, /The user changed the request/);
+    assert.ok(bus.history.some((e) => /does not build the project here, also without the changes – the agent is told not to repair it/.test(e.message ?? '')));
+    // the same baseline serves the check after the work: no fix rounds
+    assert.equal(report.iterations, 1);
+    assert.match(report.envFailure ?? '', /does not build the project here, also without the changes/);
+  });
+
+  it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {
+    const failing = 'node -e "process.exit(1)"';
+    let told = '';
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (id, step, q) => {
+        if (id !== 'T1') return undefined;
+        if (step === 2) told = JSON.stringify(q.messages);
+        return [call('run_command', { command: failing }), call('run_command', { command: 'node -e "setTimeout(() => {}, 1500)"' }), call('write_file', { path: 'b.txt', content: 'b' })][step];
+      },
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing, earlyBaseline: false }, orchestrator: { maxIterations: 4 } } });
+    await run('write b', { mode: 'single' });
+    assert.doesNotMatch(told, /WITHOUT any change/);
+  });
+
   it('the build fails the same way without the changes: the environment\'s problem – no fix rounds', async () => {
     const seen: string[] = [];
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };

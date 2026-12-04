@@ -46,6 +46,19 @@ Mark "critical": true for subtasks with tricky logic where comparing several ind
 Acceptance criteria must be checkable: prefer criteria a test or a command can verify (e.g. "unit test X covers empty input and passes").
 If project skills are listed below, put the names of the skills a subtask needs in its "skills" array (only names from the list; [] when none apply).`;
 
+const NOW = '\n\nNow:\n';
+
+/** A request with what was done before it in the same session (the agent sees both). */
+export function withHistory(history: string[], request: string): string {
+  return history.length ? `Earlier in this session:\n${history.join('\n')}${NOW}${request}` : request;
+}
+
+/** The request itself, without the session history before it: its title and its requirements come from it. */
+export function currentRequest(task: string): string {
+  const i = task.startsWith('Earlier in this session:') ? task.indexOf(NOW) : -1;
+  return i < 0 ? task : task.slice(i + NOW.length);
+}
+
 /**
  * Weak models leak JSON/Python syntax into strings ("Fix the parser',", "\"Add tests\"").
  * Strip quotes, commas and brackets around a title.
