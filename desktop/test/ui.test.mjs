@@ -381,6 +381,11 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.mouse.wheel(0, -2000);
   await w.waitForTimeout(300);
   assert.equal(await turnsTop(), before);
+  // the box under it stays in reach: a message can be written to the agent while the log is big
+  const [logBottom, boxTop] = await w.evaluate(() => [document.querySelector('.worklog.max').getBoundingClientRect().bottom, document.querySelector('.conv > .box').getBoundingClientRect().top]);
+  assert.ok(Math.abs(logBottom - boxTop) <= 2, `the log ends where the box begins (${logBottom} / ${boxTop})`);
+  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
+  await shot('08b-maximized');
   await w.keyboard.press('Escape');
   await w.getByRole('button', { name: 'Maximize' }).waitFor();
   assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);

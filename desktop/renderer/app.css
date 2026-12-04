@@ -503,7 +503,7 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .skilled .tags button[aria-checked="true"], .tags.sizes button[aria-checked="true"] { border-color: var(--cyan); background: var(--cyan-bg); color: var(--cyan-text); font-weight: 600; }
 .skilled .tagnote { padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text2); font-size: 13px; }
 
-/* a maximized work log covers the conversation: its scrolling stays in it */
+/* a maximized work log covers the conversation above the box (bottom: the box's height, set by the page): its scrolling stays in it */
 .conv { position: relative; }
-.worklog.max { position: absolute; inset: 0; z-index: 6; padding: 14px 28px 18px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; }
+.worklog.max { position: absolute; inset: 0; z-index: 6; padding: 14px 28px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; }
 .worklog.max .log { flex: 1; min-height: 0; max-height: none !important; }

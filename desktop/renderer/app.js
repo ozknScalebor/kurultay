@@ -478,9 +478,21 @@ function workLog(maxHeight, opts = {}) {
     resize(!big);
   } }, icon('maximize')) : null;
   // maximized, the log covers the conversation (its scrolling stays in it); Esc or the button brings it back
+  // maximized, the log covers the conversation above the box: what is written to the agent stays in reach
+  let boxWatch;
   function resize(on) {
     big = on;
     el.classList.toggle('max', big);
+    boxWatch?.disconnect();
+    boxWatch = undefined;
+    el.style.bottom = '';
+    const box = big ? el.closest('.conv')?.querySelector(':scope > .box') : undefined;
+    if (box) {
+      const fit = () => (el.style.bottom = `${box.offsetHeight}px`);
+      fit();
+      boxWatch = new window.ResizeObserver(fit);
+      boxWatch.observe(box);
+    }
     set(sizeBtn, icon(big ? 'minimize' : 'maximize'));
     sizeBtn.setAttribute('aria-label', big ? 'Minimize' : 'Maximize');
     sizeBtn.title = big ? 'Minimize the log (Esc)' : 'Maximize the log';
