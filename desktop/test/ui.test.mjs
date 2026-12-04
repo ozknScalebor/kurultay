@@ -336,8 +336,12 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
     await log.hover();
     await w.mouse.wheel(0, -400);
     await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
-    await w.mouse.wheel(0, 100000);
-    await w.waitForFunction(() => document.querySelector('.worklog input[type=checkbox]').checked);
+    const following = () => w.evaluate(() => document.querySelector('.worklog input[type=checkbox]').checked);
+    for (let i = 0; i < 20 && !(await following()); i++) {
+      await w.mouse.wheel(0, 5000);
+      await w.waitForTimeout(150);
+    }
+    assert.ok(await following(), 'back at the end it follows again');
     await w.mouse.wheel(0, -400);
     await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
   } else await follow.uncheck();
@@ -593,7 +597,8 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   assert.ok(existsSync(join(home, 'skills', 'imported', 'SKILL.md')));
   await w.locator('.side a.q', { hasText: 'imported' }).click();
   // the Jira repository is a place a skill can apply to
-  assert.ok((await w.getByLabel('Applies to').locator('option', { hasText: '(Jira repository)' }).count()) >= 1);
+  await w.getByRole('heading', { name: 'imported', exact: true }).waitFor();
+  await w.waitForFunction(() => [...(document.querySelector('select[aria-label="Applies to"]')?.options ?? [])].some((o) => o.textContent.includes('(Jira repository)')));
   await shot('13-skills');
 });
 

@@ -483,15 +483,16 @@ function workLog(maxHeight, opts = {}) {
   const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy, sizeBtn), log);
   // only the user's own scrolling (wheel, keys, the scroll bar) changes following: scrolling up stops it,
   // back at the end it follows again; the log growing or being redrawn never switches it off
-  let byUser = 0;
+  // byUser: the user has touched the log since the page last scrolled it; setTop: where the page put it
+  let byUser = false;
   let setTop = -1;
   const userScroll = () => {
-    byUser = Date.now();
+    byUser = true;
     setTop = -1;
   };
   for (const ev of ['wheel', 'touchmove', 'keydown', 'pointerdown']) log.addEventListener(ev, userScroll, { passive: true });
   log.addEventListener('scroll', () => {
-    if (log.scrollTop === setTop || Date.now() - byUser > 1000) return;
+    if (!byUser || log.scrollTop === setTop) return;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
     if (follow.checked !== atEnd) follow.checked = atEnd;
   });
@@ -533,11 +534,15 @@ function workLog(maxHeight, opts = {}) {
       }),
     );
     if (follow.checked) stick();
-    else log.scrollTop = top;
+    else {
+      log.scrollTop = top;
+      setTop = log.scrollTop;
+    }
   }
   /** at the end when following (also after the log is put on the page) */
   function stick() {
     if (!follow.checked) return;
+    byUser = false;
     log.scrollTop = log.scrollHeight;
     setTop = log.scrollTop;
     // again once the page has laid it out (a log just put on the page has no height yet)
