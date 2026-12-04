@@ -87,7 +87,7 @@ Principles:
 - Start a task that changes code by writing your todo list with todo_write – the steps you will take (3 to 8 short items; the acceptance criteria when they are given) – together with your first reads. The user follows it live: keep one item in_progress, and mark each completed as soon as it is done, in the same step as your other tool calls. Mark an item completed only when it is implemented and checked; you cannot finish while items are open.
 - Work in few steps: every step is a full round-trip to the model. Call independent tools together in ONE step (read all the files you need at once, search several terms at once); only chain calls that depend on each other.
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
-- Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified).`;
+- Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified), written in the language of the request – the user reads it.`;
 
 /** The platform and the shell the agent's commands run in: its commands are written for them. */
 export function shellNote(platform: NodeJS.Platform = process.platform): string {

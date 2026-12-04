@@ -38,6 +38,9 @@ export const DEFAULT_SANDBOX: SandboxOptions = {
   link: ['node_modules'],
 };
 
+/** the files of the sandbox that show an overlay's content (kept on disk across sessions) */
+const OVERLAY_LIST = '.kurultay-sandbox-overlay.json';
+
 interface Manifest {
   /** project files at the last refresh: rel path → "size:mtimeMs" */
   files: Record<string, string>;
@@ -133,6 +136,14 @@ export class SandboxPool {
     if (!prev) {
       rmSync(sb.dir, { recursive: true, force: true });
       mkdirSync(sb.dir, { recursive: true });
+    } else {
+      // files an earlier session's overlay wrote here are not the project's: put the project's back
+      // (a fresh copy, with a new time, so the build tools compile them again)
+      for (const rel of this.overlayFiles(sb)) {
+        if (rel in now) this.copyFile(rel, sb);
+        else rmSync(join(sb.dir, rel), { force: true });
+      }
+      rmSync(join(sb.dir, OVERLAY_LIST), { force: true });
     }
     for (const [rel, sig] of Object.entries(now)) if (!prev || prev.files[rel] !== sig || !existsSync(join(sb.dir, rel))) this.copyFile(rel, sb);
     if (prev) for (const rel of Object.keys(prev.files)) if (!(rel in now)) rmSync(join(sb.dir, rel), { force: true });
@@ -173,8 +184,20 @@ export class SandboxPool {
         }
       }
     }
+    const before = [...sb.dirty].sort().join('\n');
     sb.dirty = want;
     sb.lastOverlay = overlay.id;
+    // remembered on disk: the next session (a new pool) must know these files are not the project's
+    if ([...want].sort().join('\n') !== before) writeFileSync(join(sb.dir, OVERLAY_LIST), JSON.stringify([...want]));
+  }
+
+  private overlayFiles(sb: SandboxState): string[] {
+    try {
+      const list = JSON.parse(readFileSync(join(sb.dir, OVERLAY_LIST), 'utf8')) as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && !x.includes('..')) : [];
+    } catch {
+      return [];
+    }
   }
 
   /** Run `fn` with a sandbox directory that reflects the overlay. Parallel up to `size`. */

@@ -218,6 +218,9 @@ function numbered(content: string, start: number, end: number): string {
   return out.join('\n');
 }
 
+/** what build tools print when the build failed (Maven, Gradle, Ant, make, npm, MSBuild, cargo) */
+const BUILD_FAILED = /^\[INFO\] BUILD FAILURE|^BUILD FAILED|^FAILURE: Build failed|make(?:\[\d+\])?: \*\*\*|^npm ERR!|^Build FAILED\.|^error: could not compile/m;
+
 export interface ShellOptions {
   /** environment to use instead of process.env (e.g. scrubbed of secrets) */
   env?: NodeJS.ProcessEnv;
@@ -665,7 +668,9 @@ const TOOLS: Record<string, ToolDef> = {
       };
       const r = await ctx.materializer.execute(ctx.overlay, (cwd) => runShell(cmd, cwd, timeout, ctx.signal, shellOpts), ctx.signal);
       const status = r.timedOut ? 'TIMED OUT' : `exit code ${r.code}`;
-      if (r.code !== 0 && !r.timedOut) ctx.bus?.emitEvent('tool.command.failed', { source: ctx.workerId, message: cmd, data: { code: r.code } });
+      // `mvn … | tail -30` exits with tail's 0: a build that says it failed has failed all the same
+      const piped = r.code === 0 && cmd.includes('|') && BUILD_FAILED.test(r.output);
+      if ((r.code !== 0 || piped) && !r.timedOut) ctx.bus?.emitEvent('tool.command.failed', { source: ctx.workerId, message: cmd, data: { code: r.code, piped: piped || undefined } });
       // long output is spilled to a file by executeTool; keep a hard ceiling for memory only
       const text = truncateMiddle(ctx.materializer.rewriteOutput(r.output), 2_000_000);
       // SWE-agent: an explicit message for silent commands keeps weak models from re-running them
@@ -756,7 +761,7 @@ const TOOLS: Record<string, ToolDef> = {
       function: {
         name: 'finish',
         description:
-          'Call when the task is complete (or truly blocked). Give a concise summary of what you changed and how you verified it. status "no_change": the code already does what is asked (an earlier run or someone else did it) or the request does not fit this code – nothing is changed; say in summary what you checked and why.',
+          'Call when the task is complete (or truly blocked). Give a concise summary of what you changed and how you verified it, in the language of the request. status "no_change": the code already does what is asked (an earlier run or someone else did it) or the request does not fit this code – nothing is changed; say in summary what you checked and why.',
         parameters: { type: 'object', properties: { summary: { type: 'string' }, status: { type: 'string', enum: ['done', 'blocked', 'no_change'] } }, required: ['summary'] },
       },
     },

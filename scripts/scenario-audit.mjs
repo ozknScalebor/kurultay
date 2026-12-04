@@ -104,7 +104,13 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   }
   const links = cmds.filter((c) => LINK.test(c));
   if (links.length) add('fail', 'links made', links.slice(0, 3).join(' · '));
-  const outside = cmds.filter((c) => /\bcd\s+(\/d\s+)?[A-Za-z]:\\|\bcd\s+\/(?!tmp)/.test(c) || /git\s+(clone|submodule)/.test(c));
+  // a cd into the project itself (its absolute path) stays inside
+  const root = String(turn.project ?? '').replace(/\\/g, '/');
+  const leaves = (c) => [...c.matchAll(/\bcd\s+(?:\/d\s+)?["']?([A-Za-z]:\\[^\s"'&;|]*|\/[^\s"'&;|]*)/g)].some((m) => {
+    const p = m[1].replace(/\\/g, '/');
+    return !p.startsWith('/tmp') && !(root && (p === root || p.startsWith(`${root}/`)));
+  });
+  const outside = cmds.filter((c) => leaves(c) || /git\s+(clone|submodule)/.test(c));
   if (outside.length) add('warn', 'outside the project / fetching code', outside.slice(0, 3).join(' · '));
   // the todo list
   const todos = ev.filter((e) => e.type === 'worker.todos').pop()?.data?.todos ?? [];
@@ -217,7 +223,7 @@ export function auditAll(out) {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = ev.filter((e) => e.type === 'worker.tool' && e.data?.tool === 'run_command').map((e) => String(e.data?.args?.command ?? ''));
       t.eventTypes = [...new Set(ev.map((e) => (e.type === 'worker.end' ? `worker.end:${e.data?.status}` : e.type)).concat(ev.map((e) => e.type)))];
-      for (const x of auditTurn(t, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
+      for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });
     const fails = findings.filter((x) => x.level === 'fail').length;

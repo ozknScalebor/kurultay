@@ -25,8 +25,9 @@ jobs:
   scenarios:
     strategy:
       fail-fast: false
-      # one GLM key for every job: two at a time
-      max-parallel: 2
+      # one GLM key for every job: one at a time (two jobs on one key hit its rate limit, and the
+      # times would not be the times a user sees)
+      max-parallel: 1
       matrix:
         include:
           - { job: models, os: ubuntu-latest, args: '--group models' }

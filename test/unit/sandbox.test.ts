@@ -57,6 +57,22 @@ describe('sandboxes (isolated parallel builds)', () => {
     assert.equal(m.rewriteOutput('x'), 'x');
   });
 
+  it('a new session does not build on the changes of an earlier one (a discarded change left in the copy)', async () => {
+    const root = tmpProject({ 'Pane.java': 'orig', 'Gone.java': 'g' });
+    const base = join(root, '.kurultay', 'sb');
+    const first = new Overlay('session-1', root);
+    first.write('Pane.java', 'session 1 change');
+    first.write('New.java', 'new in session 1');
+    first.delete('Gone.java');
+    await new SandboxPool(root, base, { size: 1, rescanMs: 0 }).run(first, async (cwd) => assert.equal(readFileSync(join(cwd, 'Pane.java'), 'utf8'), 'session 1 change'));
+    // the app restarts (a new pool); the first change was discarded
+    await new SandboxPool(root, base, { size: 1, rescanMs: 0 }).run(new Overlay('session-2', root), async (cwd) => {
+      assert.equal(readFileSync(join(cwd, 'Pane.java'), 'utf8'), 'orig');
+      assert.ok(!existsSync(join(cwd, 'New.java')));
+      assert.equal(readFileSync(join(cwd, 'Gone.java'), 'utf8'), 'g');
+    });
+  });
+
   it('syncs overlays, keeps build outputs, refreshes project edits and maps paths back', async () => {
     const root = tmpProject({ 'a.txt': 'orig', 'keep.txt': 'k', 'dir/b.txt': 'b' });
     const pool = new SandboxPool(root, join(root, '.kurultay', 'sb'), { size: 1, rescanMs: 0 });

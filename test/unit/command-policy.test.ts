@@ -100,6 +100,16 @@ describe('command policy', () => {
     }
   });
 
+  it('a build piped into tail still counts as failed when it says so', async () => {
+    const { ctx, bus } = ctxFor({});
+    await executeTool('run_command', { command: `node -e "console.log('[INFO] BUILD FAILURE')" | tail -5` }, ctx);
+    await executeTool('run_command', { command: `node -e "console.log('[INFO] BUILD SUCCESS')" | tail -5` }, ctx);
+    await executeTool('run_command', { command: `node -e "console.log('BUILD FAILURE is the word to grep for')"` }, ctx);
+    const failed = bus.ofType('tool.command.failed');
+    assert.equal(failed.length, 1, JSON.stringify(failed));
+    assert.equal(failed[0].data?.piped, true);
+  });
+
   it('runs inside bubblewrap without network when available', { skip: !realBwrap && 'bubblewrap yok' }, async () => {
     const { ctx } = ctxFor({ osSandbox: 'bwrap' });
     const r = await executeTool('run_command', { command: 'cat a.txt && touch new.txt && (touch /usr/x 2>/dev/null || echo ro)' }, ctx);
