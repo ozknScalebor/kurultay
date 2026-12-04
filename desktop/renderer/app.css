@@ -494,6 +494,7 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .skilled { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
 .skilled .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .skilled .srow.col { flex-direction: column; align-items: stretch; gap: 8px; }
+.skilled .srow[hidden] { display: none; }
 .skilled .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .skilled .tags button { height: 30px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--text2); font-size: 12px; }
 .skilled .tags button[aria-checked='true'] { border-color: var(--cyan); background: var(--cyan-bg); color: var(--cyan-text); font-weight: 600; }

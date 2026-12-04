@@ -140,14 +140,17 @@ test('first start: the settings ask for the model server', async () => {
   await w.locator('.side a.q', { hasText: 'GitLab' }).waitFor();
   // the welcome is only on the Models tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
+  await w.locator('.side a.q.on', { hasText: /^Jira$/ }).waitFor();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
   // the Jira and GitLab forms use the whole width, like the Models tab
   const width = async () => w.locator('.panes .card').first().evaluate((e) => e.getBoundingClientRect().right);
   const jiraRight = await width();
   await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
+  await w.locator('.side a.q.on', { hasText: /^GitLab$/ }).waitFor();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
   const gitRight = await width();
   await w.locator('.side a.q', { hasText: /^Models$/ }).click();
+  await w.locator('.side a.q.on', { hasText: /^Models$/ }).waitFor();
   await w.getByText('Welcome. Enter the address').waitFor();
   const modelsRight = await width();
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
@@ -528,9 +531,11 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   const md = w.getByLabel('SKILL.md');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="SKILL.md"]').value.includes('description'));
   await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
+  // keywords are asked only for a general skill
+  await w.getByLabel('Keywords', { exact: true }).fill('commit, message');
   await w.getByRole('radio', { name: 'Deliver' }).click();
   assert.match(await w.locator('.tagnote').textContent(), /commit and merge request/);
-  await w.getByLabel('Keywords', { exact: true }).fill('commit, message');
+  assert.equal(await w.getByLabel('Keywords', { exact: true }).isVisible(), false);
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
   const file = join(home, 'skills', 'commit-style', 'SKILL.md');

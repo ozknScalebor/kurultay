@@ -149,11 +149,11 @@ function place(r = route()) {
 
 const PLACES = [
   ['home', '#/new', 'home', 'Home'],
+  ['ask', '#/ask', 'ask', 'Ask'],
   ['projects', '#/projects', 'folderbig', 'Projects'],
   ['jira', '#/jira', 'issues', 'Jira'],
   ['queue', '#/queue', 'queue', 'Queue'],
   ['notes', '#/notes', 'goal', 'Notes'],
-  ['ask', '#/ask', 'ask', 'Ask'],
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
 
@@ -1515,7 +1515,7 @@ function skillsScreen(arg) {
     if (isNew) body = null;
     const name = h('input', { class: 'inp mono', value: k?.name ?? 'new-skill', 'aria-label': 'Skill name', disabled: ro, style: 'flex:1;min-width:220px;font-size:14px' });
     let tag = k?.tag ?? 'general';
-    const tagBtns = Object.keys(TAG_NAMES).map((t) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(t === tag), disabled: ro, onclick: () => { tag = t; tagBtns.forEach((b, i) => b.setAttribute('aria-checked', String(Object.keys(TAG_NAMES)[i] === t))); set(tagNote, tagText(t)); } }, TAG_NAMES[t]));
+    const tagBtns = Object.keys(TAG_NAMES).map((t) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(t === tag), disabled: ro, onclick: () => { tag = t; tagBtns.forEach((b, i) => b.setAttribute('aria-checked', String(Object.keys(TAG_NAMES)[i] === t))); set(tagNote, tagText(t)); kwRow.hidden = t !== 'general'; } }, TAG_NAMES[t]));
     const tagText = (t) => [h('b', {}, `${TAG_NAMES[t]} – `), `used at ${TAG_USE[t][0]}: ${TAG_USE[t][1]}.`];
     const tagNote = h('div', { class: 'tagnote' }, tagText(tag));
     const where = h('select', { class: 'inp', 'aria-label': 'Applies to', disabled: ro || (k && !k.editable), style: 'min-width:320px' },
@@ -1526,6 +1526,8 @@ function skillsScreen(arg) {
     const text = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
     if (body !== null && body !== undefined) text.value = body;
     else call('skills.new', { name: 'new-skill' }).then((r) => (text.value = r.body)).catch(() => undefined);
+    // keywords only matter for a general skill: one with a step tag is given at its step anyway
+    const kwRow = h('div', { class: 'srow', hidden: tag !== 'general' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Loaded when the task mentions'), kw);
     titleEl.textContent = isNew ? 'New skill' : k.name;
     set(editor,
       ro ? h('div', { class: 'banner warn' }, `This skill comes with the repository (${k.src.replace('from the repository · ', '')}) – change it there.`) : null,
@@ -1533,7 +1535,7 @@ function skillsScreen(arg) {
       h('div', { class: 'srow col' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Tag – the step where the skill is used'), h('div', { class: 'tags', role: 'radiogroup', 'aria-label': 'Tag' }, tagBtns), tagNote),
       h('div', { class: 'srow' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Applies to'), where, h('span', { class: 'muted', style: 'font-size:12px' }, 'every project, one project or a Jira repository')),
       h('div', { class: 'checks' }, h('label', {}, enabled, 'Enabled'), h('label', {}, always, 'Load it in every task (always)')),
-      h('div', { class: 'srow' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Loaded when the task mentions'), kw),
+      kwRow,
       h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), text,
       ro ? null : h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end' },
         isNew ? h('a', { class: 'btn small', href: '#/skills' }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
