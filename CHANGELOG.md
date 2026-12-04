@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.5
+
+- The agent learns early when the project cannot build here: when a build it runs fails, the untouched project is built beside it, and when that fails too the agent is told at its next step not to repair the build or its environment (`verify.earlyBaseline`, on by default). The build after the work uses the same result.
+- The agent makes a change where the behaviour comes from – the call, registration or wiring that brings it in – instead of emptying the methods that place calls, and removes what its change leaves unused. Finding the places to edit starts there; the review counts a gutted method or leftover code as an issue.
+- The agent knows its platform and shell: cmd.exe on Windows, bash on Linux and macOS.
+- A task in a session with earlier turns takes its title and its requirements from the request itself, not from the turns before it.
+- Desktop: Settings tabs are in the panel only; switching keeps unsaved values. Ask is second on the rail, under Home.
+- Desktop: *Follow the end* stays on while the log grows and goes to the end as soon as it is ticked; the work log text is smaller; a task's log in a session can be maximized; the window's title bar follows the theme.
+- Skills: the keywords box shows only for a General skill.
+
 ## v0.3.4
 
 - Desktop: softer, pastel colours. The rail has a place for each kind of work – Home, Projects, Jira, Queue, Notes, Ask, Skills, Settings – and the panel beside it shows that place's list; no numbers on the rail, sharper corners, no legend under the marks.
