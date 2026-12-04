@@ -127,6 +127,14 @@ class ModelProber {
         await sleep(Math.min(10_000, (this.opts.retryDelayMs ?? 1000) * 2 ** (attempt - 1)), this.opts.signal);
       }
     }
+    // a rate limit is an answer: the server is there and the key works – it is busy now (another job,
+    // a shared key). The model stays in use; what could not be measured is said, not taken as 0.
+    if (lastErr instanceof LlmError && lastErr.kind === 'rate_limit') {
+      c.reachable = true;
+      c.notes.push(`rate limited during the test – not measured: ${errorMessage(lastErr)}`);
+      this.bus?.warn(`probe:${c.key}`, `rate limited – not measured, kept in use: ${errorMessage(lastErr)}`);
+      return c;
+    }
     if (lastErr) {
       c.reachable = false;
       c.notes.push(`unreachable: ${errorMessage(lastErr)}`);

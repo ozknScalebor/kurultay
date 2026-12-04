@@ -238,7 +238,8 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     role: modelRole(cfg, m.key),
     reachable: m.reachable,
     ...(m.reachable ? {} : unreachable(m.notes)),
-    ...(m.reachable ? { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec, nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
+    // a speed that could not be measured (no answer in time, a rate limit) is not shown as 0
+    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
   }));
 }

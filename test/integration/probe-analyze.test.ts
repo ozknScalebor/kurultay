@@ -65,6 +65,23 @@ describe('probe – edge cases', () => {
     assert.equal(by['house-model'].maxConcurrency, 1, 'one at a time until a full probe measures it');
   });
 
+  it('a model that stays rate limited is busy, not unreachable: kept in use, its speed not taken as 0', async () => {
+    const s = await mock([
+      { id: 'limited', quality: 'good', tools: true, ctx: 32_768, handler: () => ({ status: 429, error: 'Rate limit reached for requests', retryAfter: '0' }) },
+      { id: 'free', quality: 'good', tools: true, ctx: 32_768 },
+    ]);
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url, requestsPerMinute: 1000 }] });
+    const file = await probeAll(cfg, recordingBus(), { minimal: true, rateLimitDelayMs: 1, retryDelayMs: 1 });
+    const by = Object.fromEntries(file.models.map((m) => [m.model, m]));
+    assert.equal(by.limited.reachable, true);
+    assert.ok(by.limited.notes.some((n) => /^rate limited during the test – not measured/.test(n)));
+    const { modelRows } = await import('../../src/desktop/checks.js');
+    const rows = Object.fromEntries(modelRows(cfg, file.models).map((r) => [r.name, r]));
+    assert.equal(rows.limited.reachable, true);
+    assert.equal(rows.limited.tokensPerSec, undefined, 'not measured – not 0');
+    assert.ok(rows.free.tokensPerSec! > 0);
+  });
+
   it('waits out a 429 during the context test instead of reading it as a small window', async () => {
     let limited = 0;
     let failing = 0;
