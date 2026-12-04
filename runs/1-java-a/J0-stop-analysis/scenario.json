@@ -1,0 +1,40 @@
+{
+  "id": "J0-stop-analysis",
+  "group": "java",
+  "title": "Pause while the first analysis runs",
+  "expect": {
+    "stopWithinSec": 20,
+    "noArchitecture": true
+  },
+  "platform": "linux",
+  "started": "2026-12-04T18:52:33.586Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-04T18-52-34-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "result": {
+        "files": [],
+        "status": "stopped",
+        "error": "stopped by you"
+      },
+      "hasAnswer": false,
+      "events": 0,
+      "stopLatency": 2.001,
+      "seconds": 48.008
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 47375,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "/home/runner/work/_temp/scenario-work/pdfsam-1796410353587/pdfsam",
+  "architecture": false,
+  "seconds": 49.377
+}
