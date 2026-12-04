@@ -1257,13 +1257,14 @@ function settingControl(d) {
 function settingsScreen(tabArg) {
   let tab = ['models', 'jira', 'gitlab', 'general'].includes(tabArg) ? tabArg : 'models';
   let view;
-  const tabsEl = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Settings' });
+  const TAB_NAMES = { models: 'Models', jira: 'Jira', gitlab: 'GitLab', general: 'General' };
+  const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
   const saveBtn = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, 'Settings'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), saveBtn),
-    tabsEl, banner, h('div', { class: 'panes' })));
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), saveBtn),
+    banner, h('div', { class: 'panes' })));
   const paneHost = el.querySelector('.panes');
 
   const f = (label, input, help) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, h('span', {}, label), help ? info(label, ACCESS_HELP[help]) : null), input);
@@ -1447,13 +1448,18 @@ function settingsScreen(tabArg) {
     showBanner();
   }
   function showTab() {
-    set(tabsEl, ...[['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['general', 'General']].map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; history.replaceState(null, '', `#/settings/${k}`); showTab(); } }, label)));
+    titleEl.textContent = `Settings · ${TAB_NAMES[tab]}`;
     set(paneHost, panes[tab]);
     showBanner();
   }
   showTab();
   call('settings.get').then(fill).catch((e) => toast(e.message, true));
-  return { el, refresh: (topic, id) => (topic === 'test' ? (progress.textContent = id) : undefined) };
+  // the tabs are the links in the panel: switching one keeps what is typed but not saved yet
+  const setTab = (t) => {
+    tab = TAB_NAMES[t] ? t : 'models';
+    showTab();
+  };
+  return { el, setTab, refresh: (topic, id) => (topic === 'test' ? (progress.textContent = id) : undefined) };
 }
 
 // ---------- skills ----------
@@ -1556,6 +1562,11 @@ function skillsScreen(arg) {
 
 function show() {
   const r = route();
+  if (r.name === 'settings' && S.screen?.setTab) {
+    S.screen.setTab(r.arg);
+    renderSide();
+    return;
+  }
   const screen =
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :

@@ -139,15 +139,15 @@ test('first start: the settings ask for the model server', async () => {
   // the settings panel lists the tabs
   await w.locator('.side a.q', { hasText: 'GitLab' }).waitFor();
   // the welcome is only on the Models tab
-  await w.getByRole('tab', { name: 'Jira' }).click();
+  await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
   // the Jira and GitLab forms use the whole width, like the Models tab
   const width = async () => w.locator('.panes .card').first().evaluate((e) => e.getBoundingClientRect().right);
   const jiraRight = await width();
-  await w.getByRole('tab', { name: 'GitLab' }).click();
+  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
   const gitRight = await width();
-  await w.getByRole('tab', { name: 'Models' }).click();
+  await w.locator('.side a.q', { hasText: /^Models$/ }).click();
   await w.getByText('Welcome. Enter the address').waitFor();
   const modelsRight = await width();
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
@@ -194,7 +194,7 @@ test('settings: models, save, quick test, full probe', async () => {
 });
 
 test('settings: Jira and GitLab with their tests', async () => {
-  await w.getByRole('tab', { name: 'Jira' }).click();
+  await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.getByPlaceholder('https://jira.company.local').fill(fake.url);
   await w.getByPlaceholder('personal access token').fill('jira-pat');
   await w.getByRole('button', { name: 'Test' }).click();
@@ -205,7 +205,7 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.match(rows.join('\n'), /2 issues assigned to you/);
   assert.match(rows.join('\n'), /Transition after the merge request.*not set/);
   await shot('03-jira-test');
-  await w.getByRole('tab', { name: 'GitLab' }).click();
+  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
   // the repository and target branch here are for the test only; no branch prefix any more
   assert.match(await w.locator('[data-gitlab-note]').textContent(), /Only for testing.*@kurultay\{repo:<url>,target_branch:<branch>\}/);
   assert.equal(await w.getByText('Branch prefix').count(), 0);
@@ -234,7 +234,7 @@ test('settings: Jira and GitLab with their tests', async () => {
 
 test('settings: every setting with its ⓘ, saved in settings.json; the light theme', async () => {
   // Jira's own settings are on the Jira tab
-  await w.getByRole('tab', { name: 'Jira' }).click();
+  await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.getByLabel('Look at Jira every', { exact: true }).fill('7');
   await w.getByLabel('Read the running issue every', { exact: true }).fill('1');
   // the ⓘ says what a field means and which values it takes
@@ -245,12 +245,12 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('button.info[data-about="Personal access token"]').hover();
   assert.match(await tip.innerText(), /Personal Access Tokens[\s\S]*config\.json: jira\.token/);
   // the pipeline settings are on the GitLab tab
-  await w.getByRole('tab', { name: 'GitLab' }).click();
+  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
   await w.getByLabel('Fix rounds for a failing pipeline', { exact: true }).fill('1');
   await w.locator('button.info[data-about="Follow the pipeline"]').focus();
   assert.match(await tip.innerText(), /Failed because of the change: a fix round/);
   // General: search, a choice, a switch, a JSON field
-  await w.getByRole('tab', { name: 'General' }).click();
+  await w.locator('.side a.q', { hasText: /^General$/ }).click();
   await w.getByLabel('Find a setting', { exact: true }).fill('syntax');
   assert.equal(await w.locator('.setrow[data-path="tools.syntaxGate"]').isVisible(), true);
   assert.equal(await w.locator('.setrow[data-path="orchestrator.maxStepsPerWorker"]').isVisible(), false);
