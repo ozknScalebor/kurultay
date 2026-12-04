@@ -106,6 +106,14 @@ plain: first
 });
 
 describe('Build and test commands from the CI pipeline', () => {
+  it('a variable the machine has ($PATH, $HOME …) is not a pipeline input; cmd.exe gets it as %NAME%', () => {
+    const ci = 'build:\n  script:\n    - mvn clean package -Pyna -Dtools=$PATH\n    - mvn -s $SETTINGS_FILE verify\n';
+    const linux = verifyFromPipeline(ci, '.gitlab-ci.yml', 'linux')!;
+    assert.equal(linux.build, 'mvn clean package -Pyna -Dtools=$PATH');
+    assert.deepEqual(linux.missing, ['SETTINGS_FILE'], 'only what the pipeline itself must give');
+    assert.equal(verifyFromPipeline(ci, '.gitlab-ci.yml', 'win32')!.build, 'mvn clean package -Pyna -Dtools=%PATH%');
+  });
+
   it('GitLab: variables filled in, cd kept, deploy and container jobs left out', () => {
     assert.deepEqual(verifyFromPipeline(GITLAB, '.gitlab-ci.yml', 'linux'), {
       build: 'cd gui && mvn --batch-mode -s ci_settings.xml -DskipTests package',

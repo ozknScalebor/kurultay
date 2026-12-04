@@ -305,6 +305,22 @@ describe('Orchestrator', () => {
     assert.ok(!report.plan.acceptance.some((a) => /Write b\.txt/.test(a)), 'the plan\'s steps are not requirements of the request');
   });
 
+  it('at the step limit the agent writes down what it found: the steps are not lost', async () => {
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step, q) => {
+        if (/step limit is reached: no more tools/.test(lastUser(q.messages))) return { content: 'The screen dims in HMIPresentationHandler.java:214 when the DDS message does not come within 15 s.' };
+        return call('read_file', { path: step % 2 ? 'a.txt' : 'b.txt' });
+      },
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 3, maxIterations: 1 } } });
+    const report = await run('why does the screen dim', { mode: 'single' });
+    const c = report.subtasks[0].candidates[0];
+    assert.equal(c.status, 'max_steps');
+    assert.match(c.summary, /^The screen dims in HMIPresentationHandler\.java:214/);
+    assert.match(c.summary, /step limit reached – 3 steps/);
+  });
+
   it('earlyBaseline: false – a failed build of the agent starts no build of the untouched project', async () => {
     const failing = 'node -e "process.exit(1)"';
     let told = '';

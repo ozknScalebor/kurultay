@@ -194,6 +194,18 @@ export function networkHint(message: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A connection error as a person reads it: "Not connected – …" with what it usually means
+ * (no network, the name not found, a firewall …) instead of net::ERR_… or ECONNREFUSED. Other
+ * errors stay as they are.
+ */
+export function connectionText(message: string): string {
+  if (/ERR_INTERNET_DISCONNECTED|ENETDOWN|ERR_NETWORK_IO_SUSPENDED/i.test(message)) return 'Not connected – this computer has no network connection';
+  if (/ERR_NETWORK_CHANGED/i.test(message)) return 'Not connected – the network changed (VPN or Wi-Fi); the next look tries again';
+  const hint = networkHint(message);
+  return hint ? `Not connected – ${hint}` : message;
+}
+
 export interface QuorumOptions {
   signal?: AbortSignal;
   /** once this many have answered, the rest get a grace period (default 1) */

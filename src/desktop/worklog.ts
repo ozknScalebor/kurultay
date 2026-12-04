@@ -156,7 +156,8 @@ export class WorkLog {
     }
     if (s.st !== 'running') {
       s.st = 'running';
-      s.started = this.now();
+      // a stage opened again (a late line of the agent after the build began) keeps its first start: its time is the whole stage
+      if (s.started === undefined) s.started = this.now();
       s.ended = undefined;
     }
     if (summary !== undefined) s.summary = summary;

@@ -210,10 +210,11 @@ function jiraSection(r, refreshBtn, all) {
     h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'Jira'), h('span', { class: 'badge' }, String(open))), refreshBtn),
     jira.configured
       ? [
-          h('div', { class: 'sub' }, `${jira.fetchedAt ? `refreshed ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
-          jira.error ? h('div', { class: 'note', style: 'color:var(--red)' }, jira.error.slice(0, 140)) : null,
+          // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
+          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
+          jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
           jiraItems(r, all ? jira.issues : jira.issues.slice(0, 8)),
-          jira.issues.length ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
+          jira.issues.length || jira.error ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
         ]
       : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
   ];

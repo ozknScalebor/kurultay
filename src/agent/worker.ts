@@ -887,7 +887,28 @@ export class AgentWorker {
       if (results.length) this.messages.push({ role: 'user', content: results.join('\n') });
       this.checkpoint(step, finalText);
     }
-    return this.result('max_steps', `step limit reached (${maxSteps})`, maxSteps, finalText);
+    // what the steps found is not lost: the model writes it down once more, with no tools
+    const report = await this.finalReport();
+    return this.result('max_steps', report ? `${report}\n\n(step limit reached – ${maxSteps} steps)` : `step limit reached (${maxSteps})`, maxSteps, finalText);
+  }
+
+  /** At the step limit: one answer with no tools – what was found, changed and is left – for the user. */
+  private async finalReport(): Promise<string> {
+    if (this.signal?.aborted) return '';
+    const ask = `[Kurultay] The step limit is reached: no more tools. Write your report for the user now, in the language of the request: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
+    try {
+      const tools = this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined;
+      const r = await this.router.chat(
+        { messages: [...this.messages, { role: 'user', content: ask }], tools, toolChoice: tools ? 'none' : undefined, temperature: 0.2, maxTokens: 2000, purpose: `worker:${this.spec.id}:report`, signal: this.signal },
+        { prefer: [this.currentModel], role: 'coder', fallback: true },
+      );
+      const text = r.content.trim();
+      if (text) this.bus?.emitEvent('worker.report', { source: this.spec.id, message: text.split('\n')[0].slice(0, 160), data: { chars: text.length } });
+      return text;
+    } catch (e) {
+      this.bus?.warn(this.spec.id, `no report at the step limit: ${errorMessage(e)}`);
+      return '';
+    }
   }
 
   /** Per-model failure counters (/stats, REPORT.md): which models fight the tool interface. */

@@ -32,6 +32,16 @@ const PREDEFINED: Array<[RegExp, string]> = [
 
 const predefined = (n: string) => PREDEFINED.find(([re]) => re.test(n))?.[1];
 
+/**
+ * A variable the machine itself has ($PATH, $HOME, $JAVA_HOME …): the shell gives it its value
+ * when the command runs – not a pipeline input that needs one.
+ */
+export function fromEnvironment(n: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env[n] !== undefined) return true;
+  const up = n.toUpperCase();
+  return process.platform === 'win32' && Object.keys(env).some((k) => k.toUpperCase() === up);
+}
+
 /** The names of the variables a command still uses: $X, ${X}, $(X), ${{ env.X }}, $[[ inputs.X ]]. */
 export function variablesIn(cmd: string): string[] {
   const out = new Set<string>();
@@ -170,7 +180,7 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
     // VAR=value prefixes, then the tool
     const bare = cmd.replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '');
     if (UNSAFE.test(cmd)) continue;
-    const unknown = variablesIn(bare);
+    const unknown = variablesIn(bare).filter((n) => !fromEnvironment(n));
     // a build/test tool whose arguments (or the tool itself: $MAKE) still need a value
     if (unknown.length && (TOOL.test(bare) || /^\$/.test(bare))) {
       for (const n of unknown) missing?.add(n.replace(/^inputs\./, ''));
@@ -183,7 +193,9 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
   return out;
 }
 
-const forPlatform = (cmd: string, platform: NodeJS.Platform) => (platform === 'win32' ? cmd.replace(/(^|&& )\.\/(gradlew|mvnw)\b/g, '$1$2') : cmd);
+// cmd.exe reads the machine's variables as %NAME%
+const forPlatform = (cmd: string, platform: NodeJS.Platform) =>
+  platform === 'win32' ? cmd.replace(/(^|&& )\.\/(gradlew|mvnw)\b/g, '$1$2').replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a?: string, b?: string) => (fromEnvironment(a ?? b ?? '') ? `%${a ?? b}%` : m)) : cmd;
 
 /** Build and test commands of one pipeline file (undefined: none found). */
 export function verifyFromPipeline(text: string, source: string, platform: NodeJS.Platform = process.platform, known: Record<string, string> = {}): PipelineVerify | undefined {

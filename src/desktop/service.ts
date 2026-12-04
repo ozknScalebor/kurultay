@@ -18,7 +18,7 @@ import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile, runProbe } from '../probe/profile.js';
 import { SKILL_TAGS, SkillRegistry, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
-import { errorMessage, sleep } from '../util/async.js';
+import { connectionText, errorMessage, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
@@ -589,7 +589,7 @@ export class DesktopService extends EventEmitter {
         this.saveCheck('models', r);
         return r;
       } catch (e) {
-        return { at: new Date().toISOString(), rows: [], error: errorMessage(ctl.signal.aborted ? (ctl.signal.reason ?? e) : e) };
+        return { at: new Date().toISOString(), rows: [], error: ctl.signal.aborted ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
       } finally {
         clearTimeout(timer);
         this.endUsage('test');
@@ -1048,6 +1048,11 @@ export class DesktopService extends EventEmitter {
           });
         },
       });
+      // what the agent says it did or found: the answer of a task that changes nothing (a look into a bug), and what stopped at the step limit
+      const said = report.subtasks
+        .map((st) => (st.candidates.find((c) => c.worker === st.winner?.worker) ?? st.candidates[st.candidates.length - 1])?.summary?.trim())
+        .filter((x): x is string => !!x && !/^step limit reached \(\d+\)$/.test(x));
+      if (said.length) t.answer = said.join('\n\n');
       const files = diffFiles(readDiff(report.diffPath));
       const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'failed') : 'not run';
       t.result = { status: report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name) };
@@ -1059,9 +1064,9 @@ export class DesktopService extends EventEmitter {
       s.status = report.status === 'failed' ? 'failed' : 'done';
     } catch (e) {
       const stopped = ctl.signal.aborted;
-      log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : errorMessage(e));
+      log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)));
       log.finish('failed');
-      t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: errorMessage(stopped ? (ctl.signal.reason ?? e) : e) };
+      t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
       clearInterval(beat);
@@ -1126,7 +1131,7 @@ export class DesktopService extends EventEmitter {
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
       } catch (e) {
-        this.jiraError = errorMessage(e);
+        this.jiraError = connectionText(errorMessage(e));
       }
       this.jiraFetchedAt = Date.now();
     }
@@ -1237,7 +1242,7 @@ export class DesktopService extends EventEmitter {
       .catch((e: unknown) => {
         run.log?.step(ctl.signal.aborted ? 'warn' : 'fail', ctl.signal.aborted ? 'stopped by you – the next run goes on from here' : errorMessage(e));
         run.result = { status: ctl.signal.aborted ? 'stopped' : 'failed', error: ctl.signal.aborted ? undefined : errorMessage(e) };
-        this.jiraError = ctl.signal.aborted ? undefined : errorMessage(e);
+        this.jiraError = ctl.signal.aborted ? undefined : connectionText(errorMessage(e));
         finishLog(ctl.signal.aborted ? 'waiting' : 'failed');
       })
       .finally(() => {
@@ -1322,7 +1327,7 @@ export class DesktopService extends EventEmitter {
         turn.a = r.content.trim();
         turn.model = short(r.model);
       } catch (e) {
-        turn.error = ctl.signal.aborted ? 'stopped' : errorMessage(e);
+        turn.error = ctl.signal.aborted ? 'stopped' : connectionText(errorMessage(e));
       } finally {
         turn.ms = Date.now() - started;
         this.asking.delete(t.id);

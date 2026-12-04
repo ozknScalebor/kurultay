@@ -599,6 +599,28 @@ describe('connection errors say why', () => {
     assert.equal(networkHint('HTTP 401'), undefined);
   });
 
+  it('says "Not connected" in plain words instead of net::ERR_… codes', async () => {
+    const { connectionText } = await import('../../src/util/async.js');
+    assert.equal(connectionText('net::ERR_INTERNET_DISCONNECTED'), 'Not connected – this computer has no network connection');
+    assert.match(connectionText('jira GET https://jira.local/rest/api/2/search: net::ERR_NAME_NOT_RESOLVED'), /^Not connected – the server name is not found/);
+    assert.match(connectionText('net::ERR_NETWORK_CHANGED'), /^Not connected – the network changed/);
+    assert.doesNotMatch(connectionText('net::ERR_CONNECTION_TIMED_OUT'), /ERR_/);
+    assert.equal(connectionText('HTTP 401: unauthorised'), 'HTTP 401: unauthorised', 'other errors stay as they are');
+  });
+
+  it('a stage opened again keeps its first start: its time is the whole stage', () => {
+    let now = 0;
+    const log = new WorkLog('session', () => now);
+    log.begin('agent');
+    now = 22 * 60_000;
+    log.end('agent', 'done');
+    log.begin('verify');
+    now += 3000;
+    log.begin('agent');
+    log.end('agent', 'done');
+    assert.equal(log.snapshot().stages.find((s) => s.id === 'agent')!.time, '22:03');
+  });
+
   it('a test row and an unreachable model carry the hint', async () => {
     const { testJira, modelRows } = await import('../../src/desktop/checks.js');
     const { parseConfig } = await import('../../src/config.js');
