@@ -1,0 +1,179 @@
+{
+  "summary": "4 scenarios: 1 pass, 2 warn, 1 fail",
+  "results": [
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "win32",
+      "seconds": 61.257,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: git fetch https://github.com/wjakob/nanogui failed 4 times: fatal: remote error: upload-pack: not our ref e9ec8a1a9861cf578d9c6e85a6aaf896ad466fe3"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ NOT found in the answer"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "platform": "win32",
+      "seconds": 356.775,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"node test.js\"} ×2"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "build and tests",
+          "detail": "passed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "stats.js"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 356.769
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem, sent as a task",
+      "platform": "win32",
+      "seconds": 1581.642,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "find_symbol {\"name\":\"IntColumn\"} ×2; read_file {\"path\":\"pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java\"} ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "glm-5.3-flash",
+          "seconds": 1580.034
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code, sent as a task",
+      "platform": "win32",
+      "seconds": 54.16,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question (switched from task) – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": true,
+          "status": "answered",
+          "files": [],
+          "seconds": 54.152
+        }
+      ]
+    }
+  ]
+}
