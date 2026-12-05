@@ -180,6 +180,17 @@ describe('Orchestrator', () => {
     assert.equal(report.finalVerify?.ok, false);
   });
 
+  it('the models stop answering after the agent changed files: the changes are kept as unfinished work, not lost', async () => {
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step) => (step === 0 ? call('write_file', { path: 'median.js', content: 'module.exports = 1;\n' }) : { content: '' }),
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
+    const report = await run('add median', { mode: 'single', dryRun: true });
+    assert.deepEqual(report.changedFiles, ['median.js']);
+    assert.equal(report.subtasks[0].partial, true);
+  });
+
   it('reports failure when no worker produces any change', async () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: () => ({ content: 'I refuse.' }) };
     const { run, root } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });

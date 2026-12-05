@@ -178,6 +178,8 @@ export interface SubtaskReport {
   status: 'done' | 'failed';
   /** the agent found nothing to change (already done, or the request does not fit the code): why */
   noChange?: string;
+  /** the agent stopped before it finished (every model failed); its changes are kept, unfinished */
+  partial?: boolean;
 }
 
 export interface RunReport {
@@ -869,7 +871,9 @@ export class Orchestrator {
     let checkpointPath: string | undefined;
     const noChange = changedFiles.length ? undefined : st.reports.find((r) => r.noChange)?.noChange;
     // nothing changed because nothing had to change: done, not failed
-    let status: RunReport['status'] = forced ?? (changedFiles.length && (!finalVerify || finalVerify.skipped || finalVerify.ok) ? 'completed' : changedFiles.length ? 'incomplete' : noChange ? 'completed' : 'failed');
+    // work an agent could not finish is never "completed", whatever the build says
+    const unfinished = st.reports.some((r) => r.partial);
+    let status: RunReport['status'] = forced ?? (changedFiles.length && !unfinished && (!finalVerify || finalVerify.skipped || finalVerify.ok) ? 'completed' : changedFiles.length ? 'incomplete' : noChange ? 'completed' : 'failed');
     if (forced) {
       /* stopped or cancelled: nothing is written to the project */
     } else if (opts.dryRun) status = 'dry-run';
@@ -1140,6 +1144,16 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
         const again = ok(await launch(others.map((o) => o.caps.key), 'r'));
         runs = runs.concat(again);
         usable = again.filter((r) => r.result.status !== 'failed' && r.overlay.ownChanges().length > 0);
+      }
+    }
+    // every model stopped (no answer, no tool calls) after the agent had already changed files:
+    // the work is not thrown away – it is offered for the person to check, marked as unfinished
+    if (!usable.length && !nothing) {
+      const partial = runs.filter((r) => r.result.status === 'failed' && r.overlay.ownChanges().length > 0).sort((a, b) => b.result.steps - a.result.steps);
+      if (partial.length) {
+        this.bus.warn(st.id, `the agent stopped before it finished (${partial[0].result.summary.split('\n')[0].slice(0, 160)}) – its ${plural(partial[0].overlay.ownChanges().length, 'changed file')} are kept for you to check, not thrown away`);
+        report.partial = true;
+        usable = [partial[0]];
       }
     }
     for (const r of runs) {

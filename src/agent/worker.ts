@@ -830,7 +830,7 @@ export class AgentWorker {
       if (!calls.length) {
         idle++;
         this.messages.push({ role: 'assistant', content: r.content || '(empty reply)' });
-        if (idle >= 3) return this.result('failed', 'the model stopped without calling a tool', step, finalText);
+        if (idle >= 3) return this.result('failed', ['the model stopped without calling a tool', this.fallbackReport()].filter(Boolean).join('\n\n'), step, finalText);
         this.messages.push({
           role: 'user',
           content:
