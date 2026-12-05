@@ -124,30 +124,35 @@ export class ProjectAnalyzer {
     const moduleDocs = await this.summarizeModules(modules, opts.signal);
     opts.signal?.throwIfAborted();
 
-    const archPath = await this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
-    this.writeIndexMarkdown(modules);
-    let notesPath: string | undefined;
-    if (opts.notes !== false) {
-      try {
-        notesPath = await this.writeProjectNotes(moduleDocs, modules, opts.signal);
-      } catch (e) {
-        if (opts.signal?.aborted) throw e;
-        this.failures++;
-        this.bus?.warn('analyze', `could not write PROJECT_NOTES: ${errorMessage(e)}`);
-      }
-    }
-    let flowPaths: string[] = [];
+    // the architecture document, the project notes and the flow documents each need only the module
+    // documents – they are written at the same time, so the slow main model's turns overlap
     const nFlows = opts.flows ?? 6;
-    if (nFlows > 0) {
-      try {
-        flowPaths = await this.writeFlows(modules, moduleDocs, nFlows, opts.signal);
-        if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
-      } catch (e) {
-        if (opts.signal?.aborted) throw e;
-        this.failures++;
-        this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
-      }
-    }
+    const archP = this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
+    const notesP: Promise<string | undefined> =
+      opts.notes !== false
+        ? this.writeProjectNotes(moduleDocs, modules, opts.signal).catch((e: unknown) => {
+            if (opts.signal?.aborted) throw e;
+            this.failures++;
+            this.bus?.warn('analyze', `could not write PROJECT_NOTES: ${errorMessage(e)}`);
+            return undefined;
+          })
+        : Promise.resolve(undefined);
+    const flowsP: Promise<string[]> =
+      nFlows > 0
+        ? this.writeFlows(modules, moduleDocs, nFlows, opts.signal).catch((e: unknown) => {
+            if (opts.signal?.aborted) throw e;
+            this.failures++;
+            this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
+            return [];
+          })
+        : Promise.resolve([]);
+    const [arch, notes, flows] = await Promise.allSettled([archP, notesP, flowsP]);
+    for (const r of [arch, notes, flows]) if (r.status === 'rejected') throw r.reason;
+    const archPath = (arch as PromiseFulfilledResult<string>).value;
+    const notesPath = (notes as PromiseFulfilledResult<string | undefined>).value;
+    const flowPaths = (flows as PromiseFulfilledResult<string[]>).value;
+    this.writeIndexMarkdown(modules);
+    if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
     this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
     this.router.learned?.save();
     return {
@@ -460,7 +465,7 @@ ${modules.map((m) => `- [${m.name || '(root)'}](modules/${slug(m.name || 'root')
       .join('\n\n');
     const prompt = `You are onboarding onto a software project. Write durable, non-obvious notes that future coding agents will read before every task. Use ${this.lang} Markdown with EXACTLY these sections:
 ## Technology Stack (languages, frameworks, toolchains, target platforms, versions when stated)
-## Komutlar (exact build / test / lint / run commands; mark guesses as "(guess)")
+## Commands (exact build / test / lint / run commands; mark guesses as "(guess)")
 ## Code Conventions (naming, formatting, error handling, logging, memory/ownership conventions actually visible in the code)
 ## Task Completion Checklist (what to run/check before a change is done)
 ## Invariants and Pitfalls (invariants, fragile areas, things that must not change)
