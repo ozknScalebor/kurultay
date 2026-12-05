@@ -1,0 +1,38 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-05T02:20:59.960Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T02-20-59-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 1742,
+      "seconds": 204.027
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/scenario-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 204.031
+}

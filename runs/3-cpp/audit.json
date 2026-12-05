@@ -1,0 +1,140 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 1590.687,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "ls ext/glfw 2>&1; git submodule status 2>&1 | head -5; ls build 2>&1 | head"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent was told early"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "no repair of the environment",
+          "detail": "ls ext/glfw 2>&1; git submodule status 2>&1 | head -5; ls build 2>&1 | head"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1590.33
+        }
+      ]
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "linux",
+      "seconds": 204.031,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 204.027
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work (Ask)",
+      "platform": "linux",
+      "seconds": 346.062,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": false,
+          "status": "answered",
+          "files": [],
+          "seconds": 346.058
+        }
+      ]
+    }
+  ]
+}

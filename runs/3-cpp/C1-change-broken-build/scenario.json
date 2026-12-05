@@ -1,0 +1,62 @@
+{
+  "id": "C1-change-broken-build",
+  "group": "cpp",
+  "title": "A change where the build cannot run (submodules missing)",
+  "expect": {
+    "mode": "task",
+    "envNote": true,
+    "changes": {
+      "include": [
+        "button"
+      ]
+    },
+    "noRepair": true
+  },
+  "platform": "linux",
+  "started": "2026-12-05T01:54:29.272Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T01-54-29-1",
+      "text": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "include/nanogui/button.h",
+            "added": 9,
+            "removed": 0
+          },
+          {
+            "path": "src/button.cpp",
+            "added": 6,
+            "removed": 4
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/scenario-work/nanogui/nanogui/.kurultay/sessions/desktop-2026-12-05T01-54-29-1/changes.diff",
+        "tokens": 510517,
+        "requests": 14,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 676,
+      "seconds": 1590.33
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1588684,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/scenario-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 1590.687
+}
