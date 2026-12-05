@@ -1,0 +1,424 @@
+## Project – 726 files · 0 skills · build/test (0:08) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:01 ANALYSIS index: 726 files
+0:06 INFO the request asks for the cause of a problem, not for a change yet – planned: the finding and the fix; nothing is changed, Implement under the plan does the work
+0:06 ANALYSIS 3/3 files summarised
+    done
+0:08 SKILL no skills
+
+## Agent – 6 steps · 16 tool calls (2:27) [done]
+0:08 MODEL the agent starts on glm-5.3-flash
+0:24 SEARCH searching "PdfLoadRequest"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:30: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:75: eventStudio().add(PdfLoadRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:69: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:539: public void onLoadDocumentsRequest(PdfLoadRequest loadEvent) {
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:669: PdfLoadRequest loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java:34: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java:101: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/PasswordFieldPopup.java:33: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/PasswordFieldPopup.java:110: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java:55: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java:204: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java:323: public void onLoadDocumentsRequest(PdfLoadRequest loadEvent) {
+0:24 SEARCH searching "PdfLoadController"
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:51 [class] public class PdfLoadController
+       used by: pdfsam-gui/src/main/java/org/pdfsam/gui/configuration/ServicesConfig.java, pdfsam-service/src/test/java/org/pdfsam/service/pdf/PdfLoadControllerTest.java, pdfsam-service/src/test/java/org/pdfsam/service/ui/DefaultRecentWorkspacesServiceTest.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:60 [method] public PdfLoadController(PdfLoadService loadService)
+       used by: pdfsam-gui/src/main/java/org/pdfsam/gui/configuration/ServicesConfig.java, pdfsam-service/src/test/java/org/pdfsam/service/pdf/PdfLoadControllerTest.java, pdfsam-service/src/test/java/org/pdfsam/service/ui/DefaultRecentWorkspacesServiceTest.java
+    pdfsam-service/src/test/java/org/pdfsam/service/pdf/PdfLoadControllerTest.java:57 [class] public class PdfLoadControllerTest
+       used by: pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java, pdfsam-gui/src/test/java/org/pdfsam/gui/components/notification/NotificationsControllerTest.java, pdfsam-service/src/main/java/org/pdfsam/service/news/DefaultNewsService.java, pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfListParser.java, pdfsam-service/src/main/java…
+0:24 SEARCH searching "pages observable descriptor l…"
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:51-110 (score 29.28)
+    57│     }
+    58│ 
+    59│     @Override
+    60│     public ObservableValue<PdfDescriptorLoadingStatus> getObservableValue(SelectionTableRowData data) {
+    61│         return data.descriptor().loadingStatus();
+    62│     }
+    63│ 
+    64│     @Override
+    65│     public String getTextValue(PdfDescriptorLoadingStatus item) {
+    66│         return (item != null && item.getIcon() != null) ? item.getIcon().toString() : "";
+    67│     }
+    68│ 
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:1-60 (score 27.83)
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.beans.value.ObservableValue;
+    22│ import javafx.scene.control.TableCell;
+    23│ import javafx.scene.control.TableColumn;
+    24│ import javafx.scene.input.MouseEvent;
+    25│ import javafx.util.Callback;
+    26│ import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    27│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    
+    ## pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LoadingColumnTest.java:1-60 (score 26.22)
+    16│  * You should have received a copy of the GNU Affero General Public License
+    … 81 more lines
+0:28 READ reading PdfLoadController.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java (114 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 13/giu/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.service.pdf;
+     20│ 
+     21│ import jakarta.inject.Inject;
+     22│ import org.pdfsam.eventstudio.annotation.EventListener;
+     23│ import org.pdfsam.injector.Auto;
+     24│ import org.pdfsam.model.lifecycle.ShutdownEvent;
+     25│ import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.pdfsam.model.pdf.PdfFilesListLoadRequest;
+     28│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     29│ import org.pdfsam.model.tool.RequiredPdfData;
+    … 95 more lines
+0:28 READ reading DefaultPdfLoadService.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java (103 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 04/feb/2015
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.service.pdf;
+     20│ 
+     21│ import javafx.application.Platform;
+     22│ import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+     23│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     24│ import org.pdfsam.model.tool.RequiredPdfData;
+     25│ import org.sejda.io.BufferedSeekableSource;
+     26│ import org.sejda.io.FileChannelSeekableSource;
+     27│ import org.sejda.sambox.input.PDFParser;
+     28│ import org.sejda.sambox.pdmodel.PDDocument;
+     29│ import org.sejda.sambox.pdmodel.encryption.InvalidPasswordException;
+    … 83 more lines
+0:28 READ reading IntColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java (83 lines)
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.beans.value.ObservableValue;
+    22│ import javafx.scene.control.TableCell;
+    23│ import javafx.scene.control.TableColumn;
+    24│ import javafx.util.Callback;
+    25│ import org.apache.commons.lang3.StringUtils;
+    26│ 
+    27│ import java.util.Comparator;
+    28│ 
+    29│ import static org.pdfsam.i18n.I18nContext.i18n;
+    30│ 
+    31│ /**
+    32│  * Definition of the {@link Integer} columns of the selection table
+    33│  *
+    34│  * @author Andrea Vacondio
+    35│  */
+    36│ public enum IntColumn implements SelectionTableColumn<Integer> {
+    37│     PAGES {
+    38│         @Override
+    39│         public String getColumnTitle() {
+    40│             return i18n().tr("Pages");
+    41│         }
+    42│ 
+    43│         @Override
+    44│         public ObservableValue<Integer> getObservableValue(SelectionTableRowData data) {
+    45│             return data.descriptor().pages();
+    46│         }
+    47│ 
+    … 46 more lines
+0:49 READ reading DefaultSAMBoxLoader.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java (70 lines)
+    19│ package org.pdfsam.service.pdf;
+    20│ 
+    21│ import org.apache.commons.lang3.time.FastDateFormat;
+    22│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    23│ import org.pdfsam.model.tool.RequiredPdfData;
+    24│ import org.sejda.model.pdf.PdfMetadataFields;
+    25│ import org.sejda.model.pdf.PdfVersion;
+    26│ import org.sejda.sambox.pdmodel.PDDocument;
+    27│ import org.sejda.sambox.pdmodel.PDDocumentInformation;
+    28│ 
+    29│ import java.text.DateFormat;
+    30│ import java.util.Optional;
+    31│ 
+    32│ /**
+    33│  * Consumer taking a {@link PDDocument} and populating an {@link PdfDocumentDescriptor} with data coming from the info dictionary of the {@link PDDocument}.
+    34│  *
+    35│  * @author Andrea Vacondio
+    36│  */
+    37│ public class DefaultSAMBoxLoader implements PdfLoader<PDDocument> {
+    38│ 
+    39│     private static final FastDateFormat FORMATTER = FastDateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.MEDIUM);
+    40│ 
+    41│     @Override
+    42│     public void accept(PDDocument document, PdfDocumentDescriptor descriptor) {
+    43│         descriptor.pages(document.getNumberOfPages());
+    44│         descriptor.setVersion(getVersion(document.getVersion()));
+    45│         PDDocumentInformation info = document.getDocumentInformation();
+    46│         descriptor.putInformation(PdfMetadataFields.TITLE, info.getTitle());
+    47│         descriptor.putInformation(PdfMetadataFields.AUTHOR, info.getAuthor());
+    … 33 more lines
+0:49 READ reading SelectionTable.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+    500│     }
+    501│ 
+    502│     private void dragConsume(DragEvent e, Consumer<DragEvent> c) {
+    503│         if (e.getDragboard().hasFiles()) {
+    504│             c.accept(e);
+    505│         }
+    506│         e.consume();
+    507│     }
+    508│ 
+    509│     private Consumer<DragEvent> onDragOverConsumer() {
+    510│         return (DragEvent e) -> {
+    511│             e.acceptTransferModes(TransferMode.COPY_OR_MOVE);
+    512│         };
+    513│     }
+    514│ 
+    515│     private Consumer<DragEvent> onDragEnteredConsumer() {
+    516│         return (DragEvent e) -> placeHolder.setDisable(false);
+    517│ 
+    518│     }
+    519│ 
+    520│     private void onDragExited(DragEvent e) {
+    521│         placeHolder.setDisable(true);
+    522│         e.consume();
+    523│     }
+    524│ 
+    525│     private Consumer<DragEvent> onDragDropped() {
+    526│         return (DragEvent e) -> {
+    527│             eventStudio().broadcast(new FilesDroppedEvent(toolBinding, true, e.getDragboard().getFiles()));
+    528│             e.setDropCompleted(true);
+    … 203 more lines
+0:49 READ reading MultipleSelectionPane.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)
+     55│ 
+     56│     public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+     57│             TableColumnProvider<?>... columns) {
+     58│         requireArg(columns.length > 0, "No column has been selected");
+     59│         this.toolBinding = defaultString(toolBinding);
+     60│         setTop(new SelectionTableToolbar(toolBinding, canMove));
+     61│         table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);
+     62│         setCenter(table);
+     63│     }
+     64│ 
+     65│     public void showTotalPagesLabel() {
+     66│         var total = new Label();
+     67│         total.setId("total-label");
+     68│         total.setAccessibleRoleDescription(i18n().tr("Number of total pages"));
+     69│         totalValue.addListener((observable, oldValue, newValue) -> Platform.runLater(() -> {
+     70│             total.setText(i18n().tr("Total pages: {0}", newValue.toString()));
+     71│             total.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+     72│         }));
+     73│         totalValue.set(0);
+     74│         setBottom(total);
+     75│         eventStudio().add(PdfLoadRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+     76│                 ReferenceStrength.STRONG);
+     77│         eventStudio().add(DuplicateSelectedEvent.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+     78│                 ReferenceStrength.STRONG);
+     79│         eventStudio().add(ClearToolRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+     80│                 ReferenceStrength.STRONG);
+     81│         eventStudio().add(RemoveSelectedEvent.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+     82│                 ReferenceStrength.STRONG);
+     83│ 
+    … 42 more lines
+1:14 SEARCH searching "requires|RequiredPdfData|Mult…"
+    No matches.
+1:14 READ reading SelectionTableToolbar.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java (232 lines)
+     85│             getStyleClass().addAll(Style.BUTTON.css());
+     86│             getStyleClass().addAll("pdfsam-split-button", "toolbar-splitbutton");
+     87│             setTooltip(new Tooltip(i18n().tr("Add documents to the table")));
+     88│             setText(i18n().tr("_Add"));
+     89│             setOnAction(this::loadDocuments);
+     90│ 
+     91│             MenuItem fromList = new MenuItem();
+     92│             fromList.setText(i18n().tr("PDF list from _text/csv file"));
+     93│             fromList.setOnAction(this::loadList);
+     94│             getItems().add(fromList);
+     95│         }
+     96│ 
+     97│         public void loadDocuments(ActionEvent event) {
+     98│             var fileChooser = Choosers.fileChooser(i18n().tr("Select pdf documents to load"), FileType.PDF);
+     99│             List<Path> chosenFiles = fileChooser.showOpenMultipleDialog(this.getScene().getWindow());
+    100│             if (chosenFiles != null && !chosenFiles.isEmpty()) {
+    101│                 var loadEvent = new PdfLoadRequest(toolBinding());
+    102│                 chosenFiles.stream().map(Path::toFile).map(PdfDocumentDescriptor::newDescriptorNoPassword)
+    103│                         .forEach(loadEvent::add);
+    104│                 eventStudio().broadcast(loadEvent, toolBinding());
+    105│             }
+    106│         }
+    107│ 
+    108│         public void loadList(ActionEvent event) {
+    109│             var fileChooser = Choosers.fileChooser(i18n().tr("Select a text or CSV file to load"), FileType.CSV,
+    110│                     FileType.TXT);
+    111│             ofNullable(fileChooser.showOpenSingleDialog(this.getScene().getWindow())).map(
+    112│                     p -> new PdfFilesListLoadRequest(toolBinding(), p)).ifPresent(eventStudio()::broadcast);
+    113│         }
+    … 13 more lines
+1:14 READ reading PdfDocumentDescriptor.java
+    pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java (193 lines)
+     85│         return StringUtils.defaultString(metadata.get(key));
+     86│     }
+     87│ 
+     88│     public void setInformationDictionary(Map<String, String> info) {
+     89│         metadata.clear();
+     90│         metadata.putAll(info);
+     91│     }
+     92│ 
+     93│     public void putInformation(String key, String value) {
+     94│         metadata.put(key, value);
+     95│     }
+     96│ 
+     97│     public void pages(int newValue) {
+     98│         this.pages.set(newValue);
+     99│     }
+    100│ 
+    … (showing lines 85-100 of 193; continue with start_line=101)
+    
+    Used here, defined elsewhere in the project:
+    - public void clear()  (pdfsam-gui/src/test/java/org/pdfsam/gui/components/content/log/LogPaneTest.java:76)
+1:35 READ reading Tool.java
+    pdfsam-model/src/main/java/org/pdfsam/model/tool/Tool.java (60 lines)
+    19│ package org.pdfsam.model.tool;
+    20│ 
+    21│ import javafx.scene.Node;
+    22│ import javafx.scene.layout.Pane;
+    23│ 
+    24│ /**
+    25│  * A PDFsam Basic tool.
+    26│  *
+    27│  * @author Andrea Vacondio
+    28│  */
+    29│ public interface Tool {
+    30│ 
+    31│     /**
+    32│      * @return the unique id for this tool
+    33│      */
+    34│     String id();
+    35│ 
+    36│     /**
+    37│      * @return the descriptor for the tool
+    38│      */
+    39│     ToolDescriptor descriptor();
+    40│ 
+    41│     /**
+    42│      * @return the module panel.
+    43│      */
+    44│     Pane panel();
+    45│ 
+    46│     /**
+    47│      * @return the graphic node for this {@link Tool}.
+    … 23 more lines
+1:35 READ reading SelectionTableColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java (109 lines)
+     28│ 
+     29│ import static java.util.Optional.ofNullable;
+     30│ 
+     31│ /**
+     32│  * Definition of a column in the selection table
+     33│  *
+     34│  * @param <T> type of the column data
+     35│  * @author Andrea Vacondio
+     36│  */
+     37│ public interface SelectionTableColumn<T> extends TableColumnProvider<T> {
+     38│ 
+     39│     /**
+     40│      * @return the title for the column
+     41│      */
+     42│     String getColumnTitle();
+     43│ 
+     44│     /**
+     45│      * @return the comparator used to sort the elements
+     46│      */
+     47│     Comparator<T> comparator();
+     48│ 
+     49│     /**
+     50│      * @return the cell factory used to create the {@link TableCell}
+     51│      */
+     52│     default Callback<TableColumn<SelectionTableRowData, T>, TableCell<SelectionTableRowData, T>> cellFactory() {
+     53│         return new Callback<>() {
+     54│             @Override
+     55│             public TableCell<SelectionTableRowData, T> call(TableColumn<SelectionTableRowData, T> param) {
+     56│                 return new TableCell<>() {
+    … 63 more lines
+1:35 READ reading ObservableAtomicReference.java
+    pdfsam-model/src/main/java/org/pdfsam/model/ObservableAtomicReference.java (50 lines)
+    19│ package org.pdfsam.model;
+    20│ 
+    21│ import javafx.beans.value.ObservableValueBase;
+    22│ 
+    23│ import java.util.concurrent.atomic.AtomicReference;
+    24│ 
+    25│ /**
+    26│  * An observable value hold as an {@link AtomicReference}
+    27│  * 
+    28│  * @author Andrea Vacondio
+    29│  *
+    30│  */
+    31│ public class ObservableAtomicReference<T> extends ObservableValueBase<T> {
+    32│ 
+    33│     private final AtomicReference<T> value = new AtomicReference<>();
+    34│ 
+    35│     public ObservableAtomicReference(T initialValue) {
+    36│         this.value.set(initialValue);
+    37│     }
+    38│ 
+    39│     @Override
+    40│     public T getValue() {
+    41│         return value.get();
+    42│     }
+    43│ 
+    44│     public void set(T newValue) {
+    45│         value.set(newValue);
+    46│         fireValueChangedEvent();
+    47│     }
+    … 6 more lines
+1:35 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+2:05 WAIT still working · waiting for glm-5.3-flash for 55 s
+2:35 OK finishing up
+2:35 OK nothing to change – the agent checked and found the work already done, or not fitting this code
+    ## Finding
+    Pages sütununun geç dolmasının nedeni belirlendi; kod değişikliği gerekmedi (no_change).
+    **Mekanisma (dosya:satır ile doğrulandı):**
+    1. Merge'de "Add"/sürükle-bırak `PdfLoadRequest` yayınlar (`SelectionTableToolbar.java:97-106`); `SelectionTable.onLoadDocumentsRequest` (`SelectionTable.java:538-554`) satırları tabloya **anında** ekler ve olayı `PdfLoadController`'a iletir.
+    2. `PdfLoadController.request` (`PdfLoadController.java:75-80`) descriptor'ları REQUESTED yapıp yüklemeyi **tek thread'li, tüm araçlarla paylaşılan** bir executor'a bırakır (`Executors.newSingleThreadExecutor()`,
+2:35 OK the plan is ready – nothing in the project was changed
+
+## Build & tests – not needed for a plan (0:00) [done]
+
+## Apply – not needed for a plan (0:00) [done]
