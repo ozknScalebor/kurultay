@@ -1,0 +1,40 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "expect": {
+    "mode": [
+      "plan",
+      "question"
+    ],
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-05T04:20:33.382Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T04-20-33-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "mode": "question",
+      "autoMode": true,
+      "implemented": false,
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 11,
+      "seconds": 234.053
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/scenario-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 234.055
+}

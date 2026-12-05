@@ -1,0 +1,13 @@
+{"ts":1796444179837,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":204,"window":131072,"maxTokens":32768}}
+{"ts":1796444183112,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":3275,"in":188,"out":476,"finish":"stop","window":131072}}
+{"ts":1796444183113,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1615,"window":131072,"maxTokens":32768}}
+{"ts":1796444207877,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","ms":24764,"in":1960,"out":3364,"finish":"stop","window":131072}}
+{"ts":1796444208195,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask","attempt":1,"prompt":4153,"window":202752,"maxTokens":32768}}
+{"ts":1796444208196,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","attempt":1,"prompt":4153,"window":8192,"maxTokens":3783}}
+{"ts":1796444214773,"type":"llm.error","source":"moonshotai/kimi-k3.1-pro@nvidia","message":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"Service temporarily overloaded\",\"type\":\"Overloaded\",\"code\":503}","data":{"kind":"server","attempt":1,"purpose":"ask","retry":true}}
+{"ts":1796444215789,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","attempt":2,"prompt":4153,"window":8192,"maxTokens":3783}}
+{"ts":1796444234699,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask","ms":26504,"in":3759,"out":1729,"finish":"stop","window":202752}}
+{"ts":1796444399929,"type":"llm.response","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","ms":184134,"in":3911,"out":3783,"finish":"length","window":8192}}
+{"ts":1796444399929,"type":"llm.truncated","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","maxTokens":3783,"structured":true}}
+{"ts":1796444399929,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask.chair","attempt":1,"prompt":2762,"window":202752,"maxTokens":32768}}
+{"ts":1796444433069,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask.chair","ms":33140,"in":2749,"out":2074,"finish":"stop","window":202752}}
