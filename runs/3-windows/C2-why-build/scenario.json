@@ -1,0 +1,38 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-05T03:14:45.290Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T03-14-46-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 1418,
+      "seconds": 841.954
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\scenario-work\\nanogui\\nanogui",
+  "architecture": true,
+  "seconds": 843.013
+}

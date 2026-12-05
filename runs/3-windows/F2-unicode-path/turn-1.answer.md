@@ -1,0 +1,3 @@
+stats.js'teki average fonksiyonu artık boş dizide 0 döndürüyor: `return xs.length ? sum(xs) / xs.length : 0;` (önceki `sum(xs) / xs.length` boş dizide 0/0 = NaN veriyordu). Dosyadaki max fonksiyonunun mevcut ternary stiliyle uyumlu tek satırlık düzeltme.
+
+Doğrulama: Süitteki test.js:6 satırındaki `assert.equal(average([]), 0)` iddiası düzeltmeden önce bende de aynı hatayla kırıldı (`NaN !== 0`, exit 1) — yani bahsedilen önceden var olan failing test, tam olarak bu alt görevin hedefi olan bug'ın
