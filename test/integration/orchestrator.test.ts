@@ -178,6 +178,8 @@ describe('Orchestrator', () => {
     assert.equal(report.status, 'incomplete');
     assert.equal(report.iterations, 2);
     assert.equal(report.finalVerify?.ok, false);
+    // the run's total covers its parts (the start of the run is measured, not missed)
+    assert.ok(report.timing && report.timing.totalSeconds > 0 && report.timing.totalSeconds >= report.timing.coding, JSON.stringify(report.timing));
   });
 
   it('the models stop answering after the agent changed files: the changes are kept as unfinished work, not lost', async () => {

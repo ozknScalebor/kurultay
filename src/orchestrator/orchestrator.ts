@@ -384,9 +384,10 @@ export class Orchestrator {
     this.begin(sessionId, opts, task);
     const asked = opts.requirements ? `${task}\n\n# REQUIREMENTS DOCUMENT\n${opts.requirements}` : task;
     const fullTask = opts.approvedPlan ? withApprovedPlan(asked, opts.approvedPlan) : asked;
+    // the meter listens first, so the run's own start is part of its timing
+    const meter = this.startMeter(emptyUsage(), opts);
     this.bus.emitEvent('run.start', { message: task, data: { sessionId, models: this.router.size } });
     this.warnUnverified();
-    const meter = this.startMeter(emptyUsage(), opts);
     try {
       const signal = anySignal(opts.signal, meter.signal);
       let planned: { plan: Plan; mode: RunMode } | undefined;
@@ -442,9 +443,9 @@ export class Orchestrator {
     st.stopReason = undefined;
     const left = st.inProgress ? st.queue.filter((t) => !st.doneIds.includes(t.id)).length : st.queue.length;
     this.bus.info('orchestrator', `continuing ${id}: iteration ${st.iteration}, ${plural(left, 'subtask')} left`);
+    const meter = this.startMeter(st.usage ?? emptyUsage(), opts);
     this.bus.emitEvent('run.start', { message: st.task, data: { sessionId: id, models: this.router.size, resumed: true } });
     this.warnUnverified();
-    const meter = this.startMeter(st.usage ?? emptyUsage(), opts);
     try {
       return await this.drive(st, { ...opts, dryRun: opts.dryRun ?? st.options.dryRun }, meter, true);
     } finally {
@@ -471,7 +472,7 @@ export class Orchestrator {
 
   private stopReason: string | undefined;
   /** where the run's time went (multi-model work reported separately) */
-  private readonly timing = new TimingTracker();
+  private timing = new TimingTracker();
   /** time spent waiting for the user (plan approval, apply confirmation): not part of the run time */
   private waitedMs = 0;
 
@@ -501,6 +502,9 @@ export class Orchestrator {
     const ctrl = new AbortController();
     const base = usage.seconds;
     const t0 = Date.now();
+    // one orchestrator can run several tasks: each run's timing starts empty
+    this.timing = new TimingTracker();
+    this.waitedMs = 0;
     const w0 = this.waitedMs;
     const model = (k: string) => (usage.byModel[k] ??= { requests: 0, tokensIn: 0, tokensOut: 0, ms: 0, errors: 0, truncated: 0 });
     const check = () => {
