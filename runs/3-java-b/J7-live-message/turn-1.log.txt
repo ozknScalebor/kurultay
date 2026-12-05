@@ -1,0 +1,608 @@
+## Project – 726 files · 0 skills · build/test (0:04) [done]
+0:00 INFO folder /home/runner/work/_temp/scenario-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:01 ANALYSIS index: 726 files
+0:04 ANALYSIS architecture analysis up to date
+    /home/runner/work/_temp/scenario-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+0:04 SKILL no skills
+
+## Agent – 21 steps · 33 tool calls · 2 files (5:25) [done]
+0:04 INFO subtask T1: Extract aracının dosya tablosundan Size sütununu kaldır
+    models: glm-5.3-flash
+0:35 WAIT still working · waiting for glm-5.3-flash for 1 s
+0:42 CHANGE you wrote: Last modified sütununu da kaldır
+1:15 WAIT still working · waiting for glm-5.3-flash for 2m 26s
+3:08 MODEL the agent starts on glm-5.3-flash
+3:08 CHANGE the agent read the change and follows it from now on
+3:15 TODO 3 items
+    [>] ExtractSelectionPane'den Size ve Last Modified sütunlarını kaldır
+    [ ] Mevcut testleri incele ve davranışı doğrulayan test ekle/güncelle
+    [ ] Doğrulama komutlarını çalıştır (xvfb-run ... verify)
+3:15 READ reading ExtractSelectionPane.java
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java (63 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 28 ago 2016
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.extract;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.sejda.conversion.exception.ConversionException;
+    28│ import org.slf4j.Logger;
+    29│ import org.slf4j.LoggerFactory;
+    … 43 more lines
+3:15 SEARCH browsing pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract
+    ExtractOptionsPaneTest.java
+    ExtractParametersBuilderTest.java
+    ExtractSelectionPaneTest.java
+    TestCycles.java
+3:17 READ reading ExtractSelectionPaneTest.java
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java (101 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28 ago 2016
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.tools.extract;
+     20│ 
+     21│ import org.junit.jupiter.api.BeforeEach;
+     22│ import org.junit.jupiter.api.Test;
+     23│ import org.junit.jupiter.api.extension.ExtendWith;
+     24│ import org.junit.jupiter.api.extension.RegisterExtension;
+     25│ import org.junit.jupiter.api.io.TempDir;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     28│ import org.pdfsam.test.ClearEventStudioExtension;
+     29│ import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    … 80 more lines
+3:17 READ reading MultipleSelectionPane.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.application.Platform;
+     22│ import javafx.beans.binding.IntegerExpression;
+     23│ import javafx.beans.binding.NumberBinding;
+     24│ import javafx.beans.property.SimpleIntegerProperty;
+     25│ import javafx.scene.AccessibleAttribute;
+     26│ import javafx.scene.control.Label;
+     27│ import javafx.scene.layout.BorderPane;
+     28│ import org.apache.commons.lang3.StringUtils;
+     29│ import org.pdfsam.eventstudio.ReferenceStrength;
+    … 94 more lines
+3:20 READ reading SelectionTable.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 27/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.animation.KeyFrame;
+     22│ import javafx.animation.Timeline;
+     23│ import javafx.application.Platform;
+     24│ import javafx.beans.binding.Bindings;
+     25│ import javafx.beans.property.IntegerProperty;
+     26│ import javafx.beans.property.SimpleIntegerProperty;
+     27│ import javafx.collections.FXCollections;
+     28│ import javafx.collections.ListChangeListener.Change;
+     29│ import javafx.collections.ObservableList;
+    … 748 more lines
+3:22 READ reading LongColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java (134 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.property.SimpleLongProperty;
+     22│ import javafx.beans.value.ObservableValue;
+     23│ import javafx.scene.control.TableCell;
+     24│ import javafx.scene.control.TableColumn;
+     25│ import javafx.util.Callback;
+     26│ import org.apache.commons.io.FileUtils;
+     27│ import org.apache.commons.lang3.time.FastDateFormat;
+     28│ 
+     29│ import java.text.DateFormat;
+    … 113 more lines
+3:22 SEARCH searching "LongColumn"
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:46: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:47: IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+3:29 SEARCH searching "getColumns\(\)"
+    No matches.
+3:29 SEARCH searching "getText\(\)|getColumnTitle"
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:91: return !toPageRangeSet(this.range.getText()).isEmpty();
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:140: builder.backPagesSource(new PdfFileSourceAdapter(textField.getText()).getPdfFileSource());
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:147: if (isNotBlank(pace.getText())) {
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:148: builder.step(Integer.parseInt(pace.getText()));
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:158: if (isNotBlank(range.getText())) {
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:160: builder.ranges(ConversionUtils.toPageRangeSet(this.range.getText()));
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:180: data.put("range.field", defaultString(range.getText()));
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesPane.java:181: data.put("pace.field", defaultString(pace.getText()));
+    pdfsam-tools/pdfsam-backpages/src/main/java/org/pdfsam/tools/backpages/AddBackpagesToolPanel.java:90: builder.output(FileOrDirectoryTaskOutput.file(new File(destinationField.getText())));
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractOptionsPane.java:68: return !toPagesSelectionSet(this.field.getText()).isEmpty();
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractOptionsPane.java:103: builder.pagesSelection(toPagesSelectionSet(this.field.getText()));
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractOptionsPane.java:115: data.put("pages", defaultString(field.getText()));
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractOptionsPaneTest.java:107: assertEquals("100", field.getText());
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractOptionsPaneTest.java:117: assertEquals("5", field.getText());
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractOptionsPaneTest.java:120: assertEquals("", field.getText());
+    pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitAfterRadioButton.java:68: return new SplitByPageParametersBuilder(new PageNumbersListAdapter(this.field.getText()).getPageNumbers());
+    pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitAfterRadioButton.java:79: data.put("splitAfter.field", defaultString(field.getText()));
+    pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitByEveryRadioButton.java:66: return new SplitByEveryXPagesParametersBuilder(Integer.parseInt(this.field.getText()));
+    pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitByEveryRadioButton.java:77: data.put("splitByEvery.field", defaultStri
+    …
+3:33 READ reading SelectionTableColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java (109 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.value.ObservableValue;
+     22│ import javafx.scene.control.TableCell;
+     23│ import javafx.scene.control.TableColumn;
+     24│ import javafx.scene.control.TableColumn.CellDataFeatures;
+     25│ import javafx.util.Callback;
+     26│ 
+     27│ import java.util.Comparator;
+     28│ 
+     29│ import static java.util.Optional.ofNullable;
+    … 87 more lines
+3:47 EDIT editing ExtractSelectionPane.java
+    @@ -22,7 +22,6 @@
+     import org.pdfsam.ui.components.selection.multiple.FileColumn;
+     import org.pdfsam.ui.components.selection.multiple.IntColumn;
+     import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+     import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+     import org.sejda.conversion.exception.ConversionException;
+     import org.slf4j.Logger;
+3:48 EDIT editing ExtractSelectionPane.java
+    @@ -42,8 +42,7 @@
+         private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+     
+         public ExtractSelectionPane(String ownerModule) {
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+         }
+     
+         @Override
+3:54 SEARCH searching "tr\(|getColumnTitle"
+    No matches.
+3:57 READ reading IndexColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IndexColumn.java (66 lines)
+     1│ /* 
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 23 ott 2017
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as 
+     8│  * published by the Free Software Foundation, either version 3 of the 
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.scene.control.TableCell;
+    22│ import javafx.scene.control.TableColumn;
+    23│ import javafx.util.Callback;
+    24│ import org.pdfsam.model.ObservableAtomicReference;
+    25│ 
+    26│ import static org.pdfsam.i18n.I18nContext.i18n;
+    27│ 
+    28│ /**
+    29│  * Index column showing a row header with the row index
+    … 46 more lines
+3:57 SEARCH searching "getColumnTitle"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:55: public String getColumnTitle() {
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:81: TableColumn<SelectionTableRowData, PdfDescriptorLoadingStatus> tableColumn = new TableColumn<>(getColumnTitle());
+4:01 READ reading LoadingColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java (128 lines)
+    50│     public LoadingColumn(String ownerModule) {
+    51│         super(defaultString(ownerModule));
+    52│     }
+    53│ 
+    54│     @Override
+    55│     public String getColumnTitle() {
+    56│         return null;
+    57│     }
+    58│ 
+    59│     @Override
+    60│     public ObservableValue<PdfDescriptorLoadingStatus> getObservableValue(SelectionTableRowData data) {
+    … (showing lines 50-60 of 128; continue with start_line=61)
+    
+    Used here, defined elsewhere in the project:
+    - public final class SelectionTableRowData  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java:39)
+4:09 SEARCH searching "return i18n\(\).tr\("
+    No matches.
+4:13 SEARCH searching "tr\("
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:45: return i18n().tr("Name");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:70: setAccessibleText(i18n().tr("File name: {0}", item.getName()));
+4:13 SEARCH searching "tr\("
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java:40: return i18n().tr("Pages");
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java:68: return param -> new TooltippedTableCell<>(i18n().tr("Number of total pages of the document")) {
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java:76: setAccessibleText(i18n().tr("{0} pages", getTextValue(item)));
+4:21 EDIT editing ExtractSelectionPaneTest.java
+    @@ -32,8 +32,13 @@
+     import java.io.File;
+     import java.nio.file.Files;
+     import java.nio.file.Path;
+    +import java.util.List;
+    +import java.util.Objects;
+     import java.util.function.Consumer;
+    +import java.util.stream.Collectors;
+     
+    +import javafx.scene.control.TableColumn;
+    +
+     import static org.mockito.ArgumentMatchers.any;
+     import static org.mockito.ArgumentMatchers.anyString;
+     import static org.mockito.ArgumentMatchers.eq;
+    @@ -43,6 +48,7 @@
+     import static org.mockito.Mockito.verify;
+     import static org.mockito.Mockito.when;
+     import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    +import static org.pdfsam.i18n.I18nContext.i18n;
+     
+     /**
+      * @author Andrea Vacondio
+4:23 EDIT editing ExtractSelectionPaneTest.java
+    @@ -81,6 +81,15 @@
+         }
+     
+         @Test
+    +    public void sizeAndModifiedColumnsRemoved() {
+    +        var titles = victim.table().getColumns().stream()
+    +                .map(TableColumn::getText)
+    +                .filter(Objects::nonNull)
+    +                .collect(Collectors.toList());
+    +        assertEquals(List.of(i18n().tr("Name"), i18n().tr("Pages")), titles);
+    +    }
+    +
+    +    @Test
+         public void conversionException() throws Exception {
+             populate();
+             doThrow(new ConversionException("message")).when(builder).addSource(any());
+4:29 READ reading ExtractSelectionPaneTest.java
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java (116 lines)
+     19│ package org.pdfsam.tools.extract;
+     20│ 
+     21│ import org.junit.jupiter.api.BeforeEach;
+     22│ import org.junit.jupiter.api.Test;
+     23│ import org.junit.jupiter.api.extension.ExtendWith;
+     24│ import org.junit.jupiter.api.extension.RegisterExtension;
+     25│ import org.junit.jupiter.api.io.TempDir;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     28│ import org.pdfsam.test.ClearEventStudioExtension;
+     29│ import org.pdfsam.test.JavaFxThreadInitializeExtension;
+     30│ import org.sejda.conversion.exception.ConversionException;
+     31│ 
+     32│ import java.io.File;
+     33│ import java.nio.file.Files;
+     34│ import java.nio.file.Path;
+     35│ import java.util.List;
+     36│ import java.util.Objects;
+     37│ import java.util.function.Consumer;
+     38│ import java.util.stream.Collectors;
+     39│ 
+     40│ import javafx.scene.control.TableColumn;
+     41│ 
+     42│ import static org.mockito.ArgumentMatchers.any;
+     43│ import static org.mockito.ArgumentMatchers.anyString;
+     44│ import static org.mockito.ArgumentMatchers.eq;
+     45│ import static org.mockito.Mockito.doThrow;
+     46│ import static org.mockito.Mockito.mock;
+     47│ import static org.mockito.Mockito.never;
+    … 64 more lines
+4:34 SEARCH searching "^import "
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:21: import javafx.scene.Node;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:22: import javafx.scene.Scene;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:23: import javafx.scene.control.SplitMenuButton;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:24: import javafx.stage.Stage;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:25: import org.junit.jupiter.api.Tag;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:26: import org.junit.jupiter.api.Test;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:27: import org.junit.jupiter.api.extension.ExtendWith;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:28: import org.junit.jupiter.api.extension.RegisterExtension;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:29: import org.mockito.ArgumentCaptor;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:30: import org.pdfsam.eventstudio.Listener;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:31: import org.pdfsam.model.tool.ClearToolRequest;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:32: import org.pdfsam.test.ClearEventStudioExtension;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:33: import org.pdfsam.test.HitTestListener;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:34: import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:35: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:36: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:37: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveUpButton;
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java:38: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.RemoveButton;
+    pdfsam-ui-components/
+    …
+4:39 EDIT editing ExtractSelectionPaneTest.java
+    @@ -18,6 +18,7 @@
+      */
+     package org.pdfsam.tools.extract;
+     
+    +import javafx.scene.control.TableColumn;
+     import org.junit.jupiter.api.BeforeEach;
+     import org.junit.jupiter.api.Test;
+     import org.junit.jupiter.api.extension.ExtendWith;
+    @@ -37,8 +38,7 @@
+     import java.util.function.Consumer;
+     import java.util.stream.Collectors;
+     
+    -import javafx.scene.control.TableColumn;
+    -
+    +import static org.junit.jupiter.api.Assertions.assertEquals;
+     import static org.mockito.ArgumentMatchers.any;
+     import static org.mockito.ArgumentMatchers.anyString;
+     import static org.mockito.ArgumentMatchers.eq;
+4:52 TODO 3 items
+    [x] ExtractSelectionPane'den Size ve Last Modified sütunlarını kaldır
+    [x] Mevcut testleri incele ve davranışı doğrulayan test ekle/güncelle
+    [>] Doğrulama komutlarını çalıştır (xvfb-run ... verify)
+4:52 RUN running `mvn --batch-mode --update-snapshots -pl…`
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract -am -Dtest=E…
+    $ mvn --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-extract -am -Dtest=ExtractSelectionPaneTest -DfailIfNoTests=false -DskipTests=false test 2>&1 | tail -40
+    [exit code 0]
+    [INFO] PDFsam extract tool                                                [jar]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-parent ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. FAILURE [  0.122 s]
+    [INFO] PDFsam internationalization ........................ SKIPPED
+    [INFO] PDFsam model ....................................... SKIPPED
+    [INFO] PDFsam persistence ................................. SKIPPED
+    [INFO] PDFsam themes ...................................... SKIPPED
+    [INFO] PDFsam test ........................................ SKIPPED
+    [INFO] PDFsam core ........................................ SKIPPED
+    [INFO] PDFsam JavaFx components ........................... SKIPPED
+    [INFO] PDFsam extract tool ................................ SKIPPED
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  0.413 s
+    … 13 more lines
+4:56 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes – the agent is told not to repair it
+4:58 RUN running `java -version 2>&1; echo "---"; ls /usr…`
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm/ 2>/dev/null; echo "---"; cat ~/…
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm/ 2>/dev/null; echo "---"; cat ~/.m2/toolchains.xml 2>/dev/null || echo "no toolchains.xml"; echo "---"; mvn -version 2>&1 | head -5
+    [exit code 0]
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    ---
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    ---
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>---
+    Apache Maven 3.9.15 (98b2cdbfdb5f1ac8781f537ea9acccaed7922349)
+    Maven home: /usr/share/apache-maven-3.9.15
+    Java version: 17.0.21.1, vendor: Eclipse Adoptium, runtime: /usr/lib/jvm/temurin-17-jdk-amd64
+    … 3 more lines
+5:05 READ reading ExtractSelectionPane.java
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java (61 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 28 ago 2016
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.extract;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    26│ import org.sejda.conversion.exception.ConversionException;
+    27│ import org.slf4j.Logger;
+    28│ import org.slf4j.LoggerFactory;
+    29│ 
+    … 41 more lines
+5:05 READ reading ExtractSelectionPaneTest.java
+    pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java (116 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 28 ago 2016
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.tools.extract;
+     20│ 
+     21│ import javafx.scene.control.TableColumn;
+     22│ import org.junit.jupiter.api.BeforeEach;
+     23│ import org.junit.jupiter.api.Test;
+     24│ import org.junit.jupiter.api.extension.ExtendWith;
+     25│ import org.junit.jupiter.api.extension.RegisterExtension;
+     26│ import org.junit.jupiter.api.io.TempDir;
+     27│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     28│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     29│ import org.pdfsam.test.ClearEventStudioExtension;
+    … 95 more lines
+5:05 SEARCH searching "LongColumn|SIZE|LAST_MODIFIED"
+    No matches.
+5:17 TODO 3 items
+    [x] ExtractSelectionPane'den Size ve Last Modified sütunlarını kaldır
+    [x] Mevcut testleri incele ve davranışı doğrulayan test ekle/güncelle
+    [ ] Doğrulama komutlarını çalıştır (xvfb-run ... verify)
+5:26 OK finishing up
+5:26 OK the agent is done – 2 files changed
+5:30 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ] – the build/test step is skipped (a problem of the environment or th…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+5:30 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 1.8 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-05T01:53:18Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+5:30 WARN skipped – `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ]
+
+## Apply – discarded (0:00) [done]
+5:30 WAIT 2 files, +16/-3 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+5:30 WARN discarded – your folder is unchanged
