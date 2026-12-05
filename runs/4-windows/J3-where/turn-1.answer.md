@@ -1,0 +1,10 @@
+Sayfa sayısı, seçim tablosunun satır düzeyinde **`SelectionTableRowData`** sınıfında okunur; değerin saklandığı sınıf ise **`PdfDocumentDescriptor`**'dır.
+
+- **Değerin tutulması:** `PdfDocumentDescriptor` (`pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java`) sayfa sayısını `pages(int newValue)` ile saklar ve `ObservableValue<Integer> pages()` üzerinden gözlemlenebilir biçimde sunar.
+- **Tabloya eklenme:** `SelectionTable.onLoadDocumentsRequest(PdfLoadRequest)` (`pdfsam-ui-components/.../selection/multiple/SelectionTable.java`), `PdfLoadRequest` ile gelen her belge için bir `SelectionTableRowData` örneği oluşturur; tablonun kendisi PDF'yi açıp sayfa saymaz.
+- **Okuma:** `SelectionTableRowData`, `descriptor.pages()` değerini okuyarak `selectedPages` değerini türetir: sayfa seçimi yoksa toplam sayfa sayısı, seçim varsa seçili sayfa adedi hesaplanır. `SelectionTableRowDataTest` bunu doğrular — `descriptor.pages(15)` çağrısından sonra `selectedPages` 15 olur; `"2-5,10,13-"` aralığıyla 8 olur.
+- **Değerin doldurulması:** Sayfa sayısının PDF dosyasından fiilen çıkarılıp descriptor'a yazılması tablo tarafında değildir; mimari özete göre belge yükleme ve metadata çıkarımı pdfsam-service katmanında yapılır. (Bu yükleyici kodun satır satır karşılığı verilen bağlamda gösterilmemiştir; yalnızca yüklemenin pdfsam-service'te olduğu ve descriptor'ın `pages(int)` ile set edildiği projeye ait bilgilerle tutarlıdır.)
+
+Ayrıca tablodaki `IntColumn.PAGES` sütunu sayfa sayısını görüntülemek için kullanılır; ancak bu sütunun descriptor'ın `pages()` özelliğine tam olarak nasıl bağlandığı verilen kod parçalarında birebir görünmediğinden bu ayrıntı kesin olarak doğrulanamamıştır.
+
+Özetle: tabloya eklenen bir PDF'in sayfa sayısı **`SelectionTableRowData`** içinde **`PdfDocumentDescriptor.pages()`** üzerinden okunur; ham değeri dosyadan pdfsam-service'teki yükleme süreci doldurur.
