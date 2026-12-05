@@ -1,0 +1,134 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 1316.708,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "broken build not told",
+          "detail": "the build cannot run here, the agent built and was never told"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "broken build told",
+          "detail": "the build cannot run here and the agent was not told"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1316.427
+        }
+      ]
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "linux",
+      "seconds": 94.016,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "glm-5.3-flash",
+          "seconds": 94.012
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work (Ask)",
+      "platform": "linux",
+      "seconds": 100.022,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": false,
+          "status": "answered",
+          "files": [],
+          "seconds": 100.019
+        }
+      ]
+    }
+  ]
+}

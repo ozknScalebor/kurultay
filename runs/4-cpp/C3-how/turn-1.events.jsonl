@@ -1,0 +1,4 @@
+{"ts":1796448269066,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1613,"window":131072,"maxTokens":32768}}
+{"ts":1796448314066,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"ask.terms","retry":false}}
+{"ts":1796448314637,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask","attempt":1,"prompt":13401,"window":202752,"maxTokens":32768}}
+{"ts":1796448367322,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask","ms":52685,"in":11394,"out":3563,"finish":"stop","window":202752}}
