@@ -1,0 +1,65 @@
+{
+  "summary": "1 scenarios: 0 pass, 1 warn, 0 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 1344.891,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "edit_file {\"new_text\":\"Button::Button(Widget *parent, const std::string &caption, int icon)\\n    : W ×2"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent was told early"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1344.221
+        }
+      ]
+    }
+  ]
+}
