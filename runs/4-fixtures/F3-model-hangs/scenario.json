@@ -1,0 +1,64 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-05T05:35:38.360Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T05-35-38-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 8,
+            "removed": 1
+          },
+          {
+            "path": "test.js",
+            "added": 5,
+            "removed": 1
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/scenario-work/unicode/çalışma alanı/kütüphane projesi/.kurultay/sessions/desktop-2026-12-05T05-35-38-1/changes.diff",
+        "tokens": 93954,
+        "requests": 10,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 326,
+      "seconds": 168.035
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 3,
+      "what": "the main model hangs after 6 of its requests (fault proxy)"
+    },
+    {
+      "at": 166038,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/scenario-work/unicode/çalışma alanı/kütüphane projesi",
+  "architecture": true,
+  "seconds": 168.04
+}

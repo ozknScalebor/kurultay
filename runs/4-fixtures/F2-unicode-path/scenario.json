@@ -1,0 +1,56 @@
+{
+  "id": "F2-unicode-path",
+  "group": "fixtures",
+  "title": "A fix in a folder with spaces and Turkish letters",
+  "expect": {
+    "mode": "task",
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    },
+    "verifyPass": true
+  },
+  "platform": "linux",
+  "started": "2026-12-05T05:33:08.331Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T05-33-08-1",
+      "text": "average fonksiyonu boş dizide NaN dönüyor, 0 dönmesi lazım. Düzelt.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/scenario-work/unicode/çalışma alanı/kütüphane projesi/.kurultay/sessions/desktop-2026-12-05T05-33-08-1/changes.diff",
+        "tokens": 40229,
+        "requests": 6,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 238,
+      "seconds": 150.027
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 148028,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/scenario-work/unicode/çalışma alanı/kütüphane projesi",
+  "architecture": true,
+  "seconds": 150.029
+}
