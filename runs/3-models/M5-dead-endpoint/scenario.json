@@ -1,0 +1,72 @@
+{
+  "id": "M5-dead-endpoint",
+  "group": "models",
+  "title": "An endpoint that does not answer: the quick test says why in plain words",
+  "expect": {
+    "deadRow": true
+  },
+  "platform": "linux",
+  "started": "2026-12-05T00:39:14.920Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 128.086,
+      "at": "2026-12-05T00:39:14.921Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 953,
+          "tokensPerSec": 102.1,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "nativeTools": false,
+          "contextWindow": 262144,
+          "notes": [
+            "streaming failed: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}",
+            "tool calling error: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}",
+            "minimal probe: context 262144 from the model family, no instruction or coding benchmark"
+          ]
+        },
+        {
+          "name": "dead-model",
+          "key": "dead-model@dead",
+          "role": "backup",
+          "reachable": false,
+          "error": "Not connected – nothing answers at this address and port – is the server running, is the port right?",
+          "detail": "connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)",
+          "notes": [
+            "unreachable: connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 117,
+          "tokensPerSec": 160.1,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 128.088
+}

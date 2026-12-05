@@ -1,0 +1,69 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "linux",
+  "started": "2026-12-05T00:32:10.805Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 404.107,
+      "at": "2026-12-05T00:32:10.805Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 864,
+          "tokensPerSec": 106.1,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 8302,
+          "tokensPerSec": 50.3,
+          "nativeTools": false,
+          "editFormat": "search_replace",
+          "contextWindow": 8192,
+          "notes": [
+            "tool calling error: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}",
+            "context test 8192: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}",
+            "benchmark intervals: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 112,
+          "tokensPerSec": 128.1,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 404.107
+}
