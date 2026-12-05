@@ -1,0 +1,124 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,34 @@
++#!/usr/bin/env python3
++"""Komut satırından verilen sayıların ortalamasını yazan küçük bir araç."""
++
++import sys
++
++
++def ortalama(sayilar):
++    """Sayı listesinin aritmetik ortalamasını döndürür; boş liste hatadır."""
++    if not sayilar:
++        raise ValueError("ortalama için en az bir sayı gerekli")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else list(argv)
++    if not argv:
++        print("kullanım: ortalama.py SAYI [SAYI ...]", file=sys.stderr)
++        return 2
++
++    sayilar = []
++    for eleman in argv:
++        try:
++            sayilar.append(float(eleman))
++        except ValueError:
++            print(f"geçersiz sayı: {eleman}", file=sys.stderr)
++            return 1
++
++    print(ortalama(sayilar))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
++
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,84 @@
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++
++from ortalama import main, ortalama
++
++ARAC = Path(__file__).resolve().with_name("ortalama.py")
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_uc_sayinin_ortalamasi(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([7]), 7.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 3.0]), 2.3333333333333335)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-2, 2]), 0.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class MainTest(unittest.TestCase):
++    def calistir(self, argv):
++        cikti, hata = io.StringIO(), io.StringIO()
++        with redirect_stdout(cikti), redirect_stderr(hata):
++            kod = main(argv)
++        return kod, cikti.getvalue(), hata.getvalue()
++
++    def test_argumanlar_ortalamayi_yazar(self):
++        kod, cikti, hata = self.calistir(["1", "2", "3"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti, "2.0\n")
++        self.assertEqual(hata, "")
++
++    def test_argumansiz_kullanim_yazdirir(self):
++        kod, cikti, hata = self.calistir([])
++        self.assertEqual(kod, 2)
++        self.assertEqual(cikti, "")
++        self.assertIn("kullanım: ortalama.py SAYI [SAYI ...]", hata)
++
++    def test_gecersiz_sayi_hata_verir(self):
++        kod, cikti, hata = self.calistir(["1", "abc"])
++        self.assertEqual(kod, 1)
++        self.assertEqual(cikti, "")
++        self.assertIn("geçersiz sayı: abc", hata)
++
++    def test_sonuc_tam_precision_ile_yazilir(self):
++        kod, cikti, _ = self.calistir(["1", "2", "4"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti, "2.3333333333333335\n")
++
++
++class KomutSatiriTest(unittest.TestCase):
++    def test_ornek_komut(self):
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC), "4", "6"],
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(sonuc.returncode, 0)
++        self.assertEqual(sonuc.stdout.strip(), "5.0")
++
++    def test_argumansiz_cikis_kodu(self):
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC)],
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(sonuc.returncode, 2)
++        self.assertEqual(sonuc.stdout, "")
++
++
++if __name__ == "__main__":
++    unittest.main()
++
