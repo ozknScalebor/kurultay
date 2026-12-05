@@ -221,7 +221,7 @@ function numbered(content: string, start: number, end: number): string {
 
 /** what build tools print when the build failed (Maven, Gradle, Ant, make, npm, MSBuild, cargo) */
 // mvn -q prints no BUILD FAILURE line, only the failed goal; gradle says "What went wrong"
-const BUILD_FAILED = /^\[INFO\] BUILD FAILURE|^\[ERROR\] Failed to execute goal|^\* What went wrong:|^BUILD FAILED|^FAILURE: Build failed|make(?:\[\d+\])?: \*\*\*|^npm ERR!|^Build FAILED\.|^error: could not compile/m;
+const BUILD_FAILED = /^\[INFO\] BUILD FAILURE|^\[ERROR\] Failed to execute goal|^\* What went wrong:|^BUILD FAILED|^FAILURE: Build failed|make(?:\[\d+\])?: \*\*\*|^npm ERR!|^Build FAILED\.|^error: could not compile|^CMake Error|^-- Configuring incomplete, errors occurred!/m;
 
 export interface ShellOptions {
   /** environment to use instead of process.env (e.g. scrubbed of secrets) */
@@ -675,7 +675,8 @@ const TOOLS: Record<string, ToolDef> = {
       const r = await ctx.materializer.execute(ctx.overlay, (cwd) => runShell(cmd, cwd, timeout, ctx.signal, shellOpts), ctx.signal);
       const status = r.timedOut ? 'TIMED OUT' : `exit code ${r.code}`;
       // `mvn … | tail -30` exits with tail's 0: a build that says it failed has failed all the same
-      const piped = r.code === 0 && cmd.includes('|') && BUILD_FAILED.test(r.output);
+      // a pipe, a `;` or an `|| true` hides the build's own exit code: its output still tells
+      const piped = r.code === 0 && /[|;&]/.test(cmd) && BUILD_FAILED.test(r.output);
       if ((r.code !== 0 || piped) && !r.timedOut) ctx.bus?.emitEvent('tool.command.failed', { source: ctx.workerId, message: cmd, data: { code: r.code, piped: piped || undefined } });
       // long output is spilled to a file by executeTool; keep a hard ceiling for memory only
       const text = truncateMiddle(ctx.materializer.rewriteOutput(r.output), 2_000_000);

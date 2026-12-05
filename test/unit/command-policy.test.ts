@@ -107,8 +107,10 @@ describe('command policy', () => {
     await executeTool('run_command', { command: `node -e "console.log('BUILD FAILURE is the word to grep for')"` }, ctx);
     // mvn -q: no BUILD FAILURE line, only the goal that failed
     await executeTool('run_command', { command: `node -e "console.log('[ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain')" | tail -5` }, ctx);
+    // output sent to a file, then shown, then an echo: the cmake failure is in the output only
+    await executeTool('run_command', { command: `node -e "console.log('-- Configuring incomplete, errors occurred!')"; echo "EXIT: 1"` }, ctx);
     const failed = bus.ofType('tool.command.failed');
-    assert.equal(failed.length, 2, JSON.stringify(failed));
+    assert.equal(failed.length, 3, JSON.stringify(failed));
     assert.ok(failed.every((e) => e.data?.piped === true));
   });
 
