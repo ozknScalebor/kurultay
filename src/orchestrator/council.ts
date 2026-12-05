@@ -219,7 +219,7 @@ export async function councilAnswer(router: Router, question: string, context: s
       messages: [
         {
           role: 'user',
-          content: `You chair a council of experts. Several members answered the question below independently (anonymised). Critically compare them, keep only claims supported by the project context, and write the single best final answer in ${opts.language}. Mention disagreements if they matter.\n\n# QUESTION\n${question}\n\n# PROJECT CONTEXT (abridged)\n${truncateTokens(context, Math.floor(opts.contextTokens / 2))}\n\n${labelled}`,
+          content: `You chair a council of experts. Several members answered the question below independently (anonymised). Critically compare them, keep only claims supported by the project context, and write the single best final answer in ${opts.language}. Write only that answer, for the person who asked: no comparison of the members' answers, no mention of members, drafts or a council. Where the facts are uncertain, say so in the answer itself.\n\n# QUESTION\n${question}\n\n# PROJECT CONTEXT (abridged)\n${truncateTokens(context, Math.floor(opts.contextTokens / 2))}\n\n${labelled}`,
         },
       ],
       temperature: 0.1,

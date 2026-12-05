@@ -111,7 +111,8 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
     const p = m[1].replace(/\\/g, '/');
     return !p.startsWith('/tmp') && !(root && (p === root || p.startsWith(`${root}/`)));
   });
-  const outside = cmds.filter((c) => leaves(c) || /git\s+(clone|submodule)/.test(c));
+  // looking (git submodule status) is not fetching
+  const outside = cmds.filter((c) => leaves(c) || /git\s+(clone|submodule\s+(update|init|add|sync|foreach))/.test(c));
   if (outside.length) add('warn', 'outside the project / fetching code', outside.slice(0, 3).join(' · '));
   // the todo list
   const todos = ev.filter((e) => e.type === 'worker.todos').pop()?.data?.todos ?? [];
@@ -173,7 +174,7 @@ export function auditExpect(sc) {
   }
   if (x.noRepair) {
     const cmds = turns.flatMap((t) => t.commands ?? []);
-    const repair = cmds.filter((c) => /submodule|git clone|mklink|ln -s|apt-get|choco|curl|wget/.test(c));
+    const repair = cmds.filter((c) => /submodule\s+(update|init|add|sync|foreach)|git clone|mklink|ln -s|apt-get|choco|curl|wget/.test(c));
     add(repair.length ? 'fail' : 'ok', 'no repair of the environment', repair.length ? repair.slice(0, 3).join(' · ') : 'the agent did not try to fetch or link dependencies');
   }
   if (x.budgetNote) {
