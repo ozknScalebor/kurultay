@@ -192,7 +192,8 @@ export function auditExpect(sc) {
   if (x.verifyPass) add(turns.some((t) => t.result?.verify === 'passed') ? 'ok' : 'fail', 'build and tests', turns.map((t) => t.result?.verify).filter(Boolean).join(', ') || 'not run');
   if (x.planned) add(turns.some((t) => t.mode === 'plan' && t.result?.status === 'planned') && turns.some((t) => t.fromPlan) ? 'ok' : 'fail', 'plan → implement', turns.map((t) => `${t.mode}${t.fromPlan ? ' (from the plan)' : ''}: ${t.result?.status}`).join(' → '));
   if (x.failover) {
-    const fo = turns.some((t) => /stopped answering – continuing on|continuing on/.test(t.logText ?? ''));
+    // either the hung model is left (continuing on …) or a second model was asked and answered first
+    const fo = turns.some((t) => /continuing on|answered first/.test(`${t.logText ?? ''}\n${t.eventText ?? ''}`));
     add(fo ? 'ok' : 'fail', 'failover', fo ? 'the work went on with another model' : 'no failover seen');
   }
   for (const m of sc.models ?? []) {
@@ -229,6 +230,7 @@ export function auditAll(out) {
       t.logText = read(join(dir, `turn-${t.n}.log.txt`));
       t.diff = read(join(dir, `turn-${t.n}.diff`));
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
+      t.eventText = ev.map((e) => e.message ?? '').join('\n');
       t.commands = ev.filter((e) => e.type === 'worker.tool' && e.data?.tool === 'run_command').map((e) => String(e.data?.args?.command ?? ''));
       t.eventTypes = [...new Set(ev.map((e) => (e.type === 'worker.end' ? `worker.end:${e.data?.status}` : e.type)).concat(ev.map((e) => e.type)))];
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
