@@ -1,0 +1,65 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "linux",
+  "started": "2026-12-05T03:39:04.673Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 309.394,
+      "at": "2026-12-05T03:39:04.673Z",
+      "rows": [
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 820,
+          "tokensPerSec": 100.1,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 5713,
+          "tokensPerSec": 78.6,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 200000,
+          "notes": [
+            "context 200000 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 172,
+          "tokensPerSec": 179.6,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 309.394
+}
