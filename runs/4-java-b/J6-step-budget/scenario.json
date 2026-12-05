@@ -1,0 +1,40 @@
+{
+  "id": "J6-step-budget",
+  "group": "java",
+  "title": "Few steps for a wide change: the agent must hear its budget and finish",
+  "expect": {
+    "budgetNote": true,
+    "noLimitWithoutReport": true
+  },
+  "platform": "linux",
+  "started": "2026-12-05T04:44:07.559Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-05T04-44-07-1",
+      "text": "Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/scenario-work/pdfsam/pdfsam/.kurultay/sessions/desktop-2026-12-05T04-44-07-1/changes.diff",
+        "tokens": 566035,
+        "requests": 15,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 151,
+      "seconds": 538.1
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/scenario-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 538.107
+}

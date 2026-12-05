@@ -1,0 +1,16 @@
+{"ts":1796446780673,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":131072,"maxTokens":32768}}
+{"ts":1796446783579,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":2906,"in":179,"out":461,"finish":"stop","window":131072}}
+{"ts":1796446783580,"type":"log.info","source":"orchestrator","message":"much slower than glm-5.3-flash@zai: minimaxai/minimax-m3.1-flash@nvidia – kept out of the steps that wait for everyone until the fast models fail"}
+{"ts":1796446783581,"type":"run.start","message":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","data":{"sessionId":"desktop-2026-12-05T04-59-40-1","models":3}}
+{"ts":1796446783581,"type":"run.plan","data":{"mode":"single","subtasks":["Alternate mix aracının dosya tablosundan Pace sütununu kaldır"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796446783581,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796446783581,"type":"subtask.start","source":"T1","data":{"title":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","models":["glm-5.3-flash@zai"]}}
+{"ts":1796446783932,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796446812071,"type":"llm.error","source":"glm-5.3-flash@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"localize.files","retry":false}}
+{"ts":1796446812071,"type":"log.warn","source":"T1","message":"localisation skipped: aborted"}
+{"ts":1796446812086,"type":"worker.start","source":"T1-1","data":{"model":"glm-5.3-flash@zai","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796446812086,"type":"worker.end","source":"T1-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}
+{"ts":1796446812087,"type":"log.info","source":"orchestrator","message":"no fast candidate produced a change: the slower models join from now on (minimaxai/minimax-m3.1-flash@nvidia)"}
+{"ts":1796446812087,"type":"log.warn","source":"T1","message":"no candidate produced changes; retrying with minimaxai/minimax-m3.1-flash@nvidia"}
+{"ts":1796446812100,"type":"worker.start","source":"T1r-1","data":{"model":"minimaxai/minimax-m3.1-flash@nvidia","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796446812100,"type":"worker.end","source":"T1r-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}
