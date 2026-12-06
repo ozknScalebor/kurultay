@@ -1,0 +1,33 @@
+{
+  "id": "R9-gson-uri-null",
+  "group": "java",
+  "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T17:41:20.207Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/gson-uri/gson-uri",
+  "validation": {
+    "base": {
+      "mode": "base",
+      "changed": true,
+      "passed": false,
+      "seconds": 25,
+      "reason": "exit 1",
+      "tail": " [proguard] ProGuard, version 7.10.0\n[ERROR] Tests run: 65, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 0.450 s <<< FAILURE! -- in com.google.gson.functional.DefaultTypeAdaptersTest\n[ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUriRoundTripWithStringValueNull -- Time elapsed: 0.042 s <<< FAILURE!\nvalue of      : fromJson(...)\nexpected      : null\nan instance of: java.net.URI\nbut was       : (non-equal value with same string representation)\nan instance of: (null reference)\n\tat com.google.gson.functional.DefaultTypeAdaptersTest.testUriRoundTripWithStringValueNull(DefaultTypeAdaptersTest.java:206)\n\n[ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationOfNullString -- Time elapsed: 0.001 s <<< FAILURE!\njava.lang.AssertionError: expected com.google.gson.JsonSyntaxException to be thrown, but nothing was thrown\n\tat org.junit.Assert.assertThrows(Assert.java:1028)\n\tat org.junit.Assert.assertThrows(Assert.java:981)\n\tat com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationOfNullString(DefaultTypeAdaptersTest.java:213)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:580)\n\n[ERROR] Failures: \n[ERROR]   DefaultTypeAdaptersTest.testUriRoundTripWithStringValueNull:206 value of      : fromJson(...)\nexpected      : null\nan instance of: java.net.URI\nbut was       : (non-equal value with same string representation)\nan instance of: (null reference)\n[ERROR]   DefaultTypeAdaptersTest.testUrlDeserializationOfNullString:213 expected com.google.gson.JsonSyntaxException to be thrown, but nothing was thrown\n[ERROR] Tests run: 65, Failures: 2, Errors: 0, Skipped: 0\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project gson: There are test failures.\n[ERROR] \n[ERROR] See /home/runner/work/_temp/run-work/grade-R9-gson-uri-null-base/gson/target/surefire-reports for the individual test results.\n[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\n\nOpenJDK 64-Bit Server VM warning: Ignoring option --illegal-access=deny; support was removed in 17.0\n"
+    },
+    "fix": {
+      "mode": "fix",
+      "changed": true,
+      "passed": true,
+      "seconds": 25,
+      "tail": " [proguard] ProGuard, version 7.10.0\njava.time fields are accessible: true\n"
+    }
+  },
+  "seconds": 135.631
+}

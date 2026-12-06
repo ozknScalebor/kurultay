@@ -1,0 +1,33 @@
+{
+  "id": "R10-jsoup-shared-empty-list",
+  "group": "java",
+  "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T17:43:35.839Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty",
+  "validation": {
+    "base": {
+      "mode": "base",
+      "changed": true,
+      "passed": false,
+      "seconds": 13,
+      "reason": "exit 1",
+      "tail": "[ERROR] Tests run: 275, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 1.135 s <<< FAILURE! -- in org.jsoup.nodes.ElementTest\n[ERROR] org.jsoup.nodes.ElementTest.emptyDoesNotModifyAnAllocatedEmptyNodeList -- Time elapsed: 0.004 s <<< FAILURE!\norg.opentest4j.AssertionFailedError: expected: <2> but was: <3>\n\tat org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat org.jsoup.nodes.ElementTest.emptyDoesNotModifyAnAllocatedEmptyNodeList(ElementTest.java:2578)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base/java.util.ArrayList.forEach(ArrayList.java:1596)\n\n[ERROR] org.jsoup.nodes.ElementTest.emptyDoesNotModifyAnEmptyNodeList -- Time elapsed: 0.002 s <<< FAILURE!\norg.opentest4j.AssertionFailedError: expected: <13> but was: <14>\n\tat org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat org.jsoup.nodes.ElementTest.emptyDoesNotModifyAnEmptyNodeList(ElementTest.java:2566)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base/java.util.ArrayList.forEach(ArrayList.java:1596)\n\n[ERROR] Failures: \n[ERROR]   ElementTest.emptyDoesNotModifyAnAllocatedEmptyNodeList:2578 expected: <2> but was: <3>\n[ERROR]   ElementTest.emptyDoesNotModifyAnEmptyNodeList:2566 expected: <13> but was: <14>\n[ERROR] Tests run: 275, Failures: 2, Errors: 0, Skipped: 0\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project jsoup: There are test failures.\n[ERROR] \n[ERROR] See /home/runner/work/_temp/run-work/grade-R10-jsoup-shared-empty-list-base/target/surefire-reports for the individual test results.\n[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\n\n"
+    },
+    "fix": {
+      "mode": "fix",
+      "changed": true,
+      "passed": true,
+      "seconds": 12,
+      "tail": ""
+    }
+  },
+  "seconds": 64.968
+}

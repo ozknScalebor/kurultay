@@ -1,0 +1,115 @@
+{
+  "summary": "5 scenarios: 5 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "R10-jsoup-shared-empty-list",
+      "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
+      "platform": "linux",
+      "seconds": 64.968,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (12 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R11-commons-lang-null-map-entries",
+      "title": "NPE in multiline recursive toString for null map entries (Java)",
+      "platform": "linux",
+      "seconds": 76.931,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (18 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R7-jackson-async-keyword",
+      "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+      "platform": "linux",
+      "seconds": 61.962,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (12 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R8-jackson-feed-boundary",
+      "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
+      "platform": "linux",
+      "seconds": 41.507,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (13 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R9-gson-uri-null",
+      "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
+      "platform": "linux",
+      "seconds": 135.631,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (25 s)"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}

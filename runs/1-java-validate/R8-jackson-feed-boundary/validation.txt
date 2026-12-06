@@ -1,0 +1,37 @@
+=== base: fail (exit 1) in 13 s
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 0.182 s <<< FAILURE! -- in tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest
+[ERROR] tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest.trailingCommaInObject -- Time elapsed: 0.057 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Should not pass for '{"a":1,}' with 1 bytes per read
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest._verifyFails(AsyncSeparatorAtFeedBoundaryTest.java:79)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest._verifyFails(AsyncSeparatorAtFeedBoundaryTest.java:70)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest.trailingCommaInObject(AsyncSeparatorAtFeedBoundaryTest.java:43)
+
+[ERROR] tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest.missingValueAfterColon -- Time elapsed: 0.006 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Should not pass for '{"a":}' with 1 bytes per read
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest._verifyFails(AsyncSeparatorAtFeedBoundaryTest.java:79)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest._verifyFails(AsyncSeparatorAtFeedBoundaryTest.java:70)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncSeparatorAtFeedBoundaryTest.missingValueAfterColon(AsyncSeparatorAtFeedBoundaryTest.java:31)
+
+[ERROR] Failures: 
+[ERROR]   AsyncSeparatorAtFeedBoundaryTest.missingValueAfterColon:31->_verifyFails:70->_verifyFails:79 Should not pass for '{"a":}' with 1 bytes per read
+[ERROR]   AsyncSeparatorAtFeedBoundaryTest.trailingCommaInObject:43->_verifyFails:70->_verifyFails:79 Should not pass for '{"a":1,}' with 1 bytes per read
+[ERROR] Tests run: 3, Failures: 2, Errors: 0, Skipped: 0
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project jackson-core: There are test failures.
+[ERROR] 
+[ERROR] See /home/runner/work/_temp/run-work/grade-R8-jackson-feed-boundary-base/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+
+
+
+=== fix: pass in 13 s
