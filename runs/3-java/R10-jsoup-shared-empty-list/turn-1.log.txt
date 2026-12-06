@@ -1,0 +1,1080 @@
+## Project – 219 files · 0 skills · build/test (5:16) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn -X compile -B --file pom.xml
+    test: mvn -X verify -B --file pom.xml
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:00 ANALYSIS index: 219 files (219 new)
+0:02 ANALYSIS 210/210 files summarised
+    module src/test/resources
+    module src/main/java11
+    module (root)
+    module .github
+    module .github/workflows
+    module src/test/java11
+    module src/main/java
+    module src/test/java
+    done
+0:35 WAIT still working · waiting for glm-5.3-flash for 2m 07s
+5:16 ANALYSIS architecture analysis: 210 files summarised, 8 modules
+    /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/.kurultay/ARCHITECTURE.md
+5:16 SKILL no skills
+
+## Agent – 35 steps · 45 tool calls · 4 files (7:23) [done]
+5:16 PLAN single · 1 subtask
+    1. Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocu
+    ✓ Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor.
+    ✓ Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor.
+    ✓ Zaten boş olan bir liste empty() ile değişmemeli.
+    ✓ Düzelt ve test ekle.
+5:16 INFO subtask T1: Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocu
+    models: glm-5.3-flash
+5:50 WAIT still working · waiting for glm-5.3-flash for 1m 26s
+6:52 MODEL the agent starts on glm-5.3-flash
+7:02 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+      1│ package org.jsoup.nodes;
+      2│ 
+      3│ import org.jsoup.helper.Validate;
+      4│ import org.jsoup.internal.QuietAppendable;
+      5│ import org.jsoup.helper.Regex;
+      6│ import org.jsoup.internal.StringUtil;
+      7│ import org.jsoup.parser.ParseSettings;
+      8│ import org.jsoup.parser.Parser;
+      9│ import org.jsoup.parser.Tag;
+     10│ import org.jsoup.parser.TokenQueue;
+     11│ import org.jsoup.select.Collector;
+     12│ import org.jsoup.select.Elements;
+     13│ import org.jsoup.select.Evaluator;
+     14│ import org.jsoup.select.NodeFilter;
+     15│ import org.jsoup.select.NodeVisitor;
+     16│ import org.jsoup.select.Nodes;
+     17│ import org.jsoup.select.Selector;
+     18│ import org.jspecify.annotations.Nullable;
+     19│ 
+     20│ import java.lang.ref.WeakReference;
+     21│ import java.util.ArrayList;
+     22│ import java.util.Collection;
+     23│ import java.util.Collections;
+     24│ import java.util.Iterator;
+     25│ import java.util.LinkedHashSet;
+     26│ import java.util.List;
+     27│ import java.util.Map;
+     28│ import java.util.Set;
+     29│ import java.util.concurrent.atomic.AtomicBoolean;
+    … 122 more lines
+7:02 SEARCH searching "EmptyNodeList|modCount\(\)|in…"
+    src/main/java/org/jsoup/nodes/Element.java:52: private static final NodeList EmptyNodeList = new NodeList(0);
+    src/main/java/org/jsoup/nodes/Element.java:87: childNodes = EmptyNodeList;
+    src/main/java/org/jsoup/nodes/Element.java:108: return childNodes != EmptyNodeList;
+    src/main/java/org/jsoup/nodes/Element.java:112: if (childNodes == EmptyNodeList) {
+    src/main/java/org/jsoup/nodes/Element.java:430: if (modCount != null && modCount == childNodes.modCount())
+    src/main/java/org/jsoup/nodes/Element.java:442: userData.put(childElsMod, childNodes.modCount());
+    src/main/java/org/jsoup/nodes/Element.java:2179: boolean validChildren = true;
+    src/main/java/org/jsoup/nodes/Element.java:2186: int modCount() {
+    src/main/java/org/jsoup/nodes/Element.java:2190: void incrementMod() {
+    src/main/java/org/jsoup/nodes/Element.java:2200: childNodes.validChildren = true;
+    src/main/java/org/jsoup/nodes/Element.java:2204: childNodes.validChildren = false;
+    src/main/java/org/jsoup/nodes/Element.java:2208: return childNodes.validChildren;
+    src/main/java/org/jsoup/nodes/Node.java:586: parent.childNodes.incrementMod(); // as mod count not changed in set(), requires explicit update, to invalidate the child element cache
+    src/main/java/org/jsoup/nodes/Node.java:718: if (parentNode != null && !parentNode.childNodes.validChildren)
+7:10 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+    410│                 children = filterNodes(Element.class);
+    411│                 stashChildren(children);
+    412│             }
+    413│             return children;
+    414│         }
+    415│     }
+    416│ 
+    417│     private static final String childElsKey = "jsoup.childEls";
+    418│     private static final String childElsMod = "jsoup.childElsMod";
+    419│ 
+    420│     /** returns the cached child els, if they exist, and the modcount of our childnodes matches the stashed modcount */
+    421│     @SuppressWarnings("unchecked")
+    422│     @Nullable List<Element> cachedChildren() {
+    423│         if (attributes == null || !attributes.hasUserData()) return null; // don't create empty userdata
+    424│         Map<String, Object> userData = attributes.userData();
+    425│         WeakReference<List<Element>> ref = (WeakReference<List<Element>>) userData.get(childElsKey);
+    426│         if (ref != null) {
+    427│             List<Element> els = ref.get();
+    428│             if (els != null) {
+    429│                 Integer modCount = (Integer) userData.get(childElsMod);
+    430│                 if (modCount != null && modCount == childNodes.modCount())
+    431│                     return els;
+    432│             }
+    433│         }
+    434│         return null;
+    435│     }
+    436│ 
+    437│     /** caches the child els into the Attribute user data. */
+    438│     private void stashChildren(List<Element> els) {
+    … 43 more lines
+7:10 SEARCH searching "\bempty\(\)|\.empty\b"
+    src/main/java/org/jsoup/nodes/Element.java:1065: public Element empty() {
+    src/main/java/org/jsoup/nodes/Element.java:1716: empty();
+    src/main/java/org/jsoup/nodes/Element.java:2088: empty();
+    src/main/java/org/jsoup/nodes/LeafNode.java:130: public Node empty() {
+    src/main/java/org/jsoup/nodes/Node.java:323: public abstract Node empty();
+    src/main/java/org/jsoup/nodes/Node.java:640: firstParent.empty();
+    src/main/java/org/jsoup/select/Elements.java:456: * <code>doc.select("p").empty();</code><br>
+    src/main/java/org/jsoup/select/Elements.java:459: * @see Element#empty()
+    src/main/java/org/jsoup/select/Elements.java:462: public Elements empty() {
+    src/main/java/org/jsoup/select/Elements.java:464: element.empty();
+    src/main/java/org/jsoup/select/Elements.java:479: * @see Element#empty()
+    src/main/java/org/jsoup/select/Elements.java:480: * @see #empty()
+    src/main/java/org/jsoup/select/Nodes.java:88: @see Element#empty()
+    src/main/java/org/jsoup/select/Nodes.java:89: @see Elements#empty()
+    src/test/java/org/jsoup/nodes/ElementIT.java:38: doc.body().empty().appendChild(wrapper);
+    src/test/java/org/jsoup/nodes/ElementIT.java:73: doc.body().empty().appendChild(wrapper);
+    src/test/java/org/jsoup/nodes/ElementTest.java:3271: div.empty();
+    src/test/java/org/jsoup/nodes/ElementTest.java:3288: .empty()
+    src/test/java/org/jsoup/nodes/ElementTest.java:3300: .empty()
+    src/test/java/org/jsoup/nodes/TextNodeTest.java:221: assertSame(t, t.empty());
+    src/test/java/org/jsoup/parser/CharacterReaderTest.java:297: public void empty() {
+    src/test/java/org/jsoup/select/CssTest.java:170: public void empty() {
+    src/test/java/org/jsoup/select/ElementsTest.java:245: @Test public void empty() {
+    src/test/java/org/jsoup/select/ElementsTest.java:249: doc.select("p").empty();
+7:13 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+    1690│     }
+    1691│ 
+    1692│     static boolean preserveWhitespace(@Nullable Node node) {
+    1693│         // looks only at this element and five levels up, to prevent recursion & needless stack searches
+    1694│         if (node instanceof Element) {
+    1695│             Element el = (Element) node;
+    1696│             int i = 0;
+    1697│             do {
+    1698│                 if (el.tag.preserveWhitespace())
+    1699│                     return true;
+    1700│                 el = el.parent();
+    1701│                 i++;
+    1702│             } while (i < 6 && el != null);
+    1703│         }
+    1704│         return false;
+    1705│     }
+    1706│ 
+    1707│     /**
+    1708│      * Set the text of this element. Any existing contents (text or elements) will be cleared.
+    1709│      * <p>As a special case, for {@code <script>} and {@code <style>} tags, the input text will be treated as data,
+    1710│      * not visible text.</p>
+    1711│      * @param text decoded text
+    1712│      * @return this element
+    1713│      */
+    1714│     public Element text(String text) {
+    1715│         Validate.notNull(text);
+    1716│         empty();
+    1717│         // special case for script/style in HTML (or customs): should be data node
+    1718│         if (tag().is(Tag.Data))
+    … 23 more lines
+7:13 READ reading ElementTest.java
+    (note: "src/main/java/org/jsoup/nodes/ElementTest.java" not found, used "src/test/java/org/jsoup/nodes/ElementTest.java")
+    src/test/java/org/jsoup/nodes/ElementTest.java (3608 lines)
+    3250│         String out = doc.body().html();
+    3251│         assertEquals("<table>\n" +
+    3252│             " <tbody>\n" +
+    3253│             "  <tr>\n" +
+    3254│             "   <td>\n" +
+    3255│             "    <p style=\"display:inline;\">A</p>\n" +
+    3256│             "    <p style=\"display:inline;\">B</p>\n" +
+    3257│             "   </td>\n" +
+    3258│             "  </tr>\n" +
+    3259│             " </tbody>\n" +
+    3260│             "</table>", out);
+    3261│     }
+    3262│ 
+    3263│     @Test void emptyDetachesChildren() {
+    3264│         String html = "<div><p>One<p>Two</p>Three</div>";
+    3265│         Document doc = Jsoup.parse(html);
+    3266│         Element div = doc.expectFirst("div");
+    3267│         assertEquals(3, div.childNodeSize());
+    3268│ 
+    3269│         List<Node> childNodes = div.childNodes();
+    3270│ 
+    3271│         div.empty();
+    3272│         assertEquals(0, div.childNodeSize());
+    3273│         assertEquals(3, childNodes.size()); // copied before removing
+    3274│         for (Node childNode : childNodes) {
+    3275│             assertNull(childNode.parentNode);
+    3276│         }
+    3277│ 
+    … 49 more lines
+7:29 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+    1040│      * @return this element, for chaining
+    1041│      * @see #before(String)
+    1042│      */
+    1043│     @Override
+    1044│     public Element after(String html) {
+    1045│         return (Element) super.after(html);
+    1046│     }
+    1047│ 
+    1048│     /**
+    1049│      * Insert the specified node into the DOM after this node (as a following sibling).
+    1050│      * @param node to add after this element
+    1051│      * @return this element, for chaining
+    1052│      * @see #before(Node)
+    1053│      */
+    1054│     @Override
+    1055│     public Element after(Node node) {
+    1056│         return (Element) super.after(node);
+    1057│     }
+    1058│ 
+    1059│     /**
+    1060│      * Remove all the element's child nodes. Any attributes are left as-is. Each child node has its parent set to
+    1061│      * {@code null}.
+    1062│      * @return this element
+    1063│      */
+    1064│     @Override
+    1065│     public Element empty() {
+    1066│         // Detach each of the children -> parent links:
+    1067│         int size = childNodes.size();
+    1068│         for (int i = 0; i < size; i++)
+    … 16 more lines
+7:29 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    300│     public List<Node> childNodesCopy() {
+    301│         final List<Node> nodes = ensureChildNodes();
+    302│         final ArrayList<Node> children = new ArrayList<>(nodes.size());
+    303│         for (Node node : nodes) {
+    304│             children.add(node.clone());
+    305│         }
+    306│         return children;
+    307│     }
+    308│ 
+    309│     /**
+    310│      * Get the number of child nodes that this node holds.
+    311│      * @return the number of child nodes that this node holds.
+    312│      */
+    313│     public abstract int childNodeSize();
+    314│ 
+    315│     protected Node[] childNodesAsArray() {
+    316│         return ensureChildNodes().toArray(new Node[0]);
+    317│     }
+    318│ 
+    319│     /**
+    320│      * Delete all this node's children.
+    321│      * @return this node, for chaining
+    322│      */
+    323│     public abstract Node empty();
+    324│ 
+    325│     /**
+    326│      Gets this node's parent node. This is always an Element.
+    327│      @return parent node; or null if no parent.
+    328│      @see #hasParent()
+    … 23 more lines
+8:00 WAIT still working · waiting for glm-5.3-flash for 31 s
+8:03 READ reading LeafNode.java
+    src/main/java/org/jsoup/nodes/LeafNode.java (205 lines)
+    120│     protected void doSetBaseUri(String baseUri) {
+    121│         // noop
+    122│     }
+    123│ 
+    124│     @Override
+    125│     public int childNodeSize() {
+    126│         return 0;
+    127│     }
+    128│ 
+    129│     @Override
+    130│     public Node empty() {
+    131│         return this;
+    132│     }
+    133│ 
+    134│     @Override
+    135│     protected List<Node> ensureChildNodes() {
+    136│         return EmptyNodes;
+    137│     }
+    138│ 
+    139│     @Override
+    140│     void outerHtmlTail(QuietAppendable accum, Document.OutputSettings out) {}
+    141│ 
+    142│     @Override
+    143│     protected LeafNode doClone(Node parent) {
+    144│         LeafNode clone = (LeafNode) super.doClone(parent);
+    145│ 
+    … (showing lines 120-145 of 205; continue with start_line=146)
+    
+    Used here, defined elsewhere in the project:
+    … 4 more lines
+8:26 SEARCH searching "surefire|default-testCompile|…"
+    pom.xml:61: <execution>
+    pom.xml:62: <id>default-compile</id>
+    pom.xml:63: <phase>none</phase>
+    pom.xml:65: <execution>
+    pom.xml:66: <id>default-testCompile</id>
+    pom.xml:67: <phase>none</phase>
+    pom.xml:69: <execution>
+    pom.xml:70: <id>compile-package-info</id>
+    pom.xml:71: <phase>compile</phase>
+    pom.xml:96: <execution>
+    pom.xml:97: <id>check-java8-api</id>
+    pom.xml:98: <phase>test-compile</phase>
+    pom.xml:115: <execution>
+    pom.xml:116: <id>check-android21-api</id>
+    pom.xml:117: <phase>compile</phase>
+    pom.xml:173: <execution>
+    pom.xml:174: <id>attach-javadoc</id>
+    pom.xml:191: <execution>
+    pom.xml:192: <id>attach-sources</id>
+    pom.xml:215: <execution>
+    pom.xml:216: <id>default-jar</id>
+    pom.xml:217: <phase>package</phase>
+    pom.xml:227: <execution>
+    pom.xml:228: <id>jar-examples</id>
+    pom.xml:229: <phase>package</phase>
+    pom.xml:254: <execution>
+    pom.xml:255: <id>bundle-manifest</id>
+    pom.xml:256: <phase>process-classes</phase>
+    pom.xml:283: <artifactId>maven-surefire-plugin</artifactId>
+    pom.xml:294: <execution>
+    … 31 more lines
+8:26 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    280│     /**
+    281│      Get this node's children. Presented as an unmodifiable list: new children can not be added, but the child nodes
+    282│      themselves can be manipulated.
+    283│      @return list of children. If no children, returns an empty list.
+    284│      */
+    285│     public List<Node> childNodes() {
+    286│         if (childNodeSize() == 0)
+    287│             return EmptyNodes;
+    288│ 
+    289│         List<Node> children = ensureChildNodes();
+    290│         List<Node> rewrap = new ArrayList<>(children.size()); // wrapped so that looping and moving will not throw a CME as the source changes
+    291│         rewrap.addAll(children);
+    292│         return Collections.unmodifiableList(rewrap);
+    293│     }
+    294│ 
+    295│     /**
+    296│      * Returns a deep copy of this node's children. Changes made to these nodes will not be reflected in the original
+    297│      * nodes
+    298│      * @return a deep copy of this node's children
+    299│      */
+    300│     public List<Node> childNodesCopy() {
+    … (showing lines 280-300 of 1088; continue with start_line=301)
+    
+    Used here, defined elsewhere in the project:
+    - public Elements children()  (src/main/java/org/jsoup/nodes/Element.java:396)
+    - public Element child(int index)  (src/main/java/org/jsoup/nodes/Element.java:357)
+    - public Element empty()  (src/main/java/org/jsoup/nodes/Element.java:1065)
+    - public int childNodeSize()  (src/main/java/org/jsoup/nodes/Element.java:153)
+    - @Override protected List<Node> ensureChildNodes()  (src/main/java/org/jsoup/nodes/Element.java:111)
+    … 3 more lines
+8:26 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    600│ 
+    601│     protected void addChildren(Node... children) {
+    602│         //most used. short circuit addChildren(int), which hits reindex children and array copy
+    603│         validateChildren(children);
+    604│ 
+    605│         final List<Node> nodes = ensureChildNodes();
+    606│         assert this instanceof Element;
+    607│         Element parent = (Element) this;
+    608│ 
+    609│         for (Node child: children) {
+    610│             child.setParentNodeUnchecked(parent);
+    611│             nodes.add(child);
+    612│             child.setSiblingIndex(nodes.size()-1);
+    613│         }
+    614│     }
+    615│ 
+    616│     protected void addChildren(int index, Node... children) {
+    617│         // todo clean up all these and use the list, not the var array. just need to be careful when iterating the incoming (as we are removing as we go)
+    618│         Validate.notNull(children);
+    619│         if (children.length == 0) return;
+    620│         validateChildren(children);
+    621│ 
+    622│         final List<Node> nodes = ensureChildNodes();
+    623│         assert this instanceof Element;
+    624│         Element parent = (Element) this;
+    625│ 
+    626│         // fast path - if used as a wrap (index=0, children = child[0].parent.children - do inplace
+    627│         final Node firstParent = children[0].parent();
+    628│         if (firstParent != null && firstParent.childNodeSize() == children.length) {
+    … 43 more lines
+8:31 WRITE writing EmptyChildNodesListTest.java
+    @@ -0,0 +1,42 @@
+    +package org.jsoup.nodes;
+    +
+    +import org.junit.jupiter.api.Test;
+    +
+    +import static org.junit.jupiter.api.Assertions.assertEquals;
+    +import static org.junit.jupiter.api.Assertions.assertFalse;
+    +import static org.junit.jupiter.api.Assertions.assertSame;
+    +
+    +/**
+    + * Tests that {@link Element#empty()} does not modify an already-empty child node list.
+    + */
+    +public class EmptyChildNodesListTest {
+    +
+    +    @Test void emptyOnChildlessElementDoesNotModifySharedChildNodes() {
+    +        Element div = new Element("div");
+    +        assertFalse(div.hasChildNodes());
+    +
+    +        // childless elements share the same empty childNodes list
+    +        Element span = new Element("span");
+    +        assertSame(span.childNodes, div.childNodes);
+    +        int modCount = span.childNodes.modCount();
+    +
+    +        div.empty();
+    +
+    +        assertEquals(modCount, span.childNodes.modCount());
+    +        assertFalse(div.hasChildNodes());
+    +        assertFalse(span.hasChildNodes());
+    +    }
+    +
+    +    @Test void emptyIsNoopWhenListIsAlreadyEmpty() {
+    +        Element div = new Element("div");
+    +        div.appendChild(new Element("p"));
+    +        div.empty();
+    +
+    +        int modCount = div.childNodes.modCount();
+    +        div.empty();
+    +
+    +        assertEquals(modCount, div.childNodes.modCount());
+    +        assertEquals(0, div.childNodeSize());
+    +    }
+    +}
+    +
+8:31 TODO 4 items
+    [>] Reproduce: empty() on a childless Element bumps the shared empty childNodes modCount (failing test)
+    [ ] Fix Element.empty() to not modify an already-empty child list (shared EmptyNodeList or own empty list)
+    [ ] Re-run new tests to see them pass; existing empty tests unaffected
+    [ ] Run mvn -X verify -B (full suite incl. Animal Sniffer) and confirm green
+8:36 EDIT editing EmptyChildNodesListTest.java
+    @@ -1,11 +1,8 @@
+     package org.jsoup.nodes;
+     
+    +import org.junit.jupiter.api.Assertions;
+     import org.junit.jupiter.api.Test;
+     
+    -import static org.junit.jupiter.api.Assertions.assertEquals;
+    -import static org.junit.jupiter.api.Assertions.assertFalse;
+    -import static org.junit.jupiter.api.Assertions.assertSame;
+    -
+     /**
+      * Tests that {@link Element#empty()} does not modify an already-empty child node list.
+      */
+    @@ -13,18 +10,18 @@
+     
+         @Test void emptyOnChildlessElementDoesNotModifySharedChildNodes() {
+             Element div = new Element("div");
+    -        assertFalse(div.hasChildNodes());
+    +        Assertions.assertFalse(div.hasChildNodes());
+     
+             // childless elements share the same empty childNodes list
+             Element span = new Element("span");
+    -        assertSame(span.childNodes, div.childNodes);
+    +        Assertions.assertSame(span.childNodes, div.childNodes);
+             int modCount = span.childNodes.modCount();
+     
+             div.empty();
+     
+    -        assertEquals(modCount, span.childNodes.modCount());
+    -        assertFalse(div.hasChildNodes());
+    -        assertFalse(span.hasChildNodes());
+    +        Assertions.assertEquals(modCount, span.childNodes.modCount());
+    +        Assertions.assertFalse(div.hasChildNodes());
+    +        Assertions.assertFalse(span.hasChildNodes());
+         }
+     
+         @Test void emptyIsNoopWhenListIsAlreadyEmpty() {
+    @@ -35,8 +32,8 @@
+             int modCount = div.childNodes.modCount();
+             div.empty();
+     
+    -        assertEquals(modCount, div.childNodes.modCount());
+    -        assertEquals(0, div.childNodeSize());
+    +        Assertions.assertEquals(modCount, div.childNodes.modCount());
+    +        Assertions.assertEquals(0, div.childNodeSize());
+         }
+     }
+8:39 RUN running `javac -version; ls ~/.m2/repository/org…`
+    $ javac -version; ls ~/.m2/repository/org/junit/jupiter/junit-jupiter 2>/dev/null;…
+    $ javac -version; ls ~/.m2/repository/org/junit/jupiter/junit-jupiter 2>/dev/null; java -version 2>&1
+    [exit code 0]
+    javac 21.0.13.1
+    5.14.4
+    6.0.3
+    6.1.3
+    openjdk version "21.0.13.1" 2026-11-17 LTS
+    OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+    OpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)
+8:42 RUN running `rm -rf .kurultay-scratch && mkdir -p .k…`
+    $ rm -rf .kurultay-scratch && mkdir -p .kurultay-scratch/cls && javac -nowarn -d .…
+    $ rm -rf .kurultay-scratch && mkdir -p .kurultay-scratch/cls && javac -nowarn -d .kurultay-scratch/cls \
+     -cp "$(ls ~/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.14.4/junit-jupiter-api-5.14.4.jar):$(ls ~/.m2/repository/org/apiguardian/apiguardian-api/*/apiguardian-api-*.jar | head -1):$(ls ~/.m2/repository/org/opentest4j/opentest4j/*/opentest4j-*.jar | head -1)" \
+     src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java 2>&1 | head -30
+    [exit code 0]
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:12: error: cannot find symbol
+            Element div = new Element("div");
+            ^
+      symbol:   class Element
+      location: class EmptyChildNodesListTest
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:12: error: cannot find symbol
+            Element div = new Element("div");
+                              ^
+      symbol:   class Element
+      location: class EmptyChildNodesListTest
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:16: error: cannot find symbol
+            Element span = new Element("span");
+            ^
+      symbol:   class Element
+      location: class EmptyChildNodesListTest
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:16: error: cannot find symbol
+            Element span = new Element("span");
+                               ^
+      symbol:   class Element
+      location: class EmptyChildNodesListTest
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:28: error: cannot find symbol
+            Element div = new Element("div");
+            ^
+      symbol:   class Element
+      location: class EmptyChildNodesListTest
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java:28: error: cannot find symbol
+    … 5 more lines
+8:45 RUN running `mkdir -p .kurultay-scratch/main && java…`
+    $ mkdir -p .kurultay-scratch/main && javac -nowarn -d .kurultay-scratch/main $(fin…
+    ! $ mkdir -p .kurultay-scratch/main && javac -nowarn -d .kurultay-scratch/main $(find src/main/java -name '*.java' ! -name 'package-info.java') 2>&1 | tail -5; ls .kurultay-scratch/main/org/jsoup/nodes/Element.class 2>/dev/null && echo MAIN_OK
+    ! [exit code 2]
+    !   location: class Attributes
+    ! Note: Some input files use or override a deprecated API.
+    ! Note: Recompile with -Xlint:deprecation for details.
+    ! 100 errors
+    ! only showing the first 100 errors, of 325 total; use -Xmaxerrs if you would like to see more
+8:49 RUN running `ls ~/.m2/repository/org/jspecify/jspeci…`
+    $ ls ~/.m2/repository/org/jspecify/jspecify/ 2>/dev/null; grep -n "jspecify" pom.x…
+    $ ls ~/.m2/repository/org/jspecify/jspecify/ 2>/dev/null; grep -n "jspecify" pom.xml | head -5
+    [exit code 0]
+    1.0.0
+    1.0.1
+    81:              <!-- jspecify annotations reference ElementType.MODULE; Java 8-targeted compiles warn while reading that metadata. -->
+    266:            <Import-Package>!org.jsoup.*,org.jspecify.annotations;version=!;resolution:=optional,*</Import-Package>
+    619:      <!-- org.jspecify.annotations.nonnull, with Apache 2 license. Build time only. -->
+    620:      <groupId>org.jspecify</groupId>
+    621:      <artifactId>jspecify</artifactId>
+8:51 RUN running `rm -rf .kurultay-scratch/main && mkdir …`
+    $ rm -rf .kurultay-scratch/main && mkdir -p .kurultay-scratch/main && SPECIFY_JAR=…
+    ! $ rm -rf .kurultay-scratch/main && mkdir -p .kurultay-scratch/main && SPECIFY_JAR=$(find ~/.m2/repository/org/jspecify -name 'jspecify-1.0.1.jar' | head -1) && echo "jspecify: $SPECIFY_JAR" && javac -nowarn -d .kurultay-scratch/main -cp "$SPECIFY_JAR" $(find src/main/java -name '*.java' ! -name 'package-info.java') 2>&1 | tail -3; ls .kurultay-scratch/main/org/jsoup/nodes/Element.class 2>/dev/n…
+    ! [exit code 2]
+    ! jspecify: /home/runner/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar
+    ! Note: Some input files use or override a deprecated API.
+    ! Note: Recompile with -Xlint:deprecation for details.
+    ! 5 errors
+8:55 RUN running `rm -rf .kurultay-scratch/main && mkdir …`
+    $ rm -rf .kurultay-scratch/main && mkdir -p .kurultay-scratch/main && SPECIFY_JAR=…
+    $ rm -rf .kurultay-scratch/main && mkdir -p .kurultay-scratch/main && SPECIFY_JAR=$(find ~/.m2/repository/org/jspecify -name 'jspecify-1.0.1.jar' | head -1) && RE2J_JAR=$(find ~/.m2/repository/com/google/re2j -name 're2j-*.jar' | head -1) && echo "re2j: $RE2J_JAR" && javac -nowarn -d .kurultay-scratch/main -cp "$SPECIFY_JAR:$RE2J_JAR" $(find src/main/java -name '*.java' ! -name 'package-info.java…
+    [exit code 0]
+    re2j: /home/runner/.m2/repository/com/google/re2j/re2j/1.8/re2j-1.8.jar
+    Note: Some input files use or override a deprecated API.
+    Note: Recompile with -Xlint:deprecation for details.
+    .kurultay-scratch/main/org/jsoup/nodes/Element.class
+    MAIN_OK
+9:00 RUN running `cd .kurultay-scratch && junit_console()…`
+    $ cd .kurultay-scratch && junit_console() { true; }; CONSOLE_JAR=$(find ~/.m2/repo…
+    $ cd .kurultay-scratch && junit_console() { true; }; CONSOLE_JAR=$(find ~/.m2/repository/org/junit/platform -name 'junit-platform-console-standalone-*.jar' | head -1); echo "console: $CONSOLE_JAR"
+    [exit code 0]
+    console:
+9:02 RUN running `find ~/.m2/repository/org/junit -name '…`
+    $ find ~/.m2/repository/org/junit -name '*.jar' | head -20
+    $ find ~/.m2/repository/org/junit -name '*.jar' | head -20
+    [exit code 0]
+    /home/runner/.m2/repository/org/junit/vintage/junit-vintage-engine/6.1.3/junit-vintage-engine-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/vintage/junit-vintage-engine/5.14.4/junit-vintage-engine-5.14.4.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.14.4/junit-jupiter-api-5.14.4.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-api/6.0.3/junit-jupiter-api-6.0.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter/6.1.3/junit-jupiter-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter/5.14.4/junit-jupiter-5.14.4.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter/6.0.3/junit-jupiter-6.0.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.14.4/junit-jupiter-params-5.14.4.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-params/6.0.3/junit-jupiter-params-6.0.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.14.4/junit-jupiter-engine-5.14.4.jar
+    /home/runner/.m2/repository/org/junit/jupiter/junit-jupiter-engine/6.0.3/junit-jupiter-engine-6.0.3.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/1.14.4/junit-platform-launcher-1.14.4.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/6.0.3/junit-platform-launcher-6.0.3.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/6.1.3/junit-platform-commons-6.1.3.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/1.14.4/junit-platform-commons-1.14.4.jar
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/6.0.3/junit-platform-commons-6.0.3.jar
+9:06 WRITE writing Repro.java
+    @@ -0,0 +1,40 @@
+    +import org.jsoup.nodes.Element;
+    +import org.jsoup.nodes.Node;
+    +
+    +import java.util.List;
+    +
+    +public class Repro {
+    +    public static void main(String[] args) throws Exception {
+    +        Element div = new Element("div");
+    +        Element span = new Element("span");
+    +
+    +        List<Node> shared = span.childNodes;
+    +        System.out.println("childless elements share childNodes? " + (shared == div.childNodes));
+    +        int before = reflectModCount(shared);
+    +
+    +        div.empty();
+    +
+    +        int after = reflectModCount(shared);
+    +        System.out.println("modCount before empty(): " + before + ", after: " + after);
+    +        System.out.println(after == before ? "PASS: shared empty list not modified" : "FAIL: shared empty list was modified by empty()");
+    +
+    +        // already-empty own list
+    +        Element own = new Element("section");
+    +        own.appendChild(new Element("p"));
+    +        own.empty();
+    +        int ownBefore = reflectModCount(own.childNodes);
+    +        own.empty();
+    +        int ownAfter = reflectModCount(own.childNodes);
+    +        System.out.println("own modCount before second empty(): " + ownBefore + ", after: " + ownAfter);
+    +        System.out.println(ownAfter == ownBefore ? "PASS: already-empty own list not modified" : "FAIL: already-empty own list was modified");
+    +
+    +        if (after != before || ownAfter != ownBefore) System.exit(1);
+    +    }
+    +
+    +    static int reflectModCount(List<?> list) throws Exception {
+    +        java.lang.reflect.Field f = java.util.AbstractList.class.getDeclaredField("modCount");
+    +        f.setAccessible(true);
+    +        return (Integer) f.get(list);
+    +    }
+    +}
+    +
+9:08 RUN running `cd .kurultay-scratch && javac -nowarn -…`
+    $ cd .kurultay-scratch && javac -nowarn -cp cls:main -d . Repro.java && java --add…
+    ! $ cd .kurultay-scratch && javac -nowarn -cp cls:main -d . Repro.java && java --add-opens java.base/java.util=ALL-UNNAMED -cp .:main:cls Repro
+    ! [exit code 1]
+    ! Repro.java:11: error: childNodes is not public in Element; cannot be accessed from outside package
+    !         List<Node> shared = span.childNodes;
+    !                                 ^
+    ! Repro.java:12: error: childNodes is not public in Element; cannot be accessed from outside package
+    !         System.out.println("childless elements share childNodes? " + (shared == div.childNodes));
+    !                                                                                    ^
+    ! Repro.java:25: error: childNodes is not public in Element; cannot be accessed from outside package
+    !         int ownBefore = reflectModCount(own.childNodes);
+    !                                            ^
+    ! Repro.java:27: error: childNodes is not public in Element; cannot be accessed from outside package
+    !         int ownAfter = reflectModCount(own.childNodes);
+    !                                           ^
+    ! 4 errors
+9:14 EDIT editing Repro.java
+    @@ -8,8 +8,8 @@
+             Element div = new Element("div");
+             Element span = new Element("span");
+     
+    -        List<Node> shared = span.childNodes;
+    -        System.out.println("childless elements share childNodes? " + (shared == div.childNodes));
+    +        List<Node> shared = (List<Node>) field(span, "childNodes");
+    +        System.out.println("childless elements share childNodes? " + (shared == field(div, "childNodes")));
+             int before = reflectModCount(shared);
+     
+             div.empty();
+    @@ -22,13 +22,19 @@
+             Element own = new Element("section");
+             own.appendChild(new Element("p"));
+             own.empty();
+    -        int ownBefore = reflectModCount(own.childNodes);
+    +        int ownBefore = reflectModCount(field(own, "childNodes"));
+             own.empty();
+    -        int ownAfter = reflectModCount(own.childNodes);
+    +        int ownAfter = reflectModCount(field(own, "childNodes"));
+             System.out.println("own modCount before second empty(): " + ownBefore + ", after: " + ownAfter);
+             System.out.println(ownAfter == ownBefore ? "PASS: already-empty own list not modified" : "FAIL: already-empty own list was modified");
+     
+             if (after != before || ownAfter != ownBefore) System.exit(1);
+    +    }
+    +
+    +    static Object field(Object target, String name) throws Exception {
+    +        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+    +        f.setAccessible(true);
+    +        return f.get(target);
+         }
+     
+         static int reflectModCount(List<?> list) throws Exception {
+9:17 RUN running `cd .kurultay-scratch && javac -nowarn -…`
+    $ cd .kurultay-scratch && javac -nowarn -Xlint:none -cp cls:main -d . Repro.java 2…
+    ! $ cd .kurultay-scratch && javac -nowarn -Xlint:none -cp cls:main -d . Repro.java 2>&1 | head -5; java --add-opens java.base/java.util=ALL-UNNAMED -cp .:main:cls Repro
+    ! [exit code 1]
+    ! Repro.java:25: error: incompatible types: Object cannot be converted to List<?>
+    !         int ownBefore = reflectModCount(field(own, "childNodes"));
+    !                                              ^
+    ! Repro.java:27: error: incompatible types: Object cannot be converted to List<?>
+    !         int ownAfter = reflectModCount(field(own, "childNodes"));
+    ! Error: Could not find or load main class Repro
+    ! Caused by: java.lang.ClassNotFoundException: Repro
+9:19 EDIT editing Repro.java
+    @@ -22,9 +22,9 @@
+             Element own = new Element("section");
+             own.appendChild(new Element("p"));
+             own.empty();
+    -        int ownBefore = reflectModCount(field(own, "childNodes"));
+    +        int ownBefore = reflectModCount((List<?>) field(own, "childNodes"));
+             own.empty();
+    -        int ownAfter = reflectModCount(field(own, "childNodes"));
+    +        int ownAfter = reflectModCount((List<?>) field(own, "childNodes"));
+             System.out.println("own modCount before second empty(): " + ownBefore + ", after: " + ownAfter);
+             System.out.println(ownAfter == ownBefore ? "PASS: already-empty own list not modified" : "FAIL: already-empty own list was modified");
+9:22 RUN running `cd .kurultay-scratch && javac -nowarn -…`
+    $ cd .kurultay-scratch && javac -nowarn -Xlint:none -cp cls:main -d . Repro.java &…
+    ! $ cd .kurultay-scratch && javac -nowarn -Xlint:none -cp cls:main -d . Repro.java && java --add-opens java.base/java.util=ALL-UNNAMED -cp .:main:cls Repro
+    ! [exit code 1]
+    ! Note: Repro.java uses unchecked or unsafe operations.
+    ! Note: Recompile with -Xlint:unchecked for details.
+    ! childless elements share childNodes? true
+    ! modCount before empty(): 0, after: 1
+    ! FAIL: shared empty list was modified by empty()
+    ! own modCount before second empty(): 2, after: 3
+    ! FAIL: already-empty own list was modified
+9:31 EDIT editing Element.java
+    @@ -1063,6 +1063,7 @@
+          */
+         @Override
+         public Element empty() {
+    +        if (childNodes.isEmpty()) return this; // no children: don't modify the list, as an empty list may be shared
+             // Detach each of the children -> parent links:
+             int size = childNodes.size();
+             for (int i = 0; i < size; i++)
+9:36 TODO 4 items
+    [x] Reproduce: empty() on a childless Element bumps the shared empty childNodes modCount (failing test)
+    [>] Fix Element.empty() to not modify an already-empty child list (shared EmptyNodeList or own empty list)
+    [ ] Re-run new tests to see them pass; existing empty tests unaffected
+    [ ] Run mvn -X verify -B (full suite incl. Animal Sniffer) and confirm green
+9:42 RUN running `cd .kurultay-scratch && rm -rf main && …`
+    $ cd .kurultay-scratch && rm -rf main && mkdir main && SPECIFY_JAR=$(find ~/.m2/re…
+    $ cd .kurultay-scratch && rm -rf main && mkdir main && SPECIFY_JAR=$(find ~/.m2/repository/org/jspecify -name 'jspecify-1.0.1.jar' | head -1) && RE2J_JAR=$(find ~/.m2/repository/com/google/re2j -name 're2j-*.jar' | head -1) && javac -nowarn -Xlint:none -d main -cp "$SPECIFY_JAR:$RE2J_JAR" $(find ../src/main/java -name '*.java' ! -name 'package-info.java') 2>&1 | tail -2; java --add-opens java.bas…
+    [exit code 0]
+    Note: Some input files use or override a deprecated API.
+    Note: Recompile with -Xlint:deprecation for details.
+    childless elements share childNodes? true
+    modCount before empty(): 0, after: 0
+    PASS: shared empty list not modified
+    own modCount before second empty(): 2, after: 2
+    PASS: already-empty own list not modified
+10:00 RUN running `cd .kurultay-scratch && M2=~/.m2/reposi…`
+    $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    API6=$M2/org/junit/jupiter/juni…
+    ! $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    ! API6=$M2/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar && \
+    ! ENG6=$M2/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar && \
+    ! PAR6=$M2/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar && \
+    ! LP6=$M2/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar && \
+    ! CM6=$M2/org/junit/platform/junit-platform-commons/6.1.3/junit-platform-commons-6.1.3.jar && \
+    ! OTJ=$(find $M2/org/opentest4j -name 'opentest4j-*.jar' | head -1) && \
+    ! APIG=$(find $M2/org/apiguardian -name 'apiguardian-api-*.jar' | head -1) && \
+    ! JCP="$API6:$ENG6:$PAR6:$LP6:$CM6:$OTJ:$APIG" && \
+    ! javac -nowarn -Xlint:none -d cls -cp "$JCP" -sourcepath ../src/test/java ../src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java ../src/test/java/org/jsoup/nodes/ElementTest.java ../src/test/java/org/jsoup/select/ElementsTest.java ../src/test/java/org/jsoup/nodes/TextNodeTest.java 2>&1 | tail -3; \
+    ! cat > RunTests.java <<'EOF'
+    ! import org.junit.platform.launcher.*;
+    ! import org.junit.platform.launcher.core.*;
+    ! import org.junit.platform.launcher.listeners.*;
+    ! import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
+    ! 
+    ! public class RunTests {
+    !     public static void main(String[] args) {
+    !         LauncherDiscoveryRequestBuilder b = LauncherDiscoveryRequestBuilder.request();
+    !         for (String c : args) b.selectors(selectClass(c));
+    !         SummaryGeneratingListener listener = new SummaryGeneratingListener();
+    !         LauncherFactory.create().execute(b.build(), listener);
+    !         java.io.PrintWriter pw = new java.io.PrintWriter(System.out, true);
+    !         listener.getSummary().printTo(pw);
+    !         listener.getSummary().printFailuresTo(pw);
+    !         System.exit(listener.getSummary().getTotalFailureCount() == 0 ? 0 : 1);
+    !     }
+    ! }
+    ! EOF
+    ! javac -nowarn -Xlint:none -d . -cp "$JCP" RunTests.java && \
+    ! … 17 more lines
+10:04 RUN running `ls ~/.m2/repository/org/junit/platform/…`
+    $ ls ~/.m2/repository/org/junit/platform/ 2>/dev/null; find ~/.m2/repository/org/j…
+    $ ls ~/.m2/repository/org/junit/platform/ 2>/dev/null; find ~/.m2/repository/org/junit/platform -maxdepth 2 -type d | head
+    [exit code 0]
+    junit-platform-commons
+    junit-platform-engine
+    junit-platform-launcher
+    /home/runner/.m2/repository/org/junit/platform
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/6.1.3
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/1.14.4
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-launcher/6.0.3
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/6.1.3
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/1.14.4
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-commons/6.0.3
+    /home/runner/.m2/repository/org/junit/platform/junit-platform-engine
+10:08 RUN running `cd .kurultay-scratch && M2=~/.m2/reposi…`
+    $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    JARS=$(ls $M2/org/junit/jupiter…
+    ! $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    ! JARS=$(ls $M2/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar $M2/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar $M2/org/junit/platform/junit-platform-commons/6.1.3/junit-platform…
+    ! JCP=$(echo $JARS | tr ' ' ':') && \
+    ! javac -nowarn -Xlint:none -d . -cp "$JCP" RunTests.java && \
+    ! java -cp ".:main:cls:$JCP" RunTests org.jsoup.nodes.EmptyChildNodesListTest org.jsoup.nodes.ElementTest org.jsoup.select.ElementsTest org.jsoup.nodes.TextNodeTest
+    ! [exit code 1]
+    ! 
+    ! Test run finished after 14 ms
+    ! [         1 containers found      ]
+    ! [         0 containers skipped    ]
+    ! [         1 containers started    ]
+    ! [         0 containers aborted    ]
+    ! [         0 containers successful ]
+    ! [         1 containers failed     ]
+    ! [         0 tests found           ]
+    ! [         0 tests skipped         ]
+    ! [         0 tests started         ]
+    ! [         0 tests aborted         ]
+    ! [         0 tests successful      ]
+    ! [         0 tests failed          ]
+    ! 
+    ! 
+    ! Failures (1):
+    !   JUnit Jupiter
+    !     => org.junit.platform.launcher.core.DiscoveryIssueException: TestEngine with ID 'junit-jupiter' encountered 4 critical issues during test discovery:
+    ! 
+    ! (1) [ERROR] ClassSelector [className = 'org.jsoup.nodes.EmptyChildNodesListTest', classLoader = null] resolution failed
+    !     Source: ClassSource [className = 'org.jsoup.nodes.EmptyChildNodesListTest', filePosition = null]
+    !             at org.jsoup.nodes.EmptyChildNodesListTest.<no-method>(SourceFile:0)
+    !     Cause: org.junit.platform.commons.PreconditionViolationException: Could not load clas
+    ! … 32 more lines
+10:12 RUN running `cd .kurultay-scratch && M2=~/.m2/reposi…`
+    $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    JARS=$(ls $M2/org/junit/jupiter…
+    ! $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    ! JARS=$(ls $M2/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar $M2/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar $M2/org/junit/platform/junit-platform-commons/6.1.3/junit-platform…
+    ! JCP=$(echo $JARS | tr ' ' ':') && \
+    ! javac -nowarn -Xlint:none -d cls -cp "$JCP" -sourcepath ../src/test/java ../src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java ../src/test/java/org/jsoup/nodes/ElementTest.java ../src/test/java/org/jsoup/select/ElementsTest.java ../src/test/java/org/jsoup/nodes/TextNodeTest.java 2>&1 | grep -v 'warning' | grep -iv 'deprecat' | head -20; \
+    ! java -cp ".:main:cls:$JCP" RunTests org.jsoup.nodes.EmptyChildNodesListTest org.jsoup.nodes.ElementTest org.jsoup.select.ElementsTest org.jsoup.nodes.TextNodeTest
+    ! [exit code 1]
+    ! ../src/test/java/org/jsoup/nodes/ElementTest.java:3: error: cannot find symbol
+    ! import org.jsoup.Jsoup;
+    !                 ^
+    !   symbol:   class Jsoup
+    !   location: package org.jsoup
+    ! ../src/test/java/org/jsoup/nodes/ElementTest.java:5: error: cannot find symbol
+    ! import org.jsoup.helper.ValidationException;
+    !                        ^
+    !   symbol:   class ValidationException
+    !   location: package org.jsoup.helper
+    ! ../src/test/java/org/jsoup/nodes/ElementTest.java:6: error: cannot find symbol
+    ! import org.jsoup.internal.StringUtil;
+    !                          ^
+    !   symbol:   class StringUtil
+    !   location: package org.jsoup.internal
+    ! ../src/test/java/org/jsoup/nodes/ElementTest.java:7: error: cannot find symbol
+    ! import org.jsoup.parser.ParseSettings;
+    !                        
+    ! 
+    ! … [20258 characters not shown] …
+    ! 
+    ! auncher.core.DefaultLauncher.execute(DefaultLauncher.java:121)
+    ! 	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:100)
+    ! 	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:57)
+    ! … 26 more lines
+10:16 EDIT editing RunTests.java
+    ! No such file: .kurultay-scratch/RunTests.java. Use write_file for a new file.
+10:16 WARN Your last tool calls failed. Read the error messages carefully; for edit errors read the file again with read_file first.
+10:19 WRITE writing RunTests.java
+    @@ -0,0 +1,23 @@
+    +import org.junit.platform.launcher.Launcher;
+    +import org.junit.platform.launcher.LauncherDiscoveryRequest;
+    +import org.junit.platform.launcher.core.LauncherFactory;
+    +import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+    +import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+    +import org.junit.platform.engine.discovery.DiscoverySelectors;
+    +
+    +import java.io.PrintWriter;
+    +
+    +public class RunTests {
+    +    public static void main(String[] args) {
+    +        LauncherDiscoveryRequestBuilder b = LauncherDiscoveryRequestBuilder.request();
+    +        for (String c : args) b.selectors(DiscoverySelectors.selectClass(c));
+    +        SummaryGeneratingListener listener = new SummaryGeneratingListener();
+    +        Launcher launcher = LauncherFactory.create();
+    +        launcher.execute(b.build(), listener);
+    +        PrintWriter pw = new PrintWriter(System.out, true);
+    +        listener.getSummary().printTo(pw);
+    +        listener.getSummary().printFailuresTo(pw);
+    +        System.exit(listener.getSummary().getTotalFailureCount() == 0 ? 0 : 1);
+    +    }
+    +}
+    +
+10:23 RUN running `cd .kurultay-scratch && M2=~/.m2/reposi…`
+    $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    JARS=$(ls $M2/org/junit/jupiter…
+    $ cd .kurultay-scratch && M2=~/.m2/repository && \
+    JARS=$(ls $M2/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar $M2/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar $M2/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar $M2/org/junit/platform/junit-platform-commons/6.1.3/junit-platform-c…
+    JCP=$(echo $JARS | tr ' ' ':') && \
+    javac -nowarn -Xlint:none -d . -cp "$JCP" RunTests.java && \
+    javac -nowarn -Xlint:none -d cls -cp "$JCP:main" -sourcepath ../src/test/java ../src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java ../src/test/java/org/jsoup/nodes/ElementTest.java ../src/test/java/org/jsoup/select/ElementsTest.java ../src/test/java/org/jsoup/nodes/TextNodeTest.java 2>&1 | grep -E 'error|Error' | head -20; \
+    java -cp ".:main:cls:$JCP" RunTests org.jsoup.nodes.EmptyChildNodesListTest org.jsoup.nodes.ElementTest org.jsoup.select.ElementsTest org.jsoup.nodes.TextNodeTest
+    [exit code 0]
+    
+    Test run finished after 897 ms
+    [        12 containers found      ]
+    [         0 containers skipped    ]
+    [        12 containers started    ]
+    [         0 containers aborted    ]
+    [        12 containers successful ]
+    [         0 containers failed     ]
+    [       348 tests found           ]
+    [         0 tests skipped         ]
+    [       348 tests started         ]
+    [         0 tests aborted         ]
+    [       348 tests successful      ]
+    [         0 tests failed          ]
+10:27 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+10:33 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2212 lines)
+    1059│     /**
+    1060│      * Remove all the element's child nodes. Any attributes are left as-is. Each child node has its parent set to
+    1061│      * {@code null}.
+    1062│      * @return this element
+    1063│      */
+    1064│     @Override
+    1065│     public Element empty() {
+    1066│         if (childNodes.isEmpty()) return this; // no children: don't modify the list, as an empty list may be shared
+    1067│         // Detach each of the children -> parent links:
+    1068│         int size = childNodes.size();
+    1069│         for (int i = 0; i < size; i++)
+    1070│             childNodes.get(i).parentNode = null;
+    1071│         childNodes.clear();
+    1072│         return this;
+    1073│     }
+    1074│ 
+    1075│     /**
+    … (showing lines 1059-1075 of 2212; continue with start_line=1076)
+    
+    Used here, defined elsewhere in the project:
+    - private boolean has(final String attribute)  (src/main/java/org/jsoup/nodes/DocumentType.java:116)
+    - public List<Node> childNodes()  (src/main/java/org/jsoup/nodes/Node.java:285)
+    - public boolean isEmpty()  (src/main/java/org/jsoup/nodes/Attributes.java:426)
+    - public int size()  (src/main/java/org/jsoup/nodes/Attributes.java:413)
+    - public void clear()  (src/main/java/org/jsoup/internal/NamespaceBindings.java:23)
+10:33 READ reading EmptyChildNodesListTest.java
+    src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java (39 lines)
+     1│ package org.jsoup.nodes;
+     2│ 
+     3│ import org.junit.jupiter.api.Assertions;
+     4│ import org.junit.jupiter.api.Test;
+     5│ 
+     6│ /**
+     7│  * Tests that {@link Element#empty()} does not modify an already-empty child node list.
+     8│  */
+     9│ public class EmptyChildNodesListTest {
+    10│ 
+    11│     @Test void emptyOnChildlessElementDoesNotModifySharedChildNodes() {
+    12│         Element div = new Element("div");
+    13│         Assertions.assertFalse(div.hasChildNodes());
+    14│ 
+    15│         // childless elements share the same empty childNodes list
+    16│         Element span = new Element("span");
+    17│         Assertions.assertSame(span.childNodes, div.childNodes);
+    18│         int modCount = span.childNodes.modCount();
+    19│ 
+    20│         div.empty();
+    21│ 
+    22│         Assertions.assertEquals(modCount, span.childNodes.modCount());
+    23│         Assertions.assertFalse(div.hasChildNodes());
+    24│         Assertions.assertFalse(span.hasChildNodes());
+    25│     }
+    26│ 
+    27│     @Test void emptyIsNoopWhenListIsAlreadyEmpty() {
+    28│         Element div = new Element("div");
+    29│         div.appendChild(new Element("p"));
+    … 20 more lines
+10:33 RUN running `set -o pipefail; mvn -X verify -B --fil…`
+    $ set -o pipefail; mvn -X verify -B --file pom.xml 2>&1 | tail -80
+    $ set -o pipefail; mvn -X verify -B --file pom.xml 2>&1 | tail -80
+    [exit code 0]
+    [DEBUG] Tests to run: [org.jsoup.parser.ParserIT, org.jsoup.nodes.ElementIT, org.jsoup.select.SelectorIT, org.jsoup.integration.HttpClientConnectIT, org.jsoup.integration.SessionIT, org.jsoup.integration.HttpClientSessionIT, org.jsoup.integration.MultiReleaseJarIT, org.jsoup.integration.ConnectIT, org.jsoup.integration.ParserSoakIT]
+    [DEBUG] Failsafe report directory: /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/failsafe-reports
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [DEBUG] Using the provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [DEBUG] Setting system property [basedir]=[/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty]
+    [DEBUG] Setting system property [jsoup.test.jar]=[/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/jsoup-1.24.1-SNAPSHOT.jar]
+    [DEBUG] Setting system property [localRepository]=[/home/runner/.m2/repository]
+    [DEBUG] parallel='none', perCoreThreadCount=true, threadCount=0, useUnlimitedThreads=false, threadCountSuites=0, threadCountClasses=0, threadCountMethods=0, parallelOptimized=true, enableOutErrElements=true, enablePropertiesElement=true
+    [DEBUG] Dependency collection stats {ConflictMarker.analyzeTime=26921, ConflictMarker.markTime=164960, ConflictMarker.nodeCount=9, ConflictIdSorter.graphTime=7932, ConflictIdSorter.topsortTime=18618, ConflictIdSorter.conflictIdCount=5, ConflictIdSorter.conflictIdCycleCount=0, ConflictResolver.totalTime=314496, ConflictResolver.conflictItemCount=8, DfDependencyCollector.collectTime=1086046, DfDepe…
+    [DEBUG] Found implementation of fork node factory: org.apache.maven.plugin.surefire.extensions.LegacyForkNodeFactory
+    [DEBUG] Using fork starter with configuration implementation org.apache.maven.plugin.surefire.booterclient.JarManifestForkConfiguration
+    [DEBUG] Dependency collection st
+    
+    … [13170 characters not shown] …
+    
+    ures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] 
+    [INFO] --- failsafe:3.6.0:verify (default) @ jsoup ---
+    [DEBUG] Loading mojo org.apache.maven.plugins:maven-failsafe-plugin:3.6.0:verify from plugin realm ClassRealm[plugin>org.apache.maven.plugins:maven-failsafe-plugin:3.6.0, parent: jdk.internal.loader.ClassLoaders$AppClassLoader@c387f44]
+    [DEBUG] Configuring mojo execution 'org.apache.maven.plugins:maven-failsafe-plugin:3.6.0:verify:default' with basic configurator -->
+    [DEBUG]   (s) basedir = /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty
+    [DEBUG]   (s) failIfNoTests = false
+    [DEBUG]   (s) failOnFlakeCount = 0
+    [DEBUG]   (s) reportsDirectory = /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/failsafe-reports
+    [DEBUG]   (s) session = org.apache.maven.execution.MavenSession@296e281a
+    [DEBUG]   (s) skip = false
+    [DEBUG]   (s) summaryFile = /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/failsafe-reports/failsafe-summary.x
+    …
+11:05 WAIT still working · waiting for glm-5.3-flash for 3 s
+11:16 RUN running `grep -E "EmptyChildNodesList|Tests run|…`
+    $ grep -E "EmptyChildNodesList|Tests run|animal|Animal|BUILD" .kurultay/tool-outpu…
+    $ grep -E "EmptyChildNodesList|Tests run|animal|Animal|BUILD" .kurultay/tool-output/T1-1-3-run_command.txt | head -30; echo ---; grep -c "EmptyChildNodesListTest" target/surefire-reports/*.txt 2>/dev/null | head; grep -A2 "EmptyChildNodesListTest" target/surefire-reports/org.jsoup.nodes.EmptyChildNodesListTest.txt 2>/dev/null | head -6
+    [exit code 0]
+    grep: .kurultay/tool-output/T1-1-3-run_command.txt: No such file or directory
+    ---
+    target/surefire-reports/org.jsoup.JsoupTest.txt:0
+    target/surefire-reports/org.jsoup.SerializationExceptionTest.txt:0
+    target/surefire-reports/org.jsoup.helper.CookieUtilTest.txt:0
+    target/surefire-reports/org.jsoup.helper.DataUtilTest.txt:0
+    target/surefire-reports/org.jsoup.helper.HttpClientExecutorTest.txt:0
+    target/surefire-reports/org.jsoup.helper.HttpConnectionTest.txt:0
+    target/surefire-reports/org.jsoup.helper.RegexTest.txt:0
+    target/surefire-reports/org.jsoup.helper.ValidateTest.txt:0
+    target/surefire-reports/org.jsoup.helper.W3CDomTest.txt:0
+    target/surefire-reports/org.jsoup.integration.ConnectTest.txt:0
+    Test set: org.jsoup.nodes.EmptyChildNodesListTest
+    -------------------------------------------------------------------------------
+    Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in org.jsoup.nodes.EmptyChildNodesListTest
+11:22 TODO 4 items
+    [x] Reproduce: empty() on a childless Element bumps the shared empty childNodes modCount (failing test)
+    [x] Fix Element.empty() to not modify an already-empty child list (shared EmptyNodeList or own empty list)
+    [x] Re-run new tests to see them pass; existing empty tests unaffected
+    [x] Run mvn -X verify -B (full suite incl. Animal Sniffer) and confirm green
+11:29 OK finishing up
+11:29 OK the agent is done – 4 files changed
+12:00 WAIT still working
+
+## Build & tests – mvn -X compile -B --file pom.xml · mvn -X verify -B --file pom.xml (0:00) [done]
+12:39 RUN build: mvn -X compile -B --file pom.xml – passed in 2.3 s
+    $ mvn -X compile -B --file pom.xml
+    [DEBUG] No signature errors
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  1.071 s
+    [INFO] Finished at: 2026-12-06T22:19:51Z
+    [INFO] ------------------------------------------------------------------------
+    [DEBUG] Shutting down adapter factory; available factories [file-lock, rwlock-local, semaphore-local, noop]; available name mappers [discriminating, file-gaecv, file-gav, file-hgaecv, file-hgav, file-static, gaecv, gav, static]
+    [DEBUG] Shutting down 'file-lock' factory
+    [DEBUG] Shutting down 'rwlock-local' factory
+    [DEBUG] Shutting down 'semaphore-local' factory
+    [DEBUG] Shutting down 'noop' factory
+12:39 RUN test: mvn -X verify -B --file pom.xml – passed in 32.3 s
+    $ mvn -X verify -B --file pom.xml
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Evaluator$MatchesWholeText.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Evaluator$MatchesWholeText.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Evaluator$Tag.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Evaluator$Tag.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Evaluator$TagEndsWith.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Evaluator$TagEndsWith.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Evaluator$TagStartsWith.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Evaluator$TagStartsWith.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Evaluator.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Evaluator.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/HasEvaluator$Scope.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/HasEvaluator$Scope.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/HasEvaluator$Traversal.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/HasEvaluator$Traversal.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/HasEvaluator.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/HasEvaluator.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/NodeEvaluator$BlankValue.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/NodeEvaluator$BlankValue.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/NodeEvaluator$ContainsValue.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/NodeEvaluator$ContainsValue.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/NodeEvaluator$InstanceType.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/NodeEvaluator$InstanceType.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/NodeEvaluator$MatchesValue.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/NodeEvaluator$MatchesValue.class
+
+## Apply – discarded (0:02) [done]
+12:39 WAIT 2 files, +40/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+12:40 WARN discarded – your folder is unchanged

@@ -1,0 +1,205 @@
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java
+@@ -194,6 +194,15 @@
+     protected int _pendingBytes;
+ 
+     /**
++     * Lead byte of a multi-byte UTF-8 character that follows a (fully matched)
++     * keyword ("null", "true", "false", "NaN", "Infinity"), when deciding whether
++     * that character continues the keyword needs more input; {@code -1} if none.
++     *
++     * @since 3.2
++     */
++    protected int _pendingKeywordLead = -1;
++
++    /**
+      * Partially decoded value of escape sequence split across input buffers.
+      */
+     protected int _quoted32;
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -52,6 +52,13 @@
+     // `QUOTED_UTF8_LEAD - n` (-4 or -5): within multi-byte UTF-8 character after
+     // backslash, first continuation byte read, `n` (1 or 2) bytes still needed
+ 
++    // Status codes for character following a complete keyword ("true", "false", "null",
++    // "NaN", "Infinity"): whether it ends the token, continues it (identifier part),
++    // or needs more input to decide (multi-byte UTF-8 lead byte)
++    protected final static int KEYWORD_TRAILING_ENDS = 0;
++    protected final static int KEYWORD_TRAILING_CONTINUE = 1;
++    protected final static int KEYWORD_TRAILING_PENDING = 2;
++
+     /*
+     /**********************************************************************
+     /* Input source config
+@@ -1326,6 +1333,11 @@
+     {
+         final int end = expToken.length();
+ 
++        // Trailing multi-byte UTF-8 character following complete keyword, pending
++        // more input (see [_finishKeywordTrailingChar])
++        if (_pendingKeywordLead >= 0) {
++            return _finishKeywordTrailingChar(expToken, matched, result);
++        }
+         while (true) {
+             if (_inputPtr >= _inputEnd) {
+                 _pending32 = matched;
+@@ -1336,7 +1348,24 @@
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                     return _valueComplete(result);
+                 }
+-                break;
++                // 04-Dec-2026, tatu: [core#1849] Trailing '[' or '{' ends the keyword,
++                //   like with blocking parsers (ReaderBasedJsonParser, UTF8StreamJsonParser);
++                //   only identifier-part characters continue the token (and cause an error).
++                //   Multi-byte UTF-8 lead byte may need more input to be decidable
++                int status = _keywordTrailingCharStatus(ch);
++                if (status == KEYWORD_TRAILING_ENDS) {
++                    return _valueComplete(result);
++                }
++                if (status == KEYWORD_TRAILING_PENDING) {
++                    _pending32 = matched;
++                    _pendingKeywordLead = ch & 0xFF;
++                    return _updateTokenToNA();
++                }
++                if (status == KEYWORD_TRAILING_CONTINUE) {
++                    break;
++                }
++                // not identifier part (single-byte or decodable multi-byte): ends token
++                return _valueComplete(result);
+             }
+             if (ch != expToken.charAt(matched)) {
+                 break;
+@@ -1349,6 +1378,55 @@
+         return _finishErrorToken();
+     }
+ 
++    // 04-Dec-2026, tatu: [core#1849] Trailing-character check for complete keyword;
++    //   like blocking parsers, token continues (as an unrecognized-token error) only
++    //   for Java identifier parts; other characters (including '[' and '{') end it
++    protected JsonToken _finishKeywordTrailingChar(String expToken, int matched, JsonToken result)
++        throws JacksonException
++    {
++        final int lead = _pendingKeywordLead;
++        final int needed = _utf8ContinuationCount(lead);
++        // single-byte (or invalid) lead never suspends, so `needed` is always positive here;
++        // if (rest of) character is not (yet) buffered, keep waiting
++        if ((_inputEnd - _inputPtr) < needed) {
++            return _updateTokenToNA();
++        }
++        _pendingKeywordLead = -1;
++        // _decodeCharForError() expects input pointer past lead byte; restore after decoding
++        ++_inputPtr;
++        final int c = _decodeCharForError(lead);
++        --_inputPtr;
++        if (Character.isJavaIdentifierPart(c)) {
++            // continue as error token; consume lead (continuations are consumed by
++            // _finishErrorToken(), which reports the same token either way)
++            ++_inputPtr;
++        } else {
++            // character does not continue the keyword: leave it for the next token
++            return _valueComplete(result);
++        }
++        _textBuffer.resetWithCopy(expToken, 0, matched);
++        return _finishErrorToken();
++    }
++
++    // 04-Dec-2026, tatu: [core#1849] Status of character that (may) follow complete
++    //    keyword: whether it ends the token, continues it (identifier part; token
++    //    then reported as unrecognized), or whether we need more input to decide
++    //    (for multi-byte UTF-8 characters)
++    protected int _keywordTrailingCharStatus(int ch)
++    {
++        int ch8 = (ch & 0xFF);
++        if (ch8 < 0x80) {
++            // but actually only alphanums are problematic, as with blocking parsers
++            return Character.isJavaIdentifierPart((char) ch8)
++                    ? KEYWORD_TRAILING_CONTINUE : KEYWORD_TRAILING_ENDS;
++        }
++        if (_utf8ContinuationCount(ch8) < 0) {
++            // invalid lead byte: treat as (non-identifier) character, ends token
++            return KEYWORD_TRAILING_ENDS;
++        }
++        return KEYWORD_TRAILING_PENDING;
++    }
++
+     protected JsonToken _finishKeywordTokenWithEOF(String expToken, int matched,
+             JsonToken result) throws JacksonException
+     {
+@@ -1364,6 +1442,13 @@
+         final String expToken = _nonStdToken(type);
+         final int end = expToken.length();
+ 
++        // Trailing multi-byte UTF-8 character following complete keyword, pending
++        // more input (see [_finishKeywordTrailingChar])
++        if (_pendingKeywordLead >= 0) {
++            _minorState = MINOR_VALUE_TOKEN_NON_STD;
++            _nonStdTokenType = type;
++            return _finishNonStdTrailingChar(expToken, matched, type);
++        }
+         while (true) {
+             if (_inputPtr >= _inputEnd) {
+                 _nonStdTokenType = type;
+@@ -1376,7 +1461,25 @@
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                     return _valueNonStdNumberComplete(type);
+                 }
+-                break;
++                // 04-Dec-2026, tatu: [core#1849] Trailing '[' or '{' ends the keyword,
++                //   like with blocking parsers; only identifier-part characters
++                //   continue the token (and cause an error)
++                int status = _keywordTrailingCharStatus(ch);
++                if (status == KEYWORD_TRAILING_ENDS) {
++                    return _valueNonStdNumberComplete(type);
++                }
++                if (status == KEYWORD_TRAILING_PENDING) {
++                    _nonStdTokenType = type;
++                    _pending32 = matched;
++                    _pendingKeywordLead = ch & 0xFF;
++                    _minorState = MINOR_VALUE_TOKEN_NON_STD;
++                    return _updateTokenToNA();
++                }
++                if (status == KEYWORD_TRAILING_CONTINUE) {
++                    break;
++                }
++                // not identifier part (single-byte or decodable multi-byte): ends token
++                return _valueNonStdNumberComplete(type);
+             }
+             if (ch != expToken.charAt(matched)) {
+                 break;
+@@ -1385,6 +1488,35 @@
+             ++_inputPtr;
+         }
+         _minorState = MINOR_VALUE_TOKEN_ERROR;
++        _textBuffer.resetWithCopy(expToken, 0, matched);
++        return _finishErrorToken();
++    }
++
++    // Trailing-character check for complete non-standard keyword ("NaN", "Infinity");
++    // same semantics as [_finishKeywordTrailingChar]
++    protected JsonToken _finishNonStdTrailingChar(String expToken, int matched, int type)
++        throws JacksonException
++    {
++        final int lead = _pendingKeywordLead;
++        final int needed = _utf8ContinuationCount(lead);
++        // single-byte (or invalid) lead never suspends, so `needed` is always positive here;
++        // if (rest of) character is not (yet) buffered, keep waiting
++        if ((_inputEnd - _inputPtr) < needed) {
++            return _updateTokenToNA();
++        }
++        _pendingKeywordLead = -1;
++        // _decodeCharForError() expects input pointer past lead byte; restore after decoding
++        ++_inputPtr;
++        final int c = _decodeCharForError(lead);
++        --_inputPtr;
++        if (Character.isJavaIdentifierPart(c)) {
++            // continue as error token; consume lead (continuations are consumed by
++            // _finishErrorToken(), which reports the same token either way)
++            ++_inputPtr;
++        } else {
++            // character does not continue the keyword: leave it for the next token
++            return _valueNonStdNumberComplete(type);
++        }
+         _textBuffer.resetWithCopy(expToken, 0, matched);
+         return _finishErrorToken();
+     }

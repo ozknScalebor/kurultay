@@ -1,0 +1,52 @@
+--- a/src/main/java/org/jsoup/nodes/Element.java
++++ b/src/main/java/org/jsoup/nodes/Element.java
+@@ -1063,6 +1063,7 @@
+      */
+     @Override
+     public Element empty() {
++        if (childNodes.isEmpty()) return this; // no children: don't modify the list, as an empty list may be shared
+         // Detach each of the children -> parent links:
+         int size = childNodes.size();
+         for (int i = 0; i < size; i++)
+--- /dev/null
++++ b/src/test/java/org/jsoup/nodes/EmptyChildNodesListTest.java
+@@ -0,0 +1,39 @@
++package org.jsoup.nodes;
++
++import org.junit.jupiter.api.Assertions;
++import org.junit.jupiter.api.Test;
++
++/**
++ * Tests that {@link Element#empty()} does not modify an already-empty child node list.
++ */
++public class EmptyChildNodesListTest {
++
++    @Test void emptyOnChildlessElementDoesNotModifySharedChildNodes() {
++        Element div = new Element("div");
++        Assertions.assertFalse(div.hasChildNodes());
++
++        // childless elements share the same empty childNodes list
++        Element span = new Element("span");
++        Assertions.assertSame(span.childNodes, div.childNodes);
++        int modCount = span.childNodes.modCount();
++
++        div.empty();
++
++        Assertions.assertEquals(modCount, span.childNodes.modCount());
++        Assertions.assertFalse(div.hasChildNodes());
++        Assertions.assertFalse(span.hasChildNodes());
++    }
++
++    @Test void emptyIsNoopWhenListIsAlreadyEmpty() {
++        Element div = new Element("div");
++        div.appendChild(new Element("p"));
++        div.empty();
++
++        int modCount = div.childNodes.modCount();
++        div.empty();
++
++        Assertions.assertEquals(modCount, div.childNodes.modCount());
++        Assertions.assertEquals(0, div.childNodeSize());
++    }
++}
++

@@ -1,0 +1,56 @@
+--- a/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
++++ b/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
+@@ -711,9 +711,6 @@
+             return null;
+           }
+           String nextString = in.nextString();
+-          if (nextString.equals("null")) {
+-            return null;
+-          }
+           try {
+             return new URL(nextString);
+           } catch (MalformedURLException e) {
+@@ -739,9 +736,6 @@
+             return null;
+           }
+           String nextString = in.nextString();
+-          if (nextString.equals("null")) {
+-            return null;
+-          }
+           try {
+             return new URI(nextString);
+           } catch (URISyntaxException e) {
+--- a/gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java
++++ b/gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java
+@@ -149,6 +149,14 @@
+   }
+ 
+   @Test
++  public void testUrlDeserializationNullString() {
++    // The string "null" is not a valid URL, so it must fail like any other malformed URL.
++    var e = assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
++    assertThat(e.getMessage()).isEqualTo("Failed parsing 'null' as URL; at path $");
++    assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
++  }
++
++  @Test
+   public void testUrlNullSerialization() {
+     ClassWithUrlField target = new ClassWithUrlField();
+     assertThat(gson.toJson(target)).isEqualTo("{}");
+@@ -193,6 +201,16 @@
+     URI uri = new URI("s3://bucket/path/Kankyō.png");
+     String json = gson.toJson(uri);
+     URI roundTripUri = gson.fromJson(json, URI.class);
++    assertThat(roundTripUri).isEqualTo(uri);
++    assertThat(roundTripUri.toString()).isEqualTo(uri.toString());
++  }
++
++  @Test
++  public void testUriDeserializationNullString() throws Exception {
++    // "null" is a valid relative URI reference and must survive a round trip.
++    URI uri = new URI("null");
++    assertThat(gson.toJson(uri)).isEqualTo("\"null\"");
++    URI roundTripUri = gson.fromJson(gson.toJson(uri), URI.class);
+     assertThat(roundTripUri).isEqualTo(uri);
+     assertThat(roundTripUri.toString()).isEqualTo(uri.toString());
+   }

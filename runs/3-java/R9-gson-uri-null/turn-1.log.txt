@@ -1,0 +1,744 @@
+## Project – 305 files · 0 skills · build/test (7:29) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/gson-uri/gson-uri
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn clean install -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' && mvn clean verify artifact:compare -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'
+    test: mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:00 ANALYSIS index: 305 files (305 new)
+0:02 ANALYSIS 296/296 files summarised
+    module gson
+    module (root)
+    module test-graal-native-image
+    module gson/src/main/java-templates
+    module test-jpms
+    module metrics
+    module extras
+    module .github
+    module test-shrinker
+    module gson/src/test
+    module proto
+    module gson/src/main/java
+    done
+0:35 WAIT still working · waiting for glm-5.3-flash for 2m 34s
+7:29 ANALYSIS architecture analysis: 296 files summarised, 12 modules
+    /home/runner/work/_temp/run-work/gson-uri/gson-uri/.kurultay/ARCHITECTURE.md
+7:29 SKILL no skills
+
+## Agent – 27 steps · 38 tool calls · 2 files (10:08) [done]
+7:29 PLAN single · 1 subtask
+    1. Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or 
+    ✓ Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or java.net.URL.
+    ✓ "null" is a valid relative URI reference, so a URI with the value "null" does not survive a round trip (toJson gives "\"null\"", fromJson gives null).
+    ✓ For URL, "null" is not a valid URL and should fail like any other malformed URL (JsonSyntaxException with the MalformedURLException as cause), not silently become null.
+    ✓ A real JSON null must still give null.
+    ✓ Please fix it and add tests.
+7:29 INFO subtask T1: Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or 
+    models: glm-5.3-flash
+8:00 WAIT still working · waiting for glm-5.3-flash for 1m 40s
+9:28 MODEL the agent starts on glm-5.3-flash
+9:33 TODO 5 items
+    [>] Reproduce the bug: JSON string "null" deserialized to java null for URI/URL (failing test first)
+    [ ] Fix URI adapter so "null" string parses as a URI, not null (round trip works)
+    [ ] Fix URL adapter so "null" fails with JsonSyntaxException/MalformedURLException like any malformed URL
+    [ ] Ensure a real JSON null still deserializes to Java null for URI and URL
+    [ ] Run the required test suites (verify javadoc:jar, gson-subset, artifact:check-buildplan)
+9:33 SEARCH searching "URI|URL"
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:37: import java.net.MalformedURLException;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:38: import java.net.URI;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:39: import java.net.URISyntaxException;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:40: import java.net.URL;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:705: public static final TypeAdapter<URL> URL =
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:706: new TypeAdapter<URL>() {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:708: public URL read(JsonReader in) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:718: return new URL(nextString);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:719: } catch (MalformedURLException e) {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:721: "Failed parsing '" + nextString + "' as URL; at path " + in.getPreviousPath(), e);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:726: public void write(JsonWriter out, URL value) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:731: public static final TypeAdapterFactory URL_FACTORY = newFactory(URL.class, URL);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:733: public static final TypeAdapter<URI> URI =
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:734: new TypeAdapter<URI>() {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:736: public URI read(JsonReader in) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:746: return new URI(nextString);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:747: } catch (URISyntaxException e) {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:749: "Failed parsing '" + nextString + "' as URI; at path " + in.getPreviousPath(), e);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:754: public void write(JsonWriter out, URI value) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:759: public static final TypeAdapterFactory URI_FACTORY = newFactory(URI.class, URI);
+9:34 READ reading TypeAdapters.java
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java (1116 lines)
+    695│ 
+    696│         @Override
+    697│         public void write(JsonWriter out, StringBuffer value) throws IOException {
+    698│           out.value(value == null ? null : value.toString());
+    699│         }
+    700│       };
+    701│ 
+    702│   public static final TypeAdapterFactory STRING_BUFFER_FACTORY =
+    703│       newFactory(StringBuffer.class, STRING_BUFFER);
+    704│ 
+    705│   public static final TypeAdapter<URL> URL =
+    706│       new TypeAdapter<URL>() {
+    707│         @Override
+    708│         public URL read(JsonReader in) throws IOException {
+    709│           if (in.peek() == JsonToken.NULL) {
+    710│             in.nextNull();
+    711│             return null;
+    712│           }
+    713│           String nextString = in.nextString();
+    714│           if (nextString.equals("null")) {
+    715│             return null;
+    716│           }
+    717│           try {
+    718│             return new URL(nextString);
+    719│           } catch (MalformedURLException e) {
+    720│             throw new JsonSyntaxException(
+    721│                 "Failed parsing '" + nextString + "' as URL; at path " + in.getPreviousPath(), e);
+    722│           }
+    723│         }
+    … 53 more lines
+9:41 SEARCH searching ""null"|'null'"
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:237: assertThat(gson.toJson(null, c)).isEqualTo("null");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:238: assertThat(gson.fromJson("null", c)).isNull();
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:688: assertThat(gson.toJson(JsonNull.INSTANCE, JsonElement.class)).isEqualTo("null");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:689: assertThat(gson.toJson(JsonNull.INSTANCE, JsonNull.class)).isEqualTo("null");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:694: assertThat(gson.toJson(null, JsonElement.class)).isEqualTo("null");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:695: assertThat(gson.toJson(null, JsonNull.class)).isEqualTo("null");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:743: assertThat(gson.fromJson("null", JsonElement.class)).isEqualTo(JsonNull.INSTANCE);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:744: assertThat(gson.fromJson("null", JsonNull.class)).isEqualTo(JsonNull.INSTANCE);
+9:41 SEARCH searching "URI|URL"
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:42: import java.net.MalformedURLException;
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:43: import java.net.URI;
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:44: import java.net.URISyntaxException;
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:45: import java.net.URL;
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:128: URL url = new URL(urlValue);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:136: URL target1 = gson.fromJson(json, URL.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:139: URL target2 = gson.fromJson('"' + urlValue + '"', URL.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:146: assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"://invalid\"", URL.class));
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:147: assertThat(e.getMessage()).isEqualTo("Failed parsing '://invalid' as URL; at path $");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:148: assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:165: URL url;
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:171: URI uri = new URI(uriValue);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:179: URI target = gson.fromJson(json, URI.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:186: assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"://invalid\"", URI.class));
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:187: assertThat(e.getMessage()).isEqualTo("Failed parsing '://invalid' as URI; at path $");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:188: assertThat(e).hasCauseThat().isInstanceOf(URISyntaxException.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:193: URI uri = new URI("s3://bucket/path/Kankyō.png");
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:195: URI roundTripUri = gson.fromJson(json, URI.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:220: testNullSerializationAndDeserialization(URL.class);
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:221: testNullSerializationAndDeserialization(URI.class);
+    gson/src/test/java/com/google/gson/functional/ReflectionAccessTest.java:32: import java.net.URL;
+    gson/src/test/java/com/google/gson/functional/ReflectionAccessTest.java:33: import java.net.URLClassLoader;
+    gson/src/test/java/com/google/gson/functional/ReflectionAccessTest.java:48: URL url = c.getProtectionDomain().getCodeSource().getLocation();
+    gson/src/test/java/
+    …
+9:45 READ reading DefaultTypeAdaptersTest.java
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java (881 lines)
+      1│ /*
+      2│  * Copyright (C) 2008 Google Inc.
+      3│  *
+      4│  * Licensed under the Apache License, Version 2.0 (the "License");
+      5│  * you may not use this file except in compliance with the License.
+      6│  * You may obtain a copy of the License at
+      7│  *
+      8│  * http://www.apache.org/licenses/LICENSE-2.0
+      9│  *
+     10│  * Unless required by applicable law or agreed to in writing, software
+     11│  * distributed under the License is distributed on an "AS IS" BASIS,
+     12│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     13│  * See the License for the specific language governing permissions and
+     14│  * limitations under the License.
+     15│  */
+     16│ package com.google.gson.functional;
+     17│ 
+     18│ import static com.google.common.truth.Truth.assertThat;
+     19│ import static com.google.common.truth.Truth.assertWithMessage;
+     20│ import static org.junit.Assert.assertThrows;
+     21│ 
+     22│ import com.google.gson.Gson;
+     23│ import com.google.gson.GsonBuilder;
+     24│ import com.google.gson.JsonArray;
+     25│ import com.google.gson.JsonDeserializer;
+     26│ import com.google.gson.JsonElement;
+     27│ import com.google.gson.JsonNull;
+     28│ import com.google.gson.JsonObject;
+     29│ import com.google.gson.JsonParseException;
+    … 105 more lines
+9:45 READ reading DefaultTypeAdaptersTest.java
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java (881 lines)
+    151│   @Test
+    152│   public void testUrlNullSerialization() {
+    153│     ClassWithUrlField target = new ClassWithUrlField();
+    154│     assertThat(gson.toJson(target)).isEqualTo("{}");
+    155│   }
+    156│ 
+    157│   @Test
+    158│   public void testUrlNullDeserialization() {
+    159│     String json = "{}";
+    160│     ClassWithUrlField target = gson.fromJson(json, ClassWithUrlField.class);
+    161│     assertThat(target.url).isNull();
+    162│   }
+    163│ 
+    164│   private static class ClassWithUrlField {
+    165│     URL url;
+    166│   }
+    167│ 
+    168│   @Test
+    169│   public void testUriSerialization() throws Exception {
+    170│     String uriValue = "http://google.com/";
+    171│     URI uri = new URI(uriValue);
+    172│     assertThat(gson.toJson(uri)).isEqualTo("\"http://google.com/\"");
+    173│   }
+    174│ 
+    175│   @Test
+    176│   public void testUriDeserialization() {
+    177│     String uriValue = "http://google.com/";
+    178│     String json = '"' + uriValue + '"';
+    179│     URI target = gson.fromJson(json, URI.class);
+    … 75 more lines
+9:45 SEARCH searching "DefaultTypeAdaptersTest"
+    No matches.
+10:04 SEARCH searching "equals\("null"\)"
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:714: if (nextString.equals("null")) {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:742: if (nextString.equals("null")) {
+10:04 SEARCH searching "URI|URL"
+    No matches.
+10:04 SEARCH searching "testIncludes|includes"
+    gson/pom.xml:286: <includes>
+    gson/pom.xml:289: </includes>
+    gson/pom.xml:306: <includes>
+    gson/pom.xml:309: </includes>
+    gson/pom.xml:443: <includes>
+    gson/pom.xml:475: </includes>
+    gson/pom.xml:495: compile needed classes, even if they are not explicitly listed in `<includes>` -->
+    gson/pom.xml:507: <testIncludes>
+    gson/pom.xml:529: </testIncludes>
+10:05 READ reading pom.xml
+    gson/pom.xml (547 lines)
+    500│                 <!-- Overwrite default test compilation execution, to only build a subset of the tests -->
+    501│                 <id>default-testCompile</id>
+    502│                 <phase>test-compile</phase>
+    503│                 <goals>
+    504│                   <goal>testCompile</goal>
+    505│                 </goals>
+    506│                 <configuration>
+    507│                   <testIncludes>
+    508│                     <testInclude>com/google/gson/internal/bind/JsonTreeReaderTest.java</testInclude>
+    509│                     <testInclude>com/google/gson/internal/bind/JsonTreeWriterTest.java</testInclude>
+    510│                     <testInclude>com/google/gson/internal/LazilyParsedNumberTest.java</testInclude>
+    511│                     <testInclude>com/google/gson/internal/LinkedTreeMapSuiteTest.java</testInclude>
+    512│                     <testInclude>com/google/gson/internal/LinkedTreeMapTest.java</testInclude>
+    513│                     <testInclude>com/google/gson/internal/StreamsTest.java</testInclude>
+    514│                     <testInclude>com/google/gson/stream/JsonReaderPathTest.java</testInclude>
+    515│                     <testInclude>com/google/gson/stream/JsonReaderTest.java</testInclude>
+    516│                     <testInclude>com/google/gson/stream/JsonWriterTest.java</testInclude>
+    517│                     <testInclude>com/google/gson/JsonArrayAsListSuiteTest.java</testInclude>
+    518│                     <testInclude>com/google/gson/JsonArrayAsListTest.java</testInclude>
+    519│                     <testInclude>com/google/gson/JsonArrayTest.java</testInclude>
+    520│                     <testInclude>com/google/gson/JsonNullTest.java</testInclude>
+    521│                     <testInclude>com/google/gson/JsonObjectAsMapSuiteTest.java</testInclude>
+    522│                     <testInclude>com/google/gson/JsonObjectAsMapTest.java</testInclude>
+    523│                     <testInclude>com/google/gson/JsonObjectTest.java</testInclude>
+    524│                     <testInclude>com/google/gson/JsonParserParameterizedTest.java</testInclude>
+    525│                     <testInclude>com/google/gson/JsonPrimitiveTest.java</testInclude>
+    526│                     <testInclude>com/google/gson/JsonStreamParserTest.java</testInclude>
+    527│                     <testInclude>com/google/gson/SubsetTest.java</testInclude>
+    528│                     <testInclude>com/google/gson/TypeAdapterTest.java</testInclude>
+    … 15 more lines
+10:13 EDIT editing DefaultTypeAdaptersTest.java
+    @@ -149,6 +149,15 @@
+       }
+     
+       @Test
+    +  public void testUrlDeserializationNullString() {
+    +    // The string "null" is not a valid URL, so it must fail like any other malformed URL.
+    +    var e =
+    +        assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
+    +    assertThat(e.getMessage()).isEqualTo("Failed parsing 'null' as URL; at path $");
+    +    assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    +  }
+    +
+    +  @Test
+       public void testUrlNullSerialization() {
+         ClassWithUrlField target = new ClassWithUrlField();
+         assertThat(gson.toJson(target)).isEqualTo("{}");
+10:15 EDIT editing DefaultTypeAdaptersTest.java
+    @@ -207,6 +207,16 @@
+       }
+     
+       @Test
+    +  public void testUriDeserializationNullString() throws Exception {
+    +    // "null" is a valid relative URI reference and must survive a round trip.
+    +    URI uri = new URI("null");
+    +    assertThat(gson.toJson(uri)).isEqualTo("\"null\"");
+    +    URI roundTripUri = gson.fromJson(gson.toJson(uri), URI.class);
+    +    assertThat(roundTripUri).isEqualTo(uri);
+    +    assertThat(roundTripUri.toString()).isEqualTo(uri.toString());
+    +  }
+    +
+    +  @Test
+       public void testNullSerialization() {
+         testNullSerializationAndDeserialization(Boolean.class);
+         testNullSerializationAndDeserialization(Byte.class);
+10:19 RUN running `mvn test -pl gson -Dtest=DefaultTypeAda…`
+    $ mvn test -pl gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false 2>&1 | ta…
+    $ mvn test -pl gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false 2>&1 | tail -40
+    [exit code 0]
+    an instance of: (null reference)
+    	at com.google.gson.functional.DefaultTypeAdaptersTest.testUriDeserializationNullString(DefaultTypeAdaptersTest.java:215)
+    
+    [ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationNullString -- Time elapsed: 0.003 s <<< FAILURE!
+    java.lang.AssertionError: expected com.google.gson.JsonSyntaxException to be thrown, but nothing was thrown
+    	at org.junit.Assert.assertThrows(Assert.java:1028)
+    	at org.junit.Assert.assertThrows(Assert.java:981)
+    	at com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationNullString(DefaultTypeAdaptersTest.java:155)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+    
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [ERROR] Failures: 
+    [ERROR]   DefaultTypeAdaptersTest.testUriDeserializationNullString:215 value of      : fromJson(...)
+    expected      : null
+    an instance of: java.net.URI
+    but was       : (non-equal value with same string representation)
+    an instance of: (null reference)
+    [ERROR]   DefaultTypeAdaptersTest.testUrlDeserializationNullString:155 expected com.google.gson.JsonSyntaxException to be thrown, but nothing was thrown
+    [INFO] 
+    [ERROR] Tests run: 65, Failures: 2, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  22.086 s
+    [INFO] Finished at: 2026-12-06T21:59:46Z
+    … 13 more lines
+10:46 EDIT editing TypeAdapters.java
+    @@ -711,9 +711,6 @@
+                 return null;
+               }
+               String nextString = in.nextString();
+    -          if (nextString.equals("null")) {
+    -            return null;
+    -          }
+               try {
+                 return new URL(nextString);
+               } catch (MalformedURLException e) {
+10:47 EDIT editing TypeAdapters.java
+    @@ -736,9 +736,6 @@
+                 return null;
+               }
+               String nextString = in.nextString();
+    -          if (nextString.equals("null")) {
+    -            return null;
+    -          }
+               try {
+                 return new URI(nextString);
+               } catch (URISyntaxException e) {
+10:51 TODO 5 items
+    [x] Reproduce the bug: JSON string "null" deserialized to java null for URI/URL (failing test first)
+    [x] Fix URI adapter so "null" string parses as a URI, not null (round trip works)
+    [x] Fix URL adapter so "null" fails with JsonSyntaxException/MalformedURLException like any malformed URL
+    [>] Ensure a real JSON null still deserializes to Java null for URI and URL
+    [ ] Run the required test suites (verify javadoc:jar, gson-subset, artifact:check-buildplan)
+10:51 RUN running `mvn test -pl gson -Dtest=DefaultTypeAda…`
+    $ mvn test -pl gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false 2>&1 | ta…
+    $ mvn test -pl gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false 2>&1 | tail -15
+    [exit code 0]
+    [INFO] -------------------------------------------------------
+    [INFO] Running com.google.gson.functional.JavaTimeTest
+    java.time fields are accessible: true
+    [INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.232 s -- in com.google.gson.functional.JavaTimeTest
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  42.133 s
+    [INFO] Finished at: 2026-12-06T22:00:40Z
+    [INFO] ------------------------------------------------------------------------
+11:25 WAIT still working · waiting for glm-5.3-flash for 4 s
+11:40 READ reading pom.xml
+    gson/pom.xml (547 lines)
+    260│         <groupId>org.apache.maven.plugins</groupId>
+    261│         <artifactId>maven-resources-plugin</artifactId>
+    262│         <version>3.5.0</version>
+    263│         <executions>
+    264│           <execution>
+    265│             <id>pre-obfuscate-class</id>
+    266│             <!--
+    267│               Note: This has to run after test compilation is already done; ideally would use `process-test-classes`
+    268│               phase here, but the problem is that within this phase maven-resources-plugin has to run twice:
+    269│               1. maven-resources-plugin: copy original classes
+    270│               2. proguard-maven-plugin: obfuscate classes
+    271│               3. maven-resources-plugin: copy obfuscated classes back
+    272│ 
+    273│               But Maven does not permit declaring the same plugin at different positions in the POM. Therefore have
+    274│               to use a phase before `process-test-classes` here, and rely on the compiler plugin already being done.
+    275│             -->
+    276│             <phase>test-compile</phase>
+    277│             <goals>
+    278│               <goal>copy-resources</goal>
+    279│             </goals>
+    280│             <configuration>
+    281│               <skip>${maven.test.skip}</skip>
+    282│               <outputDirectory>${project.build.directory}/test-classes-obfuscated-injar/com/google/gson/functional</outputDirectory>
+    283│               <resources>
+    284│                 <resource>
+    285│                   <directory>${project.build.directory}/test-classes/com/google/gson/functional</directory>
+    286│                   <includes>
+    287│                     <include>EnumWithObfuscatedTest.class</include>
+    288│                     <include>EnumWithObfuscatedTest$Gender.class</include>
+    … 52 more lines
+11:42 SEARCH searching "surefire|excludedGroups|exclu…"
+    gson/pom.xml:131: <testExcludes>
+    gson/pom.xml:133: </testExcludes>
+    gson/pom.xml:178: <artifactId>maven-surefire-plugin</artifactId>
+11:43 READ reading pom.xml
+    gson/pom.xml (547 lines)
+    110│         <groupId>org.apache.maven.plugins</groupId>
+    111│         <artifactId>maven-compiler-plugin</artifactId>
+    112│         <executions>
+    113│           <!-- Adjust standard `default-compile` execution -->
+    114│           <execution>
+    115│             <id>default-compile</id>
+    116│             <configuration>
+    117│               <excludes>
+    118│                 <!-- module-info.java is compiled using ModiTect -->
+    119│                 <exclude>module-info.java</exclude>
+    120│               </excludes>
+    121│             </configuration>
+    122│           </execution>
+    123│           <!-- Adjust standard `default-testCompile` execution -->
+    124│           <execution>
+    125│             <id>default-testCompile</id>
+    126│             <phase>test-compile</phase>
+    127│             <goals>
+    128│               <goal>testCompile</goal>
+    129│             </goals>
+    130│             <configuration>
+    131│               <testExcludes>
+    132│                 <exclude>${excludeTestCompilation}</exclude>
+    133│               </testExcludes>
+    134│             </configuration>
+    135│           </execution>
+    136│         </executions>
+    137│       </plugin>
+    138│       <plugin>
+    … 53 more lines
+11:44 WARN `mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'` fails also without the changes – the agent is told those failures are not its own
+11:51 RUN running `mvn surefire:test -pl gson -Dtest='Defa…`
+    $ mvn surefire:test -pl gson -Dtest='DefaultTypeAdaptersTest' -DfailIfNoTests=fals…
+    $ mvn surefire:test -pl gson -Dtest='DefaultTypeAdaptersTest' -DfailIfNoTests=false 2>&1 | grep -E "Running |Tests run|BUILD|ERROR" | head -30
+    [exit code 0]
+    [INFO] Running com.google.gson.functional.DefaultTypeAdaptersTest
+    [INFO] Tests run: 65, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.309 s -- in com.google.gson.functional.DefaultTypeAdaptersTest
+    [INFO] Tests run: 65, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+12:02 RUN running `mvn test -pl gson 2>&1 | grep -E "Tests…`
+    $ mvn test -pl gson 2>&1 | grep -E "Tests run:.*(Fail|Err)|Running com|BUILD|FAIL"…
+    $ mvn test -pl gson 2>&1 | grep -E "Tests run:.*(Fail|Err)|Running com|BUILD|FAIL" | grep -vE "Tests run: [0-9]+, Failures: 0, Errors: 0" | head -30
+    [exit code 0]
+    [INFO] Running com.google.gson.GsonTypeAdapterTest
+    [INFO] Running com.google.gson.JavaSerializationTest
+    [INFO] Running com.google.gson.JsonParserParameterizedTest
+    [INFO] Running com.google.gson.ObjectTypeAdapterTest
+    [INFO] Running com.google.gson.metrics.PerformanceTest
+    [INFO] Running com.google.gson.GsonBuilderTest
+    [INFO] Running com.google.gson.JsonArrayTest
+    [INFO] Running com.google.gson.VersionExclusionStrategyTest
+    [INFO] Running com.google.gson.JsonArrayAsListTest
+    [INFO] Running com.google.gson.JsonObjectTest
+    [INFO] Running com.google.gson.CommentsTest
+    [INFO] Running com.google.gson.functional.DefaultTypeAdaptersTest
+    [INFO] Running com.google.gson.functional.ExposeFieldsTest
+    [INFO] Running com.google.gson.functional.CollectionTest
+    [INFO] Running com.google.gson.functional.ReflectionAccessFilterTest
+    [INFO] Running com.google.gson.functional.TreeTypeAdaptersTest
+    [INFO] Running com.google.gson.functional.FieldExclusionTest
+    [INFO] Running com.google.gson.functional.InterfaceTest
+    [INFO] Running com.google.gson.functional.VersioningTest
+    [INFO] Running com.google.gson.functional.SecurityTest
+    [INFO] Running com.google.gson.functional.NamingPolicyTest
+    [INFO] Running com.google.gson.functional.JdkOptionalTest
+    [INFO] Running com.google.gson.functional.Java17RecordTest
+    [INFO] Running com.google.gson.functional.JsonParserTest
+    [INFO] Running com.google.gson.functional.TypeVariableTest
+    [INFO] Running com.google.gson.functional.JsonTreeTest
+    [INFO] Running com.google.gson.functional.EscapingTest
+    [INFO] Running com.google.gson.functional.RuntimeTypeAdapterFactoryFunctionalTest
+    … 3 more lines
+12:17 RUN running `mvn test -pl gson 2>&1 | tail -25`
+    $ mvn test -pl gson 2>&1 | tail -25
+    $ mvn test -pl gson 2>&1 | tail -25
+    [exit code 0]
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 4702, Failures: 0, Errors: 0, Skipped: 23
+    [INFO] 
+    [INFO] 
+    [INFO] --- surefire:3.6.1:test (java-time-test) @ gson ---
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    [INFO] Running com.google.gson.functional.JavaTimeTest
+    java.time fields are accessible: true
+    [INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.134 s -- in com.google.gson.functional.JavaTimeTest
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  9.275 s
+    [INFO] Finished at: 2026-12-06T22:01:32Z
+    [INFO] ------------------------------------------------------------------------
+12:33 RUN running `mvn clean test --projects gson --activa…`
+    $ mvn clean test --projects gson --activate-profiles gson-subset 2>&1 | grep -E "T…
+    $ mvn clean test --projects gson --activate-profiles gson-subset 2>&1 | grep -E "Tests run:|BUILD|ERROR" | tail -8
+    [exit code 0]
+    [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in com.google.gson.internal.bind.JsonTreeReaderTest
+    [INFO] Tests run: 26, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.010 s -- in com.google.gson.internal.bind.JsonTreeWriterTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in com.google.gson.internal.StreamsTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.028 s -- in com.google.gson.internal.LazilyParsedNumberTest
+    [INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.019 s -- in com.google.gson.internal.LinkedTreeMapTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in com.google.gson.JsonNullTest
+    [INFO] Tests run: 3647, Failures: 0, Errors: 0, Skipped: 5
+    [INFO] BUILD SUCCESS
+12:51 RUN running `mvn artifact:check-buildplan --projects…`
+    $ mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test…
+    $ mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' 2>&1 | grep -E "BUILD|ERROR|WARNING.*buildplan" | tail -10
+    [exit code 0]
+    [INFO] BUILD SUCCESS
+12:58 RUN running `mvn verify javadoc:jar 2>&1 | grep -E "…`
+    $ mvn verify javadoc:jar 2>&1 | grep -E "BUILD|ERROR|FAILURE!|Tests run:.*(Failure…
+    $ mvn verify javadoc:jar 2>&1 | grep -E "BUILD|ERROR|FAILURE!|Tests run:.*(Failures: [1-9]|Errors: [1-9])|Reactor Summary|SUCCESS \[|FAILURE \[|SKIPPED" | tail -60
+    [exit code 0]
+    [INFO] Reactor Summary for Gson Parent 2.15.1-SNAPSHOT:
+    [INFO] Gson Parent ........................................ SUCCESS [  1.712 s]
+    [INFO] Gson ............................................... FAILURE [ 29.658 s]
+    [INFO] Test: Java Platform Module System (JPMS) ........... SKIPPED
+    [INFO] Test: GraalVM Native Image ......................... SKIPPED
+    [INFO] Test: Code shrinking (ProGuard / R8) ............... SKIPPED
+    [INFO] Gson Extras ........................................ SKIPPED
+    [INFO] Gson Metrics ....................................... SKIPPED
+    [INFO] Gson Protobuf Support .............................. SKIPPED
+    [INFO] BUILD FAILURE
+    [ERROR] Failed to execute goal com.diffplug.spotless:spotless-maven-plugin:3.10.4:check (default) on project gson: The following files had format violations:
+    [ERROR]     src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java
+    [ERROR]         @@ -151,8 +151,7 @@
+    [ERROR]          ··@Test
+    [ERROR]          ··public·void·testUrlDeserializationNullString()·{
+    [ERROR]          ····//·The·string·"null"·is·not·a·valid·URL,·so·it·must·fail·like·any·other·malformed·URL.
+    [ERROR]         -····var·e·=
+    [ERROR]         -········assertThrows(JsonSyntaxException.class,·()·->·gson.fromJson("\"null\"",·URL.class));
+    [ERROR]         +····var·e·=·assertThrows(JsonSyntaxException.class,·()·->·gson.fromJson("\"null\"",·URL.class));
+    [ERROR]          ····assertThat(e.getMessage()).isEqualTo("Failed·parsing·'null'·as·URL;·at·path·$");
+    [ERROR]          ····assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    [ERROR]          ··}
+    [ERROR] Run 'mvn spotless:apply' to fix these violations.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    … 6 more lines
+13:30 WAIT still working · waiting for glm-5.3-flash for 4 s
+13:37 EDIT editing DefaultTypeAdaptersTest.java
+    @@ -151,8 +151,7 @@
+       @Test
+       public void testUrlDeserializationNullString() {
+         // The string "null" is not a valid URL, so it must fail like any other malformed URL.
+    -    var e =
+    -        assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
+    +    var e = assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
+         assertThat(e.getMessage()).isEqualTo("Failed parsing 'null' as URL; at path $");
+         assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+       }
+13:43 RUN running `mvn spotless:check -pl gson 2>&1 | grep…`
+    $ mvn spotless:check -pl gson 2>&1 | grep -E "BUILD|violation" | tail -5 && mvn ve…
+    $ mvn spotless:check -pl gson 2>&1 | grep -E "BUILD|violation" | tail -5 && mvn verify javadoc:jar 2>&1 | tail -35
+    [exit code 0]
+    [INFO] BUILD SUCCESS
+    [INFO] Running com.google.gson.protobuf.functional.StructTypeAdapterTest
+    [INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in com.google.gson.protobuf.functional.StructTypeAdapterTest
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 157, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] 
+    [INFO] --- jar:3.5.1:jar (default-jar) @ proto ---
+    [INFO] Building jar: /home/runner/work/_temp/run-work/gson-uri/gson-uri/proto/target/gson-proto.jar
+    [INFO] 
+    [INFO] --- spotless:3.10.4:check (default) @ proto ---
+    [INFO] Index file does not exist. Fallback to an empty index
+    [INFO] Spotless.Format is keeping 3 files clean - 0 needs changes to be clean, 3 were already clean, 0 were skipped because caching determined they were already clean
+    [INFO] Spotless.Java is keeping 10 files clean - 0 needs changes to be clean, 10 were already clean, 0 were skipped because caching determined they were already clean
+    [INFO] 
+    [INFO] --- javadoc:3.12.0:jar (default-cli) @ proto ---
+    [INFO] Building jar: /home/runner/work/_temp/run-work/gson-uri/gson-uri/proto/target/gson-proto-javadoc.jar
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for Gson Parent 2.15.1-SNAPSHOT:
+    [INFO] 
+    [INFO] Gson Parent ........................................ SUCCESS [  1.099 s]
+    [INFO] Gson ............................................... SUCCESS [ 25.256 s]
+    [INFO] Test: Java Platform Module System (JPMS) ........... SUCCESS [  3.183 s]
+    [INFO] Test: GraalVM Native Image ......................... SUCCESS [  2.501 s]
+    [INFO] Test: Code shrinking (ProGuard / R8) ............... SUCCESS [ 15.673 s]
+    [INFO] Gson Extras ........................................ SUCCESS [  5.074 s]
+    … 9 more lines
+14:15 WAIT still working
+14:55 RUN running `mvn verify javadoc:jar && mvn clean tes…`
+    $ mvn verify javadoc:jar && mvn clean test --projects gson --activate-profiles gso…
+    $ mvn verify javadoc:jar && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'; echo "CHAIN EXIT: $?"
+    [exit code 0]
+    [INFO] Scanning for projects...
+    [INFO] Inspecting build with total of 8 modules
+    [INFO] Installing Central Publishing features
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] Gson Parent                                                        [pom]
+    [INFO] Gson                                                               [jar]
+    [INFO] Test: Java Platform Module System (JPMS)                           [jar]
+    [INFO] Test: GraalVM Native Image                                         [jar]
+    [INFO] Test: Code shrinking (ProGuard / R8)                               [jar]
+    [INFO] Gson Extras                                                        [jar]
+    [INFO] Gson Metrics                                                       [jar]
+    [INFO] Gson Protobuf Support                                              [jar]
+    [INFO] 
+    [INFO] ------------------< com.google.code.gson:gson-parent >------------------
+    [INFO] Building Gson Parent 2.15.1-SNAPSHOT                               [1/8]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] --- enforcer:3.6.3:enforce (enforce-versions) @ gson-parent ---
+    [INFO] Rule 0: org.apache.maven.enforcer.rules.version.RequireMavenVersion passed
+    [INFO] Rule 1: org.apache.maven.enforcer.rules.version.RequireJavaVersion passed
+    [INFO] 
+    [INFO] --- spotless:3.10.4:check (default) @ gson-parent ---
+    [INFO] Spotless.Format is keeping 16 files clean - 0 needs changes to be clean, 0 were already clean, 16 were skipped because caching determined they were already clean
+    [INFO] 
+    [INFO] --- javadoc:3.12.0:jar (default-cli) @ gson-parent ---
+    … 46 more lines
+15:25 WAIT still working · waiting for glm-5.3-flash for 0 s
+16:03 RUN running `git diff`
+    $ git diff
+    $ git diff
+    [exit code 0]
+    (the command ran successfully and printed nothing)
+16:05 RUN running `git status --short && git log --oneline…`
+    $ git status --short && git log --oneline -2
+    $ git status --short && git log --oneline -2
+    [exit code 0]
+    ?? ../../
+    b8bc582 Increase initial capacity across JSON string outputs (#3147)
+16:09 READ reading TypeAdapters.java
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java (1110 lines)
+    
+    … (showing lines 700-165 of 1110; continue with start_line=166)
+16:09 READ reading DefaultTypeAdaptersTest.java
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java (899 lines)
+    141│   }
+    142│ 
+    143│   @Test
+    144│   public void testUrlDeserializationError() {
+    145│     var e =
+    146│         assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"://invalid\"", URL.class));
+    147│     assertThat(e.getMessage()).isEqualTo("Failed parsing '://invalid' as URL; at path $");
+    148│     assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    149│   }
+    150│ 
+    151│   @Test
+    152│   public void testUrlDeserializationNullString() {
+    153│     // The string "null" is not a valid URL, so it must fail like any other malformed URL.
+    154│     var e = assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
+    155│     assertThat(e.getMessage()).isEqualTo("Failed parsing 'null' as URL; at path $");
+    156│     assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    157│   }
+    158│ 
+    159│   @Test
+    160│   public void testUrlNullSerialization() {
+    161│     ClassWithUrlField target = new ClassWithUrlField();
+    162│     assertThat(gson.toJson(target)).isEqualTo("{}");
+    163│   }
+    164│ 
+    165│   @Test
+    166│   public void testUrlNullDeserialization() {
+    167│     String json = "{}";
+    168│     ClassWithUrlField target = gson.fromJson(json, ClassWithUrlField.class);
+    169│     assertThat(target.url).isNull();
+    … 53 more lines
+16:12 READ reading TypeAdapters.java
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java (1110 lines)
+    700│       };
+    701│ 
+    702│   public static final TypeAdapterFactory STRING_BUFFER_FACTORY =
+    703│       newFactory(StringBuffer.class, STRING_BUFFER);
+    704│ 
+    705│   public static final TypeAdapter<URL> URL =
+    706│       new TypeAdapter<URL>() {
+    707│         @Override
+    708│         public URL read(JsonReader in) throws IOException {
+    709│           if (in.peek() == JsonToken.NULL) {
+    710│             in.nextNull();
+    711│             return null;
+    712│           }
+    713│           String nextString = in.nextString();
+    714│           try {
+    715│             return new URL(nextString);
+    716│           } catch (MalformedURLException e) {
+    717│             throw new JsonSyntaxException(
+    718│                 "Failed parsing '" + nextString + "' as URL; at path " + in.getPreviousPath(), e);
+    719│           }
+    720│         }
+    721│ 
+    722│         @Override
+    723│         public void write(JsonWriter out, URL value) throws IOException {
+    724│           out.value(value == null ? null : value.toExternalForm());
+    725│         }
+    726│       };
+    727│ 
+    728│   public static final TypeAdapterFactory URL_FACTORY = newFactory(URL.class, URL);
+    … 38 more lines
+16:21 TODO 5 items
+    [x] Reproduce the bug: JSON string "null" deserialized to java null for URI/URL (failing test first)
+    [x] Fix URI adapter so "null" string parses as a URI, not null (round trip works)
+    [x] Fix URL adapter so "null" fails with JsonSyntaxException/MalformedURLException like any malformed URL
+    [x] Ensure a real JSON null still deserializes to Java null for URI and URL
+    [x] Run the required test suites (verify javadoc:jar, gson-subset, artifact:check-buildplan)
+16:21 OK finishing up
+16:21 OK the agent is done – 2 files changed
+16:55 WAIT still working
+17:37 WARN `mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'` fails the same way without the changes – the build/test step is skipped (a problem of the environment or the build command, not of this work)
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+17:37 RUN build: mvn clean install -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' && mvn clean verify artifact:compare -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' – passed in 38.4 s
+    $ mvn clean install -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' && mvn clean verify artifact:compare -Dmaven.test.skip --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'
+    [INFO] Reactor Summary for Gson Parent 2.15.1-SNAPSHOT:
+    [INFO] 
+    [INFO] Gson Parent ........................................ SUCCESS [  1.128 s]
+    [INFO] Gson ............................................... SUCCESS [ 12.443 s]
+    [INFO] Gson Extras ........................................ SUCCESS [  2.299 s]
+    [INFO] Gson Protobuf Support .............................. SUCCESS [  2.007 s]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  18.261 s
+    [INFO] Finished at: 2026-12-06T22:06:41Z
+    [INFO] ------------------------------------------------------------------------
+17:37 FAIL test: mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker' – FAILED in 0.2 s
+    $ mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'
+    bash: line 1: ${{ matrix.extra-mvn-args || '' }}: bad substitution
+17:37 WARN skipped – `mvn verify javadoc:jar ${{ matrix.extra-mvn-args || '' }} && mvn clean test --projects gson --activate-profiles gson-subset && mvn artifact:check-buildplan --projects '!metrics,!test-graal-native-image,!test-jpms,!test-shrinker'` fails the same way without the changes
+
+## Apply – discarded (0:01) [done]
+17:37 WAIT 2 files, +18/-6 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+17:38 WARN discarded – your folder is unchanged

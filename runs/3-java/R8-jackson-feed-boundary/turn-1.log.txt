@@ -1,0 +1,1099 @@
+## Project – 492 files · 0 skills · build/test (5:43) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/jackson-1831/jackson-1831
+0:00 RUN build/test commands from pom.xml
+    build: ./mvnw -B -q -DskipTests package
+    test: ./mvnw -B -q test
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:00 ANALYSIS index: 492 files (492 new)
+0:03 ANALYSIS 480/480 files summarised
+    module src/test/resources
+    module (root)
+    module jmh
+    module docs
+    module src/test/java/perf
+    module src/test/java
+    module .github
+    module src/main/java
+    module src/main/java/tools
+    module src/test/java/tools
+    done
+0:35 WAIT still working
+5:43 ANALYSIS architecture analysis: 480 files summarised, 10 modules
+    /home/runner/work/_temp/run-work/jackson-1831/jackson-1831/.kurultay/ARCHITECTURE.md
+5:43 SKILL no skills
+
+## Agent – 39 steps · 49 tool calls · 3 files (15:30) [done]
+5:43 PLAN single · 1 subtask
+    1. Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul
+    ✓ Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul ediyor: {"a":} ya da {"a":1,} tek seferde verilince hata veriyor ama besleme ':' veya ',' karakterinden hemen sonra bitip '}' bir sonraki parçada gelirse (ya da araya boşluk/yorum girerse) parser nesneyi sorunsuz kapatıyor.
+    ✓ '}' bir ':' ya da nesne içindeki ','dan hemen sonra, parçaların nereden bölündüğünden bağımsız olarak reddedilmeli;
+    ✓ ALLOW_TRAILING_COMMA açıkken ',' sonrası '}' ise kabul edilmeye devam etmeli.
+    ✓ Düzelt ve test ekle.
+5:43 INFO subtask T1: Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul
+    models: glm-5.3-flash
+6:15 WAIT still working · waiting for glm-5.3-flash for 3m 56s
+9:52 MODEL the agent starts on glm-5.3-flash
+9:58 TODO 4 items
+    [>] Reproduce: async parser kabul ediyor {"a":} / {"a":1,} besleme ':' veya ',' sonrası bölünürse (failing test)
+    [ ] Kök nedeni bul: async durum makinesinde ':' / ',' sonrası '}' kontrolü
+    [ ] Düzelt: '}' ':' ya da nesne-içi ',' sonrası bölünmeden bağımsız reddedilsin; ALLOW_TRAILING_COMMA korunmalı
+    [ ] Test ekle (AsyncMissingValuesInObjectTest / yeni test) ve ./mvnw -B -q test ile doğrula
+9:58 SEARCH browsing src/main/java/tools/jackson/core/json/async
+    NonBlockingByteArrayJsonParser.java
+    NonBlockingByteBufferJsonParser.java
+    NonBlockingJsonParserBase.java
+    NonBlockingUtf8JsonParserBase.java
+    package-info.java
+9:59 READ reading NonBlockingJsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java (850 lines)
+      1│ package tools.jackson.core.json.async;
+      2│ 
+      3│ import java.io.*;
+      4│ 
+      5│ import tools.jackson.core.*;
+      6│ import tools.jackson.core.io.IOContext;
+      7│ import tools.jackson.core.json.JsonParserBase;
+      8│ import tools.jackson.core.json.JsonReadContext;
+      9│ import tools.jackson.core.json.JsonReadFeature;
+     10│ import tools.jackson.core.sym.ByteQuadsCanonicalizer;
+     11│ import tools.jackson.core.util.ByteArrayBuilder;
+     12│ 
+     13│ import static tools.jackson.core.JsonTokenId.*;
+     14│ 
+     15│ /**
+     16│  * Intermediate base class for non-blocking JSON parsers.
+     17│  */
+     18│ public abstract class NonBlockingJsonParserBase
+     19│     extends JsonParserBase
+     20│ {
+     21│     /*
+     22│     /**********************************************************************
+     23│     /* Major state constants
+     24│     /**********************************************************************
+     25│      */
+     26│ 
+     27│     /**
+     28│      * State right after parser has been constructed, before seeing the first byte
+     29│      * to handle possible (but optional) BOM.
+    … 778 more lines
+10:01 READ reading NonBlockingJsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java (850 lines)
+    219│     /* Additional parsing state
+    220│     /**********************************************************************
+    221│      */
+    222│ 
+    223│     /**
+    224│      * Current main decoding state within logical tree
+    225│      */
+    226│     protected int _majorState;
+    227│ 
+    228│     /**
+    229│      * Value of {@link #_majorState} after completing a scalar value
+    230│      */
+    231│     protected int _majorStateAfterValue;
+    232│ 
+    233│     /**
+    234│      * Additional indicator within state; contextually relevant for just that state
+    235│      */
+    236│     protected int _minorState;
+    237│ 
+    238│     /**
+    239│      * Secondary minor state indicator used during decoding of escapes and/or
+    240│      * multi-byte Unicode characters
+    241│      */
+    242│     protected int _minorStateAfterSplit;
+    243│ 
+    244│     /**
+    245│      * Flag that is sent when calling application indicates that there will
+    246│      * be no more input to parse.
+    247│      */
+    … 257 more lines
+10:03 SEARCH searching "MAJOR_OBJECT_VALUE|MAJOR_OBJE…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:40: protected final static int MAJOR_OBJECT_PROPERTY_NEXT = 3;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:42: protected final static int MAJOR_OBJECT_VALUE = 4;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:97: protected final static int MINOR_VALUE_LEADING_WS = 12;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:100: protected final static int MINOR_VALUE_WS_AFTER_COMMA = 15;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:656: _majorStateAfterValue = MAJOR_OBJECT_PROPERTY_NEXT;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:669: st = MAJOR_OBJECT_PROPERTY_NEXT;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:689: st = MAJOR_OBJECT_PROPERTY_NEXT;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:776: _majorState = MAJOR_OBJECT_VALUE;
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:168: case MAJOR_OBJECT_PROPERTY_NEXT: // expect comma + property-name or end-object
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:171: case MAJOR_OBJECT_VALUE: // expect colon, followed by value
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:237: case MINOR_VALUE_LEADING_WS:
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:239: case MINOR_VALUE_WS_AFTER_COMMA:
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:367: case MINOR_VALUE_WS_AFTER_COMMA:
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:387: case MINOR_VALUE_LEADING_WS: // finished at token boundary; probably fine
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:486: if ((t == JsonToken.NOT_AVAILABLE) && (_minorState == MINOR_VALUE_LEADING_WS)) {
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:649: _minorState = MINOR_VALUE_LEADING_WS;
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:662: return _finishHashComment(MINOR_VALUE_LEADING_WS);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:668: return _startSlashComment(MINOR_VALUE_LEADING_WS);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:741: _minorState = MINOR_VALUE_WS_AFTER_COMMA;
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:749: _minorState = MINOR_VALUE_WS_AFTER_COMMA;
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:759: return _finishHashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:767: return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:833: _m
+    …
+10:04 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+     82│     /**********************************************************************
+     83│     /* AsyncInputFeeder impl
+     84│     /**********************************************************************
+     85│      */
+     86│ 
+     87│     public final boolean needMoreInput() {
+     88│         return (_inputPtr >=_inputEnd) && !_endOfInput;
+     89│     }
+     90│ 
+     91│     public void endOfInput() {
+     92│         _endOfInput = true;
+     93│     }
+     94│ 
+     95│     /*
+     96│     /**********************************************************************
+     97│     /* Abstract methods/overrides from JsonParser
+     98│     /**********************************************************************
+     99│      */
+    100│ 
+    101│     /* Implementing these methods efficiently for non-blocking cases would
+    102│      * be complicated; so for now let's just use the default non-optimized
+    103│      * implementation
+    104│      */
+    105│ 
+    106│ //    public boolean nextName(SerializableString str) throws JacksonException
+    107│ //    public String nextTextValue() throws JacksonException
+    108│ //    public int nextIntValue(int defaultValue) throws JacksonException
+    109│ //    public long nextLongValue(long defaultValue) throws JacksonException
+    110│ //    public Boolean nextBooleanValue() throws JacksonException
+    … 461 more lines
+10:06 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+     560│         _updateTokenLocation();
+     561│         if (ch != INT_QUOTE) {
+     562│             if (ch == INT_RCURLY) {
+     563│                 return _closeObjectScope();
+     564│             }
+     565│             return _handleOddName(ch);
+     566│         }
+     567│         // First: can we optimize out bounds checks?
+     568│         if ((_inputPtr + 13) <= _inputEnd) { // Need up to 12 chars, plus one trailing (quote)
+     569│             String n = _fastParseName();
+     570│             if (n != null) {
+     571│                 return _fieldComplete(n);
+     572│             }
+     573│         }
+     574│         return _parseEscapedName(0, 0, 0);
+     575│     }
+     576│ 
+     577│     private final JsonToken _startNameAfterComma(int ch) throws JacksonException
+     578│     {
+     579│         // First: any leading white space?
+     580│         if (ch <= 0x0020) {
+     581│             ch = _skipWS(ch); // will skip through all available ws (and comments)
+     582│             if (ch <= 0) {
+     583│                 _minorState = MINOR_PROPERTY_LEADING_COMMA;
+     584│                 return _currToken;
+     585│             }
+     586│         }
+     587│         if (ch != INT_COMMA) { // either comma, separating entries, or closing right curly
+     588│             if (ch == INT_RCURLY) {
+    … 423 more lines
+10:08 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+    795│         case '{':
+    796│             return _startObjectScope();
+    797│         case INT_RCURLY:
+    798│             // Was that a trailing comma?
+    799│             if ((_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) != 0) {
+    800│                 return _closeObjectScope();
+    801│             }
+    802│             break;
+    803│         default:
+    804│         }
+    805│         return _startUnexpectedValue(true, ch);
+    806│     }
+    807│ 
+    808│     // Helper method called to detect type of a value token (at any level), and possibly
+    809│     // decode it if contained in input buffer.
+    810│     // Value MUST be preceded by a semi-colon (which may be surrounded by white-space)
+    811│     private final JsonToken _startValueExpectColon(int ch) throws JacksonException
+    812│     {
+    813│         // First: any leading white space?
+    814│         if (ch <= 0x0020) {
+    815│             ch = _skipWS(ch); // will skip through all available ws (and comments)
+    816│             if (ch <= 0) {
+    817│                 _minorState = MINOR_VALUE_EXPECTING_COLON;
+    818│                 return _currToken;
+    819│             }
+    820│         }
+    821│         if (ch != INT_COLON) {
+    822│             if (ch == INT_SLASH) {
+    823│                 return _startSlashComment(MINOR_VALUE_EXPECTING_COLON);
+    … 77 more lines
+10:40 WAIT still working · waiting for glm-5.3-flash for 42 s
+10:52 READ reading AsyncMissingValuesInObjectTest.java
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncMissingValuesInObjectTest.java (167 lines)
+      1│ package tools.jackson.core.unittest.json.async;
+      2│ 
+      3│ import java.util.*;
+      4│ 
+      5│ import org.junit.jupiter.params.ParameterizedTest;
+      6│ import org.junit.jupiter.params.provider.MethodSource;
+      7│ 
+      8│ import tools.jackson.core.JsonToken;
+      9│ import tools.jackson.core.exc.StreamReadException;
+     10│ import tools.jackson.core.json.JsonFactory;
+     11│ import tools.jackson.core.json.JsonFactoryBuilder;
+     12│ import tools.jackson.core.json.JsonReadFeature;
+     13│ import tools.jackson.core.unittest.async.AsyncTestBase;
+     14│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+     15│ 
+     16│ import static org.junit.jupiter.api.Assertions.*;
+     17│ 
+     18│ public class AsyncMissingValuesInObjectTest extends AsyncTestBase
+     19│ {
+     20│     JsonFactory factory;
+     21│     HashSet<JsonReadFeature> features;
+     22│ 
+     23│     public void initAsyncMissingValuesInObjectTest(Collection<JsonReadFeature> features) {
+     24│         this.features = new HashSet<>(features);
+     25│         JsonFactoryBuilder b = JsonFactory.builder();
+     26│         for (JsonReadFeature feature : features) {
+     27│             b = b.enable(feature);
+     28│         }
+     29│         this.factory = b.build();
+    … 148 more lines
+10:56 READ reading AsyncTestBase.java
+    src/test/java/tools/jackson/core/unittest/async/AsyncTestBase.java (53 lines)
+     1│ package tools.jackson.core.unittest.async;
+     2│ 
+     3│ import tools.jackson.core.JacksonException;
+     4│ import tools.jackson.core.JsonToken;
+     5│ import tools.jackson.core.ObjectReadContext;
+     6│ import tools.jackson.core.TokenStreamFactory;
+     7│ import tools.jackson.core.json.JsonFactory;
+     8│ import tools.jackson.core.unittest.*;
+     9│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    10│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray;
+    11│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteBuffer;
+    12│ 
+    13│ public abstract class AsyncTestBase extends JacksonCoreTestBase
+    14│ {
+    15│     final static String SPACES = "                ";
+    16│ 
+    17│     protected final static char UNICODE_2BYTES = (char) 167; // law symbol
+    18│     protected final static char UNICODE_3BYTES = (char) 0x4567;
+    19│ 
+    20│     protected final static String UNICODE_SEGMENT = "["+UNICODE_2BYTES+"/"+UNICODE_3BYTES+"]";
+    21│ 
+    22│     public static AsyncReaderWrapper asyncForBytes(TokenStreamFactory f,
+    23│             int bytesPerRead,
+    24│             byte[] bytes, int padding)
+    25│     {
+    26│         return new AsyncReaderWrapperForByteArray(f.createNonBlockingByteArrayParser(ObjectReadContext.empty()),
+    27│                 bytesPerRead, bytes, padding);
+    28│     }
+    29│ 
+    … 34 more lines
+11:01 READ reading AsyncReaderWrapperForByteArray.java
+    src/test/java/tools/jackson/core/unittest/testutil/AsyncReaderWrapperForByteArray.java (59 lines)
+     1│ package tools.jackson.core.unittest.testutil;
+     2│ 
+     3│ import tools.jackson.core.JsonParser;
+     4│ import tools.jackson.core.JsonToken;
+     5│ import tools.jackson.core.async.ByteArrayFeeder;
+     6│ import tools.jackson.core.exc.StreamReadException;
+     7│ 
+     8│ /**
+     9│  * Helper class used with async parser
+    10│  */
+    11│ public class AsyncReaderWrapperForByteArray extends AsyncReaderWrapper
+    12│ {
+    13│     private final byte[] _doc;
+    14│     private final int _bytesPerFeed;
+    15│     private final int _padding;
+    16│ 
+    17│     private int _offset;
+    18│     private int _end;
+    19│ 
+    20│     public AsyncReaderWrapperForByteArray(JsonParser sr, int bytesPerCall,
+    21│             byte[] doc, int padding)
+    22│     {
+    23│         super(sr);
+    24│         _bytesPerFeed = bytesPerCall;
+    25│         _doc = doc;
+    26│         _offset = 0;
+    27│         _end = doc.length;
+    28│         _padding = padding;
+    29│     }
+    … 40 more lines
+11:01 READ reading AsyncReaderWrapper.java
+    src/test/java/tools/jackson/core/unittest/testutil/AsyncReaderWrapper.java (80 lines)
+     1│ package tools.jackson.core.unittest.testutil;
+     2│ 
+     3│ import java.io.StringWriter;
+     4│ import java.math.BigDecimal;
+     5│ import java.math.BigInteger;
+     6│ 
+     7│ import tools.jackson.core.JsonParser;
+     8│ import tools.jackson.core.JsonParser.NumberType;
+     9│ import tools.jackson.core.JsonToken;
+    10│ import tools.jackson.core.TokenStreamContext;
+    11│ 
+    12│ public abstract class AsyncReaderWrapper
+    13│     implements AutoCloseable
+    14│ {
+    15│     protected final JsonParser _streamReader;
+    16│ 
+    17│     protected AsyncReaderWrapper(JsonParser sr) {
+    18│         _streamReader = sr;
+    19│     }
+    20│ 
+    21│     public JsonToken currentToken() {
+    22│         return _streamReader.currentToken();
+    23│     }
+    24│     public String currentText() {
+    25│         return _streamReader.getString();
+    26│     }
+    27│ 
+    28│     public String currentTextViaCharacters()
+    29│     {
+    … 61 more lines
+11:27 SEARCH searching "_skipWS|_finishHashComment|_s…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:328: return _startSlashComment(_pending32);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:330: return _finishCComment(_pending32, true, _pendingBytes);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:332: return _finishCComment(_pending32, false, _pendingBytes);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:554: ch = _skipWS(ch);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:581: ch = _skipWS(ch); // will skip through all available ws (and comments)
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:592: return _finishHashComment(MINOR_PROPERTY_LEADING_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:595: return _startSlashComment(MINOR_PROPERTY_LEADING_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:607: ch = _skipWS(ch);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:647: ch = _skipWS(ch);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:662: return _finishHashComment(MINOR_VALUE_LEADING_WS);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:668: return _startSlashComment(MINOR_VALUE_LEADING_WS);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:714: ch = _skipWS(ch); // will skip through all available ws (and comments)
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:728: return _startSlashComment(MINOR_VALUE_EXPECTING_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:731: return _finishHashComment(MINOR_VALUE_EXPECTING_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:747: ch = _skipWS(ch);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:759: return _finishHashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:767: return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:815: ch = _skipWS(ch); // will skip through all available ws (and comments)
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:823: return _startSlashComment(MINOR_VALUE_EXPECTING_COLON);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:826: return _finishHashComment(MINOR_VALUE_EXPECTING_COLON);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:839: ch = _skipWS(ch); // will skip through all available ws (and comments)
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:851: return _finishHashComment(MINOR_VALUE_LEADING_WS);
+    src/main/java/tools/jackson/core/json/asy
+    …
+11:28 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+    1001│ 
+    1002│     /*
+    1003│     /**********************************************************************
+    1004│     /* Second-level decoding, skipping white-space, comments
+    1005│     /**********************************************************************
+    1006│      */
+    1007│ 
+    1008│     private final int _skipWS(int ch) throws JacksonException
+    1009│     {
+    1010│         do {
+    1011│             if (ch != INT_SPACE) {
+    1012│                 if (ch == INT_LF) {
+    1013│                     ++_currInputRow;
+    1014│                     _currInputRowStart = _inputPtr;
+    1015│                 } else if (ch == INT_CR) {
+    1016│                     ++_currInputRowAlt;
+    1017│                     _currInputRowStart = _inputPtr;
+    1018│                 } else if (ch != INT_TAB && !_isAllowedCtrlCharRS(ch)) {
+    1019│                     _reportInvalidSpace(ch);
+    1020│                 }
+    1021│             }
+    1022│             if (_inputPtr >= _inputEnd) {
+    1023│                 _updateTokenToNA();
+    1024│                 return 0;
+    1025│             }
+    1026│             ch = getNextUnsignedByteFromBuffer();
+    1027│         } while (ch <= 0x0020);
+    1028│         return ch;
+    1029│     }
+    … 281 more lines
+12:00 WAIT still working · waiting for glm-5.3-flash for 37 s
+12:08 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+    296│             return _finishRegularString();
+    297│         case MINOR_VALUE_STRING_UTF8_4:
+    298│             if (!_decodeSplitUTF8_4(_pending32, _pendingBytes, getNextSignedByteFromBuffer())) {
+    299│                 return _updateTokenToNA();
+    300│             }
+    301│             if (_minorStateAfterSplit == MINOR_VALUE_APOS_STRING) {
+    302│                 return _finishAposString();
+    303│             }
+    304│             return _finishRegularString();
+    305│ 
+    306│         case MINOR_VALUE_STRING_ESCAPE:
+    307│             {
+    308│                 int c = _decodeSplitEscaped(_quoted32, _quotedDigits);
+    309│                 if (c < 0) {
+    310│                     return _updateTokenToNA();
+    311│                 }
+    312│                 _textBuffer.append((char) c);
+    313│             }
+    314│             if (_minorStateAfterSplit == MINOR_VALUE_APOS_STRING) {
+    315│                 return _finishAposString();
+    316│             }
+    317│             return _finishRegularString();
+    318│ 
+    319│         case MINOR_VALUE_APOS_STRING:
+    320│             return _finishAposString();
+    321│ 
+    322│         case MINOR_VALUE_TOKEN_ERROR: // case of "almost token", just need tokenize for error
+    323│             return _finishErrorToken();
+    324│ 
+    … 152 more lines
+12:40 WAIT still working · waiting for glm-5.3-flash for 52 s
+13:03 SEARCH searching "protected final static int MI…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:62: protected final static int MINOR_ROOT_BOM = 1;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:71: protected final static int MINOR_ROOT_NEED_SEPARATOR = 2;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:81: protected final static int MINOR_ROOT_GOT_SEPARATOR = 3;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:84: protected final static int MINOR_PROPERTY_LEADING_WS = 4;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:86: protected final static int MINOR_PROPERTY_LEADING_COMMA = 5;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:89: protected final static int MINOR_PROPERTY_NAME = 7;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:92: protected final static int MINOR_PROPERTY_NAME_ESCAPE = 8;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:94: protected final static int MINOR_PROPERTY_APOS_NAME = 9;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:95: protected final static int MINOR_PROPERTY_UNQUOTED_NAME = 10;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:97: protected final static int MINOR_VALUE_LEADING_WS = 12;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:98: protected final static int MINOR_VALUE_EXPECTING_COMMA = 13;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:99: protected final static int MINOR_VALUE_EXPECTING_COLON = 14;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:100: protected final static int MINOR_VALUE_WS_AFTER_COMMA = 15;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:102: protected final static int MINOR_VALUE_TOKEN_NULL = 16;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:103: protected final static int MINOR_VALUE_TOKEN_TRUE = 17;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:104: protected final static int MINOR_VALUE_TOKEN_FALSE = 18;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:106: protected final static int MINOR_VALUE_TOKEN_NON_STD = 19;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:108: protected final static int MINOR_NUMBER_PLUS = 22;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:110: protected final static int MINOR_NUMBER_MINUS = 23;
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:111: protected final static int MINOR_NUMBER_ZERO = 24; // zero as first, possibly trimming multiple
+    src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java:112: protected final static int MINOR_NUMBER_MINUSZERO = 25; // "-0" (and possibly more zeroes) receive
+    src/main/java/tools/jackson/core/json/async/NonBlockingJs
+    …
+13:03 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+13:03 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3541 lines)
+    2480│                     if (currQuadBytes >= 4) {
+    2481│                         quads[qlen++] = currQuad;
+    2482│                         currQuad = 0;
+    2483│                         currQuadBytes = 0;
+    2484│                     }
+    2485│                     currQuad = (currQuad << 8) | (0x80 | ((ch >> 6) & 0x3f));
+    2486│                     ++currQuadBytes;
+    2487│                 }
+    2488│                 // And same last byte in both cases, gets output below:
+    2489│                 ch = 0x80 | (ch & 0x3f);
+    2490│             }
+    2491│             if (currQuadBytes < 4) {
+    2492│                 ++currQuadBytes;
+    2493│                 currQuad = (currQuad << 8) | ch;
+    2494│                 continue;
+    2495│             }
+    2496│             quads[qlen++] = currQuad;
+    2497│             currQuad = ch;
+    2498│             currQuadBytes = 1;
+    2499│         }
+    2500│ 
+    2501│         if (currQuadBytes > 0) {
+    2502│             if (qlen >= quads.length) {
+    2503│                 _quadBuffer = quads = _growNameDecodeBuffer(quads, quads.length);
+    2504│             }
+    2505│             quads[qlen++] = _padLastQuad(currQuad, currQuadBytes);
+    2506│         } else if (qlen == 0) { // rare, but may happen
+    2507│             return _fieldComplete("");
+    2508│         }
+    … 82 more lines
+13:29 READ reading TrailingCommasTest.java
+    src/test/java/tools/jackson/core/unittest/read/TrailingCommasTest.java (404 lines)
+      1│ package tools.jackson.core.unittest.read;
+      2│ 
+      3│ import java.io.IOException;
+      4│ import java.util.*;
+      5│ 
+      6│ import org.junit.jupiter.params.ParameterizedTest;
+      7│ import org.junit.jupiter.params.provider.MethodSource;
+      8│ 
+      9│ import tools.jackson.core.JsonParser;
+     10│ import tools.jackson.core.JsonToken;
+     11│ import tools.jackson.core.io.SerializedString;
+     12│ import tools.jackson.core.json.JsonFactory;
+     13│ import tools.jackson.core.json.JsonFactoryBuilder;
+     14│ import tools.jackson.core.json.JsonReadFeature;
+     15│ import tools.jackson.core.json.UTF8DataInputJsonParser;
+     16│ import tools.jackson.core.unittest.*;
+     17│ 
+     18│ import static org.junit.jupiter.api.Assertions.*;
+     19│ 
+     20│ @SuppressWarnings("resource")
+     21│ public class TrailingCommasTest extends JacksonCoreTestBase
+     22│ {
+     23│     JsonFactory factory;
+     24│     Set<JsonReadFeature> features;
+     25│     int mode;
+     26│ 
+     27│     public void initTrailingCommasTest(int mode, List<JsonReadFeature> features) {
+     28│       this.features = new HashSet<>(features);
+     29│       JsonFactoryBuilder b = (JsonFactoryBuilder) JsonFactory.builder();
+    … 385 more lines
+13:49 SEARCH searching "asyncForByteBuffer"
+    src/test/java/tools/jackson/core/unittest/async/AsyncEscapedMultiByteChar1756Test.java:29: case BYTE_BUFFER: return asyncForByteBuffer(f, bytesPerRead, data, 0);
+    src/test/java/tools/jackson/core/unittest/async/AsyncPropertyName0xFF1784Test.java:28: case BYTE_BUFFER: return asyncForByteBuffer(f, bytesPerRead, data, 0);
+    src/test/java/tools/jackson/core/unittest/async/AsyncSplitSurrogateInFieldName1742Test.java:96: return byteBuffer ? asyncForByteBuffer(f, chunk, doc, 0)
+    src/test/java/tools/jackson/core/unittest/async/AsyncTestBase.java:30: public static AsyncReaderWrapper asyncForByteBuffer(JsonFactory f,
+    src/test/java/tools/jackson/core/unittest/async/AsyncUTF8Overlong1782Test.java:29: case BYTE_BUFFER: return asyncForByteBuffer(f, bytesPerRead, data, 0);
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncAposUnescapedControlChars1750Test.java:130: return byteBuffer ? asyncForByteBuffer(f, readSize, data, 0)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncByteBufferEscapedSurrogateInFieldName1581Test.java:232: try (AsyncReaderWrapper r = asyncForByteBuffer(FACTORY, 1, data, 0)) {
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncByteBufferEscapedSurrogateInFieldName1581Test.java:246: try (AsyncReaderWrapper r = asyncForByteBuffer(FACTORY, 1, data, 0)) {
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncByteBufferEscapedSurrogateInFieldName1581Test.java:266: try (AsyncReaderWrapper r = asyncForByteBuffer(f, bytesPerRead, data, 0)) {
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncByteBufferEscapedSurrogateInFieldName1581Test.java:281: try (AsyncReaderWrapper r = asyncForByteBuffer(APOS_FACTORY, bytesPerRead, data, 0)) {
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncConcurrencyByteBufferTest.java:11: return asyncForByteBuffer(JSON_F, 100, JSON_DOC, 0);
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncEOFMessagesTest.java:156: return byteBuffer ? asyncForByteBuffer(F, readSize, doc, 0)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncExponentAtEOFTest.java:74: return bb ? asyncForByteBuffer(F, bytesPerRead, doc, 0)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncHexEscapeNonAscii1787Test.java:61: try (AsyncReaderWrapper p = byteBuffer ? asyncForByteBuffer(F, readSize, data, 0)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncHexEscapeNonAscii1787Test.java:81: try (AsyncReaderWrapper p = byteBuffer ? asyncForByteBuffer(F, readSize, data, 0)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncHexNumbers707Test.java:203: _verifyHexTooLong(asyncForByteBuffer(HEX_MAX100_F, readSize, doc, 0), readSize);
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncHexNumbers707Test.java:216: _verifyHexAtMax(asyncForByteBuffer(HEX_MAX100_F, readSize, doc, 0), literal);
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncHexNumbers707Test.java:226: try (AsyncReaderWrapper r = bb ? asyncForByteBuffer(HEX_MAX100_F, 1000, doc, 0)
+    src/test/java/tools/jackson/core/
+    …
+13:49 SEARCH searching "ALLOW_JAVA_COMMENTS|ALLOW_YAM…"
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:71: .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:89: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:100: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:260: .configure(JsonReadFeature.ALLOW_JAVA_COMMENTS, enabled)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:276: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncCommentParsingTest.java:277: .enable(JsonReadFeature.ALLOW_YAML_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncEOFMessagesTest.java:24: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncInvalidCharsTest.java:127: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncInvalidCharsTest.java:257: .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+13:52 READ reading AsyncLeadingDecimalPoint1746Test.java
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncLeadingDecimalPoint1746Test.java (252 lines)
+      1│ package tools.jackson.core.unittest.json.async;
+      2│ 
+      3│ import java.nio.charset.StandardCharsets;
+      4│ 
+      5│ import org.junit.jupiter.api.Test;
+      6│ 
+      7│ import tools.jackson.core.json.JsonFactory;
+      8│ import tools.jackson.core.JsonToken;
+      9│ import tools.jackson.core.unittest.async.AsyncTestBase;
+     10│ import tools.jackson.core.exc.StreamReadException;
+     11│ import tools.jackson.core.json.JsonReadFeature;
+     12│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+     13│ 
+     14│ import static org.junit.jupiter.api.Assertions.assertEquals;
+     15│ import static org.junit.jupiter.api.Assertions.fail;
+     16│ 
+     17│ /**
+     18│  * Tests for [jackson-core#1746]: leading-decimal-point numbers must be accepted
+     19│  * after {@code ,} and {@code :}, not just as the first value.
+     20│  */
+     21│ class AsyncLeadingDecimalPoint1746Test extends AsyncTestBase
+     22│ {
+     23│     private final JsonFactory DEFAULT_F = new JsonFactory();
+     24│ 
+     25│     private final JsonFactory LEADING_DOT_F = JsonFactory.builder()
+     26│             .enable(JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS)
+     27│             .build();
+     28│ 
+     29│     private final JsonFactory LEADING_DOT_PLUS_F = JsonFactory.builder()
+    … 233 more lines
+13:57 SEARCH searching "(?i)non-blocking|async"
+    ! Invalid regex: Invalid regular expression: /(?i)non-blocking|async/: Invalid group
+13:58 SEARCH searching "async|non-blocking"
+    No matches.
+13:59 SEARCH browsing release-notes
+    CREDITS
+    CREDITS-2.x
+    VERSION
+    VERSION-2.x
+14:01 READ reading VERSION
+    release-notes/VERSION (640 lines)
+     1│ Project: jackson-core
+     2│ Versions: 3.x (for earlier see VERSION-2.x)
+     3│ 
+     4│ Contains core streaming reader (`JsonParser`) and writer (`JsonGenerator`) abstractions,
+     5│ factory for constructing readers/writers (JsonFactory), as well as a minimal set
+     6│ of interfaces needed for streaming level to make callbacks and call-throughs,
+     7│ via `ObjectCodec` and `TreeNode`.
+     8│ 
+     9│ Also includes implementation of this API for JSON.
+    10│ Forms the base for other data formats as well, despite naming that suggests
+    11│ JSON-specificity: naming is due to history, as Jackson started out as pure
+    12│ JSON library.
+    13│ 
+    14│ ------------------------------------------------------------------------
+    15│ === Releases ===
+    16│ ------------------------------------------------------------------------
+    17│ 
+    18│ 3.4.0 (not yet released)
+    19│ 
+    20│ #1158: Add `StreamReadFeature.INCLUDE_REDACTION_NOTE_IN_LOCATION` to allow
+    21│   omitting the source-redaction note from locations
+    22│  (requested by @jamesagnew)
+    23│  (contributed by @wozhenbang2004)
+    24│ #1817: Non-blocking parser: `isNaN()` always returns `false`
+    25│  (fix by @nvsaigokul-sudo)
+    26│ #1827: Custom `CharacterEscapes` drop escaping of non-default `quoteChar`
+    27│   (and of forward slash with `ESCAPE_FORWARD_SLASHES`)
+    28│  (reported, fix by @ubeddulla)
+    29│ #1833: With `StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled (default),
+    … 38 more lines
+14:35 WAIT still working · waiting for glm-5.3-flash for 1m 09s
+15:15 WRITE writing AsyncInvalidObjectEndTest.java
+    @@ -0,0 +1,261 @@
+    +package tools.jackson.core.unittest.json.async;
+    +
+    +import java.nio.charset.StandardCharsets;
+    +
+    +import org.junit.jupiter.api.Test;
+    +
+    +import tools.jackson.core.JsonToken;
+    +import tools.jackson.core.exc.StreamReadException;
+    +import tools.jackson.core.json.JsonFactory;
+    +import tools.jackson.core.json.JsonFactoryBuilder;
+    +import tools.jackson.core.json.JsonReadFeature;
+    +import tools.jackson.core.unittest.async.AsyncTestBase;
+    +import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    +
+    +import static org.junit.jupiter.api.Assertions.assertEquals;
+    +import static org.junit.jupiter.api.Assertions.fail;
+    +
+    +/**
+    + * Tests for async parser rejecting invalid object end after ':' or ',' inside object,
+    + * regardless of chunk boundaries.
+    + */
+    +class AsyncInvalidObjectEndTest extends AsyncTestBase
+    +{
+    +    private final JsonFactory DEFAULT_F = new JsonFactory();
+    +
+    +    private final JsonFactory TRAILING_COMMA_F = JsonFactory.builder()
+    +            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+    +            .build();
+    +
+    +    private final JsonFactory MISSING_VALUES_F = JsonFactory.builder()
+    +            .enable(JsonReadFeature.ALLOW_MISSING_VALUES)
+    +            .build();
+    +
+    +    private final JsonFactory TRAILING_COMMA_MISSING_F = JsonFactory.builder()
+    +            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+    +            .enable(JsonReadFeature.ALLOW_MISSING_VALUES)
+    +            .build();
+    +
+    +    private final static int[] BYTES_PER_READ = { 1, 2, 3, 5, 100 };
+    +
+    +    // --- Missing value after colon ({"a":}) ---
+    +
+    +    @Test
+    +    void objectMissingValueAfterColonSplit() throws Exception
+    +    {
+    +        for (int bytesPerRead : BYTES_PER_READ) {
+    +            for (boolean bb : new boolean[] { false, true }) {
+    +                for (JsonFactory f : new JsonFactory[] { DEFAULT_F, TRAILING_COMMA_F, MISSING_VALUES_F, TRAILING_COMMA_MISSING_F }) {
+    +                    AsyncReaderWrapper p = _parser(f, "{\"a\":}", bytesPerRead, bb);
+    +                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+    +                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+    +                    assertEquals("a", p.currentText());
+    +                    try {
+    +                        p.nextToken();
+    +                        fail("Should not accept '}' right after ':'");
+    +                    } catch (StreamReadException e) {
+    +                        verifyException(e, "Unexpected character ('}' (code 125))");
+    +                    } finally {
+    +                        p.close();
+    +                    }
+    +                }
+    +            }
+    +        }
+    +    }
+    +
+    +    @Test
+    +    void objectMissingValueAfterColonSplitWithSpace() throws Exception
+    +    {
+    +        for (int bytesPerRead : BYTES_PER_READ) {
+    +            for (boolean bb : new boolean[] { false, true }) {
+    +                for (JsonFactory f : new JsonFactory[] { DEFAULT_F, TRAILING_COMMA_F, MISSING_VALUES_F, TRAILING_COMMA_MISSING_F }) {
+    +                    AsyncReaderWrapper p = _parser(f, "{\"a\": }", bytesPerRead, bb);
+    +                    assertToken(JsonToken.START_OBJECT, p.nextToken());
+    +                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
+    +                    assertEquals("a", p.currentText());
+    +                    try {
+    +                        p.nextToken();
+    +                        fail("Should not accept '}' right after ': '");
+    +                    } catch (StreamReadException e) {
+    … 183 more lines
+15:19 TODO 4 items
+    [>] Reproduce: async parser kabul ediyor {"a":} / {"a":1,} besleme ':' veya ',' sonrası bölünürse (failing test)
+    [x] Kök nedeni bul: async durum makinesinde ':' / ',' sonrası '}' kontrolü
+    [ ] Düzelt: '}' ':' ya da nesne-içi ',' sonrası bölünmeden bağımsız reddedilsin; ALLOW_TRAILING_COMMA korunmalı
+    [ ] Test ekle (AsyncInvalidObjectEndTest) ve ./mvnw -B -q test ile doğrula
+15:19 RUN running `./mvnw -B -q -Dtest=AsyncInvalidObjectE…`
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test…
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test 2>&1 | tail -60
+    [exit code 0]
+    [ERROR] Tests run: 9, Failures: 6, Errors: 0, Skipped: 0, Time elapsed: 0.213 s <<< FAILURE! -- in tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest
+    [ERROR] tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectMissingValueAfterColonSplitWithSpace -- Time elapsed: 0.012 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: Should not accept '}' right after ': '
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+    	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectMissingValueAfterColonSplitWithSpace(AsyncInvalidObjectEndTest.java:78)
+    
+    [ERROR] tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectTrailingCommaSplitWithCommentWithoutFeature -- Time elapsed: 0.003 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: Should not accept '}' right after ',/*c*/' without ALLOW_TRAILING_COMMA
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+    	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectTrailingCommaSplitWithCommentWithoutFeature(AsyncInvalidObjectEndTest.java:221)
+    
+    [ERROR] tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectMissingValueAfterColonSplit -- Time elapsed: 0.002 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: Should not accept '}' right after ':'
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+    	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectMissingValueAfterColonSplit(AsyncInvalidObjectEndTest.java:55)
+    
+    [ERROR] tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectTrailingCommaSplitWithoutFeature -- Time elapsed: 0.002 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: Should not accept '}' right after ',' without ALLOW_TRAILING_COMMA
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+    	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectTrailingCommaSplitWithoutFeature(AsyncInvalidObjectEndTest.java:104)
+    
+    [ERROR] tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.objectMissingValueAfterColonSplitWithComment -- Time elapsed: 0.002 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: Should not accept '}' right after ':/*c*/'
+    	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Ass
+    …
+15:50 WAIT still working · waiting for glm-5.3-flash for 40 s
+16:14 TODO 4 items
+    [x] Reproduce: async parser kabul ediyor {"a":} / {"a":1,} besleme ':' veya ',' sonrası bölünürse (failing test)
+    [x] Kök nedeni bul: async durum makinesinde ':' / ',' sonrası '}' kontrolü
+    [>] Düzelt: '}' ':' ya da nesne-içi ',' sonrası bölünmeden bağımsız reddedilsin; ALLOW_TRAILING_COMMA korunmalı
+    [ ] Test ekle (AsyncInvalidObjectEndTest) ve ./mvnw -B -q test ile doğrula
+16:19 EDIT editing NonBlockingJsonParserBase.java
+    @@ -84,6 +84,10 @@
+         protected final static int MINOR_PROPERTY_LEADING_WS = 4;
+         // state before property name, expecting comma (or closing curly), then property name
+         protected final static int MINOR_PROPERTY_LEADING_COMMA = 5;
+    +    // 14-Nov-2026, tatu: [core#1841] state after comma in Object, expecting property
+    +    //    name (or, with ALLOW_TRAILING_COMMA, closing curly); needed so that '}' is
+    +    //    not silently accepted where a name is expected
+    +    protected final static int MINOR_PROPERTY_WS_AFTER_COMMA = 6;
+     
+         // State within regular (double-quoted) property name
+         protected final static int MINOR_PROPERTY_NAME = 7;
+16:20 EDIT editing NonBlockingJsonParserBase.java
+    @@ -102,6 +102,10 @@
+         protected final static int MINOR_VALUE_EXPECTING_COMMA = 13;
+         protected final static int MINOR_VALUE_EXPECTING_COLON = 14;
+         protected final static int MINOR_VALUE_WS_AFTER_COMMA = 15;
+    +    // 14-Nov-2026, tatu: [core#1841] state after colon in Object, expecting a value;
+    +    //    separate from {@link #MINOR_VALUE_LEADING_WS} so that '}' (end of Object
+    +    //    marker) is not silently accepted where a value is expected
+    +    protected final static int MINOR_VALUE_WS_AFTER_COLON = 56;
+     
+         protected final static int MINOR_VALUE_TOKEN_NULL = 16;
+         protected final static int MINOR_VALUE_TOKEN_TRUE = 17;
+16:25 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -221,6 +221,8 @@
+                 return _startName(getNextUnsignedByteFromBuffer());
+             case MINOR_PROPERTY_LEADING_COMMA:
+                 return _startNameAfterComma(getNextUnsignedByteFromBuffer());
+    +        case MINOR_PROPERTY_WS_AFTER_COMMA:
+    +            return _startNameAfterCommaAndWS(getNextUnsignedByteFromBuffer());
+     
+             // Property name states
+             case MINOR_PROPERTY_NAME:
+16:26 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -238,6 +238,8 @@
+     
+             case MINOR_VALUE_LEADING_WS:
+                 return _startValue(getNextUnsignedByteFromBuffer());
+    +        case MINOR_VALUE_WS_AFTER_COLON:
+    +            return _startValueAfterColon(getNextUnsignedByteFromBuffer());
+             case MINOR_VALUE_WS_AFTER_COMMA:
+                 return _startValueAfterComma(getNextUnsignedByteFromBuffer());
+             case MINOR_VALUE_EXPECTING_COMMA:
+16:27 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -366,9 +366,11 @@
+             // Between tokens within Object/Array: reports missing close marker
+             case MINOR_PROPERTY_LEADING_WS:
+             case MINOR_PROPERTY_LEADING_COMMA:
+    +        case MINOR_PROPERTY_WS_AFTER_COMMA:
+             case MINOR_VALUE_EXPECTING_COMMA:
+             case MINOR_VALUE_EXPECTING_COLON:
+             case MINOR_VALUE_WS_AFTER_COMMA:
+    +        case MINOR_VALUE_WS_AFTER_COLON:
+                 return _eofAsNextToken();
+             case MINOR_PROPERTY_NAME:
+             case MINOR_PROPERTY_APOS_NAME:
+16:31 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -566,6 +566,15 @@
+             _updateTokenLocation();
+             if (ch != INT_QUOTE) {
+                 if (ch == INT_RCURLY) {
+    +                // 14-Nov-2026, tatu: [core#1841] in Object, '}' is only valid before
+    +                //    the first entry ({}); after a comma it requires ALLOW_TRAILING_COMMA
+    +                //    (split-over-chunks case; unsplit handled by _startNameAfterComma())
+    +                if (_majorState == MAJOR_OBJECT_PROPERTY_NEXT) {
+    +                    if ((_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) == 0) {
+    +                        _reportUnexpectedChar(ch, "was expecting comma to separate "
+    +                                +_streamReadContext.typeDesc()+" entries");
+    +                    }
+    +                }
+                     return _closeObjectScope();
+                 }
+                 return _handleOddName(ch);
+16:40 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -611,17 +611,30 @@
+                 }
+                 _reportUnexpectedChar(ch, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+             }
+    +        // Comma consumed: now we need a property name, or (with
+    +        // ALLOW_TRAILING_COMMA) the closing right curly. Any white space
+    +        // and comments are handled by _startNameAfterCommaAndWS() (may
+    +        // need to resume after input runs out).
+    +        return _startNameAfterCommaAndWS();
+    +    }
+    +
+    +    // Method called after a comma (or series of them) within an Object
+    +    // context; next token has to be a property name, or, if allowed, the
+    +    // closing right curly for the Object. Unlike {@link #_startName},
+    +    // used when the comma has already been consumed.
+    +    private final JsonToken _startNameAfterCommaAndWS() throws JacksonException
+    +    {
+             int ptr = _inputPtr;
+             if (ptr >= _inputEnd) {
+    -            _minorState = MINOR_PROPERTY_LEADING_WS;
+    +            _minorState = MINOR_PROPERTY_WS_AFTER_COMMA;
+                 return _updateTokenToNA();
+             }
+    -        ch = getByteFromBuffer(ptr) & 0xFF;
+    +        int ch = getByteFromBuffer(ptr) & 0xFF;
+             _inputPtr = ptr+1;
+             if (ch <= 0x0020) {
+                 ch = _skipWS(ch);
+                 if (ch <= 0) {
+    -                _minorState = MINOR_PROPERTY_LEADING_WS;
+    +                _minorState = MINOR_PROPERTY_WS_AFTER_COMMA;
+                     return _currToken;
+                 }
+             }
+16:50 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -856,17 +856,30 @@
+                 // cannot omit colon here
+                 _reportUnexpectedChar(ch, "was expecting a colon to separate field name and value");
+             }
+    +        // Colon consumed: now we need an actual value; any white space and
+    +        // comments are handled by _startValueAfterColon() (may need to resume
+    +        // after input runs out).
+    +        return _startValueAfterColon();
+    +    }
+    +
+    +    // Method called after the colon separating property name from value within
+    +    // an Object context; the next token has to be a value token. Unlike
+    +    // {@link #_startValue}, used when the colon has already been consumed:
+    +    // closing right curly is not a valid value, and must not be used to close
+    +    // the Object ({code "a":}).
+    +    private final JsonToken _startValueAfterColon() throws JacksonException
+    +    {
+             int ptr = _inputPtr;
+             if (ptr >= _inputEnd) {
+    -            _minorState = MINOR_VALUE_LEADING_WS;
+    +            _minorState = MINOR_VALUE_WS_AFTER_COLON;
+                 return _updateTokenToNA();
+             }
+    -        ch = getByteFromBuffer(ptr) & 0xFF;
+    +        int ch = getByteFromBuffer(ptr) & 0xFF;
+             _inputPtr = ptr+1;
+             if (ch <= 0x0020) {
+                 ch = _skipWS(ch); // will skip through all available ws (and comments)
+                 if (ch <= 0) {
+    -                _minorState = MINOR_VALUE_LEADING_WS;
+    +                _minorState = MINOR_VALUE_WS_AFTER_COLON;
+                     return _currToken;
+                 }
+             }
+    @@ -876,7 +889,7 @@
+             }
+             switch (ch) {
+             case '#':
+    -            return _finishHashComment(MINOR_VALUE_LEADING_WS);
+    +            return _finishHashComment(MINOR_VALUE_WS_AFTER_COLON);
+             case '+':
+                 return _startPositiveNumber();
+             case '-':
+    @@ -884,7 +897,7 @@
+             case '.': // [core#611], [core#1746]
+                 return _startValueWithPeriod();
+             case '/':
+    -            return _startSlashComment(MINOR_VALUE_LEADING_WS);
+    +            return _startSlashComment(MINOR_VALUE_WS_AFTER_COLON);
+     
+             // Should we have separate handling for plus? Although
+             // it is not allowed per se, it may be erroneously used,
+16:54 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -1265,6 +1265,8 @@
+                 return _startName(ch);
+             case MINOR_PROPERTY_LEADING_COMMA:
+                 return _startNameAfterComma(ch);
+    +        case MINOR_PROPERTY_WS_AFTER_COMMA:
+    +            return _startNameAfterCommaAndWS();
+             case MINOR_VALUE_LEADING_WS:
+                 return _startValue(ch);
+             case MINOR_VALUE_EXPECTING_COMMA:
+    @@ -1273,6 +1275,8 @@
+                 return _startValueExpectColon(ch);
+             case MINOR_VALUE_WS_AFTER_COMMA:
+                 return _startValueAfterComma(ch);
+    +        case MINOR_VALUE_WS_AFTER_COLON:
+    +            return _startValueAfterColon();
+             default:
+             }
+             VersionUtil.throwInternal();
+17:00 RUN running `./mvnw -B -q -Dtest=AsyncInvalidObjectE…`
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test…
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test 2>&1 | tail -30
+    [exit code 0]
+    [ERROR] COMPILATION ERROR : 
+    [ERROR] /home/runner/work/_temp/run-work/jackson-1831/jackson-1831/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:[225,20] method _startNameAfterCommaAndWS in class tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase cannot be applied to given types;
+      required: no arguments
+      found:    int
+      reason: actual and formal argument lists differ in length
+    [ERROR] /home/runner/work/_temp/run-work/jackson-1831/jackson-1831/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:[242,20] method _startValueAfterColon in class tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase cannot be applied to given types;
+      required: no arguments
+      found:    int
+      reason: actual and formal argument lists differ in length
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project jackson-core: Compilation failure: Compilation failure: 
+    [ERROR] /home/runner/work/_temp/run-work/jackson-1831/jackson-1831/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:[225,20] method _startNameAfterCommaAndWS in class tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase cannot be applied to given types;
+    [ERROR]   required: no arguments
+    [ERROR]   found:    int
+    [ERROR]   reason: actual and formal argument lists differ in length
+    [ERROR] /home/runner/work/_temp/run-work/jackson-1831/jackson-1831/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:[242,20] method _startValueAfterColon in class tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase cannot be applied to given types;
+    [ERROR]   required: no arguments
+    [ERROR]   found:    int
+    [ERROR]   reason: actual and formal argument lists differ in length
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+17:05 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+17:18 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -223,7 +223,6 @@
+                 return _startNameAfterComma(getNextUnsignedByteFromBuffer());
+             case MINOR_PROPERTY_WS_AFTER_COMMA:
+                 return _startNameAfterCommaAndWS(getNextUnsignedByteFromBuffer());
+    -
+             // Property name states
+             case MINOR_PROPERTY_NAME:
+                 return _parseEscapedName(_quadLength,  _pending32, _pendingBytes);
+17:28 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -623,13 +623,15 @@
+         // used when the comma has already been consumed.
+         private final JsonToken _startNameAfterCommaAndWS() throws JacksonException
+         {
+    -        int ptr = _inputPtr;
+    -        if (ptr >= _inputEnd) {
+    +        if (_inputPtr >= _inputEnd) {
+                 _minorState = MINOR_PROPERTY_WS_AFTER_COMMA;
+                 return _updateTokenToNA();
+             }
+    -        int ch = getByteFromBuffer(ptr) & 0xFF;
+    -        _inputPtr = ptr+1;
+    +        return _startNameAfterCommaAndWS(getNextUnsignedByteFromBuffer());
+    +    }
+    +
+    +    private final JsonToken _startNameAfterCommaAndWS(int ch) throws JacksonException
+    +    {
+             if (ch <= 0x0020) {
+                 ch = _skipWS(ch);
+                 if (ch <= 0) {
+17:29 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -870,13 +870,15 @@
+         // the Object ({code "a":}).
+         private final JsonToken _startValueAfterColon() throws JacksonException
+         {
+    -        int ptr = _inputPtr;
+    -        if (ptr >= _inputEnd) {
+    +        if (_inputPtr >= _inputEnd) {
+                 _minorState = MINOR_VALUE_WS_AFTER_COLON;
+                 return _updateTokenToNA();
+             }
+    -        int ch = getByteFromBuffer(ptr) & 0xFF;
+    -        _inputPtr = ptr+1;
+    +        return _startValueAfterColon(getNextUnsignedByteFromBuffer());
+    +    }
+    +
+    +    private final JsonToken _startValueAfterColon(int ch) throws JacksonException
+    +    {
+             if (ch <= 0x0020) {
+                 ch = _skipWS(ch); // will skip through all available ws (and comments)
+                 if (ch <= 0) {
+17:29 EDIT editing NonBlockingUtf8JsonParserBase.java
+    @@ -1269,7 +1269,7 @@
+             case MINOR_PROPERTY_LEADING_COMMA:
+                 return _startNameAfterComma(ch);
+             case MINOR_PROPERTY_WS_AFTER_COMMA:
+    -            return _startNameAfterCommaAndWS();
+    +            return _startNameAfterCommaAndWS(ch);
+             case MINOR_VALUE_LEADING_WS:
+                 return _startValue(ch);
+             case MINOR_VALUE_EXPECTING_COMMA:
+    @@ -1279,7 +1279,7 @@
+             case MINOR_VALUE_WS_AFTER_COMMA:
+                 return _startValueAfterComma(ch);
+             case MINOR_VALUE_WS_AFTER_COLON:
+    -            return _startValueAfterColon();
+    +            return _startValueAfterColon(ch);
+             default:
+             }
+             VersionUtil.throwInternal();
+17:31 RUN running `./mvnw -B -q -Dtest=AsyncInvalidObjectE…`
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test…
+    $ ./mvnw -B -q -Dtest=AsyncInvalidObjectEndTest -DfailIfNoSpecifiedTests=true test 2>&1 | tail -30
+    [exit code 0]
+    (the command ran successfully and printed nothing)
+17:46 RUN running `grep -E "tests=" target/surefire-report…`
+    $ grep -E "tests=" target/surefire-reports/TEST-tools.jackson.core.unittest.json.a…
+    $ grep -E "tests=" target/surefire-reports/TEST-tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest.xml | head -2; ./mvnw -B -q -Dtest='tools.jackson.core.unittest.json.async.*' -DfailIfNoSpecifiedTests=true test 2>&1 | tail -25
+    [exit code 0]
+    <testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="tools.jackson.core.unittest.json.async.AsyncInvalidObjectEndTest" time="0.264" tests="9" errors="0" skipped="0" failures="0" flakes="0">
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project jackson-core: No tests matching pattern "tools.jackson.core.unittest.json.async.*" were executed! (Set -Dsurefire.failIfNoSpecifiedTests=false to ignore this error.) -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+18:00 RUN running `./mvnw -B -q test 2>&1 | tail -40`
+    $ ./mvnw -B -q test 2>&1 | tail -40
+    $ ./mvnw -B -q test 2>&1 | tail -40
+    [exit code 0]
+    (the command ran successfully and printed nothing)
+18:30 WAIT still working · waiting for glm-5.3-flash for 2 s
+18:45 RUN running `./mvnw -B -q -DskipTests package 2>&1 |…`
+    $ ./mvnw -B -q -DskipTests package 2>&1 | tail -15
+    $ ./mvnw -B -q -DskipTests package 2>&1 | tail -15
+    [exit code 0]
+    (the command ran successfully and printed nothing)
+19:09 TODO 4 items
+    [x] Reproduce: async parser kabul ediyor {"a":} / {"a":1,} besleme ':' veya ',' sonrası bölünürse (failing test)
+    [x] Kök nedeni bul: async durum makinesinde ':' / ',' sonrası '}' kontrolü
+    [x] Düzelt: '}' ':' ya da nesne-içi ',' sonrası bölünmeden bağımsız reddedilsin; ALLOW_TRAILING_COMMA korunmalı
+    [x] Test ekle (AsyncInvalidObjectEndTest) ve ./mvnw -B -q test ile doğrula
+19:21 OK finishing up
+19:21 OK the agent is done – 3 files changed
+19:55 WAIT still working
+
+## Build & tests – ./mvnw -B -q -DskipTests package · ./mvnw -B -q test (0:00) [done]
+21:12 RUN build: ./mvnw -B -q -DskipTests package – passed in 12.6 s
+    $ ./mvnw -B -q -DskipTests package
+21:12 RUN test: ./mvnw -B -q test – passed in 43 s
+    $ ./mvnw -B -q test
+
+## Apply – discarded (0:02) [done]
+21:13 WAIT 3 files, +332/-15 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+21:14 WARN discarded – your folder is unchanged

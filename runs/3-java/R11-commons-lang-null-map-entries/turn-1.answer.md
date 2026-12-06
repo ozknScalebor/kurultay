@@ -1,0 +1,3 @@
+Fixed LANG-1840: NullPointerException in ReflectionToStringBuilder with MultilineRecursiveToStringStyle for a Map field containing a null key or null value.
+
+Root cause: a Map field is printed entry-by-entry by ToStringStyle.appendDetail(Map) → appendInternal(..., entry.getKey()/getValue(), true), which falls through to appendDetail(buffer, fieldName, Object) for null entries. MultilineRecursiveToStringStyle.appendDetail(Object) dereferenced value.getClass() without a null check (MultilineRecurs

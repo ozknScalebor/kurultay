@@ -1,0 +1,10 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 24
+}
+
+ [proguard] ProGuard, version 7.10.0
+java.time fields are accessible: true
