@@ -7,10 +7,14 @@ name: Real-world problems
 # the upstream fix's own tests, which the agent never sees, and its log is audited.
 #
 # The problems are split in parts that run one after another (one main-model key; a part stays
-# well under the 6-hour job limit). Logs: branch real-world-logs, runs/<run>-<part>/.
+# well under the 6-hour job limit). Logs: branch real-world-logs, runs/<run>-<part>/. Every week
+# all parts run by themselves; each part is compared with its last full run (TREND.md, job summary).
 # "validate" checks the catalog itself: without a change the tests must fail, with the upstream
 # fix they must pass (no models needed).
 on:
+  # every week (Saturday night in Turkey): every part, compared with the week before
+  schedule:
+    - cron: '17 1 * * 0'
   workflow_dispatch:
     inputs:
       parts:
@@ -55,7 +59,7 @@ jobs:
       - name: Selected
         id: sel
         run: |
-          case ",${{ inputs.parts }}," in *",${{ matrix.part }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::part ${{ matrix.part }} not selected";; esac
+          case ",${{ inputs.parts || 'cpp,java,other' }}," in *",${{ matrix.part }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::part ${{ matrix.part }} not selected";; esac
       - uses: actions/checkout@v5
         if: steps.sel.outputs.run == '1'
       - uses: actions/setup-node@v5
@@ -83,4 +87,6 @@ jobs:
           name: ${{ github.run_number }}-${{ matrix.part }}${{ inputs.validate && '-validate' || '' }}
           logs-branch: real-world-logs
           title: Real-world problems
-          validate: ${{ inputs.validate }}
+          validate: ${{ inputs.validate && 'true' || 'false' }}
+          # a full part is compared with its last full run (TREND.md, the job summary)
+          compare: ${{ !inputs.validate && !inputs.only && format('-{0}', matrix.part) || '' }}

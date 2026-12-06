@@ -28,6 +28,10 @@ inputs:
     description: check the catalog only (no models, no agent)
     required: false
     default: 'false'
+  compare:
+    description: suffix of the earlier runs to compare with (e.g. -cpp); empty = no comparison
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -45,6 +49,18 @@ runs:
         node scripts/scenarios.mjs --catalog "${{ inputs.catalog }}" --out run-out --work "${{ runner.temp }}/run-work" --title "${{ inputs.title }}" \
           ${{ inputs.validate == 'true' && '--validate' || '' }} ${{ inputs.args }}
         cat run-out/SCENARIOS.md >> "$GITHUB_STEP_SUMMARY" || true
+    - name: Compare with the last run
+      if: always() && inputs.compare != ''
+      shell: bash
+      run: |
+        [ -f run-out/audit.json ] || exit 0
+        git fetch --quiet origin "${{ inputs.logs-branch }}" || exit 0
+        # the newest earlier run of the same part (run folders start with the run number)
+        prev=$(git ls-tree --name-only "origin/${{ inputs.logs-branch }}" runs/ | sed 's#^runs/##' | grep -E '^[0-9]+${{ inputs.compare }}$' | grep -vx "${{ inputs.name }}" | sort -n | tail -1)
+        [ -n "$prev" ] || { echo "no earlier run to compare with"; exit 0; }
+        git show "origin/${{ inputs.logs-branch }}:runs/$prev/audit.json" > prev-audit.json || exit 0
+        node scripts/trend.mjs prev-audit.json run-out/audit.json "run $prev" > run-out/TREND.md
+        cat run-out/TREND.md >> "$GITHUB_STEP_SUMMARY"
     - name: Keep the logs (branch ${{ inputs.logs-branch }})
       if: always()
       shell: bash

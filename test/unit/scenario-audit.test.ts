@@ -108,4 +108,17 @@ describe('scenario audit: how the agent worked', () => {
     const bad = a.auditExpect({ expect: {}, turns: [], validation: { base: { passed: true }, fix: { passed: false, reason: 'exit 1' } } });
     assert.deepEqual(bad.map((x) => x.level), ['fail', 'fail']);
   });
+
+  it('the trend since the last run: solved count, regressions, newly solved, time', async () => {
+    const { trend } = (await import(new URL('../../../scripts/trend.mjs', import.meta.url).href)) as { trend: (a: unknown, b: unknown, n?: string) => string };
+    const prev = { results: [{ id: 'R1', solved: true, seconds: 600 }, { id: 'R2', solved: false, seconds: 1200 }, { id: 'R3', solved: false, seconds: 300 }] };
+    const now = { results: [{ id: 'R1', solved: false, seconds: 900 }, { id: 'R2', solved: true, seconds: 600 }, { id: 'R4', solved: true, seconds: 60 }] };
+    const md = trend(prev, now, 'run 7');
+    assert.match(md, /## Since run 7/);
+    assert.match(md, /Solved: \*\*2\/3\*\* \(was 1\/3\) · time 26 min \(was 35 min\)/);
+    assert.match(md, /\*\*Solved before, not now:\*\* R1/);
+    assert.match(md, /\*\*Newly solved:\*\* R2/);
+    assert.match(md, /\| R3 \| ❌ not solved \| – \|/);
+    assert.match(md, /\| R4 \| – \| ✅ solved \|/);
+  });
 });

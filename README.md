@@ -830,7 +830,7 @@ The desktop app's service (`src/desktop`: work log, settings, checks, skills, se
 
 Three workflows:
 
-**Release tests** (`.github/workflows/ci.yml`) – on every push, and the gate of every release:
+**Release tests** (`.github/workflows/ci.yml`) – on every push, and the gate of every release (about 25 minutes):
 
 ```
 static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Windows × Node 20/22)
@@ -840,16 +840,17 @@ static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Wi
                                                  ├─ build detection (Linux/Windows)
                                                  ├─ desktop app (Linux/Windows: package, window tests on the packaged app,
                                                  │  portable exe / AppImage)
-                                                 └─ scenarios with real models (release only, or when asked)
                                                         └─┬─ coverage gate
                                                           └─ offline packages (Linux/Windows → artifacts)
-                                                                └─ release (GitHub Release: cli + desktop files)
+                                                                └─ pre-release (GitHub Release: cli + desktop files)
+                                                                      └─ scenarios with real models
+                                                                            └─ latest release (when none failed)
 ```
 
 - *Build detection*: sample projects without any build command, on Linux and Windows – C++ with CMake (with and without `CMakePresets.json`), Java with Maven (`samples/java-maven`), each also with a CI pipeline whose command takes a value from outside (`cmake --preset $PRESET`, `mvn package -P%PLATFORM%`). Kurultay must find the build and the project must build and pass its tests with it. Locally: `npm run build && node scripts/build-detect-check.mjs [cases]`.
-- *Scenarios with real models* (`samples/scenarios/scenarios.json`): requests and projects like the ones the app meets at work, driven through the desktop app's own service – Task / Plan / Ask, Implement, Pause, messages while the agent works, a model that stops answering, missing submodules, folders with spaces and Turkish letters, the model tests. Every turn's log is audited (`scripts/scenario-audit.mjs`); the logs go to the branch `scenario-logs`. About five hours; they run for a release (which is published only when none failed) or with *Run workflow › scenarios*. Main model: the `ZAI_API_KEY` secret, second and helper models: `NVIDIA_API_KEY`.
+- *Scenarios with real models* (`samples/scenarios/scenarios.json`): requests and projects like the ones the app meets at work, driven through the desktop app's own service – Task / Plan / Ask, Implement, Pause, messages while the agent works, a model that stops answering, missing submodules, folders with spaces and Turkish letters, the model tests. Every turn's log is audited (`scripts/scenario-audit.mjs`); the logs go to the branch `scenario-logs`. About five hours, so they do not hold the release up: a release is published as a pre-release once the tests above pass, the scenarios run against it, and it becomes the latest release when none failed (a provider outage: re-run the failed job). By hand: *Run workflow › scenarios*. Main model: the `ZAI_API_KEY` secret, second and helper models: `NVIDIA_API_KEY`.
 
-**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once all release tests pass, the Linux/Windows command-line packages and the desktop app are attached to the GitHub Release. Failing tests show up as error annotations; result and coverage tables appear in the job summary.
+**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once the release tests pass, the Linux/Windows command-line packages and the desktop app are attached to a GitHub pre-release, which becomes the latest release after the scenarios. Failing tests show up as error annotations; result and coverage tables appear in the job summary.
 
 **Benchmark** (`.github/workflows/bench.yml`, by hand, *suite*):
 - *compare* – Kurultay against another coding agent on the comparison tasks (`samples/evals`), with the same models, time and hidden tests; `baseline` compares two Kurultay versions.

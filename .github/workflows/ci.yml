@@ -1,9 +1,10 @@
 name: Release tests
 
 # Every push: static checks, unit, integration, CLI, coverage, sample projects, build detection,
-# offline packages and the desktop app. A release (a v* tag, or a push to main whose commit
-# message contains [release]) also runs the real-model scenarios (samples/scenarios, except the
-# model speed measurement – that is in Benchmark) and is published only when everything passed.
+# offline packages and the desktop app – about 25 minutes. A release (a v* tag, or a push to main
+# whose commit message contains [release]) is published as a pre-release once these pass; the
+# real-model scenarios (samples/scenarios, about 5 hours, the model speed measurement is in
+# Benchmark) then run against it and make it the latest release when none failed.
 
 on:
   push:
@@ -302,11 +303,11 @@ jobs:
   #     when asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
   scenarios:
     name: Scenarios with real models (${{ matrix.job }})
-    needs: static
+    # after the pre-release (or by hand: Run workflow › scenarios)
+    needs: [release]
     if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.scenarios)
+      always() && (needs.release.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.scenarios && needs.release.result == 'skipped'))
     strategy:
       fail-fast: false
       # one GLM key for every job: one at a time (two jobs on one key hit its rate limit)
@@ -352,8 +353,8 @@ jobs:
           name: release-${{ github.run_number }}-${{ matrix.job }}
           logs-branch: scenario-logs
           title: Scenarios
-          # a release is published only when no scenario failed (a provider outage: re-run the failed job)
-          strict: ${{ github.event_name != 'workflow_dispatch' }}
+          # a failed scenario keeps the release a pre-release (a provider outage: re-run the failed job)
+          strict: 'true'
 
   # 7) releases with all offline bundles attached:
   #    - pushing a v* tag, or
@@ -363,7 +364,7 @@ jobs:
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
-    needs: [coverage, package, samples, desktop, build-detect, scenarios]
+    needs: [coverage, package, samples, desktop, build-detect]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -402,4 +403,26 @@ jobs:
           # the notes are this version's section of CHANGELOG.md
           awk -v v="## $tag" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Kurultay $tag" > notes.md
-          gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md
+          # a pre-release until the scenarios with real models passed (job "promote")
+          gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md --prerelease
+
+  # 8) the scenarios passed: the pre-release becomes the latest release
+  promote:
+    name: Make it the latest release
+    needs: [release, scenarios]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Latest release when every scenario passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          if [ "${{ needs.scenarios.result }}" != success ]; then
+            echo "::warning::$TAG stays a pre-release: the scenarios with real models did not all pass (${{ needs.scenarios.result }}) – see their job summaries; re-run the failed jobs, then this one"
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          echo "::notice::$TAG is the latest release"

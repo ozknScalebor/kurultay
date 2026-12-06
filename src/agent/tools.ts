@@ -247,18 +247,25 @@ export function killTree(child: ChildProcess): void {
 export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal, opts: ShellOptions = {}): Promise<{ code: number | null; output: string; timedOut: boolean }> {
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
-    // On Windows let Node build the cmd.exe invocation itself (correct quoting of the whole command line)
-    // cmd.exe's own commands (dir, type) write in the OEM code page, which is not UTF-8: a folder
-    // named "çalışma alanı" would come back garbled and the agent would use the garbled path.
-    // Code page 65001 makes them write UTF-8.
-    const [bin, argv] = isWin ? [`chcp 65001>nul & ${command}`, []] : opts.bwrap ? ['bwrap', bwrapArgs(command, cwd, opts.bwrap)] : ['bash', ['-lc', command]];
+    // Windows: cmd.exe's own commands (echo, dir, type) write in the code page cmd.exe read when it
+    // started – not UTF-8, so a folder named "çalışma alanı" would come back garbled and the agent
+    // would use the garbled path. chcp is a program of its own: the cmd.exe that runs it does not see
+    // the new code page, so the command runs in a second cmd.exe started after chcp 65001. The command
+    // reaches it through an environment variable with delayed expansion (!…!), so the first cmd.exe
+    // never parses it: quotes, &, | and > mean what they mean in the command, nothing more.
+    const [bin, argv] = isWin
+      ? [process.env.ComSpec || 'cmd.exe', ['/d /v:on /s /c "chcp 65001>nul & cmd.exe /d /s /c "!KURULTAY_SHELL_COMMAND!""']]
+      : opts.bwrap
+        ? ['bwrap', bwrapArgs(command, cwd, opts.bwrap)]
+        : ['bash', ['-lc', command]];
     const child = spawn(bin, argv, {
-      shell: isWin ? true : false,
+      shell: false,
+      windowsVerbatimArguments: isWin,
       windowsHide: true,
       // its own process group on Linux/macOS: a stop ends the command with everything it started
       detached: !isWin,
       cwd,
-      env: { ...(opts.env ?? process.env), CI: '1', TERM: 'dumb', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+      env: { ...(opts.env ?? process.env), CI: '1', TERM: 'dumb', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', ...(isWin ? { KURULTAY_SHELL_COMMAND: command } : {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
