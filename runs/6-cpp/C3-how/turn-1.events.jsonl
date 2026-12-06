@@ -1,0 +1,8 @@
+{"ts":1796574759962,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask.terms","attempt":1,"prompt":1613,"window":202752,"maxTokens":32768}}
+{"ts":1796574766659,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask.terms","ms":6697,"in":1575,"out":524,"finish":"stop","window":202752}}
+{"ts":1796574767112,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask","attempt":1,"prompt":12590,"window":202752,"maxTokens":32768}}
+{"ts":1796574767114,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"ask","attempt":1,"prompt":12590,"window":131072,"maxTokens":32768}}
+{"ts":1796574793497,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask","ms":26384,"in":12195,"out":2722,"finish":"stop","window":202752}}
+{"ts":1796574802664,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"ask","ms":35550,"in":12859,"out":1358,"finish":"stop","window":131072}}
+{"ts":1796574802665,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"ask.chair","attempt":1,"prompt":14425,"window":202752,"maxTokens":32768}}
+{"ts":1796574866740,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"ask.chair","ms":64075,"in":14427,"out":7205,"finish":"stop","window":202752}}

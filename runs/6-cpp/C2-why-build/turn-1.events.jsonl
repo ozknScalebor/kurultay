@@ -1,0 +1,1224 @@
+{"ts":1796574707948,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"request.kind","attempt":1,"prompt":194,"window":202752,"maxTokens":32768}}
+{"ts":1796574710869,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"request.kind","ms":2921,"in":167,"out":218,"finish":"stop","window":202752}}
+{"ts":1796574711337,"type":"worker.start","source":"plan","data":{"model":"glm-5.3-flash@zai","task":"Bu proje bende derlenmiyor, neden olabilir?","skills":[]}}
+{"ts":1796574711337,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":28710,"window":202752,"maxTokens":32768,"parts":{"system":1282,"tools":668,"task":27428,"history":0}}}
+{"ts":1796574720046,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","ms":8709,"in":26836,"out":693,"finish":"tool_calls","window":202752}}
+{"ts":1796574720047,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext"}}}
+{"ts":1796574720047,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"coro/\neigen/\nglad/\nglfw/\nnanovg/\npybind11/"}}
+{"ts":1796574720047,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"submodule|glfw/src|NOT EXISTS","path_filter":"CMakeLists.txt"}}}
+{"ts":1796574720048,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"CMakeLists.txt:14: if (NOT IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/src\")\nCMakeLists.txt:17: \"by calling \\\"git submodule update --init --recursive\\\"\")"}}
+{"ts":1796574720048,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"#include <(nanovg\\.h|Eigen/|pybind11/)","ignore_case":true}}}
+{"ts":1796574720054,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"include/nanogui/common.h:28: #include <Eigen/Core>\ninclude/nanogui/glutil.h:16: #include <Eigen/Geometry>\ninclude/nanogui/opengl.h:35: #include <nanovg.h>\ninclude/nanogui/python.h:16: #include <pybind11/pybind11.h>\ninclude/nanogui/serializer/sparse.h:16: #include <Eigen/SparseCore>\npython/glutil.cpp:4: #include <pybind11/numpy.h>\npython/python.h:7: #include <pybind11/stl.h>\npython/python.h:8: #include <pybind11/operators.h>\npython/python.h:9: #include <pybind11/eigen.h>\npython/python.h:10: #include <pybind11/functional.h>\nsrc/colorwheel.cpp:18: #include <Eigen/QR>\nsrc/colorwheel.cpp:19: #include <Eigen/Geometry>\nsrc/glutil.cpp:22: #include <Eigen/Geometry>"}}
+{"ts":1796574720055,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":29085,"window":202752,"maxTokens":32768,"parts":{"system":1282,"tools":668,"task":27428,"history":376}}}
+{"ts":1796574722554,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","ms":2499,"in":27812,"out":140,"finish":"tool_calls","window":202752}}
+{"ts":1796574722554,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/glfw"}}}
+{"ts":1796574722554,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/glfw"}}
+{"ts":1796574722554,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/nanovg"}}}
+{"ts":1796574722554,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/nanovg"}}
+{"ts":1796574722554,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/eigen"}}}
+{"ts":1796574722554,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/eigen"}}
+{"ts":1796574722554,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/pybind11"}}}
+{"ts":1796574722554,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/pybind11"}}
+{"ts":1796574722554,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"CMakeLists.txt","start_line":1,"end_line":60}}}
+{"ts":1796574722568,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"CMakeLists.txt (577 lines)\n 1│ cmake_minimum_required (VERSION 2.8.12)\n 2│ \n 3│ if (POLICY CMP0048)\n 4│   # cmake warns if loaded from a min-3.0-required parent dir, so silence the warning:\n 5│   cmake_policy(SET CMP0048 NEW)\n 6│ endif()\n 7│ \n 8│ project(\"NanoGUI\")\n 9│ \n10│ if (POLICY CMP0058)\n11│   cmake_policy(SET CMP0058 NEW)\n12│ endif()\n13│ \n14│ if (NOT IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/src\")\n15│   message(FATAL_ERROR \"The NanoGUI dependency repositories (GLFW, etc.) are missing! \"\n16│     \"You probably did not clone the project with --recursive. It is possible to recover \"\n17│     \"by calling \\\"git submodule update --init --recursive\\\"\")\n18│ endif()\n19│ \n20│ if (WIN32)\n21│   set(NANOGUI_USE_GLAD_DEFAULT ON)\n22│ else()\n23│   set(NANOGUI_USE_GLAD_DEFAULT OFF)\n24│ endif()\n25│ \n26│ option(NANOGUI_BUILD_EXAMPLE \"Build NanoGUI example application?\" ON)\n27│ option(NANOGUI_BUILD_SHARED  \"Build NanoGUI as a shared library?\" ON)\n28│ option(NANOGUI_BUILD_PYTHON  \"Build a Python plugin for NanoGUI?\" ON)\n29│ option(NANOGUI_USE_GLAD      \"Use Glad OpenGL loader library?\" ${NANOGUI_USE_GLAD_DEFAULT})\n… 35 more lines"}}
+{"ts":1796574722569,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":30025,"window":202752,"maxTokens":32768,"parts":{"system":1282,"tools":668,"task":27428,"history":1315}}}
+{"ts":1796574727897,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","ms":5328,"in":28777,"out":448,"finish":"tool_calls","window":202752}}
+{"ts":1796574727897,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"path_filter":"CMakeLists.txt","pattern":"add_subdirectory\\(ext|ext/eigen|ext/nanovg|ext/pybind11|ext/glfw"}}}
+{"ts":1796574727898,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"CMakeLists.txt:14: if (NOT IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/src\")\nCMakeLists.txt:81: add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw\" \"ext_build/glfw\")\nCMakeLists.txt:221: \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/include\"\nCMakeLists.txt:222: \"${CMAKE_CURRENT_SOURCE_DIR}/ext/nanovg/src\"\nCMakeLists.txt:226: set(NANOGUI_EIGEN_INCLUDE_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/ext/eigen\")\nCMakeLists.txt:259: include_directories(${NANOGUI_EIGEN_INCLUDE_DIR} ext/glfw/include ext/nanovg/src include ${CMAKE_CURRENT_BINARY_DIR})\nCMakeLists.txt:313: ext/nanovg/src/nanovg.c\nCMakeLists.txt:418: set_source_files_properties(ext/nanovg/src/nanovg.c PROPERTIES COMPILE_FLAGS -Wno-unused-result)\nCMakeLists.txt:420: set_source_files_properties(ext/nanovg/src/nanovg.c PROPERTIES COMPILE_FLAGS \"/wd4005 /wd4456 /wd4457\")\nCMakeLists.txt:444: list(APPEND CMAKE_MODULE_PATH \"${CMAKE_CURRENT_SOURCE_DIR}/ext/pybind11/tools\")\nCMakeLists.txt:461: include_directories(\"ext/pybind11/include\" ${PYTHON_INCLUDE_DIR})"}}
+{"ts":1796574727898,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"#include <GLFW/glfw3\\.h>|glfw3\\.h"}}}
+{"ts":1796574727903,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"include/nanogui/opengl.h:34: #include <GLFW/glfw3.h>\nsrc/example3.cpp:30: #include <GLFW/glfw3.h>"}}
+{"ts":1796574727904,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"."}}}
+{"ts":1796574727904,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"docs/\next/\ninclude/\npython/\nresources/\nsrc/\n.appveyor.yml\n.gitignore\n.gitmodules\n.travis.yml\nCMakeLists.txt\nCONTRIBUTING.rst\nLICENSE.txt\nREADME.rst"}}
+{"ts":1796574727905,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":30511,"window":202752,"maxTokens":32768,"parts":{"system":1282,"tools":668,"task":27428,"history":1802}}}
+{"ts":1796574735331,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","ms":7426,"in":29622,"out":677,"finish":"tool_calls","window":202752}}
+{"ts":1796574735332,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":".gitmodules"}}}
+{"ts":1796574735334,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":".gitmodules (14 lines)\n 1│ [submodule \"ext/nanovg\"]\n 2│     path = ext/nanovg\n 3│     url = https://github.com/wjakob/nanovg\n 4│ [submodule \"ext/glfw\"]\n 5│     path = ext/glfw\n 6│     url = https://github.com/wjakob/glfw\n 7│ [submodule \"ext/eigen\"]\n 8│     path = ext/eigen\n 9│     url = https://github.com/eigenteam/eigen-git-mirror.git\n10│     shallow = true\n11│ [submodule \"ext/pybind\"]\n12│     path = ext/pybind11\n13│     url = https://github.com/pybind/pybind11\n14│"}}
+{"ts":1796574735335,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":30679,"window":202752,"maxTokens":32768,"parts":{"system":1282,"tools":668,"task":27428,"history":1970}}}
+{"ts":1796574739463,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796574739463,"type":"worker.token","source":"plan","data":{"t":" Finding"}}
+{"ts":1796574739497,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796574739498,"type":"worker.token","source":"plan","data":{"t":"S"}}
+{"ts":1796574739529,"type":"worker.token","source":"plan","data":{"t":"or"}}
+{"ts":1796574739529,"type":"worker.token","source":"plan","data":{"t":"unun"}}
+{"ts":1796574739573,"type":"worker.token","source":"plan","data":{"t":" kay"}}
+{"ts":1796574739596,"type":"worker.token","source":"plan","data":{"t":"na"}}
+{"ts":1796574739597,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796574739597,"type":"worker.token","source":"plan","data":{"t":" kod"}}
+{"ts":1796574739630,"type":"worker.token","source":"plan","data":{"t":" değil"}}
+{"ts":1796574739663,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574739663,"type":"worker.token","source":"plan","data":{"t":" eks"}}
+{"ts":1796574739695,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796574739695,"type":"worker.token","source":"plan","data":{"t":" ba"}}
+{"ts":1796574739725,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796574739725,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796574739725,"type":"worker.token","source":"plan","data":{"t":"ılı"}}
+{"ts":1796574739765,"type":"worker.token","source":"plan","data":{"t":"klar"}}
+{"ts":1796574739765,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574739766,"type":"worker.token","source":"plan","data":{"t":" **"}}
+{"ts":1796574739799,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574739800,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574739832,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796574739832,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574739832,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574739867,"type":"worker.token","source":"plan","data":{"t":"ındaki"}}
+{"ts":1796574739867,"type":"worker.token","source":"plan","data":{"t":" d"}}
+{"ts":1796574739898,"type":"worker.token","source":"plan","data":{"t":"ört"}}
+{"ts":1796574739899,"type":"worker.token","source":"plan","data":{"t":" git"}}
+{"ts":1796574739899,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574739931,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796574739964,"type":"worker.token","source":"plan","data":{"t":"ül"}}
+{"ts":1796574739965,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796574739965,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574739965,"type":"worker.token","source":"plan","data":{"t":"glfw"}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":" nan"}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574739997,"type":"worker.token","source":"plan","data":{"t":" eigen"}}
+{"ts":1796574740026,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574740027,"type":"worker.token","source":"plan","data":{"t":" py"}}
+{"ts":1796574740027,"type":"worker.token","source":"plan","data":{"t":"bind"}}
+{"ts":1796574740027,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574740027,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796574740027,"type":"worker.token","source":"plan","data":{"t":" bo"}}
+{"ts":1796574740059,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574740060,"type":"worker.token","source":"plan","data":{"t":"**"}}
+{"ts":1796574740096,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574740096,"type":"worker.token","source":"plan","data":{"t":" checkout"}}
+{"ts":1796574740096,"type":"worker.token","source":"plan","data":{"t":" ed"}}
+{"ts":1796574740129,"type":"worker.token","source":"plan","data":{"t":"ilm"}}
+{"ts":1796574740129,"type":"worker.token","source":"plan","data":{"t":"emi"}}
+{"ts":1796574740161,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574740161,"type":"worker.token","source":"plan","data":{"t":"ler"}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":"list"}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":"_dir"}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574740192,"type":"worker.token","source":"plan","data":{"t":" ile"}}
+{"ts":1796574740223,"type":"worker.token","source":"plan","data":{"t":" b"}}
+{"ts":1796574740260,"type":"worker.token","source":"plan","data":{"t":"akt"}}
+{"ts":1796574740260,"type":"worker.token","source":"plan","data":{"t":"ığı"}}
+{"ts":1796574740288,"type":"worker.token","source":"plan","data":{"t":"md"}}
+{"ts":1796574740289,"type":"worker.token","source":"plan","data":{"t":"a"}}
+{"ts":1796574740345,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574740345,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574740345,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574740345,"type":"worker.token","source":"plan","data":{"t":"lfw"}}
+{"ts":1796574740345,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574740381,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574740412,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574740412,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574740412,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574740413,"type":"worker.token","source":"plan","data":{"t":"/e"}}
+{"ts":1796574740413,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574740413,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574740442,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574740442,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574740442,"type":"worker.token","source":"plan","data":{"t":"/py"}}
+{"ts":1796574740443,"type":"worker.token","source":"plan","data":{"t":"bind"}}
+{"ts":1796574740443,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574740443,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574740473,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796574740473,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574740505,"type":"worker.token","source":"plan","data":{"t":"lerinin"}}
+{"ts":1796574740505,"type":"worker.token","source":"plan","data":{"t":" tamam"}}
+{"ts":1796574740539,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574740540,"type":"worker.token","source":"plan","data":{"t":" iç"}}
+{"ts":1796574740569,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796574740570,"type":"worker.token","source":"plan","data":{"t":" bo"}}
+{"ts":1796574740602,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574740603,"type":"worker.token","source":"plan","data":{"t":" gör"}}
+{"ts":1796574740637,"type":"worker.token","source":"plan","data":{"t":"ünü"}}
+{"ts":1796574740637,"type":"worker.token","source":"plan","data":{"t":"yor"}}
+{"ts":1796574740637,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796574740637,"type":"worker.token","source":"plan","data":{"t":" `."}}
+{"ts":1796574740669,"type":"worker.token","source":"plan","data":{"t":"git"}}
+{"ts":1796574740669,"type":"worker.token","source":"plan","data":{"t":"modules"}}
+{"ts":1796574740669,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574740670,"type":"worker.token","source":"plan","data":{"t":" ise"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":" bun"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":"ları"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":" tan"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":"ıyor"}}
+{"ts":1796574741096,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574741211,"type":"worker.token","source":"plan","data":{"t":"`."}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"git"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"modules"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"13"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":").\n\n"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"B"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":"unun"}}
+{"ts":1796574741212,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574741224,"type":"worker.token","source":"plan","data":{"t":"lem"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"ey"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":" iki"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":" aş"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"ada"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":" kır"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"ması"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":" bek"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"iyor"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":":\n\n"}}
+{"ts":1796574741225,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574741377,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574741377,"type":"worker.token","source":"plan","data":{"t":" **"}}
+{"ts":1796574741377,"type":"worker.token","source":"plan","data":{"t":"Configure"}}
+{"ts":1796574741377,"type":"worker.token","source":"plan","data":{"t":" an"}}
+{"ts":1796574741378,"type":"worker.token","source":"plan","data":{"t":"ında"}}
+{"ts":1796574741378,"type":"worker.token","source":"plan","data":{"t":" kop"}}
+{"ts":1796574741378,"type":"worker.token","source":"plan","data":{"t":"uyor"}}
+{"ts":1796574741378,"type":"worker.token","source":"plan","data":{"t":"**"}}
+{"ts":1796574741406,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574741407,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574741407,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574741407,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574741407,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574741407,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"14"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"18"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":" kas"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"tl"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574741530,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796574741559,"type":"worker.token","source":"plan","data":{"t":" kor"}}
+{"ts":1796574741569,"type":"worker.token","source":"plan","data":{"t":"uma"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":" içer"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"iyor"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":":\n"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":" ```"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"cm"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"ake"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":" if"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":"NOT"}}
+{"ts":1796574741683,"type":"worker.token","source":"plan","data":{"t":" IS"}}
+{"ts":1796574741684,"type":"worker.token","source":"plan","data":{"t":"_DIRECTORY"}}
+{"ts":1796574741684,"type":"worker.token","source":"plan","data":{"t":" \"${"}}
+{"ts":1796574741684,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574741704,"type":"worker.token","source":"plan","data":{"t":"MAKE"}}
+{"ts":1796574741704,"type":"worker.token","source":"plan","data":{"t":"_CURRENT"}}
+{"ts":1796574741704,"type":"worker.token","source":"plan","data":{"t":"_SOURCE"}}
+{"ts":1796574741704,"type":"worker.token","source":"plan","data":{"t":"_DIR"}}
+{"ts":1796574741705,"type":"worker.token","source":"plan","data":{"t":"}/"}}
+{"ts":1796574741705,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574741739,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574741740,"type":"worker.token","source":"plan","data":{"t":"lfw"}}
+{"ts":1796574741740,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796574741740,"type":"worker.token","source":"plan","data":{"t":"\")\n"}}
+{"ts":1796574741740,"type":"worker.token","source":"plan","data":{"t":"    "}}
+{"ts":1796574741771,"type":"worker.token","source":"plan","data":{"t":" message"}}
+{"ts":1796574741772,"type":"worker.token","source":"plan","data":{"t":"(F"}}
+{"ts":1796574741772,"type":"worker.token","source":"plan","data":{"t":"ATAL"}}
+{"ts":1796574741772,"type":"worker.token","source":"plan","data":{"t":"_ERROR"}}
+{"ts":1796574741772,"type":"worker.token","source":"plan","data":{"t":" \""}}
+{"ts":1796574741772,"type":"worker.token","source":"plan","data":{"t":"The"}}
+{"ts":1796574741804,"type":"worker.token","source":"plan","data":{"t":" Nano"}}
+{"ts":1796574741804,"type":"worker.token","source":"plan","data":{"t":"GUI"}}
+{"ts":1796574741805,"type":"worker.token","source":"plan","data":{"t":" dependency"}}
+{"ts":1796574741805,"type":"worker.token","source":"plan","data":{"t":" repositories"}}
+{"ts":1796574741805,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574741805,"type":"worker.token","source":"plan","data":{"t":"GL"}}
+{"ts":1796574741838,"type":"worker.token","source":"plan","data":{"t":"FW"}}
+{"ts":1796574741838,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574741839,"type":"worker.token","source":"plan","data":{"t":" etc"}}
+{"ts":1796574741839,"type":"worker.token","source":"plan","data":{"t":".)"}}
+{"ts":1796574741839,"type":"worker.token","source":"plan","data":{"t":" are"}}
+{"ts":1796574741839,"type":"worker.token","source":"plan","data":{"t":" missing"}}
+{"ts":1796574741870,"type":"worker.token","source":"plan","data":{"t":"!"}}
+{"ts":1796574741870,"type":"worker.token","source":"plan","data":{"t":" ..."}}
+{"ts":1796574741901,"type":"worker.token","source":"plan","data":{"t":"\")\n"}}
+{"ts":1796574741901,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574741901,"type":"worker.token","source":"plan","data":{"t":" ```\n"}}
+{"ts":1796574741936,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574741937,"type":"worker.token","source":"plan","data":{"t":" Y"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":"ani"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":"cm"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":"ake"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574741968,"type":"worker.token","source":"plan","data":{"t":"S"}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":" ."}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":"B"}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":" build"}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574741999,"type":"worker.token","source":"plan","data":{"t":" z"}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":"aten"}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":" \""}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":"The"}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":" Nano"}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":"GUI"}}
+{"ts":1796574742033,"type":"worker.token","source":"plan","data":{"t":" dependency"}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":" repositories"}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":"GL"}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":"FW"}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574742065,"type":"worker.token","source":"plan","data":{"t":" etc"}}
+{"ts":1796574742097,"type":"worker.token","source":"plan","data":{"t":".)"}}
+{"ts":1796574742097,"type":"worker.token","source":"plan","data":{"t":" are"}}
+{"ts":1796574742097,"type":"worker.token","source":"plan","data":{"t":" missing"}}
+{"ts":1796574742097,"type":"worker.token","source":"plan","data":{"t":"!\""}}
+{"ts":1796574742097,"type":"worker.token","source":"plan","data":{"t":" diye"}}
+{"ts":1796574742130,"type":"worker.token","source":"plan","data":{"t":" dur"}}
+{"ts":1796574742164,"type":"worker.token","source":"plan","data":{"t":"uyor"}}
+{"ts":1796574742197,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796574742230,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796574742230,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574742230,"type":"worker.token","source":"plan","data":{"t":" O"}}
+{"ts":1796574742261,"type":"worker.token","source":"plan","data":{"t":" kontrol"}}
+{"ts":1796574742262,"type":"worker.token","source":"plan","data":{"t":" aş"}}
+{"ts":1796574742296,"type":"worker.token","source":"plan","data":{"t":"ılı"}}
+{"ts":1796574742328,"type":"worker.token","source":"plan","data":{"t":"rsa"}}
+{"ts":1796574742328,"type":"worker.token","source":"plan","data":{"t":" bile"}}
+{"ts":1796574742359,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574742359,"type":"worker.token","source":"plan","data":{"t":"leme"}}
+{"ts":1796574742359,"type":"worker.token","source":"plan","data":{"t":" y"}}
+{"ts":1796574742396,"type":"worker.token","source":"plan","data":{"t":"ine"}}
+{"ts":1796574742435,"type":"worker.token","source":"plan","data":{"t":" pat"}}
+{"ts":1796574742468,"type":"worker.token","source":"plan","data":{"t":"lar"}}
+{"ts":1796574742510,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" ç"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"ünkü"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" hem"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" C"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" hem"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" kaynak"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"lar"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" bu"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"lere"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":" ba"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796574742889,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":":\n"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"81"}}
+{"ts":1796574742891,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":" →"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"add"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"_sub"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"directory"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"(ext"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":"lfw"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":")`"}}
+{"ts":1796574742893,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574742908,"type":"worker.token","source":"plan","data":{"t":"bo"}}
+{"ts":1796574742938,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574742939,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796574742972,"type":"worker.token","source":"plan","data":{"t":"inde"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574743011,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":")\n"}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743042,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574743079,"type":"worker.token","source":"plan","data":{"t":"13"}}
+{"ts":1796574743108,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574743141,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574743141,"type":"worker.token","source":"plan","data":{"t":"4"}}
+{"ts":1796574743141,"type":"worker.token","source":"plan","data":{"t":"18"}}
+{"ts":1796574743141,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574743172,"type":"worker.token","source":"plan","data":{"t":"420"}}
+{"ts":1796574743173,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743173,"type":"worker.token","source":"plan","data":{"t":" →"}}
+{"ts":1796574743173,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743173,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574743173,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574743204,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574743204,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574743204,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574743204,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796574743205,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574743205,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":".c"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":" doğ"}}
+{"ts":1796574743246,"type":"worker.token","source":"plan","data":{"t":"rud"}}
+{"ts":1796574743278,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574743278,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574743318,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796574743318,"type":"worker.token","source":"plan","data":{"t":"iyor"}}
+{"ts":1796574743319,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574743319,"type":"worker.token","source":"plan","data":{"t":"dos"}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":"ya"}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":")\n"}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574743356,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574743387,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":"21"}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":"22"}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":"6"}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574743418,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":"25"}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":"9"}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":"44"}}
+{"ts":1796574743449,"type":"worker.token","source":"plan","data":{"t":"4"}}
+{"ts":1796574743478,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574743478,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574743479,"type":"worker.token","source":"plan","data":{"t":"46"}}
+{"ts":1796574743479,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574743479,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743479,"type":"worker.token","source":"plan","data":{"t":" →"}}
+{"ts":1796574743509,"type":"worker.token","source":"plan","data":{"t":" GLFW"}}
+{"ts":1796574743509,"type":"worker.token","source":"plan","data":{"t":"/N"}}
+{"ts":1796574743544,"type":"worker.token","source":"plan","data":{"t":"ano"}}
+{"ts":1796574743544,"type":"worker.token","source":"plan","data":{"t":"VG"}}
+{"ts":1796574743544,"type":"worker.token","source":"plan","data":{"t":"/E"}}
+{"ts":1796574743544,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574743544,"type":"worker.token","source":"plan","data":{"t":"/py"}}
+{"ts":1796574743572,"type":"worker.token","source":"plan","data":{"t":"bind"}}
+{"ts":1796574743573,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574743573,"type":"worker.token","source":"plan","data":{"t":" include"}}
+{"ts":1796574743604,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796574743605,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574743605,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796574743605,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574743605,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574743605,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574743640,"type":"worker.token","source":"plan","data":{"t":" Der"}}
+{"ts":1796574743640,"type":"worker.token","source":"plan","data":{"t":"leme"}}
+{"ts":1796574743668,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796574743668,"type":"worker.token","source":"plan","data":{"t":"im"}}
+{"ts":1796574743668,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796574743699,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574743699,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"include"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"ogui"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"/op"}}
+{"ts":1796574743732,"type":"worker.token","source":"plan","data":{"t":"engl"}}
+{"ts":1796574743760,"type":"worker.token","source":"plan","data":{"t":".h"}}
+{"ts":1796574743761,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574743761,"type":"worker.token","source":"plan","data":{"t":"34"}}
+{"ts":1796574743761,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574743794,"type":"worker.token","source":"plan","data":{"t":"35"}}
+{"ts":1796574743794,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743794,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796574743828,"type":"worker.token","source":"plan","data":{"t":"<GL"}}
+{"ts":1796574743829,"type":"worker.token","source":"plan","data":{"t":"FW"}}
+{"ts":1796574743829,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574743829,"type":"worker.token","source":"plan","data":{"t":"lfw"}}
+{"ts":1796574743829,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574743855,"type":"worker.token","source":"plan","data":{"t":".h"}}
+{"ts":1796574743855,"type":"worker.token","source":"plan","data":{"t":">"}}
+{"ts":1796574743855,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574743856,"type":"worker.token","source":"plan","data":{"t":" `<"}}
+{"ts":1796574743886,"type":"worker.token","source":"plan","data":{"t":"nan"}}
+{"ts":1796574743886,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574743887,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574743887,"type":"worker.token","source":"plan","data":{"t":".h"}}
+{"ts":1796574743887,"type":"worker.token","source":"plan","data":{"t":">`"}}
+{"ts":1796574743920,"type":"worker.token","source":"plan","data":{"t":"),"}}
+{"ts":1796574743920,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574743920,"type":"worker.token","source":"plan","data":{"t":"include"}}
+{"ts":1796574743921,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574743921,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574743921,"type":"worker.token","source":"plan","data":{"t":"ogui"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":"/common"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":".h"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":"28"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574743975,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796574743986,"type":"worker.token","source":"plan","data":{"t":"<Eigen"}}
+{"ts":1796574743986,"type":"worker.token","source":"plan","data":{"t":"/Core"}}
+{"ts":1796574743986,"type":"worker.token","source":"plan","data":{"t":">`"}}
+{"ts":1796574743986,"type":"worker.token","source":"plan","data":{"t":"),"}}
+{"ts":1796574743986,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574744012,"type":"worker.token","source":"plan","data":{"t":"include"}}
+{"ts":1796574744012,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574744012,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574744013,"type":"worker.token","source":"plan","data":{"t":"ogui"}}
+{"ts":1796574744013,"type":"worker.token","source":"plan","data":{"t":"/python"}}
+{"ts":1796574744013,"type":"worker.token","source":"plan","data":{"t":".h"}}
+{"ts":1796574744042,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574744042,"type":"worker.token","source":"plan","data":{"t":"7"}}
+{"ts":1796574744042,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574744043,"type":"worker.token","source":"plan","data":{"t":"10"}}
+{"ts":1796574744072,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574744073,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796574744073,"type":"worker.token","source":"plan","data":{"t":"py"}}
+{"ts":1796574744142,"type":"worker.token","source":"plan","data":{"t":"bind"}}
+{"ts":1796574744142,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574744142,"type":"worker.token","source":"plan","data":{"t":"/*"}}
+{"ts":1796574744176,"type":"worker.token","source":"plan","data":{"t":"`)"}}
+{"ts":1796574744209,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574744209,"type":"worker.token","source":"plan","data":{"t":" he"}}
+{"ts":1796574744239,"type":"worker.token","source":"plan","data":{"t":"psi"}}
+{"ts":1796574744239,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574744285,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574744285,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796574744285,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574744285,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574744285,"type":"worker.token","source":"plan","data":{"t":"ından"}}
+{"ts":1796574744308,"type":"worker.token","source":"plan","data":{"t":" g"}}
+{"ts":1796574744339,"type":"worker.token","source":"plan","data":{"t":"eli"}}
+{"ts":1796574744339,"type":"worker.token","source":"plan","data":{"t":"yor"}}
+{"ts":1796574744340,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796574744340,"type":"worker.token","source":"plan","data":{"t":"Bu"}}
+{"ts":1796574744368,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796574744412,"type":"worker.token","source":"plan","data":{"t":"opy"}}
+{"ts":1796574744412,"type":"worker.token","source":"plan","data":{"t":"ada"}}
+{"ts":1796574744443,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574744443,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796574744443,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796574744480,"type":"worker.token","source":"plan","data":{"t":"ller"}}
+{"ts":1796574744480,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574744517,"type":"worker.token","source":"plan","data":{"t":" çek"}}
+{"ts":1796574744517,"type":"worker.token","source":"plan","data":{"t":"ilm"}}
+{"ts":1796574744518,"type":"worker.token","source":"plan","data":{"t":"emi"}}
+{"ts":1796574744518,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574744518,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796574744541,"type":"worker.token","source":"plan","data":{"t":"mas"}}
+{"ts":1796574744573,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796574744573,"type":"worker.token","source":"plan","data":{"t":" sebe"}}
+{"ts":1796574744573,"type":"worker.token","source":"plan","data":{"t":"bi"}}
+{"ts":1796574744573,"type":"worker.token","source":"plan","data":{"t":" ort"}}
+{"ts":1796574744604,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796574744604,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796574744633,"type":"worker.token","source":"plan","data":{"t":"ısı"}}
+{"ts":1796574744634,"type":"worker.token","source":"plan","data":{"t":"tı"}}
+{"ts":1796574744668,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":"transport"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":" '"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":"https"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":"'"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":" not"}}
+{"ts":1796574744697,"type":"worker.token","source":"plan","data":{"t":" allowed"}}
+{"ts":1796574744726,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574744726,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574744727,"type":"worker.token","source":"plan","data":{"t":" ağ"}}
+{"ts":1796574744760,"type":"worker.token","source":"plan","data":{"t":" er"}}
+{"ts":1796574744761,"type":"worker.token","source":"plan","data":{"t":"iş"}}
+{"ts":1796574744761,"type":"worker.token","source":"plan","data":{"t":"imi"}}
+{"ts":1796574744790,"type":"worker.token","source":"plan","data":{"t":" kap"}}
+{"ts":1796574744821,"type":"worker.token","source":"plan","data":{"t":"alı"}}
+{"ts":1796574744821,"type":"worker.token","source":"plan","data":{"t":");"}}
+{"ts":1796574744853,"type":"worker.token","source":"plan","data":{"t":" siz"}}
+{"ts":1796574744853,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574744853,"type":"worker.token","source":"plan","data":{"t":" mak"}}
+{"ts":1796574744882,"type":"worker.token","source":"plan","data":{"t":"inen"}}
+{"ts":1796574744882,"type":"worker.token","source":"plan","data":{"t":"iz"}}
+{"ts":1796574744882,"type":"worker.token","source":"plan","data":{"t":"de"}}
+{"ts":1796574744917,"type":"worker.token","source":"plan","data":{"t":" seb"}}
+{"ts":1796574744947,"type":"worker.token","source":"plan","data":{"t":"ep"}}
+{"ts":1796574744948,"type":"worker.token","source":"plan","data":{"t":" büyük"}}
+{"ts":1796574744981,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796574744981,"type":"worker.token","source":"plan","data":{"t":"as"}}
+{"ts":1796574744981,"type":"worker.token","source":"plan","data":{"t":"ılı"}}
+{"ts":1796574745013,"type":"worker.token","source":"plan","data":{"t":"kla"}}
+{"ts":1796574745013,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574745013,"type":"worker.token","source":"plan","data":{"t":"--"}}
+{"ts":1796574745043,"type":"worker.token","source":"plan","data":{"t":"recursive"}}
+{"ts":1796574745044,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574745044,"type":"worker.token","source":"plan","data":{"t":" olmad"}}
+{"ts":1796574745074,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574745074,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796574745116,"type":"worker.token","source":"plan","data":{"t":"lon"}}
+{"ts":1796574745116,"type":"worker.token","source":"plan","data":{"t":"lam"}}
+{"ts":1796574745146,"type":"worker.token","source":"plan","data":{"t":"ış"}}
+{"ts":1796574745147,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796574745147,"type":"worker.token","source":"plan","data":{"t":"man"}}
+{"ts":1796574745180,"type":"worker.token","source":"plan","data":{"t":"ız"}}
+{"ts":1796574745180,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796574745180,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796574745181,"type":"worker.token","source":"plan","data":{"t":" Goal"}}
+{"ts":1796574745208,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796574745208,"type":"worker.token","source":"plan","data":{"t":"Pro"}}
+{"ts":1796574745241,"type":"worker.token","source":"plan","data":{"t":"jen"}}
+{"ts":1796574745270,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574745270,"type":"worker.token","source":"plan","data":{"t":" siz"}}
+{"ts":1796574745270,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574745270,"type":"worker.token","source":"plan","data":{"t":" mak"}}
+{"ts":1796574745304,"type":"worker.token","source":"plan","data":{"t":"inen"}}
+{"ts":1796574745304,"type":"worker.token","source":"plan","data":{"t":"iz"}}
+{"ts":1796574745304,"type":"worker.token","source":"plan","data":{"t":"de"}}
+{"ts":1796574745304,"type":"worker.token","source":"plan","data":{"t":" configure"}}
+{"ts":1796574745334,"type":"worker.token","source":"plan","data":{"t":" +"}}
+{"ts":1796574745334,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574745400,"type":"worker.token","source":"plan","data":{"t":"leme"}}
+{"ts":1796574745440,"type":"worker.token","source":"plan","data":{"t":" ad"}}
+{"ts":1796574745470,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574745500,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796574745500,"type":"worker.token","source":"plan","data":{"t":"ar"}}
+{"ts":1796574745500,"type":"worker.token","source":"plan","data":{"t":"ını"}}
+{"ts":1796574745500,"type":"worker.token","source":"plan","data":{"t":" tem"}}
+{"ts":1796574745532,"type":"worker.token","source":"plan","data":{"t":"iz"}}
+{"ts":1796574745532,"type":"worker.token","source":"plan","data":{"t":" şekilde"}}
+{"ts":1796574745577,"type":"worker.token","source":"plan","data":{"t":" geç"}}
+{"ts":1796574745577,"type":"worker.token","source":"plan","data":{"t":"mesi"}}
+{"ts":1796574745577,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574745607,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574745637,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574745638,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796574745638,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574745638,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574745638,"type":"worker.token","source":"plan","data":{"t":"ındaki"}}
+{"ts":1796574745638,"type":"worker.token","source":"plan","data":{"t":" d"}}
+{"ts":1796574745668,"type":"worker.token","source":"plan","data":{"t":"ört"}}
+{"ts":1796574745668,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574745669,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796574745669,"type":"worker.token","source":"plan","data":{"t":"ül"}}
+{"ts":1796574745702,"type":"worker.token","source":"plan","data":{"t":"ün"}}
+{"ts":1796574745730,"type":"worker.token","source":"plan","data":{"t":" dol"}}
+{"ts":1796574745730,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796574745730,"type":"worker.token","source":"plan","data":{"t":" olması"}}
+{"ts":1796574745760,"type":"worker.token","source":"plan","data":{"t":" y"}}
+{"ts":1796574745791,"type":"worker.token","source":"plan","data":{"t":"eter"}}
+{"ts":1796574745792,"type":"worker.token","source":"plan","data":{"t":"li"}}
+{"ts":1796574745792,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574745823,"type":"worker.token","source":"plan","data":{"t":" dep"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":"oda"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":" de"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":"ştir"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":"ile"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":"cek"}}
+{"ts":1796574745889,"type":"worker.token","source":"plan","data":{"t":" hiç"}}
+{"ts":1796574745918,"type":"worker.token","source":"plan","data":{"t":"bir"}}
+{"ts":1796574745919,"type":"worker.token","source":"plan","data":{"t":" şey"}}
+{"ts":1796574745951,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796574745951,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796574745951,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796574745986,"type":"worker.token","source":"plan","data":{"t":" Steps"}}
+{"ts":1796574745987,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796574745987,"type":"worker.token","source":"plan","data":{"t":"K"}}
+{"ts":1796574746017,"type":"worker.token","source":"plan","data":{"t":"od"}}
+{"ts":1796574746017,"type":"worker.token","source":"plan","data":{"t":" de"}}
+{"ts":1796574746017,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796574746017,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574746017,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796574746047,"type":"worker.token","source":"plan","data":{"t":"liği"}}
+{"ts":1796574746048,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796574746048,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796574746077,"type":"worker.token","source":"plan","data":{"t":" tam"}}
+{"ts":1796574746078,"type":"worker.token","source":"plan","data":{"t":"amen"}}
+{"ts":1796574746078,"type":"worker.token","source":"plan","data":{"t":" ort"}}
+{"ts":1796574746108,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796574746109,"type":"worker.token","source":"plan","data":{"t":" dü"}}
+{"ts":1796574746109,"type":"worker.token","source":"plan","data":{"t":"z"}}
+{"ts":1796574746109,"type":"worker.token","source":"plan","data":{"t":"elt"}}
+{"ts":1796574746109,"type":"worker.token","source":"plan","data":{"t":"mesi"}}
+{"ts":1796574746138,"type":"worker.token","source":"plan","data":{"t":":\n\n"}}
+{"ts":1796574746138,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574746138,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574746138,"type":"worker.token","source":"plan","data":{"t":" Dep"}}
+{"ts":1796574746170,"type":"worker.token","source":"plan","data":{"t":"o"}}
+{"ts":1796574746170,"type":"worker.token","source":"plan","data":{"t":" kö"}}
+{"ts":1796574746198,"type":"worker.token","source":"plan","data":{"t":"k"}}
+{"ts":1796574746198,"type":"worker.token","source":"plan","data":{"t":"ünde"}}
+{"ts":1796574746251,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796574746267,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796574746267,"type":"worker.token","source":"plan","data":{"t":"üll"}}
+{"ts":1796574746305,"type":"worker.token","source":"plan","data":{"t":"eri"}}
+{"ts":1796574746305,"type":"worker.token","source":"plan","data":{"t":" çek"}}
+{"ts":1796574746332,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574746333,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574746365,"type":"worker.token","source":"plan","data":{"t":"pro"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":"jen"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574746397,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574746426,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574746426,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574746457,"type":"worker.token","source":"plan","data":{"t":" F"}}
+{"ts":1796574746490,"type":"worker.token","source":"plan","data":{"t":"ATAL"}}
+{"ts":1796574746490,"type":"worker.token","source":"plan","data":{"t":"_ERROR"}}
+{"ts":1796574746490,"type":"worker.token","source":"plan","data":{"t":" mes"}}
+{"ts":1796574746490,"type":"worker.token","source":"plan","data":{"t":"aj"}}
+{"ts":1796574746490,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796574746525,"type":"worker.token","source":"plan","data":{"t":" ö"}}
+{"ts":1796574746559,"type":"worker.token","source":"plan","data":{"t":"ner"}}
+{"ts":1796574746559,"type":"worker.token","source":"plan","data":{"t":"diği"}}
+{"ts":1796574746590,"type":"worker.token","source":"plan","data":{"t":" kom"}}
+{"ts":1796574746619,"type":"worker.token","source":"plan","data":{"t":"ut"}}
+{"ts":1796574746620,"type":"worker.token","source":"plan","data":{"t":"):\n"}}
+{"ts":1796574746654,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574746654,"type":"worker.token","source":"plan","data":{"t":" ```"}}
+{"ts":1796574746654,"type":"worker.token","source":"plan","data":{"t":"bash"}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":" git"}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":" submodule"}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":" update"}}
+{"ts":1796574746687,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":"init"}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":"recursive"}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574746717,"type":"worker.token","source":"plan","data":{"t":" ```\n"}}
+{"ts":1796574746748,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574746748,"type":"worker.token","source":"plan","data":{"t":" Son"}}
+{"ts":1796574746751,"type":"worker.token","source":"plan","data":{"t":"rasında"}}
+{"ts":1796574746781,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574746782,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574746782,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574746782,"type":"worker.token","source":"plan","data":{"t":"lfw"}}
+{"ts":1796574746782,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574746813,"type":"worker.token","source":"plan","data":{"t":"ov"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":"g"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574746855,"type":"worker.token","source":"plan","data":{"t":"/e"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":"/py"}}
+{"ts":1796574746889,"type":"worker.token","source":"plan","data":{"t":"bind"}}
+{"ts":1796574746919,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574746920,"type":"worker.token","source":"plan","data":{"t":"/include"}}
+{"ts":1796574746920,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574746920,"type":"worker.token","source":"plan","data":{"t":" dol"}}
+{"ts":1796574746958,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796574746958,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796574746958,"type":"worker.token","source":"plan","data":{"t":"malı"}}
+{"ts":1796574746958,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796574746984,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796574746984,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574746985,"type":"worker.token","source":"plan","data":{"t":" Linux"}}
+{"ts":1796574747015,"type":"worker.token","source":"plan","data":{"t":" ba"}}
+{"ts":1796574747048,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796574747048,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796574747049,"type":"worker.token","source":"plan","data":{"t":"ılı"}}
+{"ts":1796574747080,"type":"worker.token","source":"plan","data":{"t":"klar"}}
+{"ts":1796574747081,"type":"worker.token","source":"plan","data":{"t":"ını"}}
+{"ts":1796574747081,"type":"worker.token","source":"plan","data":{"t":" kur"}}
+{"ts":1796574747112,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796574747112,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574747112,"type":"worker.token","source":"plan","data":{"t":"README"}}
+{"ts":1796574747143,"type":"worker.token","source":"plan","data":{"t":"/pro"}}
+{"ts":1796574747176,"type":"worker.token","source":"plan","data":{"t":"je"}}
+{"ts":1796574747234,"type":"worker.token","source":"plan","data":{"t":" not"}}
+{"ts":1796574747234,"type":"worker.token","source":"plan","data":{"t":"ları"}}
+{"ts":1796574747267,"type":"worker.token","source":"plan","data":{"t":"):\n"}}
+{"ts":1796574747268,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574747268,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574747268,"type":"worker.token","source":"plan","data":{"t":" Debian"}}
+{"ts":1796574747299,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796574747299,"type":"worker.token","source":"plan","data":{"t":"Ubuntu"}}
+{"ts":1796574747299,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574747299,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574747299,"type":"worker.token","source":"plan","data":{"t":"apt"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":"-get"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":" install"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":" cmake"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":" x"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":"org"}}
+{"ts":1796574747330,"type":"worker.token","source":"plan","data":{"t":"-dev"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":" lib"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":"gl"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":"-m"}}
+{"ts":1796574747362,"type":"worker.token","source":"plan","data":{"t":"esa"}}
+{"ts":1796574747402,"type":"worker.token","source":"plan","data":{"t":"-dev"}}
+{"ts":1796574747403,"type":"worker.token","source":"plan","data":{"t":" python"}}
+{"ts":1796574747435,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574747435,"type":"worker.token","source":"plan","data":{"t":"-dev"}}
+{"ts":1796574747435,"type":"worker.token","source":"plan","data":{"t":"`\n"}}
+{"ts":1796574747483,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574747484,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574747484,"type":"worker.token","source":"plan","data":{"t":" Fedora"}}
+{"ts":1796574747484,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574747484,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574747484,"type":"worker.token","source":"plan","data":{"t":"dn"}}
+{"ts":1796574747535,"type":"worker.token","source":"plan","data":{"t":"f"}}
+{"ts":1796574747536,"type":"worker.token","source":"plan","data":{"t":" install"}}
+{"ts":1796574747569,"type":"worker.token","source":"plan","data":{"t":" cmake"}}
+{"ts":1796574747569,"type":"worker.token","source":"plan","data":{"t":" mesa"}}
+{"ts":1796574747570,"type":"worker.token","source":"plan","data":{"t":"-lib"}}
+{"ts":1796574747570,"type":"worker.token","source":"plan","data":{"t":"GL"}}
+{"ts":1796574747570,"type":"worker.token","source":"plan","data":{"t":"U"}}
+{"ts":1796574747570,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747601,"type":"worker.token","source":"plan","data":{"t":" lib"}}
+{"ts":1796574747601,"type":"worker.token","source":"plan","data":{"t":"Xi"}}
+{"ts":1796574747601,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747601,"type":"worker.token","source":"plan","data":{"t":" lib"}}
+{"ts":1796574747601,"type":"worker.token","source":"plan","data":{"t":"X"}}
+{"ts":1796574747634,"type":"worker.token","source":"plan","data":{"t":"cursor"}}
+{"ts":1796574747635,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747635,"type":"worker.token","source":"plan","data":{"t":" lib"}}
+{"ts":1796574747635,"type":"worker.token","source":"plan","data":{"t":"X"}}
+{"ts":1796574747635,"type":"worker.token","source":"plan","data":{"t":"iner"}}
+{"ts":1796574747667,"type":"worker.token","source":"plan","data":{"t":"ama"}}
+{"ts":1796574747668,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747668,"type":"worker.token","source":"plan","data":{"t":" lib"}}
+{"ts":1796574747668,"type":"worker.token","source":"plan","data":{"t":"X"}}
+{"ts":1796574747711,"type":"worker.token","source":"plan","data":{"t":"rand"}}
+{"ts":1796574747711,"type":"worker.token","source":"plan","data":{"t":"r"}}
+{"ts":1796574747711,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747711,"type":"worker.token","source":"plan","data":{"t":" x"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":"org"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":"-x"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":"11"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":"-server"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747743,"type":"worker.token","source":"plan","data":{"t":" python"}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":"-devel"}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":"`\n"}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574747774,"type":"worker.token","source":"plan","data":{"t":" Do"}}
+{"ts":1796574747809,"type":"worker.token","source":"plan","data":{"t":"ğ"}}
+{"ts":1796574747809,"type":"worker.token","source":"plan","data":{"t":"r"}}
+{"ts":1796574747841,"type":"worker.token","source":"plan","data":{"t":"ul"}}
+{"ts":1796574747842,"type":"worker.token","source":"plan","data":{"t":"ama"}}
+{"ts":1796574747842,"type":"worker.token","source":"plan","data":{"t":" kom"}}
+{"ts":1796574747873,"type":"worker.token","source":"plan","data":{"t":"utu"}}
+{"ts":1796574747908,"type":"worker.token","source":"plan","data":{"t":"yla"}}
+{"ts":1796574747908,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":"ley"}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":":\n"}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":" ```"}}
+{"ts":1796574747942,"type":"worker.token","source":"plan","data":{"t":"bash"}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":" cmake"}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":"S"}}
+{"ts":1796574747999,"type":"worker.token","source":"plan","data":{"t":" ."}}
+{"ts":1796574748025,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574748026,"type":"worker.token","source":"plan","data":{"t":"B"}}
+{"ts":1796574748026,"type":"worker.token","source":"plan","data":{"t":" build"}}
+{"ts":1796574748026,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574748026,"type":"worker.token","source":"plan","data":{"t":"DC"}}
+{"ts":1796574748026,"type":"worker.token","source":"plan","data":{"t":"MAKE"}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":"_BUILD"}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":"_TYPE"}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":"="}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":"Debug"}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":" &&"}}
+{"ts":1796574748059,"type":"worker.token","source":"plan","data":{"t":" cmake"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":"build"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":" build"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":"config"}}
+{"ts":1796574748098,"type":"worker.token","source":"plan","data":{"t":" Debug"}}
+{"ts":1796574748130,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796574748131,"type":"worker.token","source":"plan","data":{"t":"j"}}
+{"ts":1796574748131,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574748131,"type":"worker.token","source":"plan","data":{"t":"4"}}
+{"ts":1796574748131,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796574748131,"type":"worker.token","source":"plan","data":{"t":"  "}}
+{"ts":1796574748163,"type":"worker.token","source":"plan","data":{"t":" ``"}}
+{"ts":1796574748163,"type":"worker.token","source":"plan","data":{"t":"`\n\n"}}
+{"ts":1796574748163,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796574748163,"type":"worker.token","source":"plan","data":{"t":" Checks"}}
+{"ts":1796574748163,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796574748194,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574748194,"type":"worker.token","source":"plan","data":{"t":" Configure"}}
+{"ts":1796574748228,"type":"worker.token","source":"plan","data":{"t":" ç"}}
+{"ts":1796574748270,"type":"worker.token","source":"plan","data":{"t":"ıkt"}}
+{"ts":1796574748271,"type":"worker.token","source":"plan","data":{"t":"ıs"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":"ında"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":"The"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":" Nano"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":"GUI"}}
+{"ts":1796574748305,"type":"worker.token","source":"plan","data":{"t":" dependency"}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":" repositories"}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":"GL"}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":"FW"}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574748345,"type":"worker.token","source":"plan","data":{"t":" etc"}}
+{"ts":1796574748380,"type":"worker.token","source":"plan","data":{"t":".)"}}
+{"ts":1796574748381,"type":"worker.token","source":"plan","data":{"t":" are"}}
+{"ts":1796574748381,"type":"worker.token","source":"plan","data":{"t":" missing"}}
+{"ts":1796574748381,"type":"worker.token","source":"plan","data":{"t":"!"}}
+{"ts":1796574748381,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748381,"type":"worker.token","source":"plan","data":{"t":" sat"}}
+{"ts":1796574748416,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796574748446,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796574748447,"type":"worker.token","source":"plan","data":{"t":" kay"}}
+{"ts":1796574748481,"type":"worker.token","source":"plan","data":{"t":"bol"}}
+{"ts":1796574748516,"type":"worker.token","source":"plan","data":{"t":"ması"}}
+{"ts":1796574748516,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796574748516,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574748516,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574748516,"type":"worker.token","source":"plan","data":{"t":"build"}}
+{"ts":1796574748546,"type":"worker.token","source":"plan","data":{"t":"/n"}}
+{"ts":1796574748583,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796574748583,"type":"worker.token","source":"plan","data":{"t":"ogui"}}
+{"ts":1796574748583,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748583,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796574748615,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796574748615,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796574748615,"type":"worker.token","source":"plan","data":{"t":"phan"}}
+{"ts":1796574748649,"type":"worker.token","source":"plan","data":{"t":"esi"}}
+{"ts":1796574748650,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574748650,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574748650,"type":"worker.token","source":"plan","data":{"t":"build"}}
+{"ts":1796574748683,"type":"worker.token","source":"plan","data":{"t":"/example"}}
+{"ts":1796574748683,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574748683,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748683,"type":"worker.token","source":"plan","data":{"t":"–"}}
+{"ts":1796574748716,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748716,"type":"worker.token","source":"plan","data":{"t":"example"}}
+{"ts":1796574748716,"type":"worker.token","source":"plan","data":{"t":"4"}}
+{"ts":1796574748717,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748757,"type":"worker.token","source":"plan","data":{"t":" çalış"}}
+{"ts":1796574748784,"type":"worker.token","source":"plan","data":{"t":"tır"}}
+{"ts":1796574748785,"type":"worker.token","source":"plan","data":{"t":"ıl"}}
+{"ts":1796574748785,"type":"worker.token","source":"plan","data":{"t":"abilir"}}
+{"ts":1796574748822,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796574748823,"type":"worker.token","source":"plan","data":{"t":" ve"}}
+{"ts":1796574748823,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574748823,"type":"worker.token","source":"plan","data":{"t":"nan"}}
+{"ts":1796574748855,"type":"worker.token","source":"plan","data":{"t":"ogui"}}
+{"ts":1796574748855,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574748885,"type":"worker.token","source":"plan","data":{"t":" Python"}}
+{"ts":1796574748886,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796574748886,"type":"worker.token","source":"plan","data":{"t":"ül"}}
+{"ts":1796574748886,"type":"worker.token","source":"plan","data":{"t":"ünün"}}
+{"ts":1796574748917,"type":"worker.token","source":"plan","data":{"t":" üre"}}
+{"ts":1796574748917,"type":"worker.token","source":"plan","data":{"t":"til"}}
+{"ts":1796574748918,"type":"worker.token","source":"plan","data":{"t":"mesi"}}
+{"ts":1796574748952,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574748952,"type":"worker.token","source":"plan","data":{"t":"vars"}}
+{"ts":1796574748985,"type":"worker.token","source":"plan","data":{"t":"ay"}}
+{"ts":1796574748985,"type":"worker.token","source":"plan","data":{"t":"ılan"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":" seç"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":"enek"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":"lerle"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":" he"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":"psi"}}
+{"ts":1796574749090,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574749117,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796574749117,"type":"worker.token","source":"plan","data":{"t":"iyor"}}
+{"ts":1796574749117,"type":"worker.token","source":"plan","data":{"t":").\n"}}
+{"ts":1796574749117,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574749117,"type":"worker.token","source":"plan","data":{"t":" Bu"}}
+{"ts":1796574749146,"type":"worker.token","source":"plan","data":{"t":" ot"}}
+{"ts":1796574749193,"type":"worker.token","source":"plan","data":{"t":"ur"}}
+{"ts":1796574749193,"type":"worker.token","source":"plan","data":{"t":"um"}}
+{"ts":1796574749193,"type":"worker.token","source":"plan","data":{"t":"da"}}
+{"ts":1796574749193,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574749224,"type":"worker.token","source":"plan","data":{"t":"lem"}}
+{"ts":1796574749257,"type":"worker.token","source":"plan","data":{"t":"ey"}}
+{"ts":1796574749257,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796574749257,"type":"worker.token","source":"plan","data":{"t":" kend"}}
+{"ts":1796574749257,"type":"worker.token","source":"plan","data":{"t":"im"}}
+{"ts":1796574749257,"type":"worker.token","source":"plan","data":{"t":" çalış"}}
+{"ts":1796574749296,"type":"worker.token","source":"plan","data":{"t":"tır"}}
+{"ts":1796574749326,"type":"worker.token","source":"plan","data":{"t":"ab"}}
+{"ts":1796574749361,"type":"worker.token","source":"plan","data":{"t":"ilm"}}
+{"ts":1796574749394,"type":"worker.token","source":"plan","data":{"t":"em"}}
+{"ts":1796574749394,"type":"worker.token","source":"plan","data":{"t":" için"}}
+{"ts":1796574749423,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574749460,"type":"worker.token","source":"plan","data":{"t":"run"}}
+{"ts":1796574749460,"type":"worker.token","source":"plan","data":{"t":"_command"}}
+{"ts":1796574749460,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574749460,"type":"worker.token","source":"plan","data":{"t":" ar"}}
+{"ts":1796574749492,"type":"worker.token","source":"plan","data":{"t":"acı"}}
+{"ts":1796574749492,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796574749492,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796574749492,"type":"worker.token","source":"plan","data":{"t":" teş"}}
+{"ts":1796574749523,"type":"worker.token","source":"plan","data":{"t":"h"}}
+{"ts":1796574749553,"type":"worker.token","source":"plan","data":{"t":"isi"}}
+{"ts":1796574749554,"type":"worker.token","source":"plan","data":{"t":" tam"}}
+{"ts":1796574749595,"type":"worker.token","source":"plan","data":{"t":"amen"}}
+{"ts":1796574749596,"type":"worker.token","source":"plan","data":{"t":" stat"}}
+{"ts":1796574749624,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796574749624,"type":"worker.token","source":"plan","data":{"t":" in"}}
+{"ts":1796574749655,"type":"worker.token","source":"plan","data":{"t":"cele"}}
+{"ts":1796574749655,"type":"worker.token","source":"plan","data":{"t":"me"}}
+{"ts":1796574749655,"type":"worker.token","source":"plan","data":{"t":"yle"}}
+{"ts":1796574749687,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574749687,"type":"worker.token","source":"plan","data":{"t":"bo"}}
+{"ts":1796574749720,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574749720,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574749763,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796574749802,"type":"worker.token","source":"plan","data":{"t":" +"}}
+{"ts":1796574749802,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574749839,"type":"worker.token","source":"plan","data":{"t":"C"}}
+{"ts":1796574749839,"type":"worker.token","source":"plan","data":{"t":"Make"}}
+{"ts":1796574749839,"type":"worker.token","source":"plan","data":{"t":"Lists"}}
+{"ts":1796574749839,"type":"worker.token","source":"plan","data":{"t":".txt"}}
+{"ts":1796574749839,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574749871,"type":"worker.token","source":"plan","data":{"t":"14"}}
+{"ts":1796574749871,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574749904,"type":"worker.token","source":"plan","data":{"t":" kor"}}
+{"ts":1796574749905,"type":"worker.token","source":"plan","data":{"t":"umas"}}
+{"ts":1796574749905,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574749905,"type":"worker.token","source":"plan","data":{"t":" +"}}
+{"ts":1796574749905,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574749905,"type":"worker.token","source":"plan","data":{"t":"#"}}
+{"ts":1796574749936,"type":"worker.token","source":"plan","data":{"t":"include"}}
+{"ts":1796574749937,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574749937,"type":"worker.token","source":"plan","data":{"t":" zinc"}}
+{"ts":1796574749970,"type":"worker.token","source":"plan","data":{"t":"iri"}}
+{"ts":1796574750001,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796574750001,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796574750001,"type":"worker.token","source":"plan","data":{"t":"oy"}}
+{"ts":1796574750047,"type":"worker.token","source":"plan","data":{"t":"d"}}
+{"ts":1796574750047,"type":"worker.token","source":"plan","data":{"t":"um"}}
+{"ts":1796574750047,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574750078,"type":"worker.token","source":"plan","data":{"t":" kan"}}
+{"ts":1796574750113,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574750143,"type":"worker.token","source":"plan","data":{"t":"tl"}}
+{"ts":1796574750144,"type":"worker.token","source":"plan","data":{"t":"ar"}}
+{"ts":1796574750144,"type":"worker.token","source":"plan","data":{"t":" tut"}}
+{"ts":1796574750177,"type":"worker.token","source":"plan","data":{"t":"ar"}}
+{"ts":1796574750177,"type":"worker.token","source":"plan","data":{"t":"lı"}}
+{"ts":1796574750214,"type":"worker.token","source":"plan","data":{"t":" ve"}}
+{"ts":1796574750215,"type":"worker.token","source":"plan","data":{"t":" kes"}}
+{"ts":1796574750215,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796574750248,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796574750248,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796574750248,"type":"worker.token","source":"plan","data":{"t":" Ris"}}
+{"ts":1796574750248,"type":"worker.token","source":"plan","data":{"t":"ks"}}
+{"ts":1796574750248,"type":"worker.token","source":"plan","data":{"t":" and"}}
+{"ts":1796574750281,"type":"worker.token","source":"plan","data":{"t":" open"}}
+{"ts":1796574750281,"type":"worker.token","source":"plan","data":{"t":" questions"}}
+{"ts":1796574750281,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796574750281,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574750313,"type":"worker.token","source":"plan","data":{"t":" `."}}
+{"ts":1796574750313,"type":"worker.token","source":"plan","data":{"t":"git"}}
+{"ts":1796574750313,"type":"worker.token","source":"plan","data":{"t":"modules"}}
+{"ts":1796574750313,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796574750345,"type":"worker.token","source":"plan","data":{"t":"7"}}
+{"ts":1796574750378,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574750378,"type":"worker.token","source":"plan","data":{"t":"9"}}
+{"ts":1796574750378,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574750378,"type":"worker.token","source":"plan","data":{"t":" içinde"}}
+{"ts":1796574750409,"type":"worker.token","source":"plan","data":{"t":"ki"}}
+{"ts":1796574750409,"type":"worker.token","source":"plan","data":{"t":" Eigen"}}
+{"ts":1796574750409,"type":"worker.token","source":"plan","data":{"t":" URL"}}
+{"ts":1796574750442,"type":"worker.token","source":"plan","data":{"t":"'s"}}
+{"ts":1796574750477,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796574750477,"type":"worker.token","source":"plan","data":{"t":" es"}}
+{"ts":1796574750506,"type":"worker.token","source":"plan","data":{"t":"ki"}}
+{"ts":1796574750507,"type":"worker.token","source":"plan","data":{"t":"/ar"}}
+{"ts":1796574750539,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796574750539,"type":"worker.token","source":"plan","data":{"t":"iv"}}
+{"ts":1796574750539,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796574750571,"type":"worker.token","source":"plan","data":{"t":"miş"}}
+{"ts":1796574750572,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"eig"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"ente"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"/e"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574750604,"type":"worker.token","source":"plan","data":{"t":"-git"}}
+{"ts":1796574750637,"type":"worker.token","source":"plan","data":{"t":"-m"}}
+{"ts":1796574750637,"type":"worker.token","source":"plan","data":{"t":"irror"}}
+{"ts":1796574750638,"type":"worker.token","source":"plan","data":{"t":".git"}}
+{"ts":1796574750670,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574750671,"type":"worker.token","source":"plan","data":{"t":" adres"}}
+{"ts":1796574750704,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796574750735,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796574750736,"type":"worker.token","source":"plan","data":{"t":" GitHub"}}
+{"ts":1796574750736,"type":"worker.token","source":"plan","data":{"t":"'t"}}
+{"ts":1796574750736,"type":"worker.token","source":"plan","data":{"t":"a"}}
+{"ts":1796574750768,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574750769,"type":"worker.token","source":"plan","data":{"t":"40"}}
+{"ts":1796574750769,"type":"worker.token","source":"plan","data":{"t":"4"}}
+{"ts":1796574750769,"type":"worker.token","source":"plan","data":{"t":" d"}}
+{"ts":1796574750802,"type":"worker.token","source":"plan","data":{"t":"ö"}}
+{"ts":1796574750802,"type":"worker.token","source":"plan","data":{"t":"ner"}}
+{"ts":1796574750802,"type":"worker.token","source":"plan","data":{"t":"se"}}
+{"ts":1796574750802,"type":"worker.token","source":"plan","data":{"t":" `."}}
+{"ts":1796574750834,"type":"worker.token","source":"plan","data":{"t":"git"}}
+{"ts":1796574750835,"type":"worker.token","source":"plan","data":{"t":"modules"}}
+{"ts":1796574750835,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574750835,"type":"worker.token","source":"plan","data":{"t":"'"}}
+{"ts":1796574750867,"type":"worker.token","source":"plan","data":{"t":"t"}}
+{"ts":1796574750902,"type":"worker.token","source":"plan","data":{"t":"aki"}}
+{"ts":1796574750903,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796574750903,"type":"worker.token","source":"plan","data":{"t":"ext"}}
+{"ts":1796574750903,"type":"worker.token","source":"plan","data":{"t":"/e"}}
+{"ts":1796574750903,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574750903,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796574750935,"type":"worker.token","source":"plan","data":{"t":" sat"}}
+{"ts":1796574750935,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796574750935,"type":"worker.token","source":"plan","data":{"t":"ını"}}
+{"ts":1796574750935,"type":"worker.token","source":"plan","data":{"t":" res"}}
+{"ts":1796574750969,"type":"worker.token","source":"plan","data":{"t":"m"}}
+{"ts":1796574751000,"type":"worker.token","source":"plan","data":{"t":"î"}}
+{"ts":1796574751043,"type":"worker.token","source":"plan","data":{"t":" Eigen"}}
+{"ts":1796574751076,"type":"worker.token","source":"plan","data":{"t":" depos"}}
+{"ts":1796574751076,"type":"worker.token","source":"plan","data":{"t":"una"}}
+{"ts":1796574751106,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796574751107,"type":"worker.token","source":"plan","data":{"t":"https"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":"://"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":"git"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":"lab"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":".com"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":"/lib"}}
+{"ts":1796574751140,"type":"worker.token","source":"plan","data":{"t":"e"}}
+{"ts":1796574751179,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574751179,"type":"worker.token","source":"plan","data":{"t":"/e"}}
+{"ts":1796574751179,"type":"worker.token","source":"plan","data":{"t":"igen"}}
+{"ts":1796574751179,"type":"worker.token","source":"plan","data":{"t":"`)"}}
+{"ts":1796574751212,"type":"worker.token","source":"plan","data":{"t":" yö"}}
+{"ts":1796574751212,"type":"worker.token","source":"plan","data":{"t":"nl"}}
+{"ts":1796574751212,"type":"worker.token","source":"plan","data":{"t":"end"}}
+{"ts":1796574751244,"type":"worker.token","source":"plan","data":{"t":"irm"}}
+{"ts":1796574751244,"type":"worker.token","source":"plan","data":{"t":"en"}}
+{"ts":1796574751244,"type":"worker.token","source":"plan","data":{"t":"iz"}}
+{"ts":1796574751275,"type":"worker.token","source":"plan","data":{"t":" gere"}}
+{"ts":1796574751276,"type":"worker.token","source":"plan","data":{"t":"ke"}}
+{"ts":1796574751276,"type":"worker.token","source":"plan","data":{"t":"bilir"}}
+{"ts":1796574751276,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796574751310,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796574751310,"type":"worker.token","source":"plan","data":{"t":" Ad"}}
+{"ts":1796574751341,"type":"worker.token","source":"plan","data":{"t":"ım"}}
+{"ts":1796574751341,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796574751376,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796574751377,"type":"worker.token","source":"plan","data":{"t":"–"}}
+{"ts":1796574751420,"type":"worker.token","source":"plan","data":{"t":"3"}}
+{"ts":1796574751452,"type":"worker.token","source":"plan","data":{"t":" son"}}
+{"ts":1796574751452,"type":"worker.token","source":"plan","data":{"t":"ras"}}
+{"ts":1796574751452,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574751452,"type":"worker.token","source":"plan","data":{"t":" h"}}
+{"ts":1796574751482,"type":"worker.token","source":"plan","data":{"t":"âl"}}
+{"ts":1796574751482,"type":"worker.token","source":"plan","data":{"t":"â"}}
+{"ts":1796574751516,"type":"worker.token","source":"plan","data":{"t":" h"}}
+{"ts":1796574751516,"type":"worker.token","source":"plan","data":{"t":"ata"}}
+{"ts":1796574751516,"type":"worker.token","source":"plan","data":{"t":" al"}}
+{"ts":1796574751548,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574751549,"type":"worker.token","source":"plan","data":{"t":"rs"}}
+{"ts":1796574751549,"type":"worker.token","source":"plan","data":{"t":"anız"}}
+{"ts":1796574751549,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796574751580,"type":"worker.token","source":"plan","data":{"t":" ç"}}
+{"ts":1796574751624,"type":"worker.token","source":"plan","data":{"t":"ıkt"}}
+{"ts":1796574751625,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796574751625,"type":"worker.token","source":"plan","data":{"t":"yı"}}
+{"ts":1796574751657,"type":"worker.token","source":"plan","data":{"t":" paylaş"}}
+{"ts":1796574751658,"type":"worker.token","source":"plan","data":{"t":"ın"}}
+{"ts":1796574751689,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796574751721,"type":"worker.token","source":"plan","data":{"t":" o"}}
+{"ts":1796574751754,"type":"worker.token","source":"plan","data":{"t":" zaman"}}
+{"ts":1796574751754,"type":"worker.token","source":"plan","data":{"t":" seb"}}
+{"ts":1796574751787,"type":"worker.token","source":"plan","data":{"t":"ep"}}
+{"ts":1796574751787,"type":"worker.token","source":"plan","data":{"t":" büyük"}}
+{"ts":1796574751820,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796574751820,"type":"worker.token","source":"plan","data":{"t":"as"}}
+{"ts":1796574751820,"type":"worker.token","source":"plan","data":{"t":"ılı"}}
+{"ts":1796574751820,"type":"worker.token","source":"plan","data":{"t":"kla"}}
+{"ts":1796574751859,"type":"worker.token","source":"plan","data":{"t":" eks"}}
+{"ts":1796574751859,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796574751859,"type":"worker.token","source":"plan","data":{"t":" sistem"}}
+{"ts":1796574751882,"type":"worker.token","source":"plan","data":{"t":" pak"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"et"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"x"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"org"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"/g"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"lu"}}
+{"ts":1796574751989,"type":"worker.token","source":"plan","data":{"t":"/python"}}
+{"ts":1796574752014,"type":"worker.token","source":"plan","data":{"t":" headers"}}
+{"ts":1796574752062,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796574752062,"type":"worker.token","source":"plan","data":{"t":" veya"}}
+{"ts":1796574752062,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796574752088,"type":"worker.token","source":"plan","data":{"t":"ley"}}
+{"ts":1796574752089,"type":"worker.token","source":"plan","data":{"t":"ici"}}
+{"ts":1796574752089,"type":"worker.token","source":"plan","data":{"t":" sür"}}
+{"ts":1796574752125,"type":"worker.token","source":"plan","data":{"t":"üm"}}
+{"ts":1796574752125,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796574752125,"type":"worker.token","source":"plan","data":{"t":" olur"}}
+{"ts":1796574752156,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796574752157,"type":"worker.token","source":"plan","data":{"t":" dep"}}
+{"ts":1796574752190,"type":"worker.token","source":"plan","data":{"t":"o"}}
+{"ts":1796574752190,"type":"worker.token","source":"plan","data":{"t":" kod"}}
+{"ts":1796574752190,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796574752230,"type":"worker.token","source":"plan","data":{"t":" upstream"}}
+{"ts":1796574752262,"type":"worker.token","source":"plan","data":{"t":" dur"}}
+{"ts":1796574752295,"type":"worker.token","source":"plan","data":{"t":"umu"}}
+{"ts":1796574752295,"type":"worker.token","source":"plan","data":{"t":"yla"}}
+{"ts":1796574752329,"type":"worker.token","source":"plan","data":{"t":" b"}}
+{"ts":1796574752362,"type":"worker.token","source":"plan","data":{"t":"ire"}}
+{"ts":1796574752362,"type":"worker.token","source":"plan","data":{"t":"bir"}}
+{"ts":1796574752406,"type":"worker.token","source":"plan","data":{"t":" uy"}}
+{"ts":1796574752438,"type":"worker.token","source":"plan","data":{"t":"um"}}
+{"ts":1796574752439,"type":"worker.token","source":"plan","data":{"t":"lu"}}
+{"ts":1796574752439,"type":"worker.token","source":"plan","data":{"t":" gör"}}
+{"ts":1796574752472,"type":"worker.token","source":"plan","data":{"t":"ünü"}}
+{"ts":1796574752473,"type":"worker.token","source":"plan","data":{"t":"yor"}}
+{"ts":1796574752473,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796574759328,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:plan","ms":23993,"in":30476,"out":2400,"finish":"tool_calls","window":202752}}
+{"ts":1796574759328,"type":"worker.tool","source":"plan","data":{"tool":"finish","args":{"summary":"## Finding\n\nProje sizde derlenmiyor çünkü **`ext/` altındaki dört git alt modülü…","status":"no_change"}}}
+{"ts":1796574759329,"type":"worker.end","source":"plan","data":{"status":"done","noChange":true,"summary":"## Finding\n\nProje sizde derlenmiyor çünkü **`ext/` altındaki dört git alt modülü (glfw, nanovg, eigen, pybind11) boş** — checkout edilmemişler. `.gitmodules:1-13` bunları tanımlıyor, ancak `list_dir` ile baktığımda `ext/glfw`, `ext/nanovg`, `ext/eigen`, `ext/pybind11` dizinlerinin tamamı içi boş.\n\nKırılma iki aşamada olur:\n\n1. **Configure anında:** `CMakeLists.txt:14-18` kasıtlı koruma içerir — `ext/glfw/src` yoksa `FATAL_ERROR` verir: *\"The NanoGUI dependency repositories (GLFW, etc.) are missing! You probably did not clone the project with --recursive...\"*. Yani `cmake -S . -B build` zaten b","steps":5,"files":0,"models":["glm-5.3-flash@zai"],"skills":[]}}
