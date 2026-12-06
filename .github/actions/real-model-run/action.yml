@@ -56,7 +56,7 @@ runs:
         [ -f run-out/audit.json ] || exit 0
         git fetch --quiet origin "${{ inputs.logs-branch }}" || exit 0
         # the newest earlier run of the same part (run folders start with the run number)
-        prev=$(git ls-tree --name-only "origin/${{ inputs.logs-branch }}" runs/ | sed 's#^runs/##' | grep -E '^[0-9]+${{ inputs.compare }}$' | grep -vx "${{ inputs.name }}" | sort -n | tail -1)
+        prev=$(git ls-tree --name-only "origin/${{ inputs.logs-branch }}" runs/ | sed 's#^runs/##' | grep -E '^[0-9]+${{ inputs.compare }}$' | grep -vx "${{ inputs.name }}" | sort -n | tail -1 || true)
         [ -n "$prev" ] || { echo "no earlier run to compare with"; exit 0; }
         git show "origin/${{ inputs.logs-branch }}:runs/$prev/audit.json" > prev-audit.json || exit 0
         node scripts/trend.mjs prev-audit.json run-out/audit.json "run $prev" > run-out/TREND.md

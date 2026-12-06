@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -184,6 +185,52 @@ describe('diff and merge – edge cases', () => {
     assert.match(unifiedDiff('d.txt', 'a', undefined), /^--- a\/d\.txt\n\+\+\+ \/dev\/null/);
     assert.equal(unifiedDiff('s.txt', 'same', 'same'), '');
   });
+  it('git applies every diff: appends at the end, a missing newline at the end, new and deleted files', () => {
+    const root = tmpProject({}, { git: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) % n;
+    };
+    const text = () => {
+      const n = rnd(8);
+      const lines = Array.from({ length: n }, () => ['a', 'b', 'c', '', 'x y', '}'][rnd(6)]);
+      return lines.join('\n') + (n && rnd(3) ? '\n' : '');
+    };
+    const cases: Array<[string | undefined, string | undefined]> = [
+      ['  return 0;\n}\n', '  return 0;\n}\n\nint more(void) {\n  return 1;\n}\n'],
+      ['a\nb', 'a\nb\n'],
+      ['a\nb\n', 'a\nb'],
+      ['a\nb', 'a\nc'],
+      [undefined, 'new\n'],
+      [undefined, 'new'],
+      ['gone\n', undefined],
+      ['gone', undefined],
+      ['', 'x\n'],
+    ];
+    for (let i = 0; i < 300; i++) cases.push([rnd(10) ? text() : undefined, rnd(10) ? text() : undefined]);
+    let checked = 0;
+    for (const [before, after] of cases) {
+      if (before === after || (before === undefined && after === undefined)) continue;
+      const d = unifiedDiff('f.txt', before, after);
+      if (!d) continue;
+      if (existsSync(join(root, 'f.txt'))) unlinkSync(join(root, 'f.txt'));
+      if (before !== undefined) writeFileSync(join(root, 'f.txt'), before);
+      writeFileSync(join(root, 'p.diff'), d);
+      try {
+        git('apply', 'p.diff');
+      } catch (e) {
+        assert.fail(`git apply refused ${JSON.stringify(before)} → ${JSON.stringify(after)}:\n${d}\n${(e as { stderr?: string }).stderr ?? e}`);
+      }
+      assert.equal(existsSync(join(root, 'f.txt')) ? readFileSync(join(root, 'f.txt'), 'utf8') : undefined, after === undefined ? undefined : after, d);
+      checked++;
+    }
+    assert.ok(checked > 200, String(checked));
+  });
+
   it('keeps separate hunks for distant changes', () => {
     const before = Array.from({ length: 40 }, (_, i) => `l${i}`).join('\n');
     const after = before.replace('l2\n', 'L2\n').replace('l35', 'L35');

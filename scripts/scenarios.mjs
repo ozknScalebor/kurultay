@@ -105,7 +105,8 @@ export function grade(g, project, work, id, mode, diff = '') {
       const file = join(work, `grade-${id}.diff`);
       writeFileSync(file, diff.endsWith('\n') ? diff : `${diff}\n`);
       try {
-        git('apply', '--whitespace=nowarn', file);
+        // the upstream test files replace the agent's version of them anyway: its edits there are left out
+        git('apply', '--whitespace=nowarn', ...(g.tests ?? []).map((t) => `--exclude=${t}`), file);
         r.applied = true;
       } catch (e) {
         r.applied = false;

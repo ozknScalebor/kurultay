@@ -44,9 +44,24 @@ function lcsOps(a: string[], b: string[]): Op[] {
   return ops;
 }
 
+/** Marks a last line without a newline: it differs from the same text with one, and is printed with git's marker. */
+const NO_EOL = '\u0000';
+
+/** Lines of a text as git sees them: "a\nb\n" is two lines, "a\nb" two lines with no newline at the end. */
+function toLines(text: string | undefined): string[] {
+  if (!text) return [];
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  else lines[lines.length - 1] += NO_EOL;
+  return lines;
+}
+
+/** One diff line; a last line without a newline gets git's "\ No newline at end of file" after it. */
+const show = (prefix: string, line: string): string => (line.endsWith(NO_EOL) ? `${prefix}${line.slice(0, -1)}\n\\ No newline at end of file` : prefix + line);
+
 export function unifiedDiff(path: string, before: string | undefined, after: string | undefined, context = 3): string {
-  const a = before === undefined ? [] : before.split('\n');
-  const b = after === undefined ? [] : after.split('\n');
+  const a = toLines(before);
+  const b = toLines(after);
   const ops = lcsOps(a, b);
   const header = `--- ${before === undefined ? '/dev/null' : 'a/' + path}\n+++ ${after === undefined ? '/dev/null' : 'b/' + path}\n`;
   const hunks: string[] = [];
@@ -65,7 +80,7 @@ export function unifiedDiff(path: string, before: string | undefined, after: str
     let hA = aLine - (i - ctxStart);
     let hB = bLine - (i - ctxStart);
     const lines: string[] = [];
-    for (let k = ctxStart; k < i; k++) lines.push(' ' + ops[k].line);
+    for (let k = ctxStart; k < i; k++) lines.push(show(' ', ops[k].line));
     let lastChange = i;
     let k = i;
     let cA = 0;
@@ -76,7 +91,7 @@ export function unifiedDiff(path: string, before: string | undefined, after: str
     }
     while (k < ops.length && k - lastChange <= context * 2) {
       const op = ops[k];
-      lines.push(op.t + op.line);
+      lines.push(show(op.t, op.line));
       if (op.t !== ' ') lastChange = k;
       if (op.t !== '+') cA++;
       if (op.t !== '-') cB++;
