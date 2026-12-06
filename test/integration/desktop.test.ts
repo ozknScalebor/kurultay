@@ -306,6 +306,36 @@ describe('desktop service', () => {
     assert.ok(changes.some((c) => c.topic === 'session' && c.id === id));
   });
 
+  it('a task sent while an answer is still being written is the next turn, never lost', async () => {
+    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-next-' });
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    // at once: the Ask has no agent that reads messages
+    assert.deepEqual(await svc.call('sessions.send', { id, text: 'Implement clamp in src/mathutil.js', mode: 'task' }), { queued: true, next: true });
+    assert.deepEqual(await svc.call('sessions.send', { id, text: 'and keep the comment', mode: 'task' }), { queued: true, next: true });
+    const waiting = await until(async () => {
+      const s = await session(id);
+      return s.waitingApply ? s : undefined;
+    }, 90_000, 'the queued task');
+    assert.equal(waiting.turns.length, 2);
+    assert.equal(waiting.turns[0].mode, 'question');
+    assert.match(waiting.turns[0].answer ?? '', /mathutil/);
+    assert.ok(waiting.turns[0].log.stages.some((st) => st.lines.some((l) => /it is the next turn: Implement clamp/.test(l.what))));
+    assert.equal(waiting.turns[1].mode, 'task');
+    assert.equal(waiting.turns[1].text, 'Implement clamp in src/mathutil.js\n\nand keep the comment');
+    await svc.call('sessions.apply', { id, apply: false });
+    await until(async () => ((await session(id)).running ? undefined : true), 30_000, 'the end');
+    // a stopped turn does not start what was queued (a slow model: the Ask is still going when it is stopped)
+    const slowProj = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: slow.url, endpointName: 'slow', models: ['slow-coder'], skills: { includeUser: false } }) }, { git: true });
+    const { id: id2 } = (await svc.call('sessions.start', { project: slowProj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    await svc.call('sessions.send', { id: id2, text: 'Implement clamp', mode: 'task' });
+    await svc.call('sessions.stop', { id: id2 });
+    await until(async () => ((await session(id2)).running ? undefined : true), 30_000, 'the stop');
+    await new Promise((r) => setTimeout(r, 300));
+    const stopped = await session(id2);
+    assert.equal(stopped.turns.length, 1);
+    assert.equal(stopped.running, false);
+  });
+
   it('stops a run, takes a message while it works, and continues after a restart', async () => {
     // a project with its own (slow) model server
     const slowProject = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: slow.url, endpointName: 'slow', models: ['slow-coder'], verify: { test: 'node test.js' }, skills: { includeUser: false } }) }, { git: true });

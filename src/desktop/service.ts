@@ -69,6 +69,19 @@ export interface Turn {
 /** the mode a session turn asks for (an unknown one is a task) */
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
+/** A turn that runs: its stop, the messages its agent reads, its log and what it waits for. */
+interface LiveTurn {
+  ctl: AbortController;
+  inbox: Inbox;
+  log: WorkLog;
+  apply?: (yes: boolean) => void;
+  answer?: (yes: boolean) => void;
+  /** an agent that reads messages at its next step works now (a task's agent, until it returns) */
+  reads: boolean;
+  /** what was sent when nothing could read it (an Ask, a plan, the end of a turn): the next turn */
+  next?: { text: string; mode: Turn['mode'] };
+}
+
 export interface SessionData {
   id: string;
   project: string;
@@ -278,7 +291,7 @@ function stateDirOf(root: string): string {
 }
 
 export class DesktopService extends EventEmitter {
-  private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void; answer?: (yes: boolean) => void }>();
+  private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
   private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker };
@@ -722,11 +735,17 @@ export class DesktopService extends EventEmitter {
     if (!text.trim()) throw new Error('write what to do');
     if (model !== undefined) this.setModel(id, model);
     const live = this.running.get(id);
-    if (live) {
+    if (live?.reads) {
       // the running agent reads it at its next step
       live.inbox.post(text.trim());
       live.log.step('change', `you wrote: ${text.trim().split('\n')[0].slice(0, 160)}`, text.trim().split('\n').slice(1), { stage: 'agent' });
       return { queued: true };
+    }
+    if (live) {
+      // nothing reads messages now (an Ask, a plan, a turn that is ending): it is the next turn –
+      // never posted where no agent will read it
+      live.next = live.next ? { text: `${live.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
+      return { queued: true, next: true };
     }
     this.turn(s, text.trim(), mode);
     return { queued: false };
@@ -918,13 +937,15 @@ export class DesktopService extends EventEmitter {
     s.status = 'running';
     s.waitingApply = false;
     const ctl = new AbortController();
-    const live = { ctl, inbox: new Inbox(), log };
+    const live: LiveTurn = { ctl, inbox: new Inbox(), log, reads: mode === 'task' };
     this.running.set(s.id, live);
     log.onChange = () => this.changed('session', s.id, 150);
     this.save(s);
     this.changed('session', s.id);
     this.changed('projects');
     void this.runTurn(s, t, live).finally(() => {
+      const next = live.next && !ctl.signal.aborted ? live.next : undefined;
+      if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
@@ -934,10 +955,12 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
+      // a message nothing could read while this turn ran is the next turn (unless it was stopped)
+      if (next) this.turn(s, next.text, next.mode);
     });
   }
 
-  private async runTurn(s: SessionData, t: Turn, live: { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void; answer?: (yes: boolean) => void }): Promise<void> {
+  private async runTurn(s: SessionData, t: Turn, live: LiveTurn): Promise<void> {
     const { log, ctl } = live;
     const bus = new EventBus();
     bus.on('event', (e) => log.onEvent(e));
@@ -977,6 +1000,7 @@ export class DesktopService extends EventEmitter {
         const kind = await requestKind(app.router, t.text, ctl.signal);
         if (kind === 'question' || kind === 'problem') {
           t.mode = kind === 'question' ? 'question' : 'plan';
+          live.reads = false;
           t.autoMode = true;
           log.step('info', kind === 'question' ? 'the request asks about the code, it changes nothing – answered as a question (Ask)' : 'the request asks for the cause of a problem, not for a change yet – planned: the finding and the fix; nothing is changed, Implement under the plan does the work', [], { stage: 'project' });
           this.save(s);
@@ -1052,6 +1076,8 @@ export class DesktopService extends EventEmitter {
         sessionId: `desktop-${safe(t.id)}`,
         approvedPlan: plan,
         confirm: (summary) => {
+          // the agent is done: what is written now is the next turn
+          live.reads = false;
           log.begin('apply');
           log.step('wait', summary.replace(/ Apply to the project\?$/, ''), ['Apply to project writes them into your folder; Discard leaves it as it is.'], { stage: 'apply' });
           s.status = 'waiting';
@@ -1074,6 +1100,14 @@ export class DesktopService extends EventEmitter {
           });
         },
       });
+      live.reads = false;
+      // a message the agent did not get to read before it finished: the next turn, not lost
+      const unread = live.inbox.unread();
+      if (unread.length) {
+        live.inbox.clear();
+        const text = [...unread, ...(live.next ? [live.next.text] : [])].join('\n\n');
+        live.next = { text, mode: 'task' };
+      }
       // what the agent says it did or found: the answer of a task that changes nothing (a look into a bug), and what stopped at the step limit
       const said = report.subtasks
         .map((st) => (st.candidates.find((c) => c.worker === st.winner?.worker) ?? st.candidates[st.candidates.length - 1])?.summary?.trim())
