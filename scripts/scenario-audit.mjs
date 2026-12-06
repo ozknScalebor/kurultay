@@ -81,11 +81,17 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
     add(after.length > 4 ? 'warn' : 'ok', 'after the budget note', `${after.length} read/search call(s) after "${budget[0].message}"${after.length > 4 ? ' – it went on exploring' : ''}`);
   }
   // the same call again
+  // (a read or a run again after the agent changed a file is the edit-and-check loop, not a repeat)
   const seen = new Map();
+  const counted = new Map();
+  const EDIT = /^(write_file|edit_file|replace_lines|delete_file|rename_symbol|apply_patch)$/;
   for (const t of tools) {
-    if (['todo_write', 'finish', 'think'].includes(t.data?.tool)) continue;
-    const k = `${t.source}|${t.data?.tool}|${JSON.stringify(t.data?.args)}`;
-    seen.set(k, (seen.get(k) ?? 0) + 1);
+    const tool = t.data?.tool;
+    if (['todo_write', 'finish', 'think'].includes(tool)) continue;
+    if (EDIT.test(tool ?? '')) for (const k of [...counted.keys()]) if (k.startsWith(`${t.source}|`)) counted.delete(k);
+    const k = `${t.source}|${tool}|${JSON.stringify(t.data?.args)}`;
+    counted.set(k, (counted.get(k) ?? 0) + 1);
+    seen.set(k, Math.max(seen.get(k) ?? 0, counted.get(k)));
   }
   const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([k, n]) => `${k.split('|')[1]} ${k.split('|')[2].slice(0, 90)} ×${n}`);
   if (repeats.length) add(repeats.some((r) => /×[3-9]|×\d\d/.test(r)) ? 'fail' : 'warn', 'repeated calls', repeats.slice(0, 6).join('; '));
