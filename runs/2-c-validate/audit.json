@@ -1,0 +1,71 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "R1-cjson-merge-patch-uaf",
+      "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+      "platform": "linux",
+      "seconds": 27.396,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 8)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (13 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R14-libuv-udp-batch-send",
+      "title": "UDP batch send skips datagrams (C, networking)",
+      "platform": "linux",
+      "seconds": 31.375,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 134)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (15 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R15-libuv-fork-threadpool",
+      "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+      "platform": "linux",
+      "seconds": 36.155,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 255)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (15 s)"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}
