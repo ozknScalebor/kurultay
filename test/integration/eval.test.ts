@@ -19,7 +19,7 @@ after(() => {
 });
 
 const HIDDEN = "import { clamp } from './src/mathutil.js';\nif (clamp(15, 0, 10) !== 10 || clamp(-1, 0, 10) !== 0 || clamp(4, 0, 10) !== 4) { console.error('clamp yanlış'); process.exit(1); }\nconsole.log('ok');\n";
-const TWICE = "import * as m from './src/mathutil.js';\nif (typeof m.twice !== 'function' || m.twice(21) !== 42) { console.error('twice yok'); process.exit(1); }\n";
+const TWICE = "import * as m from './src/mathutil.js';\nif (typeof m.twice !== 'function' || m.twice(21) !== 42) { console.error('twice missing'); process.exit(1); }\n";
 
 function suite(extra: Record<string, string> = {}) {
   const { 'test.js': _visible, ...project } = CLAMP_PROJECT;
@@ -78,7 +78,7 @@ describe('evaluation harness', () => {
     assert.match(progress.join('\n'), /✗ twice \[race\]/);
     const md = readFileSync(reportPath, 'utf8');
     assert.match(md, /\| single \| 2 \| 1 \| 50% \|/);
-    assert.match(md, /### twice \[single\][\s\S]*twice yok/);
+    assert.match(md, /### twice \[single\][\s\S]*twice missing/);
     assert.ok(existsSync(jsonPath));
     assert.ok(!existsSync(join(dir, 'out', 'work', 'clamp-single-1')), 'work copies removed unless --keep');
     assert.match(readFileSync(join(dir, 'project/src/mathutil.js'), 'utf8'), /TODO/, 'the suite project itself is never modified');
@@ -143,7 +143,7 @@ describe('evaluation harness', () => {
     const lines: string[] = [];
     const r = await scoreFolder({ suiteDir: dir, dir: solved, onProgress: (l) => lines.push(l) });
     assert.deepEqual(r.map((x) => [x.task, x.passed]), [['clamp', true], ['twice', false]]);
-    assert.match(r[1].output, /twice yok/);
+    assert.match(r[1].output, /twice missing/);
     assert.deepEqual(lines, ['✓ clamp', '✗ twice']);
     await assert.rejects(scoreFolder({ suiteDir: dir, dir: join(dir, 'nope') }), /folder not found/);
     await assert.rejects(scoreFolder({ suiteDir: dir, dir: solved, tasks: ['x'] }), /no task selected/);

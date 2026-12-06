@@ -10,7 +10,7 @@ public class TierDiscountHiddenTest {
     @Test
     public void goldGetsTenPercent() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("EL-100", "ANKARA", 10);
+        f.inventory.addStock("EL-100", "NORTH", 10);
         Order o = f.orders.create(Fixtures.GOLD, Fixtures.qty("EL-100", 2));
         assertMoney("200.00", f.pricing.subtotal(o));
         assertMoney("20.00", f.pricing.discount(o));
@@ -21,7 +21,7 @@ public class TierDiscountHiddenTest {
     @Test
     public void silverGetsFivePercent() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
+        f.inventory.addStock("KR-200", "NORTH", 10);
         Order o = f.orders.create(Fixtures.SILVER, Fixtures.qty("KR-200", 4));
         assertMoney("2.50", f.pricing.discount(o));
         assertMoney("57.00", f.pricing.total(o));

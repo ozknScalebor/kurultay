@@ -5,7 +5,7 @@
 namespace telemetry {
 
 MovingAverage::MovingAverage(std::size_t window) : window_(window) {
-    if (window == 0) throw std::invalid_argument("pencere 0 olamaz");
+    if (window == 0) throw std::invalid_argument("window cannot be 0");
 }
 
 double MovingAverage::add(double sample) {
@@ -24,7 +24,7 @@ double MovingAverage::value() const {
 }
 
 LowPass::LowPass(double alpha) : alpha_(alpha) {
-    if (alpha <= 0.0 || alpha > 1.0) throw std::invalid_argument("alpha (0, 1] aralığında olmalı");
+    if (alpha <= 0.0 || alpha > 1.0) throw std::invalid_argument("alpha must be in (0, 1]");
 }
 
 double LowPass::add(double sample) {

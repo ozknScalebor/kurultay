@@ -1,38 +1,38 @@
-# Envanter (Java 8 örnek proje)
+# Inventory (Java 8 sample project)
 
-Kurultay'ı denemek için hazırlanmış, orta büyüklükte bir **stok ve sipariş yönetimi** projesi:
-ürün kataloğu (CSV), çok depolu stok ve rezervasyon, sipariş yaşam döngüsü (NEW → CONFIRMED → SHIPPED / CANCELLED),
-müşteri kademesine göre indirim, kategoriye göre KDV ve raporlar.
+A medium-sized **stock and order management** project for trying Kurultay: a product catalogue (CSV), stock and
+reservations over several warehouses, the order life cycle (NEW → CONFIRMED → SHIPPED / CANCELLED), discounts by customer
+tier, VAT by category, and reports.
 
-İçine bilerek **8 hata** bırakıldı ve **2 özellik** eksik — liste [TASKS.md](TASKS.md) dosyasında.
-Mevcut testlerin hepsi geçer; hatalar test edilmeyen yollarda.
+It has **8 bugs** left in on purpose and **2 features** missing – the list is in [TASKS.md](TASKS.md).
+All existing tests pass; the bugs sit on untested paths.
 
-## Gereksinim
+## Requirements
 
-Yalnızca bir JDK (8 veya üstü). Maven, Gradle, JUnit, internet gerekmez.
+Only a JDK (8 or newer). No Maven, Gradle, JUnit or internet.
 
 ```bash
 javac -d tools tools/Build.java
-java -cp tools Build test      # derle + testleri çalıştır
-java -cp tools Build run       # demo (şu an B2 hatası yüzünden açılmıyor)
+java -cp tools Build test      # compile + run the tests
+java -cp tools Build run       # demo (does not start yet because of bug B2)
 ```
 
-## Yapı
+## Layout
 
-| Paket | İçerik |
+| Package | Contents |
 |---|---|
-| `model` | Product, Category (KDV oranı), Customer/CustomerTier, Order, OrderLine, StockItem |
-| `repo` | Bellek içi ürün ve stok depoları |
-| `service` | InventoryService (rezervasyon), PricingService (indirim, KDV), OrderService, ReportService |
+| `model` | Product, Category (VAT rate), Customer/CustomerTier, Order, OrderLine, StockItem |
+| `repo` | In-memory product and stock repositories |
+| `service` | InventoryService (reservations), PricingService (discount, VAT), OrderService, ReportService |
 | `io` | CsvProductLoader, ReportFormatter |
 | `util` | DateRange, Validation |
 
-## Kurultay ile
+## With Kurultay
 
 ```bash
 cd samples/java-inventory
-kurultay                       # konsol: çalışma alanı olarak bu klasörü seçin
-> B4: iptal edilen siparişlerin stoğu geri gelmiyor …
+kurultay                       # console: pick this folder as the workspace
+> B4: cancelled orders do not give their stock back …
 ```
 
-veya ölçüm için gizli testlerle: `kurultay eval samples/evals/java-inventory --modes single,race`.
+or measured with the hidden tests: `kurultay eval samples/evals/java-inventory --modes single,race`.

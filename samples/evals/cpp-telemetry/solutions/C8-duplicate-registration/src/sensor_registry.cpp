@@ -5,7 +5,7 @@
 namespace telemetry {
 
 bool SensorRegistry::register_sensor(std::uint16_t id, const std::string& name, const std::string& unit) {
-    if (name.empty()) throw std::invalid_argument("sensör adı boş olamaz");
+    if (name.empty()) throw std::invalid_argument("sensor name cannot be empty");
     if (info_.find(id) != info_.end()) return false;
     info_[id] = SensorInfo{id, name, unit};
     stats_[id];
@@ -20,13 +20,13 @@ std::optional<SensorInfo> SensorRegistry::find(std::uint16_t id) const {
 
 void SensorRegistry::record(std::uint16_t id, double value) {
     const auto it = stats_.find(id);
-    if (it == stats_.end()) throw std::out_of_range("bilinmeyen sensör: " + std::to_string(id));
+    if (it == stats_.end()) throw std::out_of_range("unknown sensor: " + std::to_string(id));
     it->second.add(value);
 }
 
 const RunningStats& SensorRegistry::stats(std::uint16_t id) const {
     const auto it = stats_.find(id);
-    if (it == stats_.end()) throw std::out_of_range("bilinmeyen sensör: " + std::to_string(id));
+    if (it == stats_.end()) throw std::out_of_range("unknown sensor: " + std::to_string(id));
     return it->second;
 }
 

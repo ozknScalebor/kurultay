@@ -585,14 +585,14 @@ describe('Orchestrator', () => {
       '.kurultay/rules/java.md': '---\napplies_to: "*.java"\n---\nRULE-JAVA-456',
       '.kurultay/rules/c.md': '---\napplies_to: "*.c"\n---\nRULE-C-789',
       '.kurultay/skills/refactor.md': '---\nname: java-refactor\ndescription: refactor java classes safely\n---\nSKILL-STEPS-321',
-      '.agents/skills/foo-kurallari/SKILL.md': '---\nname: foo-kurallari\ndescription: Foo sınıfı kuralları\nkeywords: [foo]\n---\nSKILL-KEYWORD-654',
-      '.agents/skills/gizli/SKILL.md': '---\nname: gizli\ndescription: yalnızca açıkça istenince\ndisable-model-invocation: true\n---\nSKILL-HIDDEN-000',
+      '.agents/skills/foo-rules/SKILL.md': '---\nname: foo-rules\ndescription: Rules for the Foo class\nkeywords: [foo]\n---\nSKILL-KEYWORD-654',
+      '.agents/skills/secret/SKILL.md': '---\nname: secret\ndescription: only when asked explicitly\ndisable-model-invocation: true\n---\nSKILL-HIDDEN-000',
       'review_rules.md': 'REVIEW-RULE-999',
     });
     const report = await run('refactor the java class Foo', { mode: 'race', requirements: 'REQ-DOC-555' });
     assert.equal(report.skills.available, 3);
-    assert.ok(report.skills.used.some((u) => u.name === 'foo-kurallari' && u.how === 'preload'));
-    assert.match(readFileSync(report.reportPath, 'utf8'), /## Skills[\s\S]*foo-kurallari/);
+    assert.ok(report.skills.used.some((u) => u.name === 'foo-rules' && u.how === 'preload'));
+    assert.match(readFileSync(report.reportPath, 'utf8'), /## Skills[\s\S]*foo-rules/);
     assert.ok(seen.plan.some((p) => p.includes('REQ-DOC-555')), 'requirements reach the planner');
     const agentPrompt = seen.agent.join('\n');
     assert.ok(agentPrompt.includes('RULE-GLOBAL-123'));
@@ -602,7 +602,7 @@ describe('Orchestrator', () => {
     assert.ok(agentPrompt.includes('<name>java-refactor</name><description>refactor java classes safely</description>'), 'relevant skill advertised');
     assert.ok(!agentPrompt.includes('SKILL-STEPS-321'), 'relevant skill body is loaded on demand only');
     assert.ok(agentPrompt.includes('SKILL-KEYWORD-654'), 'keyword-triggered skill preloaded');
-    assert.ok(!agentPrompt.includes('SKILL-HIDDEN-000') && !agentPrompt.includes('<name>gizli</name>'), 'hidden skill neither advertised nor loaded');
+    assert.ok(!agentPrompt.includes('SKILL-HIDDEN-000') && !agentPrompt.includes('<name>secret</name>'), 'hidden skill neither advertised nor loaded');
     assert.ok(seen.review.some((p) => p.includes('REVIEW-RULE-999')), 'review rules reach the council');
   });
 

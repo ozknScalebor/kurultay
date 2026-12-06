@@ -5,7 +5,7 @@
 namespace telemetry {
 
 ThresholdAlarm::ThresholdAlarm(double high, double hysteresis) : high_(high), hysteresis_(hysteresis) {
-    if (hysteresis < 0.0) throw std::invalid_argument("histerezis negatif olamaz");
+    if (hysteresis < 0.0) throw std::invalid_argument("hysteresis cannot be negative");
 }
 
 bool ThresholdAlarm::update(double value) {

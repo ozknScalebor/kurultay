@@ -218,7 +218,7 @@ describe('directory-scoped rules', () => {
       'lib/CLAUDE.md': 'LIB-RULE',
       'node_modules/x/AGENTS.md': 'IGNORED',
       'src/empty/AGENTS.md': '',
-      '.kurultay/rules/multi.md': '---\nglobs: ["*.c", "*.h"]\ndescription: C kuralları\n---\nMULTI',
+      '.kurultay/rules/multi.md': '---\nglobs: ["*.c", "*.h"]\ndescription: C rules\n---\nMULTI',
     });
     const { rules } = loadProjectRules(root, join(root, '.kurultay'), ['AGENTS.md', 'src/drivers/AGENTS.md', 'lib/CLAUDE.md', 'node_modules/x/AGENTS.md', 'src/empty/AGENTS.md']);
     const names = rules.map((r) => r.name);
@@ -228,7 +228,7 @@ describe('directory-scoped rules', () => {
     assert.equal(rules.filter((r) => r.body === 'ROOT-RULE').length, 1, 'root file not duplicated');
     const multi = rules.find((r) => r.name === 'multi')!;
     assert.deepEqual(multi.appliesTo, ['*.c', '*.h']);
-    assert.equal(multi.description, 'C kuralları');
+    assert.equal(multi.description, 'C rules');
     const forDriver = selectRules(rules, ['src/drivers/uart.c']).map((r) => r.body);
     assert.ok(forDriver.includes('DRIVER-RULE'));
     assert.ok(!forDriver.includes('LIB-RULE'));

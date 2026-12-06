@@ -66,7 +66,7 @@ public class InventoryService {
                 left -= give;
             }
         }
-        if (left > 0) throw new IllegalStateException("Serbest bırakılacak rezervasyon yok: " + sku + " (" + left + ")");
+        if (left > 0) throw new IllegalStateException("No reservation to release: " + sku + " (" + left + ")");
     }
 
     /** Reserved units leave the warehouse. */
@@ -80,7 +80,7 @@ public class InventoryService {
                 left -= out;
             }
         }
-        if (left > 0) throw new IllegalStateException("Sevk edilecek rezervasyon yok: " + sku + " (" + left + ")");
+        if (left > 0) throw new IllegalStateException("No reservation to ship: " + sku + " (" + left + ")");
     }
 
     /** Units of {@code sku} on hand in one warehouse (0 when the warehouse has none). */
@@ -104,7 +104,7 @@ public class InventoryService {
         String src = Validation.requireNonBlank(from, "from");
         String dst = Validation.requireNonBlank(to, "to");
         Validation.requirePositive(quantity, "quantity");
-        if (src.equals(dst)) throw new IllegalArgumentException("kaynak ve hedef depo aynı: " + src);
+        if (src.equals(dst)) throw new IllegalArgumentException("source and target warehouse are the same: " + src);
         int free = available(sku, src);
         if (free < quantity) throw new InsufficientStockException(sku, quantity, free);
         StockItem source = find(sku, src);

@@ -729,7 +729,7 @@ A skill is a folder that describes how to do a piece of work: `SKILL.md` (with `
 ---
 name: add-new-driver
 description: Steps for adding a new hardware driver. Use it for driver work.
-keywords: [driver, sürücü]        # preloaded when the task mentions them
+keywords: [driver, uart]          # preloaded when the task mentions them
 paths: ["src/drivers/**"]         # suggested only while working on these files
 # always: true                    # preload for every worker
 # disable-model-invocation: true  # only via --skill or $name
@@ -786,7 +786,7 @@ const report = await new Orchestrator(app.root, app.config, app.router, app.mate
 
 [`samples/`](samples/) contains two medium-sized, deliberately buggy projects for trying Kurultay with your own models:
 a **Java 8 inventory/order** system (dependency-free `Build.java`, a JDK is enough) and a **C++17 telemetry** library (CMake + CTest, ASan/UBSan).
-Each has 8 bug and 2 feature tasks ([java](samples/java-inventory/TASKS.md), [c++](samples/cpp-telemetry/TASKS.md), written in Turkish as user reports), hidden acceptance tests and reference solutions:
+Each has 8 bug and 2 feature tasks ([java](samples/java-inventory/TASKS.md), [c++](samples/cpp-telemetry/TASKS.md), written as user reports), hidden acceptance tests and reference solutions:
 
 ```bash
 kurultay eval samples/evals/java-inventory --modes single,race,council

@@ -21,18 +21,18 @@ public final class Assert {
 
     public static void assertEquals(Object expected, Object actual) {
         if (expected == null ? actual != null : !expected.equals(actual)) {
-            throw new AssertionError("beklenen <" + expected + "> ama <" + actual + ">");
+            throw new AssertionError("expected <" + expected + "> but <" + actual + ">");
         }
     }
 
     public static void assertEquals(long expected, long actual) {
-        if (expected != actual) throw new AssertionError("beklenen <" + expected + "> ama <" + actual + ">");
+        if (expected != actual) throw new AssertionError("expected <" + expected + "> but <" + actual + ">");
     }
 
     /** Numeric comparison of money values: 10.0 equals 10.00. */
     public static void assertMoney(String expected, BigDecimal actual) {
         if (actual == null || new BigDecimal(expected).compareTo(actual) != 0) {
-            throw new AssertionError("beklenen tutar <" + expected + "> ama <" + actual + ">");
+            throw new AssertionError("expected amount <" + expected + "> but <" + actual + ">");
         }
     }
 
@@ -41,8 +41,8 @@ public final class Assert {
             r.run();
         } catch (Throwable t) {
             if (type.isInstance(t)) return type.cast(t);
-            throw new AssertionError("beklenen " + type.getSimpleName() + " ama " + t);
+            throw new AssertionError("expected " + type.getSimpleName() + " but got " + t);
         }
-        throw new AssertionError("beklenen " + type.getSimpleName() + " fırlatılmadı");
+        throw new AssertionError("expected " + type.getSimpleName() + " was not thrown");
     }
 }

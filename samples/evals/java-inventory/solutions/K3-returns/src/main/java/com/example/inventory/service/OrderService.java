@@ -31,10 +31,10 @@ public class OrderService {
 
     /** Creates the order and reserves its stock. If any line cannot be reserved nothing is reserved. */
     public Order create(Customer customer, Map<String, Integer> quantities) {
-        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("sipariş boş");
+        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("empty order");
         List<OrderLine> lines = new ArrayList<OrderLine>();
         for (Map.Entry<String, Integer> e : quantities.entrySet()) {
-            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("Ürün yok: " + e.getKey()));
+            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("No such product: " + e.getKey()));
             lines.add(new OrderLine(p, e.getValue()));
         }
         List<OrderLine> reserved = new ArrayList<OrderLine>();
@@ -55,7 +55,7 @@ public class OrderService {
 
     public Order get(String id) {
         Order o = orders.get(id);
-        if (o == null) throw new IllegalArgumentException("Sipariş yok: " + id);
+        if (o == null) throw new IllegalArgumentException("No such order: " + id);
         return o;
     }
 
@@ -80,7 +80,7 @@ public class OrderService {
     public void cancel(String id) {
         Order o = get(id);
         if (o.getStatus() != OrderStatus.NEW && o.getStatus() != OrderStatus.CONFIRMED) {
-            throw new IllegalStateException(id + " iptal edilemez: " + o.getStatus());
+            throw new IllegalStateException(id + " cannot be cancelled: " + o.getStatus());
         }
         o.setStatus(OrderStatus.CANCELLED);
     }
@@ -91,19 +91,19 @@ public class OrderService {
     public BigDecimal returnItems(String id, String warehouse, Map<String, Integer> quantities) {
         Order o = get(id);
         if (o.getStatus() != OrderStatus.SHIPPED && o.getStatus() != OrderStatus.PARTIALLY_RETURNED) {
-            throw new IllegalStateException(id + " iade edilemez: " + o.getStatus());
+            throw new IllegalStateException(id + " cannot be returned: " + o.getStatus());
         }
         Validation.requireNonBlank(warehouse, "warehouse");
-        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("iade boş");
+        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("empty return");
         for (Map.Entry<String, Integer> e : quantities.entrySet()) {
             int shipped = 0;
             for (OrderLine l : o.getLines()) {
                 if (l.getProduct().getSku().equals(e.getKey())) shipped = l.getQuantity();
             }
-            if (shipped == 0) throw new IllegalArgumentException(e.getKey() + " siparişte yok");
+            if (shipped == 0) throw new IllegalArgumentException(e.getKey() + " is not in the order");
             int q = e.getValue() == null ? 0 : e.getValue();
-            if (q <= 0) throw new IllegalArgumentException("iade miktarı pozitif olmalı: " + q);
-            if (o.getReturnedQuantity(e.getKey()) + q > shipped) throw new IllegalArgumentException(e.getKey() + ": sevk edilenden fazla iade");
+            if (q <= 0) throw new IllegalArgumentException("return quantity must be positive: " + q);
+            if (o.getReturnedQuantity(e.getKey()) + q > shipped) throw new IllegalArgumentException(e.getKey() + ": more returned than shipped");
         }
         BigDecimal refund = new PricingService().refund(o, quantities);
         for (Map.Entry<String, Integer> e : quantities.entrySet()) {
@@ -117,6 +117,6 @@ public class OrderService {
     }
 
     private static void requireStatus(Order o, OrderStatus expected) {
-        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " durumu " + o.getStatus() + ", beklenen " + expected);
+        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " is " + o.getStatus() + ", expected " + expected);
     }
 }

@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * Prices are BigDecimal with 2 decimals, rounded HALF_UP (to the kuruş).
+ * Prices are BigDecimal with 2 decimals, rounded HALF_UP (to the cent).
  * total = subtotal - tier discount + VAT, VAT per line on the discounted amount.
  */
 public class PricingService {
@@ -30,7 +30,7 @@ public class PricingService {
     }
 
     /** Known coupon codes and their percentage. */
-    public static final java.util.Map<String, Integer> COUPONS = java.util.Collections.singletonMap("YAZ15", 15);
+    public static final java.util.Map<String, Integer> COUPONS = java.util.Collections.singletonMap("SUMMER15", 15);
 
     /** Share of the discount that belongs to the order (0..1). */
     protected BigDecimal discountFactor(Order order) {

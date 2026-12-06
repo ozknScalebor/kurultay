@@ -13,7 +13,7 @@ public final class Order {
     private OrderStatus status = OrderStatus.NEW;
 
     public Order(String id, Customer customer, List<OrderLine> lines, LocalDate date) {
-        if (lines == null || lines.isEmpty()) throw new IllegalArgumentException("sipariş en az bir satır içermeli");
+        if (lines == null || lines.isEmpty()) throw new IllegalArgumentException("an order needs at least one line");
         this.id = id;
         this.customer = customer;
         this.lines = Collections.unmodifiableList(new ArrayList<OrderLine>(lines));
@@ -46,6 +46,6 @@ public final class Order {
 
     @Override
     public String toString() {
-        return id + " " + customer + " " + status + " " + lines.size() + " satır";
+        return id + " " + customer + " " + status + " " + lines.size() + " lines";
     }
 }

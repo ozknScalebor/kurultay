@@ -7,8 +7,8 @@ public final class OrderLine {
     private final int quantity;
 
     public OrderLine(Product product, int quantity) {
-        if (product == null) throw new IllegalArgumentException("product boş olamaz");
-        if (quantity <= 0) throw new IllegalArgumentException("miktar pozitif olmalı: " + quantity);
+        if (product == null) throw new IllegalArgumentException("product cannot be empty");
+        if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive: " + quantity);
         this.product = product;
         this.quantity = quantity;
     }

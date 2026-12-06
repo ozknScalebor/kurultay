@@ -126,7 +126,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const list = await cli(['skills'], root);
     assert.equal(list.code, 0, list.stderr);
     assert.match(list.stdout, /add-new-driver/);
-    const made = await cli(['skills', 'new', 'log-format', '--description', 'Log satırı biçimi kuralları'], root);
+    const made = await cli(['skills', 'new', 'log-format', '--description', 'Rules for the log line format'], root);
     assert.equal(made.code, 0, made.stderr);
     assert.ok(existsSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md')));
     const dup = await cli(['skills', 'new', 'log-format'], root);
@@ -137,7 +137,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const broken = await cli(['skills'], root);
     assert.equal(broken.code, 1);
     assert.match(broken.stdout + broken.stderr, /description/);
-    writeFileSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\ndescription: Log satırı biçimi\n---\nKULLAN-LOG-777');
+    writeFileSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\ndescription: Log line format\n---\nKULLAN-LOG-777');
   });
 
   it('status shows models, index and sessions', async () => {
@@ -224,7 +224,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const none = await cli(['run', '--resume'], root);
     assert.equal(none.code, 1);
     assert.match(none.stderr, /no interrupted task to continue/);
-    const bad = await cli(['run', 'x', '--max-tokens', 'çok'], root);
+    const bad = await cli(['run', 'x', '--max-tokens', 'many'], root);
     assert.match(bad.stderr, /--max-tokens must be a number/);
     const stopped = await cli(['run', 'Implement clamp in src/mathutil.js', '--approve-plan', '--max-tokens', '1', '--mode', 'single'], root);
     assert.equal(stopped.code, 2, stopped.stdout + stopped.stderr);

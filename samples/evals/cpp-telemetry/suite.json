@@ -1,144 +1,144 @@
 {
   "name": "cpp-telemetry",
-  "description": "C++17 telemetry projesi (CMake + CTest, ASan/UBSan): 8 hata + 2 özellik. Gizli testler hidden/<görev>/tests/ altında.",
+  "description": "C++17 telemetry project (CMake + CTest, ASan/UBSan): 8 bugs + 2 features, and three larger comparison tasks (K1–K3). Hidden tests under hidden/<task>/tests/.",
   "project": "../../cpp-telemetry",
   "check": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j4 && ctest --test-dir build -C Debug --output-on-failure",
   "tasks": [
     {
       "id": "C1-ring-buffer",
-      "title": "RingBuffer dolduktan sonra sırası bozuluyor: kapasitesi 3 olan tampona",
-      "prompt": "RingBuffer dolduktan sonra sırası bozuluyor: kapasitesi 3 olan tampona 1..5 eklenince to_vector() {3,4,5} yerine yanlış sırada/yanlış elemanlar döndürüyor. Dolu tampona eklemede en eski eleman düşmeli; at(0) her zaman en eski, son eleman en yeni olmalı.",
+      "title": "A full RingBuffer breaks the order",
+      "prompt": "After a RingBuffer is full its order breaks: pushing 1..5 into a buffer of capacity 3 makes to_vector() return the wrong elements or the wrong order instead of {3,4,5}. Pushing into a full buffer must drop the oldest element; at(0) is always the oldest, the last element the newest.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C2-crc",
-      "title": "Sahadaki cihazlardan gelen paketler 'CRC hatası' ile reddediliyor (ör",
-      "prompt": "Sahadaki cihazlardan gelen paketler 'CRC hatası' ile reddediliyor (ör. AA 05 07 00 01 66 08 71 3D). Cihazlar CRC-16/CCITT-FALSE kullanıyor (polinom 0x1021, başlangıç 0xFFFF; \"123456789\" için kontrol değeri 0x29B1). Bizim CRC hesabımız bu standarda uymalı.",
+      "title": "Device packets are rejected with a CRC error",
+      "prompt": "Packets from the devices in the field are rejected with 'CRC error' (e.g. AA 05 07 00 01 66 08 71 3D). The devices use CRC-16/CCITT-FALSE (polynomial 0x1021, initial value 0xFFFF; check value 0x29B1 for \"123456789\"). Our CRC must follow this standard.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C3-moving-average",
-      "title": "Hareketli ortalama (MovingAverage) ilk ölçümlerde çok düşük çıkıyor: 4",
-      "prompt": "Hareketli ortalama (MovingAverage) ilk ölçümlerde çok düşük çıkıyor: 4'lük pencereye ilk değer 10 eklenince 10 yerine 2.5 dönüyor. Pencere dolana kadar o ana kadarki örneklerin ortalaması dönmeli.",
+      "title": "The moving average is too low for the first readings",
+      "prompt": "The moving average (MovingAverage) is far too low for the first readings: adding the first value 10 to a window of 4 returns 2.5 instead of 10. Until the window is full it must return the mean of the samples so far.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C4-short-frame",
-      "title": "Seri hattan yarım gelen çerçeveler parse_packet içinde tampon dışına o",
-      "prompt": "Seri hattan yarım gelen çerçeveler parse_packet içinde tampon dışına okumaya yol açıyor (AddressSanitizer heap-buffer-overflow raporluyor). Eksik/yarım çerçeve hiçbir zaman tampon dışını okumamalı; nullopt döndürüp hata metnini \"eksik çerçeve\" yapmalı. Çerçeveden sonra gelen fazladan baytlar sorun olmamalı.",
+      "title": "A truncated frame reads outside the buffer (ASan)",
+      "prompt": "Frames that arrive truncated from the serial line make parse_packet read outside the buffer (AddressSanitizer reports a heap-buffer-overflow). A truncated or partial frame must never read outside the buffer; it must return nullopt with the error text \"truncated frame\". Extra bytes after a frame must be fine.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C5-alarm-hysteresis",
-      "title": "Sıcaklık alarmı eşik çevresinde sürekli açılıp kapanıyor (ör",
-      "prompt": "Sıcaklık alarmı eşik çevresinde sürekli açılıp kapanıyor (ör. eşik 80, histerezis 2 iken 80.5 → alarm, 79.0 → alarm hemen kalkıyor). Alarm ancak değer eşik − histerezis altına inince kalkmalı.",
+      "title": "The alarm flaps at the threshold",
+      "prompt": "The temperature alarm keeps switching on and off around the threshold (e.g. with threshold 80 and hysteresis 2: 80.5 → alarm, 79.0 → the alarm clears at once). The alarm must clear only when the value drops below threshold − hysteresis.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C6-std-deviation",
-      "title": "Raporlardaki standart sapma, Excel'in STDEV",
-      "prompt": "Raporlardaki standart sapma, Excel'in STDEV.S değerinden farklı (2,4,4,4,5,5,7,9 için 2.0 yerine ≈2.138 olmalı). RunningStats::variance/stddev başlıkta belgelendiği gibi örneklem (n−1) değerini vermeli.",
+      "title": "The standard deviation is not the sample one",
+      "prompt": "The standard deviation in the reports differs from Excel's STDEV.S (for 2,4,4,4,5,5,7,9 it should be ≈2.138, not 2.0). RunningStats::variance/stddev must give the sample (n−1) value, as the header documents.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C7-config-file",
-      "title": "Ayar dosyası okuyucu, operatörlerin yazdığı dosyaları okuyamıyor: ' po",
-      "prompt": "Ayar dosyası okuyucu, operatörlerin yazdığı dosyaları okuyamıyor: ' port = 8080   # servis portu' satırında port değeri sayı olarak okunamıyor, girintili yorum satırları hata veriyor. Anahtar/değer çevresindeki boşluklar ve tablar atılmalı, '#' sonrası yorum yok sayılmalı, Windows satır sonları (\\r\\n) desteklenmeli, boş değer ('bos =') geçerli olmalı.",
+      "title": "The config reader cannot read spaces and comments",
+      "prompt": "The config file reader cannot read the files operators write: in the line ' port = 8080   # service port' the port value cannot be read as a number, and indented comment lines give an error. Spaces and tabs around keys and values must be trimmed, a comment after '#' ignored, Windows line ends (\\r\\n) supported, and an empty value ('empty =') is valid.",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "C8-duplicate-registration",
-      "title": "Aynı id ile ikinci kez sensör kaydedilince register_sensor false döndü",
-      "prompt": "Aynı id ile ikinci kez sensör kaydedilince register_sensor false döndürdüğü halde ilk sensörün adı ve birimi değişiyor. Var olan kayıt hiç değişmemeli (istatistikleri de korunmalı).",
+      "title": "A duplicate sensor registration overwrites the first one",
+      "prompt": "When a sensor is registered a second time with the same id, register_sensor returns false but the first sensor's name and unit change. The existing registration must not change at all (its statistics are kept too).",
       "tags": [
-        "hata",
+        "bug",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "F1-median-filter",
-      "title": "Ani sıçramaları bastırmak için filters",
-      "prompt": "Ani sıçramaları bastırmak için filters.hpp içine MedianFilter sınıfı ekle: explicit MedianFilter(std::size_t window) — pencere tek sayı ve > 0 değilse std::invalid_argument; double add(double) son en çok `window` örneğin medyanını döndürür (pencere dolmadan örnek sayısı çiftse ortadaki iki değerin ortalaması); std::size_t count() const pencere içindeki örnek sayısı.",
+      "title": "Add a MedianFilter",
+      "prompt": "Add a MedianFilter class to filters.hpp to suppress sudden spikes: explicit MedianFilter(std::size_t window) – std::invalid_argument when the window is not odd and > 0; double add(double) returns the median of the last `window` samples at most (before the window is full and with an even number of samples, the mean of the two middle values); std::size_t count() const is the number of samples in the window.",
       "tags": [
-        "özellik",
+        "feature",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "F2-stats-csv",
-      "title": "Sensör istatistiklerini CSV olarak dışa aktar: yeni başlık telemetry/r",
-      "prompt": "Sensör istatistiklerini CSV olarak dışa aktar: yeni başlık telemetry/report.hpp içinde std::string stats_csv(const SensorRegistry&). Başlık 'id,ad,birim,adet,ortalama,min,maks', satırlar id sırasıyla, sayılar '.' ondalık ayırıcıyla 3 basamak (ör. 71.250); ölçümü olmayan sensörde adet 0 ve diğer sayısal alanlar boş ('5,Yedek,%,0,,,'); virgül veya tırnak içeren alanlar RFC 4180'e göre tırnaklanmalı. Her satır \\n ile biter; kayıt yoksa yalnızca başlık.",
+      "title": "Export the statistics as CSV",
+      "prompt": "Export the sensor statistics as CSV: std::string stats_csv(const SensorRegistry&) in a new header telemetry/report.hpp. Header 'id,name,unit,count,mean,min,max', rows in id order, numbers with '.' as the decimal separator and 3 decimals (e.g. 71.250); a sensor without readings has count 0 and the other numeric fields empty ('5,Spare,%,0,,,'); fields that contain a comma or a quote are quoted as in RFC 4180. Every row ends with \\n; without sensors only the header.",
       "tags": [
-        "özellik",
+        "feature",
         "c++"
       ],
       "timeoutSec": 900
     },
     {
       "id": "K1-frame-decoder",
-      "title": "Seri hattan gelen bayt akışını paketlere ayır",
+      "title": "A stream decoder for the serial line",
       "tags": [
-        "özellik",
+        "feature",
         "c++",
-        "orta",
-        "karşılaştırma"
+        "medium",
+        "comparison"
       ],
       "timeoutSec": 1800,
-      "prompt": "Seri hattan gelen bayt akışını paketlere ayıran bir çözücü ekle: yeni başlık telemetry/frame_decoder.hpp içinde class FrameDecoder. Metotlar: std::vector<Packet> feed(const std::uint8_t* data, std::size_t len) ve std::vector<Packet> feed(const std::vector<std::uint8_t>& bytes) – gelen baytları ekler ve tamamlanan paketleri geliş sırasıyla döndürür; std::size_t buffered() const – bir çerçevenin devamını bekleyen bayt sayısı; std::size_t crc_errors() const; std::size_t skipped_bytes() const – atılan toplam bayt sayısı. Çerçeve biçimi packet.hpp'deki gibidir. Baytlar keyfi parçalar halinde gelir (bir çerçeve birçok feed çağrısına bölünebilir). Kurallar: 0xAA'dan önceki gürültü baytları atlanır; uzunluk baytı 3'ten küçükse yalnızca o 0xAA atılır ve aramaya sonraki bayttan devam edilir; CRC hatalı çerçevede crc_errors artar, yalnızca o 0xAA atılır ve sonraki bayttan yeniden senkronize olunur (böylece hatalı bir başlangıç baytının ardındaki gerçek çerçeveler kaybolmaz); CRC'si doğru ama tipi bilinmeyen çerçeve bütünüyle atlanır. Atılan her bayt skipped_bytes'a eklenir. Yarım çerçeve hiçbir zaman tampon dışı okumaya yol açmamalı (ASan/UBSan temiz). Mevcut testler geçmeli; yeni davranış için test yaz."
+      "prompt": "Add a decoder that splits the byte stream of the serial line into packets: class FrameDecoder in a new header telemetry/frame_decoder.hpp. Methods: std::vector<Packet> feed(const std::uint8_t* data, std::size_t len) and std::vector<Packet> feed(const std::vector<std::uint8_t>& bytes) – add the bytes and return the completed packets in arrival order; std::size_t buffered() const – the number of bytes waiting for the rest of a frame; std::size_t crc_errors() const; std::size_t skipped_bytes() const – the total number of bytes dropped. The frame format is the one in packet.hpp. Bytes arrive in arbitrary pieces (one frame can be split over many feed calls). Rules: noise bytes before 0xAA are skipped; when the length byte is less than 3, only that 0xAA is dropped and the search goes on from the next byte; a frame with a bad CRC increments crc_errors, only its 0xAA is dropped and the decoder resynchronises from the next byte (so real frames after a false start byte are not lost); a frame with a correct CRC but an unknown type is skipped whole. Every dropped byte is added to skipped_bytes. A partial frame must never read outside a buffer (ASan/UBSan clean). Existing tests must pass; write tests for the new behaviour."
     },
     {
       "id": "K2-time-window",
-      "title": "Son N milisaniyenin istatistiği",
+      "title": "Statistics over the last N milliseconds",
       "tags": [
-        "özellik",
+        "feature",
         "c++",
-        "zor",
-        "karşılaştırma"
+        "hard",
+        "comparison"
       ],
       "timeoutSec": 1800,
-      "prompt": "Son N milisaniyenin istatistiğini veren bir sınıf ekle: yeni başlık telemetry/windowed_stats.hpp içinde class WindowedStats. Kurucu: explicit WindowedStats(std::uint64_t window_ms), 0 için std::invalid_argument. void add(std::uint64_t t_ms, double value) – zaman damgaları azalmaz (eşit olabilir), geri giden zaman veya NaN değer std::invalid_argument; void advance(std::uint64_t now_ms) – ölçüm eklemeden zamanı ilerletir (geri gidemez). Pencere: şimdiye kadar görülen en büyük zaman 'now' ise, t > now - window_ms olan ölçümler pencerededir (t = now - window_ms olan ölçüm artık dışarıdadır). std::size_t count() const, double mean() const, double min() const, double max() const; pencere boşsa mean/min/max std::logic_error. Her çağrı ortalama (amortized) O(1) olmalı: pencerede binlerce ölçüm varken yüz binlerce add çağrısı saniyeler içinde bitmeli; pencereyi her seferinde baştan taramak kabul edilmez. Mevcut testler geçmeli, ASan/UBSan temiz olmalı; yeni davranış için test yaz."
+      "prompt": "Add a class that gives the statistics of the last N milliseconds: class WindowedStats in a new header telemetry/windowed_stats.hpp. Constructor: explicit WindowedStats(std::uint64_t window_ms), std::invalid_argument for 0. void add(std::uint64_t t_ms, double value) – timestamps never decrease (they can be equal); a time going back or a NaN value gives std::invalid_argument; void advance(std::uint64_t now_ms) – moves the time forward without a reading (it cannot go back). Window: when 'now' is the largest time seen so far, readings with t > now - window_ms are in the window (a reading with t = now - window_ms is already out). std::size_t count() const, double mean() const, double min() const, double max() const; with an empty window mean/min/max throw std::logic_error. Every call must be amortised O(1): with thousands of readings in the window, hundreds of thousands of add calls must finish in seconds; scanning the window from the start every time is not acceptable. Existing tests must pass and ASan/UBSan must be clean; write tests for the new behaviour."
     },
     {
       "id": "K3-alarm-pipeline",
-      "title": "Ayar dosyasından alarm kuralları ve çerçeve işleme hattı",
+      "title": "The processing pipeline for the field",
       "tags": [
-        "özellik",
+        "feature",
         "c++",
-        "karmaşık",
-        "karşılaştırma"
+        "complex",
+        "comparison"
       ],
       "timeoutSec": 2700,
-      "prompt": "Sahada kullanılacak işleme hattını ekle: yeni başlık telemetry/pipeline.hpp içinde struct AlarmEvent { std::uint16_t sensor_id; std::string kind; bool active; double value; std::size_t frame; } ve class Pipeline. explicit Pipeline(std::istream& ayar) ayar dosyasını okur; bool process(const std::vector<std::uint8_t>& cerceve) tek bir çerçeveyi işler; const std::vector<AlarmEvent>& events() const; const SensorRegistry& registry() const; std::size_t rejected() const.\n\nAyar dosyası örneği (sahadaki dosyalar böyle; boşluklar ve satır sonu yorumları olabilir):\n# Kazan dairesi\nsensor.7.name = Kazan dairesi    # ana kazan\nsensor.7.unit = C\nalarm.7.high  = 80\nalarm.7.hysteresis = 2.5\nsensor.12.name=Soğuk oda\n  alarm.12.low = -18\nalarm.12.high = 4\n\nAnahtarlar: sensor.<id>.name (zorunlu), sensor.<id>.unit (yoksa boş), alarm.<id>.high, alarm.<id>.low, alarm.<id>.hysteresis (yoksa 0). Tanımlı sensörler registry'ye kaydedilir. Şunlar std::runtime_error: tanımsız sensöre alarm, sayı olmayan değer, negatif histerezis, 0..65535 dışında sensör no, bilinmeyen anahtar, '=' içermeyen satır.\n\nprocess: çerçeve çözülemezse (eksik/yarım, CRC hatası vb.), sensör tanımlı değilse veya sıcaklık ölçümü değilse false döner ve rejected() artar; aksi halde sıcaklık registry'ye kaydedilir ve true döner. Alarm: high varsa değer high'ı aşınca (value > high) açılır, ancak high - hysteresis'in altına inince (value < high - hysteresis) kapanır; low varsa değer low'un altına inince açılır, low + hysteresis'in üstüne çıkınca kapanır; eşik etrafında titreme olmamalı. Her açılma/kapanma bir AlarmEvent üretir: kind \"high\" veya \"low\", value o ölçüm, frame o process çağrısının 0'dan başlayan sırası (reddedilen çağrılar dahil). Alarm kuralı olmayan sensör yalnızca istatistik toplar.\n\nSahadaki cihazlar packet.hpp'de tarif edilen CRC-16/CCITT-FALSE'u kullanır; cihazdan gelen gerçek çerçeveler kabul edilmeli – örnek: sensör 7, 3,00 °C = AA 05 07 00 01 2C 01 5F 4E (CRC düşük bayt önce). Hatta yarım gelen çerçeveler programı çökertmemeli (ASan/UBSan temiz). Mevcut testler geçmeli; yeni davranış için test yaz."
+      "prompt": "Add the processing pipeline used in the field: in a new header telemetry/pipeline.hpp, struct AlarmEvent { std::uint16_t sensor_id; std::string kind; bool active; double value; std::size_t frame; } and class Pipeline. explicit Pipeline(std::istream& config) reads the config file; bool process(const std::vector<std::uint8_t>& frame) handles one frame; const std::vector<AlarmEvent>& events() const; const SensorRegistry& registry() const; std::size_t rejected() const.\n\nA config file example (the files in the field look like this; there can be spaces and end-of-line comments):\n# Boiler room\nsensor.7.name = Boiler room    # main boiler\nsensor.7.unit = C\nalarm.7.high  = 80\nalarm.7.hysteresis = 2.5\nsensor.12.name=Cold room\n  alarm.12.low = -18\nalarm.12.high = 4\n\nKeys: sensor.<id>.name (required), sensor.<id>.unit (empty when missing), alarm.<id>.high, alarm.<id>.low, alarm.<id>.hysteresis (0 when missing). The defined sensors are registered in the registry. These are a std::runtime_error: an alarm for an undefined sensor, a value that is not a number, a negative hysteresis, a sensor number outside 0..65535, an unknown key, a line without '='.\n\nprocess: when the frame cannot be decoded (truncated, CRC error and so on), the sensor is not defined or it is not a temperature reading, it returns false and rejected() grows; otherwise the temperature is recorded in the registry and it returns true. Alarm: with high, it switches on when the value exceeds high (value > high) and off only when it drops below high - hysteresis (value < high - hysteresis); with low, it switches on below low and off above low + hysteresis; no flapping around the threshold. Every switch on or off makes an AlarmEvent: kind \"high\" or \"low\", value the reading, frame the index of that process call starting from 0 (rejected calls included). A sensor without alarm rules only collects statistics.\n\nThe devices in the field use the CRC-16/CCITT-FALSE described in packet.hpp; real frames from a device must be accepted – for example: sensor 7, 3.00 °C = AA 05 07 00 01 2C 01 5F 4E (CRC low byte first). Frames that arrive truncated must not crash the program (ASan/UBSan clean). Existing tests must pass; write tests for the new behaviour."
     }
   ]
 }

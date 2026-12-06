@@ -12,8 +12,8 @@ public class LastStockHiddenTest {
     @Test
     public void lastUnitsCanBeReserved() {
         InventoryService inv = new InventoryService(new StockRepository());
-        inv.addStock("A", "ANKARA", 2);
-        inv.addStock("A", "IZMIR", 3);
+        inv.addStock("A", "NORTH", 2);
+        inv.addStock("A", "SOUTH", 3);
         inv.reserve("A", 5);
         assertEquals(0, inv.available("A"));
         assertThrows(InsufficientStockException.class, () -> inv.reserve("A", 1));
@@ -22,7 +22,7 @@ public class LastStockHiddenTest {
     @Test
     public void orderForTheWholeStock() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 4);
+        f.inventory.addStock("KR-200", "NORTH", 4);
         f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 4));
         assertEquals(0, f.inventory.available("KR-200"));
     }

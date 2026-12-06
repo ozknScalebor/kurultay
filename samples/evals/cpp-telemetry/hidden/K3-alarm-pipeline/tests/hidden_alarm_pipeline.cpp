@@ -34,17 +34,17 @@ std::vector<std::uint8_t> temp(std::uint16_t id, double celsius) {
 }
 
 const char* kConfig =
-    "# Kazan dairesi ve soğuk oda\n"
-    "sensor.7.name = Kazan dairesi    # ana kazan\n"
+    "# Boiler room and cold room\n"
+    "sensor.7.name = Boiler room    # main boiler\n"
     "sensor.7.unit = C\n"
     "alarm.7.high  = 80\n"
     "alarm.7.hysteresis = 2.5\n"
     "\n"
-    "sensor.12.name=Soğuk oda\n"
+    "sensor.12.name=Cold room\n"
     "  alarm.12.low = -18   \n"
     "alarm.12.high = 4\n"
     "alarm.12.hysteresis = 1\n"
-    "sensor.30.name = Yedek\n";
+    "sensor.30.name = Spare\n";
 }  // namespace
 
 TEST(hidden_pipeline_reads_the_field_config) {
@@ -53,9 +53,9 @@ TEST(hidden_pipeline_reads_the_field_config) {
     const auto s = p.registry().sensors();
     CHECK_EQ(s.size(), 3u);
     CHECK_EQ(s[0].id, 7);
-    CHECK_EQ(s[0].name, std::string("Kazan dairesi"));
+    CHECK_EQ(s[0].name, std::string("Boiler room"));
     CHECK_EQ(s[0].unit, std::string("C"));
-    CHECK_EQ(s[1].name, std::string("Soğuk oda"));
+    CHECK_EQ(s[1].name, std::string("Cold room"));
     CHECK_EQ(s[2].unit, std::string(""));
     CHECK(p.events().empty());
     CHECK_EQ(p.rejected(), 0u);
@@ -64,8 +64,8 @@ TEST(hidden_pipeline_reads_the_field_config) {
 TEST(hidden_pipeline_accepts_device_frames_and_alarms_with_hysteresis) {
     std::istringstream cfg(kConfig);
     Pipeline p(cfg);
-    const double kazan[] = {79.0, 80.5, 79.0, 78.0, 80.9, 77.4, 81.0};
-    for (double v : kazan) CHECK(p.process(temp(7, v)));
+    const double boiler[] = {79.0, 80.5, 79.0, 78.0, 80.9, 77.4, 81.0};
+    for (double v : boiler) CHECK(p.process(temp(7, v)));
     const auto& e = p.events();
     // 80.5 raises; 79.0, 78.0, 80.9 stay (hysteresis 2.5 → clears below 77.5); 77.4 clears; 81.0 raises again
     CHECK_EQ(e.size(), 3u);
@@ -142,11 +142,11 @@ TEST(hidden_pipeline_config_errors) {
         Pipeline p(in);
     };
     CHECK_THROWS(bad("sensor.7.name = A\nalarm.8.high = 10\n"), std::runtime_error);      // alarm for an unknown sensor
-    CHECK_THROWS(bad("sensor.7.name = A\nalarm.7.high = sıcak\n"), std::runtime_error);   // not a number
+    CHECK_THROWS(bad("sensor.7.name = A\nalarm.7.high = hot\n"), std::runtime_error);   // not a number
     CHECK_THROWS(bad("sensor.7.name = A\nalarm.7.hysteresis = -1\n"), std::runtime_error);
     CHECK_THROWS(bad("sensor.70000.name = A\n"), std::runtime_error);                     // id out of range
-    CHECK_THROWS(bad("sensor.7.renk = mavi\n"), std::runtime_error);                      // unknown key
-    CHECK_THROWS(bad("sensor.7.name = A\nbu satir hatali\n"), std::runtime_error);
+    CHECK_THROWS(bad("sensor.7.color = blue\n"), std::runtime_error);                      // unknown key
+    CHECK_THROWS(bad("sensor.7.name = A\nthis line is wrong\n"), std::runtime_error);
     std::istringstream ok("sensor.7.name = A\n");
     Pipeline p(ok);
     CHECK_EQ(p.registry().sensors().size(), 1u);

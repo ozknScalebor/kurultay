@@ -68,13 +68,13 @@ describe('conversations', () => {
     assert.deepEqual(listConversations(state), []);
     const a = newConversation(root, settings);
     assert.match(a.id, /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-[a-z0-9]{1,4}$/);
-    a.turns.push({ n: 1, at: 'x', kind: 'ask', input: 'ilk soru\nikinci satır', output: 'cevap' });
+    a.turns.push({ n: 1, at: 'x', kind: 'ask', input: 'first question\nsecond line', output: 'answer' });
     saveConversation(state, a);
-    assert.equal(a.title, 'ilk soru');
+    assert.equal(a.title, 'first question');
     const b = branchConversation(a, 1, ' ');
-    assert.equal(b.title, 'ilk soru (branch)');
+    assert.equal(b.title, 'first question (branch)');
     assert.deepEqual(b.parent, { id: a.id, turn: 1 });
-    b.turns.push({ n: 2, at: 'y', kind: 'run', input: 'yap', output: 'ok' });
+    b.turns.push({ n: 2, at: 'y', kind: 'run', input: 'do it', output: 'ok' });
     assert.equal(a.turns.length, 1, 'branch does not change the original');
     saveConversation(state, b);
     const empty = newConversation(root, settings);
@@ -104,48 +104,48 @@ describe('markdown renderer', () => {
   it('renders block elements as readable text', () => {
     const out = plain(
       [
-        '# Başlık',
-        '## Alt',
-        '### Küçük',
+        '# Title',
+        '## Sub',
+        '### Small',
         '',
-        'Paragraf **kalın** ve *italik* ve _alt_ ve ~~silik~~ ve `kod` ve [link](http://a.b) ve http-ish [http://x](http://x) ve ![resim](i.png).',
+        'Text **bold** and *italic* and _under_ and ~~struck~~ and `code` and [link](http://a.b) and http-ish [http://x](http://x) and ![picture](i.png).',
         '',
-        '- bir',
-        '  devamı',
-        '  - iki',
-        '- [ ] yapılacak',
-        '- [x] bitti',
-        '3. üç',
-        '> alıntı',
+        '- one',
+        '  more',
+        '  - two',
+        '- [ ] to do',
+        '- [x] done',
+        '3. three',
+        '> quote',
         '***',
         '<details>',
-        '<summary>Kaynak</summary>',
+        '<summary>Source</summary>',
         '</details>',
         '',
-        '| Sol | Orta | Sağ |',
+        '| Left | Mid | Right |',
         '|:----|:----:|----:|',
         '| a \\| b | c | 1 |',
-        '| uzun hücre | d |',
+        '| long cell | d |',
         '',
         '```ts',
-        'const x = 1; // yorum',
+        'const x = 1; // note',
         '```',
         '```mermaid',
         'graph TD',
         '```',
       ].join('\n'),
     );
-    assert.match(out, /^Başlık\n══════\nAlt\n───\nKüçük/);
-    assert.match(out, /Paragraf kalın ve italik ve alt ve silik ve `kod` ve link\n?\s*\(http:\/\/a\.b\)/);
-    assert.match(out, /\[resim: i\.png\]/);
-    assert.match(out, /• bir devamı\n {2}◦ iki\n• ☐ yapılacak\n• ☑ bitti\n3\. üç/);
-    assert.match(out, /│ alıntı/);
+    assert.match(out, /^Title\n═════\nSub\n───\nSmall/);
+    assert.match(out, /Text bold and italic and under and struck and\s+`code`\s+and\s+link\s*\(http:\/\/a\.b\)/);
+    assert.match(out, /\[picture:\s+i\.png\]/);
+    assert.match(out, /• one more\n {2}◦ two\n• ☐ to do\n• ☑ done\n3\. three/);
+    assert.match(out, /│ quote/);
     assert.match(out, /─{20}/);
     assert.doesNotMatch(out, /details|summary/);
-    assert.match(out, /│ Sol\s+│\s+Orta\s+│\s+Sağ │/);
+    assert.match(out, /│ Left\s+│\s+Mid\s+│\s+Right │/);
     assert.match(out, /│ a \| b\s+│\s+c\s+│\s+1 │/);
-    assert.match(out, /│ uzun hücre │\s+d\s+│\s+│/);
-    assert.match(out, /┌ ts ─+\n {2}│ const x = 1; \/\/ yorum\n {2}└/);
+    assert.match(out, /│ long cell │\s+d\s+│\s+│/);
+    assert.match(out, /┌ ts ─+\n {2}│ const x = 1; \/\/ note\n {2}└/);
     assert.match(out, /\[mermaid diagram\]/);
   });
 
@@ -181,24 +181,24 @@ describe('screen: status line and activity indicator', () => {
     let text = '';
     output.on('data', (d) => (text += String(d)));
     const s = new Screen({ input, output });
-    const stop = s.activity('Görev', () => '2 LLM isteği sürüyor');
-    s.print('log satırı');
+    const stop = s.activity('Task', () => '2 LLM requests running');
+    s.print('log line');
     await new Promise((r) => setTimeout(r, 300));
     stop();
-    assert.match(stripAnsi(text), /⠋ Görev · 0s · 2 LLM isteği sürüyor · Ctrl\+C to cancel/);
-    assert.match(stripAnsi(text), /log satırı/);
+    assert.match(stripAnsi(text), /⠋ Task · 0s · 2 LLM requests running · Ctrl\+C to cancel/);
+    assert.match(stripAnsi(text), /log line/);
     assert.match(text, /\r\x1b\[J/, 'spinner line is cleared before printing');
     // detail rows under the spinner: the block is cleared as a whole (cursor up, clear to end)
     const rows = ['  now: planning', '  T1-1  qwen  editing a.c · step 2'];
-    const stop2 = s.activity('Görev', undefined, () => rows);
-    s.print('ikinci satır');
+    const stop2 = s.activity('Task', undefined, () => rows);
+    s.print('second line');
     stop2();
     assert.match(stripAnsi(text), /T1-1 {2}qwen {2}editing a\.c · step 2/);
     assert.match(text, /\x1b\[2A\x1b\[J/);
-    const p = s.readLine('❯ ', undefined, () => '~/proje · ⎇ main', { rule: true });
+    const p = s.readLine('❯ ', undefined, () => '~/project · ⎇ main', { rule: true });
     input.write('x\r');
     assert.equal(await p, 'x');
-    assert.match(stripAnsi(text), /~\/proje · ⎇ main/);
+    assert.match(stripAnsi(text), /~\/project · ⎇ main/);
     assert.match(stripAnsi(text), /─{40,}/, 'a rule separates the output from the prompt');
     const line = new Screen({ input: new PassThrough(), output: new PassThrough() });
     line.activity('x')();
@@ -227,7 +227,7 @@ describe('git helpers', () => {
     try {
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'i'], { cwd: repo, stdio: 'ignore' });
     } catch {
-      t.skip('git yok');
+      t.skip('no git');
       return;
     }
     assert.equal(repoRoot(repo), realPath(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo }).toString().trim()));

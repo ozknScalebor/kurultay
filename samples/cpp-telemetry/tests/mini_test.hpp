@@ -31,7 +31,7 @@ template <typename A, typename B>
 void check_eq(const A& a, const B& b, const char* ea, const char* eb, const char* file, int line) {
     if (!(a == b)) {
         std::ostringstream os;
-        os << file << ":" << line << ": CHECK_EQ(" << ea << ", " << eb << ") beklenen " << b << " ama " << a;
+        os << file << ":" << line << ": CHECK_EQ(" << ea << ", " << eb << ") expected " << b << " but " << a;
         throw Failure{os.str()};
     }
 }
@@ -70,5 +70,5 @@ void check_eq(const A& a, const B& b, const char* ea, const char* eb, const char
         } catch (const type&) {                                                                                       \
             mini_thrown = true;                                                                                       \
         }                                                                                                             \
-        if (!mini_thrown) throw ::mini::Failure{std::string(__FILE__) + ":" + std::to_string(__LINE__) + ": " #type " fırlatılmadı"}; \
+        if (!mini_thrown) throw ::mini::Failure{std::string(__FILE__) + ":" + std::to_string(__LINE__) + ": " #type " was not thrown"}; \
     } while (0)

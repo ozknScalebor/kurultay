@@ -6,16 +6,16 @@
 namespace telemetry {
 
 WindowedStats::WindowedStats(std::uint64_t window_ms) : window_(window_ms) {
-    if (window_ms == 0) throw std::invalid_argument("pencere 0 olamaz");
+    if (window_ms == 0) throw std::invalid_argument("window cannot be 0");
 }
 
 void WindowedStats::check_time(std::uint64_t t) const {
-    if (started_ && t < now_) throw std::invalid_argument("zaman geri gidemez");
+    if (started_ && t < now_) throw std::invalid_argument("time cannot go back");
 }
 
 void WindowedStats::add(std::uint64_t t_ms, double value) {
     check_time(t_ms);
-    if (std::isnan(value)) throw std::invalid_argument("NaN ölçüm");
+    if (std::isnan(value)) throw std::invalid_argument("NaN reading");
     now_ = t_ms;
     started_ = true;
     const S s{t_ms, value, seq_++};
@@ -47,17 +47,17 @@ void WindowedStats::expire() {
 }
 
 double WindowedStats::mean() const {
-    if (samples_.empty()) throw std::logic_error("pencere boş");
+    if (samples_.empty()) throw std::logic_error("window empty");
     return static_cast<double>(sum_ / static_cast<long double>(samples_.size()));
 }
 
 double WindowedStats::min() const {
-    if (samples_.empty()) throw std::logic_error("pencere boş");
+    if (samples_.empty()) throw std::logic_error("window empty");
     return mins_.front().v;
 }
 
 double WindowedStats::max() const {
-    if (samples_.empty()) throw std::logic_error("pencere boş");
+    if (samples_.empty()) throw std::logic_error("window empty");
     return maxs_.front().v;
 }
 

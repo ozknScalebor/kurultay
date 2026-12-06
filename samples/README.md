@@ -4,8 +4,8 @@ Two medium-sized projects with **deliberate bugs** for trying Kurultay with your
 
 | Project | Language / build | Bugs | Features | Task list |
 |---|---|---|---|---|
-| [java-inventory](java-inventory/) | Java 8, dependency-free `tools/Build.java` (a JDK is enough) | 8 | 2 | [TASKS.md](java-inventory/TASKS.md) (Turkish) |
-| [cpp-telemetry](cpp-telemetry/) | C++17, CMake + CTest, ASan/UBSan | 8 | 2 | [TASKS.md](cpp-telemetry/TASKS.md) (Turkish) |
+| [java-inventory](java-inventory/) | Java 8, dependency-free `tools/Build.java` (a JDK is enough) | 8 | 2 | [TASKS.md](java-inventory/TASKS.md) |
+| [cpp-telemetry](cpp-telemetry/) | C++17, CMake + CTest, ASan/UBSan | 8 | 2 | [TASKS.md](cpp-telemetry/TASKS.md) |
 
 The existing tests pass in both projects; the bugs sit on untested paths. The tasks are written like user bug reports.
 

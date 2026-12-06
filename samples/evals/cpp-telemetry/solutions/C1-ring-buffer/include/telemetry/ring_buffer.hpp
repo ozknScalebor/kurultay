@@ -11,7 +11,7 @@ template <typename T>
 class RingBuffer {
 public:
     explicit RingBuffer(std::size_t capacity) : buf_(capacity) {
-        if (capacity == 0) throw std::invalid_argument("kapasite 0 olamaz");
+        if (capacity == 0) throw std::invalid_argument("capacity cannot be 0");
     }
 
     void push(const T& value) {
@@ -26,7 +26,7 @@ public:
 
     /// Removes and returns the oldest element.
     T pop() {
-        if (count_ == 0) throw std::out_of_range("tampon boş");
+        if (count_ == 0) throw std::out_of_range("buffer empty");
         T v = buf_[tail_];
         tail_ = (tail_ + 1) % buf_.size();
         --count_;
@@ -34,7 +34,7 @@ public:
     }
 
     const T& at(std::size_t i) const {
-        if (i >= count_) throw std::out_of_range("indeks aralık dışında");
+        if (i >= count_) throw std::out_of_range("index out of range");
         return buf_[(tail_ + i) % buf_.size()];
     }
 

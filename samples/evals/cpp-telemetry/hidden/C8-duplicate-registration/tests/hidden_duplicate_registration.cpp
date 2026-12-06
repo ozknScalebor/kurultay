@@ -6,10 +6,10 @@ using namespace telemetry;
 
 TEST(hidden_duplicate_registration_changes_nothing) {
     SensorRegistry r;
-    CHECK(r.register_sensor(1, "Kazan", "°C"));
+    CHECK(r.register_sensor(1, "Boiler", "°C"));
     r.record(1, 70.0);
-    CHECK(!r.register_sensor(1, "Pompa", "bar"));
-    CHECK_EQ(r.find(1)->name, std::string("Kazan"));
+    CHECK(!r.register_sensor(1, "Pump", "bar"));
+    CHECK_EQ(r.find(1)->name, std::string("Boiler"));
     CHECK_EQ(r.find(1)->unit, std::string("°C"));
     CHECK_EQ(r.stats(1).count(), 1u);
     CHECK_EQ(r.sensors().size(), 1u);

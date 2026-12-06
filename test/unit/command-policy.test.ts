@@ -87,8 +87,8 @@ describe('command policy', () => {
       assert.equal(denied.isError, true);
       assert.match(denied.output, /Command rejected: not in the allow list/);
       assert.equal(bus.ofType('tool.command.denied').length, 1);
-      const env = await executeTool('run_command', { command: `node -e "console.log('v=' + (process.env.KURULTAY_TEST_API_KEY || 'yok'))"` }, ctx);
-      assert.match(env.output, /v=yok/);
+      const env = await executeTool('run_command', { command: `node -e "console.log('v=' + (process.env.KURULTAY_TEST_API_KEY || 'none'))"` }, ctx);
+      assert.match(env.output, /v=none/);
       const open = ctxFor({ scrubEnv: false });
       assert.match((await executeTool('run_command', { command: `node -e "console.log('v=' + process.env.KURULTAY_TEST_API_KEY)"` }, open.ctx)).output, /v=super-secret/);
       _setBwrapAvailable(false);
@@ -114,7 +114,7 @@ describe('command policy', () => {
     assert.ok(failed.every((e) => e.data?.piped === true));
   });
 
-  it('runs inside bubblewrap without network when available', { skip: !realBwrap && 'bubblewrap yok' }, async () => {
+  it('runs inside bubblewrap without network when available', { skip: !realBwrap && 'no bubblewrap' }, async () => {
     const { ctx } = ctxFor({ osSandbox: 'bwrap' });
     const r = await executeTool('run_command', { command: 'cat a.txt && touch new.txt && (touch /usr/x 2>/dev/null || echo ro)' }, ctx);
     assert.match(r.output, /hello[\s\S]*ro/);

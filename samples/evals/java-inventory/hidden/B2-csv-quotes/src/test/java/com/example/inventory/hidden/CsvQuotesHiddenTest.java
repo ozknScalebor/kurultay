@@ -16,10 +16,10 @@ import java.util.List;
 public class CsvQuotesHiddenTest {
     @Test
     public void quotedFieldsWithCommasAndQuotes() throws Exception {
-        List<Product> p = new CsvProductLoader().load(new StringReader("sku,ad,kategori,fiyat\nKR-200,\"Defter, A4 kareli\",Kırtasiye,42.50\nGD-301,\"Çay \"\"Rize\"\" 1kg\",Gıda,215.00\nEL-1,Mouse,Elektronik,\"10.50\"\n"));
+        List<Product> p = new CsvProductLoader().load(new StringReader("sku,name,category,price\nKR-200,\"Notebook, A4 squared\",Stationery,42.50\nGD-301,\"Tea \"\"Earl Grey\"\" 1kg\",Food,215.00\nEL-1,Mouse,Electronics,\"10.50\"\n"));
         assertEquals(3, p.size());
-        assertEquals("Defter, A4 kareli", p.get(0).getName());
-        assertEquals("Çay \"Rize\" 1kg", p.get(1).getName());
+        assertEquals("Notebook, A4 squared", p.get(0).getName());
+        assertEquals("Tea \"Earl Grey\" 1kg", p.get(1).getName());
         assertMoney("10.50", p.get(2).getUnitPrice());
     }
 
@@ -32,6 +32,6 @@ public class CsvQuotesHiddenTest {
 
     @Test
     public void unterminatedQuoteIsAnError() {
-        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("h\nA,\"açık tırnak,Gıda,1\n")));
+        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("h\nA,\"open quote,Food,1\n")));
     }
 }

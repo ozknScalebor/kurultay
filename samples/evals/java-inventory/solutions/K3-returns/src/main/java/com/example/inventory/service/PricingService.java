@@ -7,7 +7,7 @@ import java.math.RoundingMode;
 import java.util.Map;
 
 /**
- * Prices are BigDecimal with 2 decimals, rounded HALF_UP (to the kuruş).
+ * Prices are BigDecimal with 2 decimals, rounded HALF_UP (to the cent).
  * total = subtotal - tier discount + VAT, VAT per line on the discounted amount.
  */
 public class PricingService {
@@ -48,7 +48,7 @@ public class PricingService {
 
     /**
      * What the customer paid for these units: price x quantity with the order's discount
-     * share, plus the category VAT, rounded to the kuruş (HALF_UP).
+     * share, plus the category VAT, rounded to the cent (HALF_UP).
      */
     public BigDecimal refund(Order order, Map<String, Integer> quantities) {
         BigDecimal factor = discountFactor(order);
@@ -58,7 +58,7 @@ public class PricingService {
             for (OrderLine l : order.getLines()) {
                 if (l.getProduct().getSku().equals(e.getKey())) line = l;
             }
-            if (line == null) throw new IllegalArgumentException(e.getKey() + " siparişte yok");
+            if (line == null) throw new IllegalArgumentException(e.getKey() + " is not in the order");
             BigDecimal base = line.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(e.getValue())).multiply(factor);
             sum = sum.add(base.multiply(BigDecimal.ONE.add(line.getProduct().getCategory().getTaxRate())));
         }

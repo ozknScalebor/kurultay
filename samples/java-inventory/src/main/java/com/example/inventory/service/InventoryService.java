@@ -66,7 +66,7 @@ public class InventoryService {
                 left -= give;
             }
         }
-        if (left > 0) throw new IllegalStateException("Serbest bırakılacak rezervasyon yok: " + sku + " (" + left + ")");
+        if (left > 0) throw new IllegalStateException("No reservation to release: " + sku + " (" + left + ")");
     }
 
     /** Reserved units leave the warehouse. */
@@ -80,7 +80,7 @@ public class InventoryService {
                 left -= out;
             }
         }
-        if (left > 0) throw new IllegalStateException("Sevk edilecek rezervasyon yok: " + sku + " (" + left + ")");
+        if (left > 0) throw new IllegalStateException("No reservation to ship: " + sku + " (" + left + ")");
     }
 
     public List<String> skus() {

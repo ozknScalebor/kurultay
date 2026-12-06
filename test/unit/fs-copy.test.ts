@@ -22,8 +22,8 @@ describe('copyTree', () => {
     assert.equal(readFileSync(join(dst, 'stats.js'), 'utf8'), 'ş');
     assert.equal(readFileSync(join(dst, 'alt klasör', 'çizim.txt'), 'utf8'), 'ğ');
     assert.ok(!existsSync(join(dst, 'node_modules')), 'the filter skips a folder');
-    copyTree(join(src, 'stats.js'), join(base, 'tek', 'dosya.js'));
-    assert.equal(readFileSync(join(base, 'tek', 'dosya.js'), 'utf8'), 'ş');
+    copyTree(join(src, 'stats.js'), join(base, 'single', 'file.js'));
+    assert.equal(readFileSync(join(base, 'single', 'file.js'), 'utf8'), 'ş');
   });
 });
 

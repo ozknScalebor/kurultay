@@ -38,13 +38,13 @@ describe('truncated answers (finish_reason = length)', () => {
         ctx: 65536,
         handler: (q) => {
           const sofar = q.messages.find((m) => m.role === 'assistant')?.content ?? '';
-          return !sofar ? { content: 'Birinci kısım;', finish: 'length' } : !sofar.includes('ikinci') ? { content: 'ikinci kısım;', finish: 'length' } : { content: 'son.' };
+          return !sofar ? { content: 'First part;', finish: 'length' } : !sofar.includes('second') ? { content: 'second part;', finish: 'length' } : { content: 'end.' };
         },
       },
     ]);
     const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('m', 'e')]);
     const res = await r.chat({ messages: [{ role: 'user', content: 'anlat' }], maxTokens: 300 });
-    assert.equal(res.content, 'Birinci kısım;ikinci kısım;son.');
+    assert.equal(res.content, 'First part;second part;end.');
     assert.equal(res.finishReason, 'stop');
     assert.equal(s.log.length, 3);
     assert.match(lastUser(s.log[1].body.messages as Array<{ role: string; content: string }>), /Continue exactly where you stopped/);
@@ -90,7 +90,7 @@ describe('truncated answers (finish_reason = length)', () => {
 
 describe('per-model context budget', () => {
   it('a small model in the fleet does not shrink the context of large ones', async () => {
-    const arch = Array.from({ length: 2000 }, (_, i) => `- Mimari not ${i}: modül ${i} sürücü katmanına bağlıdır.`).join('\n');
+    const arch = Array.from({ length: 2000 }, (_, i) => `- Architecture note ${i}: module ${i} depends on the driver layer.`).join('\n');
     const root = tmpProject({ 'src/a.c': 'int a = 1;\n', '.kurultay/ARCHITECTURE.md': `# Mimari\n${arch}` });
     const seen: Record<string, number> = {};
     const handler = (id: string) => (q: { messages: Array<{ role: string; content: string | null }> }) => {

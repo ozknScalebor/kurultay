@@ -1,85 +1,90 @@
-# Görev listesi – Telemetri (C++17)
+# Task list – Telemetry (C++17)
 
-Kurultay'ı test etmek için düzeltilmesi / eklenmesi gereken işler. Her madde bir saha/test ekibi bildirimi gibi yazıldı;
-nasıl düzeltileceği söylenmez. Gizli kabul testleri `samples/evals/cpp-telemetry/hidden/<id>/tests/`, referans çözümler `solutions/<id>/` altında.
+Fixes and features for trying Kurultay. Each item is written like a report from a field or test team; it does not say
+how to fix it. The hidden acceptance tests are under `samples/evals/cpp-telemetry/hidden/<id>/tests/`, the reference solutions under `solutions/<id>/`.
 
-| ID | Tür | Zorluk | Özet |
+| ID | Kind | Difficulty | Summary |
 |---|---|---|---|
-| C1-ring-buffer | hata | orta | Dolu RingBuffer sırayı bozuyor |
-| C2-crc | hata | orta | Cihaz paketleri CRC hatasıyla reddediliyor |
-| C3-moving-average | hata | kolay | Hareketli ortalama ilk ölçümlerde düşük |
-| C4-short-frame | hata | orta | Yarım çerçeve tampon dışı okuyor (ASan) |
-| C5-alarm-hysteresis | hata | kolay | Alarm eşikte açılıp kapanıyor |
-| C6-std-deviation | hata | kolay | Standart sapma örneklem değil |
-| C7-config-file | hata | orta | Ayar dosyası boşluk/yorum okuyamıyor |
-| C8-duplicate-registration | hata | kolay | Çift sensör kaydı ilk kaydı bozuyor |
-| F1-median-filter | özellik | orta | MedianFilter ekle |
-| F2-stats-csv | özellik | orta-zor | İstatistik CSV dışa aktarımı |
+| C1-ring-buffer | bug | medium | A full RingBuffer breaks the order |
+| C2-crc | bug | medium | Device packets are rejected with a CRC error |
+| C3-moving-average | bug | easy | The moving average is too low for the first readings |
+| C4-short-frame | bug | medium | A truncated frame reads outside the buffer (ASan) |
+| C5-alarm-hysteresis | bug | easy | The alarm flaps at the threshold |
+| C6-std-deviation | bug | easy | The standard deviation is not the sample one |
+| C7-config-file | bug | medium | The config reader cannot read spaces and comments |
+| C8-duplicate-registration | bug | easy | A duplicate sensor registration overwrites the first one |
+| F1-median-filter | feature | medium | Add a MedianFilter |
+| F2-stats-csv | feature | medium-hard | Export the statistics as CSV |
 
-## C1-ring-buffer (hata, orta)
+## C1-ring-buffer (bug, medium)
 
-RingBuffer dolduktan sonra sırası bozuluyor: kapasitesi 3 olan tampona 1..5 eklenince to_vector() {3,4,5} yerine yanlış sırada/yanlış elemanlar döndürüyor. Dolu tampona eklemede en eski eleman düşmeli; at(0) her zaman en eski, son eleman en yeni olmalı.
+After a RingBuffer is full its order breaks: pushing 1..5 into a buffer of capacity 3 makes to_vector() return the wrong elements or the wrong order instead of {3,4,5}. Pushing into a full buffer must drop the oldest element; at(0) is always the oldest, the last element the newest.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C2-crc (hata, orta)
+## C2-crc (bug, medium)
 
-Sahadaki cihazlardan gelen paketler 'CRC hatası' ile reddediliyor (ör. AA 05 07 00 01 66 08 71 3D). Cihazlar CRC-16/CCITT-FALSE kullanıyor (polinom 0x1021, başlangıç 0xFFFF; "123456789" için kontrol değeri 0x29B1). Bizim CRC hesabımız bu standarda uymalı.
+Packets from the devices in the field are rejected with 'CRC error' (e.g. AA 05 07 00 01 66 08 71 3D). The devices use CRC-16/CCITT-FALSE (polynomial 0x1021, initial value 0xFFFF; check value 0x29B1 for "123456789"). Our CRC must follow this standard.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C3-moving-average (hata, kolay)
+## C3-moving-average (bug, easy)
 
-Hareketli ortalama (MovingAverage) ilk ölçümlerde çok düşük çıkıyor: 4'lük pencereye ilk değer 10 eklenince 10 yerine 2.5 dönüyor. Pencere dolana kadar o ana kadarki örneklerin ortalaması dönmeli.
+The moving average (MovingAverage) is far too low for the first readings: adding the first value 10 to a window of 4 returns 2.5 instead of 10. Until the window is full it must return the mean of the samples so far.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C4-short-frame (hata, orta)
+## C4-short-frame (bug, medium)
 
-Seri hattan yarım gelen çerçeveler parse_packet içinde tampon dışına okumaya yol açıyor (AddressSanitizer heap-buffer-overflow raporluyor). Eksik/yarım çerçeve hiçbir zaman tampon dışını okumamalı; nullopt döndürüp hata metnini "eksik çerçeve" yapmalı. Çerçeveden sonra gelen fazladan baytlar sorun olmamalı.
+Frames that arrive truncated from the serial line make parse_packet read outside the buffer (AddressSanitizer reports a heap-buffer-overflow). A truncated or partial frame must never read outside the buffer; it must return nullopt with the error text "truncated frame". Extra bytes after a frame must be fine.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C5-alarm-hysteresis (hata, kolay)
+## C5-alarm-hysteresis (bug, easy)
 
-Sıcaklık alarmı eşik çevresinde sürekli açılıp kapanıyor (ör. eşik 80, histerezis 2 iken 80.5 → alarm, 79.0 → alarm hemen kalkıyor). Alarm ancak değer eşik − histerezis altına inince kalkmalı.
+The temperature alarm keeps switching on and off around the threshold (e.g. with threshold 80 and hysteresis 2: 80.5 → alarm, 79.0 → the alarm clears at once). The alarm must clear only when the value drops below threshold − hysteresis.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C6-std-deviation (hata, kolay)
+## C6-std-deviation (bug, easy)
 
-Raporlardaki standart sapma, Excel'in STDEV.S değerinden farklı (2,4,4,4,5,5,7,9 için 2.0 yerine ≈2.138 olmalı). RunningStats::variance/stddev başlıkta belgelendiği gibi örneklem (n−1) değerini vermeli.
+The standard deviation in the reports differs from Excel's STDEV.S (for 2,4,4,4,5,5,7,9 it should be ≈2.138, not 2.0). RunningStats::variance/stddev must give the sample (n−1) value, as the header documents.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C7-config-file (hata, orta)
+## C7-config-file (bug, medium)
 
-Ayar dosyası okuyucu, operatörlerin yazdığı dosyaları okuyamıyor: ' port = 8080   # servis portu' satırında port değeri sayı olarak okunamıyor, girintili yorum satırları hata veriyor. Anahtar/değer çevresindeki boşluklar ve tablar atılmalı, '#' sonrası yorum yok sayılmalı, Windows satır sonları (\r\n) desteklenmeli, boş değer ('bos =') geçerli olmalı.
+The config file reader cannot read the files operators write: in the line ' port = 8080   # service port' the port value cannot be read as a number, and indented comment lines give an error. Spaces and tabs around keys and values must be trimmed, a comment after '#' ignored, Windows line ends (\r\n) supported, and an empty value ('empty =') is valid.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## C8-duplicate-registration (hata, kolay)
+## C8-duplicate-registration (bug, easy)
 
-Aynı id ile ikinci kez sensör kaydedilince register_sensor false döndürdüğü halde ilk sensörün adı ve birimi değişiyor. Var olan kayıt hiç değişmemeli (istatistikleri de korunmalı).
+When a sensor is registered a second time with the same id, register_sensor returns false but the first sensor's name and unit change. The existing registration must not change at all (its statistics are kept too).
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## F1-median-filter (özellik, orta)
+## F1-median-filter (feature, medium)
 
-Ani sıçramaları bastırmak için filters.hpp içine MedianFilter sınıfı ekle: explicit MedianFilter(std::size_t window) — pencere tek sayı ve > 0 değilse std::invalid_argument; double add(double) son en çok `window` örneğin medyanını döndürür (pencere dolmadan örnek sayısı çiftse ortadaki iki değerin ortalaması); std::size_t count() const pencere içindeki örnek sayısı.
+Add a MedianFilter class to filters.hpp to suppress sudden spikes: explicit MedianFilter(std::size_t window) – std::invalid_argument when the window is not odd and > 0; double add(double) returns the median of the last `window` samples at most (before the window is full and with an even number of samples, the mean of the two middle values); std::size_t count() const is the number of samples in the window.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## F2-stats-csv (özellik, orta-zor)
+## F2-stats-csv (feature, medium-hard)
 
-Sensör istatistiklerini CSV olarak dışa aktar: yeni başlık telemetry/report.hpp içinde std::string stats_csv(const SensorRegistry&). Başlık 'id,ad,birim,adet,ortalama,min,maks', satırlar id sırasıyla, sayılar '.' ondalık ayırıcıyla 3 basamak (ör. 71.250); ölçümü olmayan sensörde adet 0 ve diğer sayısal alanlar boş ('5,Yedek,%,0,,,'); virgül veya tırnak içeren alanlar RFC 4180'e göre tırnaklanmalı. Her satır \n ile biter; kayıt yoksa yalnızca başlık.
+Export the sensor statistics as CSV: std::string stats_csv(const SensorRegistry&) in a new header telemetry/report.hpp. Header 'id,name,unit,count,mean,min,max', rows in id order, numbers with '.' as the decimal separator and 3 decimals (e.g. 71.250); a sensor without readings has count 0 and the other numeric fields empty ('5,Spare,%,0,,,'); fields that contain a comma or a quote are quoted as in RFC 4180. Every row ends with \n; without sensors only the header.
 
-**Kabul:** mevcut testler geçer; ASan/UBSan uyarısı yok; davranış yukarıdaki gibidir.
+**Acceptance:** Existing tests pass; no ASan/UBSan report; the behaviour is as described above.
 
-## Nasıl denenir
+## How to try them
 
 ```bash
-kurultay   # çalışma alanı: samples/cpp-telemetry
+# one task, from the console
+kurultay   # workspace: samples/cpp-telemetry
+
+# all of them, scored with the hidden tests
 kurultay eval samples/evals/cpp-telemetry --modes single,race,council
+
+# check the tasks (the base project must fail, the reference solution must pass)
 kurultay eval samples/evals/cpp-telemetry --validate
 ```

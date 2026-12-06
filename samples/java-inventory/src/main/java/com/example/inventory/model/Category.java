@@ -2,12 +2,12 @@ package com.example.inventory.model;
 
 import java.math.BigDecimal;
 
-/** Product category with its VAT (KDV) rate. */
+/** Product category with its VAT rate. */
 public enum Category {
-    ELEKTRONIK("0.20"),
-    GIDA("0.10"),
-    KIRTASIYE("0.20"),
-    GIYIM("0.10");
+    ELECTRONICS("0.20"),
+    FOOD("0.10"),
+    STATIONERY("0.20"),
+    CLOTHING("0.10");
 
     private final BigDecimal taxRate;
 
@@ -19,13 +19,13 @@ public enum Category {
         return taxRate;
     }
 
-    /** Case-insensitive lookup that also accepts Turkish spellings ("Gıda", "Kırtasiye"). */
+    /** Case-insensitive lookup by name ("Food", " stationery "). */
     public static Category parse(String text) {
-        // Locale.ROOT: "Gıda" → "GIDA", "giyim" → "GIYIM"; a dotted capital İ is normalised too
-        String t = text.trim().toUpperCase(java.util.Locale.ROOT).replace('İ', 'I');
+        // Locale.ROOT: the same result whatever the default locale is
+        String t = text.trim().toUpperCase(java.util.Locale.ROOT);
         for (Category c : values()) {
             if (c.name().equals(t)) return c;
         }
-        throw new IllegalArgumentException("Bilinmeyen kategori: " + text);
+        throw new IllegalArgumentException("Unknown category: " + text);
     }
 }

@@ -28,7 +28,7 @@ std::vector<Packet> FrameDecoder::feed(const std::uint8_t* data, std::size_t len
         if (p) {
             out.push_back(*p);
             pos += total;
-        } else if (err == "CRC hatası") {
+        } else if (err == "CRC error") {
             ++crc_errors_;
             ++pos;
             ++skipped_;

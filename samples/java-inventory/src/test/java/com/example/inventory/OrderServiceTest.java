@@ -13,7 +13,7 @@ public class OrderServiceTest {
     @Test
     public void createReservesStock() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
+        f.inventory.addStock("KR-200", "NORTH", 10);
         Order o = f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 4));
         assertEquals("S00001", o.getId());
         assertEquals(LocalDate.of(2024, 3, 15), o.getDate());
@@ -24,17 +24,17 @@ public class OrderServiceTest {
     @Test
     public void failedLineReleasesEarlierReservations() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
-        f.inventory.addStock("EL-100", "ANKARA", 1);
+        f.inventory.addStock("KR-200", "NORTH", 10);
+        f.inventory.addStock("EL-100", "NORTH", 1);
         assertThrows(InsufficientStockException.class, () -> f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 4, "EL-100", 3)));
         assertEquals(10, f.inventory.available("KR-200"));
-        assertThrows(IllegalArgumentException.class, () -> f.orders.create(Fixtures.STANDARD, Fixtures.qty("YOK", 1)));
+        assertThrows(IllegalArgumentException.class, () -> f.orders.create(Fixtures.STANDARD, Fixtures.qty("NONE", 1)));
     }
 
     @Test
     public void lifeCycle() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
+        f.inventory.addStock("KR-200", "NORTH", 10);
         Order o = f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 2));
         assertThrows(IllegalStateException.class, () -> f.orders.ship(o.getId()));
         f.orders.confirm(o.getId());
@@ -48,7 +48,7 @@ public class OrderServiceTest {
     @Test
     public void cancelMarksTheOrder() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
+        f.inventory.addStock("KR-200", "NORTH", 10);
         Order o = f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 2));
         f.orders.cancel(o.getId());
         assertEquals(OrderStatus.CANCELLED, o.getStatus());

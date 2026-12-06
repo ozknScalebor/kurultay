@@ -11,12 +11,12 @@ import java.util.Map;
 public class ReportFormatter {
 
     public String money(BigDecimal amount) {
-        return amount.setScale(2, RoundingMode.HALF_UP).toPlainString() + " TL";
+        return amount.setScale(2, RoundingMode.HALF_UP).toPlainString() + " EUR";
     }
 
     public String lowStockTable(List<StockLevel> rows) {
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%-10s %-30s %6s%n", "SKU", "Ürün", "Mevcut"));
+        sb.append(String.format("%-10s %-30s %6s%n", "SKU", "Product", "Available"));
         for (StockLevel r : rows) sb.append(String.format("%-10s %-30s %6d%n", r.getSku(), r.getName(), r.getAvailable()));
         return sb.toString();
     }

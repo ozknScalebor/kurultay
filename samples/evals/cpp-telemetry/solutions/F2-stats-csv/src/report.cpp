@@ -23,7 +23,7 @@ std::string num(double v) {
 }  // namespace
 
 std::string stats_csv(const SensorRegistry& registry) {
-    std::string out = "id,ad,birim,adet,ortalama,min,maks\n";
+    std::string out = "id,name,unit,count,mean,min,max\n";
     for (const auto& s : registry.sensors()) {
         const auto& st = registry.stats(s.id);
         out += std::to_string(s.id) + "," + field(s.name) + "," + field(s.unit) + "," + std::to_string(st.count()) + ",";

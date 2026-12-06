@@ -19,10 +19,10 @@ public class DateRangeTest {
     @Test
     public void containsStartAndMiddle() {
         DateRange r = new DateRange(LocalDate.of(2024, 1, 10), LocalDate.of(2024, 1, 20));
-        assertTrue(r.contains(LocalDate.of(2024, 1, 10)), "başlangıç dahil");
-        assertTrue(r.contains(LocalDate.of(2024, 1, 15)), "ortası");
-        assertFalse(r.contains(LocalDate.of(2024, 1, 9)), "öncesi");
-        assertFalse(r.contains(LocalDate.of(2024, 1, 21)), "sonrası");
+        assertTrue(r.contains(LocalDate.of(2024, 1, 10)), "start included");
+        assertTrue(r.contains(LocalDate.of(2024, 1, 15)), "middle");
+        assertFalse(r.contains(LocalDate.of(2024, 1, 9)), "before");
+        assertFalse(r.contains(LocalDate.of(2024, 1, 21)), "after");
         assertThrows(IllegalArgumentException.class, () -> new DateRange(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
     }
 }

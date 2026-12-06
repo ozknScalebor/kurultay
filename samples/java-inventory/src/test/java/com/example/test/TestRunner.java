@@ -45,13 +45,13 @@ public final class TestRunner {
                 } catch (InvocationTargetException e) {
                     failed++;
                     Throwable t = e.getCause();
-                    System.out.println("  [HATA] " + c.getSimpleName() + "." + m.getName() + ": " + t);
+                    System.out.println("  [FAIL] " + c.getSimpleName() + "." + m.getName() + ": " + t);
                     StackTraceElement[] st = t.getStackTrace();
                     for (int i = 0; i < Math.min(4, st.length); i++) System.out.println("      at " + st[i]);
                 }
             }
         }
-        System.out.println(run + " test, " + failed + " hata");
+        System.out.println(run + " tests, " + failed + " failed");
         return failed;
     }
 

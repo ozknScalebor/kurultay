@@ -8,8 +8,8 @@ public final class DateRange {
     private final LocalDate end;
 
     public DateRange(LocalDate start, LocalDate end) {
-        if (start == null || end == null) throw new IllegalArgumentException("tarih boş olamaz");
-        if (end.isBefore(start)) throw new IllegalArgumentException("bitiş başlangıçtan önce: " + start + " > " + end);
+        if (start == null || end == null) throw new IllegalArgumentException("date cannot be empty");
+        if (end.isBefore(start)) throw new IllegalArgumentException("end before start: " + start + " > " + end);
         this.start = start;
         this.end = end;
     }

@@ -1,91 +1,91 @@
-# Görev listesi – Envanter (Java 8)
+# Task list – Inventory (Java 8)
 
-Kurultay'ı test etmek için düzeltilmesi / eklenmesi gereken işler. Her madde bir kullanıcı/test ekibi bildirimi gibi yazıldı;
-nasıl düzeltileceği söylenmez. Her görevin gizli kabul testi `samples/evals/java-inventory/hidden/<id>/` altında, referans çözümü
-`solutions/<id>/` altındadır (ajana gösterilmez).
+Fixes and features for trying Kurultay. Each item is written like a report from a user or a test team; it does not say
+how to fix it. The hidden acceptance test of each task is under `samples/evals/java-inventory/hidden/<id>/`, its reference solution
+under `solutions/<id>/` (the agent never sees them).
 
-| ID | Tür | Zorluk | Özet |
+| ID | Kind | Difficulty | Summary |
 |---|---|---|---|
-| B1-tier-discount | hata | kolay | GOLD/SILVER müşterilere kademe indirimi uygulanmıyor |
-| B2-csv-quotes | hata | orta | Uygulama örnek CSV ile açılmıyor (tırnaklı alanlar) |
-| B3-last-stock | hata | kolay | Stoğun tamamı sipariş edilemiyor |
-| B4-cancel-stock | hata | kolay | İptal edilen siparişin stoğu geri gelmiyor |
-| B5-sales-report | hata | kolay | Satış raporu iptal edilen siparişleri sayıyor |
-| B6-date-range | hata | kolay | Aylık rapor ayın son gününü kaçırıyor |
-| B7-vat-rounding | hata | orta | KDV bazen 1 kuruş eksik |
-| B8-negative-stock | hata | kolay | Negatif/sıfır stok girişi kabul ediliyor |
-| F1-coupon | özellik | orta-zor | Kupon (YAZ15) desteği |
-| F2-low-stock-csv | özellik | orta | Düşük stok raporu CSV dışa aktarımı |
+| B1-tier-discount | bug | easy | No loyalty discount for GOLD and SILVER customers |
+| B2-csv-quotes | bug | medium | The app does not start with the sample CSV (quoted fields) |
+| B3-last-stock | bug | easy | The whole stock cannot be ordered |
+| B4-cancel-stock | bug | easy | A cancelled order does not give its stock back |
+| B5-sales-report | bug | easy | The sales report counts cancelled orders |
+| B6-date-range | bug | easy | The monthly report misses the last day of the month |
+| B7-vat-rounding | bug | medium | VAT is sometimes one cent short |
+| B8-negative-stock | bug | easy | Zero or negative stock receipts are accepted |
+| F1-coupon | feature | medium-hard | Coupon (SUMMER15) support |
+| F2-low-stock-csv | feature | medium | Low-stock report as CSV |
 
-## B1-tier-discount (hata, kolay)
+## B1-tier-discount (bug, easy)
 
-GOLD ve SILVER müşterilere sadakat indirimi hiç uygulanmıyor. GOLD müşteri %10, SILVER %5 indirim almalı (ara toplam üzerinden); KDV indirimli tutar üzerinden hesaplanmalı. Örnek: GOLD müşteri, 2 adet 100 TL'lik elektronik ürün → indirim 20 TL, KDV 36 TL, toplam 216 TL.
+GOLD and SILVER customers never get their loyalty discount. A GOLD customer should get 10%, a SILVER customer 5% off the subtotal; VAT is calculated on the discounted amount. Example: a GOLD customer, 2 electronics items at 100 EUR each → discount 20 EUR, VAT 36 EUR, total 216 EUR.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B2-csv-quotes (hata, orta)
+## B2-csv-quotes (bug, medium)
 
-Uygulama örnek veri dosyasıyla (data/products.csv) açılmıyor: 'Satır 4: 4 alan bekleniyordu, 5 bulundu'. Ürün adlarında virgül olabiliyor; CSV okuyucu tırnaklı alanları ("Defter, A4 kareli") ve tırnak içindeki çift tırnakları ("Çay ""Rize"" 1kg") doğru okumalı. Kapanmamış tırnak satır numarasıyla birlikte IOException vermeli.
+The app does not start with the sample data file (data/products.csv): 'Line 4: expected 4 fields, found 5'. Product names can contain commas; the CSV reader must read quoted fields ("Notebook, A4 squared") and doubled quotes inside quotes ("Tea ""Earl Grey"" 1kg"). An unclosed quote must give an IOException with the line number.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B3-last-stock (hata, kolay)
+## B3-last-stock (bug, easy)
 
-Depodaki stoğun tamamı sipariş edilemiyor: 5 adet stok varken 5 adetlik sipariş 'Yetersiz stok' hatası veriyor. Mevcut stoğun tamamı rezerve edilebilmeli, fazlası reddedilmeli.
+The whole stock of a warehouse cannot be ordered: with 5 units in stock, an order for 5 units fails with 'Insufficient stock'. All available stock must be reservable; more than that is refused.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B4-cancel-stock (hata, kolay)
+## B4-cancel-stock (bug, easy)
 
-İptal edilen siparişlerin stoğu geri gelmiyor: sipariş iptal edildikten sonra ürünlerin mevcut (available) miktarı sipariş öncesine dönmüyor. NEW veya CONFIRMED bir sipariş iptal edildiğinde ayrılan stok serbest bırakılmalı; aynı sipariş ikinci kez iptal edilememeli.
+Cancelled orders do not give their stock back: after an order is cancelled, the available quantity of its products does not return to what it was before the order. When a NEW or CONFIRMED order is cancelled, its reserved stock must be released; the same order cannot be cancelled twice.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B5-sales-report (hata, kolay)
+## B5-sales-report (bug, easy)
 
-Kategori bazında satış raporu (ReportService.salesByCategory) iptal edilmiş siparişleri de satış olarak sayıyor. İptal edilen siparişler rapora hiç girmemeli; yalnızca iptal edilmiş siparişi olan kategori raporda görünmemeli.
+The sales report by category (ReportService.salesByCategory) counts cancelled orders as sales. Cancelled orders must not be in the report at all; a category that only has cancelled orders must not appear.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B6-date-range (hata, kolay)
+## B6-date-range (bug, easy)
 
-Aylık sipariş raporu ayın son günü verilen siparişleri göstermiyor. DateRange iki ucu da dahil bir aralık olarak belgelenmiş ama bitiş günü aralığa dahil edilmiyor; tek günlük aralık da çalışmıyor.
+The monthly order report does not show orders placed on the last day of the month. DateRange is documented as a range that includes both ends, but the end day is not included; a one-day range does not work either.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B7-vat-rounding (hata, orta)
+## B7-vat-rounding (bug, medium)
 
-KDV tutarları bazen 1 kuruş eksik çıkıyor (ör. 10,05 TL'lik gıda ürününün KDV'si 1,01 yerine 1,00 TL). KDV hesabı kayan nokta (double) kullanmadan BigDecimal ile yapılmalı ve kuruşa HALF_UP yuvarlanmalı.
+VAT amounts are sometimes one cent short (e.g. the VAT of a 10.05 EUR food product is 1.00 instead of 1.01). VAT must be calculated with BigDecimal, without floating point (double), and rounded HALF_UP to the cent.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## B8-negative-stock (hata, kolay)
+## B8-negative-stock (bug, easy)
 
-Stok girişinde (InventoryService.addStock) sıfır veya negatif miktar kabul ediliyor ve stok eksiye düşebiliyor. Pozitif olmayan miktar IllegalArgumentException ile reddedilmeli, stok değişmemeli.
+Receiving stock (InventoryService.addStock) accepts a zero or negative quantity, and stock can go below zero. A quantity that is not positive must be refused with an IllegalArgumentException, and the stock must not change.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## F1-coupon (özellik, orta-zor)
+## F1-coupon (feature, medium-hard)
 
-Siparişlere kupon desteği ekle: OrderService.applyCoupon(String siparisId, String kod) ve Order.getCouponCode(). Şimdilik tek kupon var: YAZ15 (büyük/küçük harf duyarsız) — kademe indirimi düşüldükten sonra kalan ara toplamın %15'i kadar ek indirim; PricingService.discount bu indirimi de içermeli, KDV indirimli tutardan hesaplanmalı. Bilinmeyen kod IllegalArgumentException; ikinci kupon veya iptal/sevk edilmiş siparişe kupon IllegalStateException vermeli. getCouponCode kodu büyük harfle döndürmeli, kupon yoksa null.
+Add coupon support to orders: OrderService.applyCoupon(String orderId, String code) and Order.getCouponCode(). There is one coupon for now: SUMMER15 (case-insensitive) – an extra discount of 15% of the subtotal left after the tier discount; PricingService.discount must include it, and VAT is calculated on the discounted amount. An unknown code gives an IllegalArgumentException; a second coupon, or a coupon on a cancelled or shipped order, gives an IllegalStateException. getCouponCode returns the code in upper case, or null without a coupon.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## F2-low-stock-csv (özellik, orta)
+## F2-low-stock-csv (feature, medium)
 
-Düşük stok raporunu CSV olarak dışa aktar: ReportFormatter.lowStockCsv(List<StockLevel>) başlığı 'sku,ad,mevcut' olan, satır sonu \n olan bir metin döndürmeli. Virgül, tırnak veya satır sonu içeren alanlar RFC 4180'e göre tırnaklanmalı (içteki tırnak iki kez yazılır). Boş liste yalnızca başlık satırını döndürür.
+Export the low-stock report as CSV: ReportFormatter.lowStockCsv(List<StockLevel>) returns text with the header 'sku,name,available' and \n line ends. Fields that contain a comma, a quote or a line break are quoted as in RFC 4180 (a quote inside is written twice). An empty list returns only the header line.
 
-**Kabul:** mevcut testler geçmeye devam eder; davranış yukarıdaki gibidir; Java 8 ile derlenir.
+**Acceptance:** Existing tests keep passing; the behaviour is as described above; it compiles with Java 8.
 
-## Nasıl denenir
+## How to try them
 
 ```bash
-# tek görev, konsoldan
-kurultay   # çalışma alanı: samples/java-inventory
+# one task, from the console
+kurultay   # workspace: samples/java-inventory
 
-# hepsi, gizli testlerle puanlanarak
+# all of them, scored with the hidden tests
 kurultay eval samples/evals/java-inventory --modes single,race,council
 
-# görevlerin geçerliliği (temel proje kalmalı, referans çözüm geçmeli)
+# check the tasks (the base project must fail, the reference solution must pass)
 kurultay eval samples/evals/java-inventory --validate
 ```

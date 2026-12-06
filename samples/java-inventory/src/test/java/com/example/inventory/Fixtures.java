@@ -26,14 +26,14 @@ public class Fixtures {
     public final PricingService pricing = new PricingService();
     public final ReportService reports;
 
-    public static final Customer STANDARD = new Customer("M1", "Ali Veli", CustomerTier.STANDARD);
-    public static final Customer SILVER = new Customer("M2", "Ayşe Kaya", CustomerTier.SILVER);
-    public static final Customer GOLD = new Customer("M3", "Can Demir", CustomerTier.GOLD);
+    public static final Customer STANDARD = new Customer("M1", "John Smith", CustomerTier.STANDARD);
+    public static final Customer SILVER = new Customer("M2", "Jane Doe", CustomerTier.SILVER);
+    public static final Customer GOLD = new Customer("M3", "Sam Brown", CustomerTier.GOLD);
 
     public Fixtures() {
-        products.save(new Product("EL-100", "Kulaklık", Category.ELEKTRONIK, new BigDecimal("100.00")));
-        products.save(new Product("KR-200", "Defter", Category.KIRTASIYE, new BigDecimal("12.50")));
-        products.save(new Product("GD-300", "Zeytinyağı 1L", Category.GIDA, new BigDecimal("250.00")));
+        products.save(new Product("EL-100", "Headphones", Category.ELECTRONICS, new BigDecimal("100.00")));
+        products.save(new Product("KR-200", "Notebook", Category.STATIONERY, new BigDecimal("12.50")));
+        products.save(new Product("GD-300", "Olive oil 1L", Category.FOOD, new BigDecimal("250.00")));
         orders = new OrderService(products, inventory, clock);
         reports = new ReportService(products, inventory);
     }

@@ -34,17 +34,17 @@ public final class App {
         }
         InventoryService inventory = new InventoryService(new StockRepository());
         for (Product p : products.findAll()) {
-            inventory.addStock(p.getSku(), "ANKARA", 20);
-            inventory.addStock(p.getSku(), "IZMIR", 5);
+            inventory.addStock(p.getSku(), "NORTH", 20);
+            inventory.addStock(p.getSku(), "SOUTH", 5);
         }
         OrderService orders = new OrderService(products, inventory, Clock.systemDefaultZone());
         PricingService pricing = new PricingService();
         Map<String, Integer> q = new LinkedHashMap<String, Integer>();
         q.put(products.findAll().get(0).getSku(), 3);
-        Order order = orders.create(new Customer("M1", "Ayşe Yılmaz", CustomerTier.GOLD), q);
+        Order order = orders.create(new Customer("M1", "Alice Smith", CustomerTier.GOLD), q);
         orders.confirm(order.getId());
         ReportFormatter fmt = new ReportFormatter();
-        System.out.println("Sipariş " + order.getId() + " toplam: " + fmt.money(pricing.total(order)));
+        System.out.println("Order " + order.getId() + " total: " + fmt.money(pricing.total(order)));
         ReportService reports = new ReportService(products, inventory);
         System.out.print(fmt.lowStockTable(reports.lowStock(22)));
         System.out.print(fmt.salesTable(reports.salesByCategory(orders.all())));

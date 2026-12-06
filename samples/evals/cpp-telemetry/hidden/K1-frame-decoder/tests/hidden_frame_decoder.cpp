@@ -12,7 +12,7 @@ namespace {
 Packet temp(std::uint16_t id, std::int16_t centi) {
     Packet p;
     p.sensor_id = id;
-    p.type = MeasureType::Sicaklik;
+    p.type = MeasureType::Temperature;
     p.payload = {static_cast<std::uint8_t>(centi & 0xFF), static_cast<std::uint8_t>((centi >> 8) & 0xFF)};
     return p;
 }

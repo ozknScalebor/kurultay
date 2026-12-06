@@ -1,12 +1,12 @@
-# Envanter – proje kuralları (ajanlar için)
+# Inventory – project rules (for agents)
 
-- Dil seviyesi **Java 8**: `var`, `List.of`, `Map.of`, record, switch ifadesi, text block vb. Java 9+ özellikleri kullanılamaz.
-  Derleme her zaman `--release 8` ile yapılır; Java 9+ API'si derleme hatası verir.
-- Para tutarları yalnızca `BigDecimal`; `double`/`float` ile para hesabı yapılmaz. Kuruşa yuvarlama `RoundingMode.HALF_UP`, ölçek 2.
-- Dış bağımlılık yok (Maven/JUnit yok). Testler `src/test/java` altında, `com.example.test.Test` notasyonu ve `com.example.test.Assert` ile yazılır;
-  adı `Test` ile biten her sınıf otomatik çalışır.
-- Derleme: `javac -d tools tools/Build.java && java -cp tools Build compile`
+- Language level **Java 8**: `var`, `List.of`, `Map.of`, records, switch expressions, text blocks and other Java 9+ features cannot be used.
+  Compilation always uses `--release 8`; a Java 9+ API is a compile error.
+- Money amounts are `BigDecimal` only; no money arithmetic with `double`/`float`. Rounding to the cent with `RoundingMode.HALF_UP`, scale 2.
+- No external dependencies (no Maven/JUnit). Tests live under `src/test/java` and use the `com.example.test.Test` annotation and `com.example.test.Assert`;
+  every class whose name ends with `Test` runs automatically.
+- Build: `javac -d tools tools/Build.java && java -cp tools Build compile`
 - Test: `javac -d tools tools/Build.java && java -cp tools Build test`
-- Demo: `java -cp tools Build run` (data/products.csv okunur)
-- Hata mesajları Türkçe; istisnalar yutulmaz.
-- Public API değişiklikleri (yeni metot, imza) Javadoc ile belgelenir.
+- Demo: `java -cp tools Build run` (reads data/products.csv)
+- Error messages in English; exceptions are never swallowed.
+- Public API changes (a new method, a signature) are documented with Javadoc.

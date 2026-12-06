@@ -29,10 +29,10 @@ public class OrderService {
 
     /** Creates the order and reserves its stock. If any line cannot be reserved nothing is reserved. */
     public Order create(Customer customer, Map<String, Integer> quantities) {
-        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("sipariş boş");
+        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("empty order");
         List<OrderLine> lines = new ArrayList<OrderLine>();
         for (Map.Entry<String, Integer> e : quantities.entrySet()) {
-            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("Ürün yok: " + e.getKey()));
+            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("No such product: " + e.getKey()));
             lines.add(new OrderLine(p, e.getValue()));
         }
         List<OrderLine> reserved = new ArrayList<OrderLine>();
@@ -53,7 +53,7 @@ public class OrderService {
 
     public Order get(String id) {
         Order o = orders.get(id);
-        if (o == null) throw new IllegalArgumentException("Sipariş yok: " + id);
+        if (o == null) throw new IllegalArgumentException("No such order: " + id);
         return o;
     }
 
@@ -81,9 +81,9 @@ public class OrderService {
     public void changeQuantity(String id, String sku, int newQuantity) {
         Order o = get(id);
         if (o.getStatus() != OrderStatus.NEW && o.getStatus() != OrderStatus.CONFIRMED) {
-            throw new IllegalStateException(id + " değiştirilemez: " + o.getStatus());
+            throw new IllegalStateException(id + " cannot be changed: " + o.getStatus());
         }
-        if (newQuantity < 0) throw new IllegalArgumentException("miktar negatif olamaz: " + newQuantity);
+        if (newQuantity < 0) throw new IllegalArgumentException("quantity cannot be negative: " + newQuantity);
         List<OrderLine> lines = new ArrayList<OrderLine>(o.getLines());
         int index = -1;
         for (int i = 0; i < lines.size(); i++) {
@@ -91,8 +91,8 @@ public class OrderService {
         }
         int current = index < 0 ? 0 : lines.get(index).getQuantity();
         if (index < 0) {
-            if (newQuantity == 0) throw new IllegalArgumentException(sku + " siparişte yok");
-            Product p = products.findBySku(sku).orElseThrow(() -> new IllegalArgumentException("Ürün yok: " + sku));
+            if (newQuantity == 0) throw new IllegalArgumentException(sku + " is not in the order");
+            Product p = products.findBySku(sku).orElseThrow(() -> new IllegalArgumentException("No such product: " + sku));
             inventory.reserve(sku, newQuantity);
             lines.add(new OrderLine(p, newQuantity));
             o.replaceLines(lines);
@@ -100,7 +100,7 @@ public class OrderService {
         }
         if (newQuantity == current) return;
         if (newQuantity == 0) {
-            if (lines.size() == 1) throw new IllegalArgumentException("siparişin son satırı silinemez");
+            if (lines.size() == 1) throw new IllegalArgumentException("the last line of an order cannot be removed");
             inventory.release(sku, current);
             lines.remove(index);
         } else {
@@ -116,12 +116,12 @@ public class OrderService {
     public void cancel(String id) {
         Order o = get(id);
         if (o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.CANCELLED) {
-            throw new IllegalStateException(id + " iptal edilemez: " + o.getStatus());
+            throw new IllegalStateException(id + " cannot be cancelled: " + o.getStatus());
         }
         o.setStatus(OrderStatus.CANCELLED);
     }
 
     private static void requireStatus(Order o, OrderStatus expected) {
-        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " durumu " + o.getStatus() + ", beklenen " + expected);
+        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " is " + o.getStatus() + ", expected " + expected);
     }
 }

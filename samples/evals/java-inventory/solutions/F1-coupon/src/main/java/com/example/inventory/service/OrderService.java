@@ -29,10 +29,10 @@ public class OrderService {
 
     /** Creates the order and reserves its stock. If any line cannot be reserved nothing is reserved. */
     public Order create(Customer customer, Map<String, Integer> quantities) {
-        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("sipariş boş");
+        if (quantities == null || quantities.isEmpty()) throw new IllegalArgumentException("empty order");
         List<OrderLine> lines = new ArrayList<OrderLine>();
         for (Map.Entry<String, Integer> e : quantities.entrySet()) {
-            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("Ürün yok: " + e.getKey()));
+            Product p = products.findBySku(e.getKey()).orElseThrow(() -> new IllegalArgumentException("No such product: " + e.getKey()));
             lines.add(new OrderLine(p, e.getValue()));
         }
         List<OrderLine> reserved = new ArrayList<OrderLine>();
@@ -53,7 +53,7 @@ public class OrderService {
 
     public Order get(String id) {
         Order o = orders.get(id);
-        if (o == null) throw new IllegalArgumentException("Sipariş yok: " + id);
+        if (o == null) throw new IllegalArgumentException("No such order: " + id);
         return o;
     }
 
@@ -78,24 +78,24 @@ public class OrderService {
     public void cancel(String id) {
         Order o = get(id);
         if (o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.CANCELLED) {
-            throw new IllegalStateException(id + " iptal edilemez: " + o.getStatus());
+            throw new IllegalStateException(id + " cannot be cancelled: " + o.getStatus());
         }
         o.setStatus(OrderStatus.CANCELLED);
     }
 
-    /** Coupons: YAZ15 = 15% of the subtotal left after the tier discount. One coupon per open order. */
+    /** Coupons: SUMMER15 = 15% of the subtotal left after the tier discount. One coupon per open order. */
     public void applyCoupon(String id, String code) {
         Order o = get(id);
         if (o.getStatus() == OrderStatus.CANCELLED || o.getStatus() == OrderStatus.SHIPPED) {
-            throw new IllegalStateException(id + " için kupon uygulanamaz: " + o.getStatus());
+            throw new IllegalStateException(id + ": no coupon can be applied: " + o.getStatus());
         }
-        if (o.getCouponCode() != null) throw new IllegalStateException(id + " zaten kupon kullandı: " + o.getCouponCode());
+        if (o.getCouponCode() != null) throw new IllegalStateException(id + " already has a coupon: " + o.getCouponCode());
         String c = code == null ? "" : code.trim().toUpperCase(java.util.Locale.ROOT);
-        if (!PricingService.COUPONS.containsKey(c)) throw new IllegalArgumentException("Geçersiz kupon: " + code);
+        if (!PricingService.COUPONS.containsKey(c)) throw new IllegalArgumentException("Invalid coupon: " + code);
         o.setCouponCode(c);
     }
 
     private static void requireStatus(Order o, OrderStatus expected) {
-        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " durumu " + o.getStatus() + ", beklenen " + expected);
+        if (o.getStatus() != expected) throw new IllegalStateException(o.getId() + " is " + o.getStatus() + ", expected " + expected);
     }
 }

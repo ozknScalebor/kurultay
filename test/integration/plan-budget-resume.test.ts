@@ -78,12 +78,12 @@ describe('plan approval', () => {
     const report = await run('Create modules a and b', {
       approvePlan: async (plan, info) => {
         seen.push({ subtasks: plan.subtasks.length, round: info.round, text: renderPlan(plan, info.mode) });
-        return info.round === 1 ? 'b modülünü de ekle' : true;
+        return info.round === 1 ? 'add module b too' : true;
       },
     });
     assert.deepEqual(seen.map((x) => [x.round, x.subtasks]), [[1, 1], [2, 2]]);
     assert.match(seen[1].text, /T2\. create b \(after: T1\)[\s\S]*Acceptance criteria:\n {2}- B equals 2/);
-    assert.match(planPrompts[planPrompts.length - 1], /USER FEEDBACK ON THE PREVIOUS PLAN[\s\S]*b modülünü de ekle[\s\S]*PREVIOUS PLAN[\s\S]*T1 create a/);
+    assert.match(planPrompts[planPrompts.length - 1], /USER FEEDBACK ON THE PREVIOUS PLAN[\s\S]*add module b too[\s\S]*PREVIOUS PLAN[\s\S]*T1 create a/);
     assert.equal(report.status, 'completed');
     assert.ok(existsSync(join(root, 'src/b.js')));
   });

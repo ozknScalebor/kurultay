@@ -1,28 +1,28 @@
-# Telemetri (C++17 örnek proje)
+# Telemetry (C++17 sample project)
 
-Kurultay'ı denemek için hazırlanmış, orta büyüklükte bir **sensör telemetrysi** kütüphanesi:
-ikili paket çerçeveleme (CRC-16), dairesel tampon, hareketli ortalama / alçak geçiren filtre, histerezisli eşik alarmı,
-Welford istatistiği, ayar dosyası okuyucu ve sensör kaydı. CMake + CTest, Debug'da ASan/UBSan.
+A medium-sized **sensor telemetry** library for trying Kurultay: binary packet framing (CRC-16), a ring buffer, moving
+average / low-pass filters, a threshold alarm with hysteresis, Welford statistics, a config file reader and a sensor
+registry. CMake + CTest, ASan/UBSan in Debug.
 
-İçine bilerek **8 hata** bırakıldı ve **2 özellik** eksik — liste [TASKS.md](TASKS.md) dosyasında.
-Mevcut testlerin hepsi geçer; hatalar test edilmeyen yollarda.
+It has **8 bugs** left in on purpose and **2 features** missing – the list is in [TASKS.md](TASKS.md).
+All existing tests pass; the bugs sit on untested paths.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --config Debug -j4
 ctest --test-dir build -C Debug --output-on-failure
 ./build/telemetry_demo
-# CMake yoksa:  make test
+# without CMake:  make test
 ```
 
-`compile_commands.json` otomatik üretilir; Kurultay her düzenlemeden sonra bu bayraklarla `-fsyntax-only` kontrolü yapar
-(clangd kuruluysa `config.lsp.servers` ile LSP tanılamaları da kullanılabilir).
+`compile_commands.json` is generated; Kurultay runs an `-fsyntax-only` check with these flags after every edit
+(with clangd installed, `config.lsp.servers` adds LSP diagnostics).
 
-| Modül | Dosyalar |
+| Module | Files |
 |---|---|
-| Paket çerçeveleme | `packet.hpp/.cpp`, `crc16.hpp/.cpp` |
-| Tampon ve filtreler | `ring_buffer.hpp`, `filters.hpp/.cpp` |
-| Alarm ve istatistik | `alarm.hpp/.cpp`, `stats.hpp/.cpp` |
-| Ayarlar ve kayıt | `config.hpp/.cpp`, `sensor_registry.hpp/.cpp` |
+| Packet framing | `packet.hpp/.cpp`, `crc16.hpp/.cpp` |
+| Buffer and filters | `ring_buffer.hpp`, `filters.hpp/.cpp` |
+| Alarm and statistics | `alarm.hpp/.cpp`, `stats.hpp/.cpp` |
+| Config and registry | `config.hpp/.cpp`, `sensor_registry.hpp/.cpp` |
 
-Ölçüm için: `kurultay eval samples/evals/cpp-telemetry --modes single,race`.
+Measured: `kurultay eval samples/evals/cpp-telemetry --modes single,race`.

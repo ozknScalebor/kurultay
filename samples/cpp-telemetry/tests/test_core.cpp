@@ -31,7 +31,7 @@ TEST(ring_buffer_keeps_order_until_full) {
 TEST(packet_round_trip) {
     Packet p;
     p.sensor_id = 0x1234;
-    p.type = MeasureType::Sicaklik;
+    p.type = MeasureType::Temperature;
     p.payload = {0x10, 0x27};  // 10000 → 100.00 °C
     const auto bytes = encode_packet(p);
     CHECK_EQ(bytes.size(), 9u);
@@ -46,15 +46,15 @@ TEST(packet_round_trip) {
 TEST(packet_rejects_corruption) {
     Packet p;
     p.sensor_id = 1;
-    p.type = MeasureType::Nem;
+    p.type = MeasureType::Humidity;
     p.payload = {55};
     auto bytes = encode_packet(p);
     bytes[5] ^= 0xFF;
     std::string err;
     CHECK(!parse_packet(bytes, &err).has_value());
-    CHECK_EQ(err, std::string("CRC hatası"));
+    CHECK_EQ(err, std::string("CRC error"));
     CHECK(!parse_packet({0x55, 0x01}, &err).has_value());
-    CHECK_EQ(err, std::string("başlangıç baytı yok"));
+    CHECK_EQ(err, std::string("no start byte"));
 }
 
 TEST(moving_average_full_window) {
@@ -97,19 +97,19 @@ TEST(running_stats_basics) {
 }
 
 TEST(config_simple_lines) {
-    std::istringstream in("# ayarlar\nport=8080\nad=kazan\n\n");
+    std::istringstream in("# settings\nport=8080\nname=boiler\n\n");
     const auto cfg = parse_config(in);
     CHECK_EQ(cfg.size(), 2u);
     CHECK_EQ(config_int(cfg, "port", 0), 8080);
-    CHECK_EQ(config_int(cfg, "yok", 7), 7);
+    CHECK_EQ(config_int(cfg, "missing", 7), 7);
     std::istringstream bad("port 8080\n");
     CHECK_THROWS(parse_config(bad), std::runtime_error);
 }
 
 TEST(registry_records_per_sensor) {
     SensorRegistry r;
-    CHECK(r.register_sensor(2, "Pompa", "bar"));
-    CHECK(r.register_sensor(1, "Kazan", "°C"));
+    CHECK(r.register_sensor(2, "Pump", "bar"));
+    CHECK(r.register_sensor(1, "Boiler", "°C"));
     r.record(1, 70.0);
     r.record(1, 72.0);
     CHECK_EQ(r.stats(1).count(), 2u);

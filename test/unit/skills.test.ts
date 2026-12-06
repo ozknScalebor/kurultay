@@ -9,7 +9,7 @@ import { SKILL_TEMPLATE, SkillRegistry, selectSkillsFor, skillTag, stageGuidance
 import { fmBool, fmList, fmString, parseFrontmatter } from '../../src/util/frontmatter.js';
 import { config, tmpProject } from '../helpers.js';
 
-const skill = (fm: string, body = 'Adımlar') => `---\n${fm}\n---\n${body}\n`;
+const skill = (fm: string, body = 'Steps') => `---\n${fm}\n---\n${body}\n`;
 
 describe('front-matter parser', () => {
   it('handles scalars, quotes, lists, block scalars and nested maps', () => {
@@ -94,20 +94,20 @@ describe('SkillRegistry discovery', () => {
       '.claude/skills/shared/SKILL.md': skill('name: shared\ndescription: home copy'),
     });
     const root = tmpProject({
-      '.kurultay/skills/driver/SKILL.md': skill('name: driver\ndescription: Yeni sürücü ekleme\nkeywords: [sürücü, driver]\npaths: ["src/drivers/**"]\nargument-hint: <ad>\nallowed-tools: read_file edit_file'),
+      '.kurultay/skills/driver/SKILL.md': skill('name: driver\ndescription: Add a new driver\nkeywords: [sürücü, driver]\npaths: ["src/drivers/**"]\nargument-hint: <name>\nallowed-tools: read_file edit_file'),
       '.kurultay/skills/driver/references/api.md': '# API',
       '.kurultay/skills/driver/scripts/gen.sh': 'echo hi',
-      '.kurultay/skills/legacy.md': skill('description: tek dosyalık eski skill'),
+      '.kurultay/skills/legacy.md': skill('description: an old single-file skill'),
       '.kurultay/skills/README.md': '# not a skill',
       '.kurultay/skills/notes.md': 'plain markdown without description',
       '.claude/skills/shared/SKILL.md': skill('name: shared\ndescription: project copy'),
       '.codex/skills/group/nested-one/SKILL.md': skill('name: nested-one\ndescription: nested two levels'),
       '.qwen/skills/no-desc/SKILL.md': skill('name: no-desc', ''),
-      '.goose/skills/body-only/SKILL.md': skill('name: body-only', 'İlk satır açıklama olur'),
+      '.goose/skills/body-only/SKILL.md': skill('name: body-only', 'The first line becomes the description'),
       '.opencode/skills/Bad_Name/SKILL.md': skill(`name: Bad_Name\ndescription: ${'x'.repeat(1100)}`, 'w '.repeat(20000)),
       '.github/skills/mismatch/SKILL.md': skill('name: other-name\ndescription: folder name differs'),
       'skills/off/SKILL.md': skill('name: off\ndescription: disabled in front matter\nenabled: false'),
-      'skills/gizli/SKILL.md': skill('name: gizli\ndescription: explicit only\ndisable-model-invocation: true'),
+      'skills/secret/SKILL.md': skill('name: secret\ndescription: explicit only\ndisable-model-invocation: true'),
       'skills/always-on/SKILL.md': skill('name: always-on\ndescription: her zaman\nalways: true'),
       'skills/node_modules/x/SKILL.md': skill('name: ignored\ndescription: ignored'),
       'extra/one.md': skill('name: extra-one\ndescription: config path file'),
@@ -115,18 +115,18 @@ describe('SkillRegistry discovery', () => {
     });
     const reg = SkillRegistry.discover(root, { home, extraPaths: ['extra/one.md', 'extra-dir', 'missing-dir'], disabled: ['USER-ONLY'] });
     const names = reg.skills.map((s) => s.name).sort();
-    assert.deepEqual(names, ['Bad_Name', 'always-on', 'body-only', 'driver', 'extra-one', 'extra-two', 'gizli', 'legacy', 'nested-one', 'other-name', 'shared']);
+    assert.deepEqual(names, ['Bad_Name', 'always-on', 'body-only', 'driver', 'extra-one', 'extra-two', 'legacy', 'nested-one', 'other-name', 'secret', 'shared']);
     const driver = reg.get('driver')!;
     assert.equal(driver.format, 'folder');
     assert.equal(driver.source, '.kurultay/skills');
     assert.deepEqual(driver.files, ['references/api.md', 'scripts/gen.sh']);
     assert.deepEqual(driver.keywords, ['sürücü', 'driver']);
     assert.deepEqual(driver.paths, ['src/drivers/**']);
-    assert.equal(driver.argumentHint, '<ad>');
+    assert.equal(driver.argumentHint, '<name>');
     assert.deepEqual(driver.allowedTools, ['read_file', 'edit_file']);
     assert.equal(reg.get('legacy')!.format, 'file');
     assert.equal(reg.get('shared')!.description, 'project copy', 'project wins over home');
-    assert.equal(reg.get('body-only')!.description, 'İlk satır açıklama olur');
+    assert.equal(reg.get('body-only')!.description, 'The first line becomes the description');
     assert.equal(reg.get('extra-one')!.scope, 'config');
     assert.equal(reg.get('$driver'), driver);
     assert.equal(reg.get('/driver'), driver);
@@ -139,7 +139,7 @@ describe('SkillRegistry discovery', () => {
     assert.match(msgs, /must match the folder name/);
     assert.match(msgs, /name "shared" is taken/);
     assert.match(msgs, /skill path not found/);
-    assert.ok(!reg.visible().some((s) => s.name === 'gizli'));
+    assert.ok(!reg.visible().some((s) => s.name === 'secret'));
     assert.equal(SkillRegistry.empty().size, 0);
     // user skills can be turned off; a home that IS the project is not scanned twice
     assert.ok(!SkillRegistry.discover(root, { home, includeUser: false }).get('user-only'));
@@ -169,12 +169,12 @@ describe('SkillRegistry discovery', () => {
 
 describe('skill selection and rendering', () => {
   const root = tmpProject({
-    '.kurultay/skills/driver/SKILL.md': skill('name: driver\ndescription: Yeni donanım sürücüsü ekleme prosedürü\nkeywords: [sürücü]\npaths: ["src/drivers/**"]\nargument-hint: <ad>', 'Sürücü $ARGUMENTS için {{ args }} adımları'),
-    '.kurultay/skills/driver/references/api.md': '# API kuralları',
-    '.kurultay/skills/logging/SKILL.md': skill('name: logging\ndescription: Log formatı kuralları'),
-    '.kurultay/skills/always-on/SKILL.md': skill('name: always-on\ndescription: genel kurallar\nalways: true'),
-    '.kurultay/skills/gizli/SKILL.md': skill('name: gizli\ndescription: gizli <iş> & "özel"\ndisable-model-invocation: true'),
-    '.kurultay/skills/c-only/SKILL.md': skill('name: c-only\ndescription: yalnız C dosyaları\nalways: true\npaths: ["**/*.c"]'),
+    '.kurultay/skills/driver/SKILL.md': skill('name: driver\ndescription: Procedure for adding a new hardware driver\nkeywords: [sürücü]\npaths: ["src/drivers/**"]\nargument-hint: <name>', 'Driver $ARGUMENTS: {{ args }} steps'),
+    '.kurultay/skills/driver/references/api.md': '# API rules',
+    '.kurultay/skills/logging/SKILL.md': skill('name: logging\ndescription: Log format rules'),
+    '.kurultay/skills/always-on/SKILL.md': skill('name: always-on\ndescription: general rules\nalways: true'),
+    '.kurultay/skills/secret/SKILL.md': skill('name: secret\ndescription: secret <job> & "special"\ndisable-model-invocation: true'),
+    '.kurultay/skills/c-only/SKILL.md': skill('name: c-only\ndescription: C files only\nalways: true\npaths: ["**/*.c"]'),
   });
   const reg = SkillRegistry.discover(root, { includeUser: false });
 
@@ -186,45 +186,45 @@ describe('skill selection and rendering', () => {
     assert.deepEqual(reg.mentioned('use $logging and ($driver) and $missing, $logging again').map((s) => s.name), ['logging', 'driver']);
     assert.deepEqual(reg.triggered('Yeni SÜRÜCÜ yaz').map((s) => s.name), ['driver']);
     assert.deepEqual(reg.triggered('yüksürücü'), [], 'keywords match at word starts only');
-    assert.ok(reg.score(driver, 'donanım sürücüsü eklemek istiyorum') >= 0.25);
+    assert.ok(reg.score(driver, 'I want to add a new hardware driver') >= 0.25);
     assert.equal(reg.score(driver, ''), 0);
   });
 
   it('selects preload in priority order and recommends lexically', () => {
-    const sel = selectSkillsFor(reg, { text: 'sürücü ekle, $logging kullan', files: ['src/drivers/spi.c'], explicit: ['gizli', 'unknown'], planned: ['driver', 'logging', 'nope'], maxPreload: 3 });
-    assert.deepEqual(sel.preload.map((s) => s.name), ['gizli', 'logging', 'always-on', 'c-only', 'driver']);
-    assert.equal(sel.reasons.gizli, 'selected explicitly');
+    const sel = selectSkillsFor(reg, { text: 'sürücü ekle, $logging kullan', files: ['src/drivers/spi.c'], explicit: ['secret', 'unknown'], planned: ['driver', 'logging', 'nope'], maxPreload: 3 });
+    assert.deepEqual(sel.preload.map((s) => s.name), ['secret', 'logging', 'always-on', 'c-only', 'driver']);
+    assert.equal(sel.reasons.secret, 'selected explicitly');
     assert.equal(sel.reasons.logging, 'mentioned with $');
     assert.equal(sel.reasons['always-on'], 'always');
-    const planned = selectSkillsFor(reg, { text: 'başka iş', files: ['README.md'], planned: ['logging', 'gizli'] });
+    const planned = selectSkillsFor(reg, { text: 'something else', files: ['README.md'], planned: ['logging', 'secret'] });
     assert.deepEqual(planned.preload.map((s) => s.name), ['always-on', 'logging'], 'hidden skills are never planner-selected');
     assert.equal(planned.reasons.logging, 'chosen by the planner');
-    const rec = selectSkillsFor(reg, { text: 'log formatı kuralları nedir', files: [] });
+    const rec = selectSkillsFor(reg, { text: 'what are the log format rules', files: [] });
     assert.deepEqual(rec.recommended, ['logging']);
   });
 
   it('renders the catalogue, bodies with arguments and supporting files', () => {
     const cat = reg.catalogue({ files: ['src/app.js'], exclude: ['always-on'], recommended: ['logging'] });
     assert.match(cat, /<available_skills>/);
-    assert.match(cat, /<skill><name>logging<\/name><description>Log formatı kuralları<\/description><\/skill>/);
+    assert.match(cat, /<skill><name>logging<\/name><description>Log format rules<\/description><\/skill>/);
     assert.match(cat, /Recommended for this task: logging/);
     assert.ok(!cat.includes('driver'), 'path-conditional skill hidden for unrelated files');
-    assert.ok(!cat.includes('gizli'));
+    assert.ok(!cat.includes('secret'));
     assert.ok(!cat.includes('always-on'));
-    assert.match(reg.catalogue(), /<arguments>&lt;ad&gt;<\/arguments>/);
+    assert.match(reg.catalogue(), /<arguments>&lt;name&gt;<\/arguments>/);
     assert.equal(SkillRegistry.empty().catalogue(), '');
     const body = reg.render(reg.get('driver')!, 'uart');
     assert.match(body, /^<skill name="driver" source=".kurultay\/skills">/);
-    assert.match(body, /Sürücü uart için uart adımları/);
+    assert.match(body, /Driver uart: uart steps/);
     assert.match(body, /- references\/api\.md/);
     assert.ok(!body.includes('keywords:'), 'front matter stripped');
-    assert.match(reg.readFile(reg.get('driver')!, 'references/api.md'), /API kuralları/);
+    assert.match(reg.readFile(reg.get('driver')!, 'references/api.md'), /API rules/);
     assert.throws(() => reg.readFile(reg.get('driver')!, '../logging/SKILL.md'), /outside the skill folder/);
     assert.throws(() => reg.readFile(reg.get('driver')!, 'references/none.md'), /no such skill file: .*references\/api\.md/);
     assert.throws(() => reg.readFile(reg.get('logging')!, 'x.md'), /Available: -/);
-    const tpl = SKILL_TEMPLATE('yeni-is', 'Yeni iş açıklaması');
-    assert.match(tpl, /^---\nname: yeni-is\ndescription: Yeni iş açıklaması\n/);
-    assert.equal(parseFrontmatter(tpl).data.name, 'yeni-is');
+    const tpl = SKILL_TEMPLATE('new-job', 'Description of the new job');
+    assert.match(tpl, /^---\nname: new-job\ndescription: Description of the new job\n/);
+    assert.equal(parseFrontmatter(tpl).data.name, 'new-job');
   });
 
   it('exposes skill and skill_file tools only when skills exist', async () => {
@@ -248,16 +248,16 @@ describe('skill selection and rendering', () => {
     assert.ok(!toolSpecs(undefined, { skills: false }).some((t) => t.function.name === 'skill'));
     assert.ok(!toolCatalogue(undefined, { skills: false }).includes('skill_file'));
     const loaded = await executeTool('skill', { name: 'driver', args: 'spi' }, ctx);
-    assert.match(loaded.output, /Sürücü spi için/);
+    assert.match(loaded.output, /Driver spi:/);
     assert.deepEqual(events, ['skill.load']);
     assert.match((await executeTool('skill', { name: 'driver' }, ctx)).output, /already loaded/);
     const missing = await executeTool('skill', { name: 'nope' }, ctx);
     assert.equal(missing.isError, true);
     assert.match(missing.output, /Available skills: .*logging/);
-    const hidden = await executeTool('skill', { name: 'gizli' }, ctx);
+    const hidden = await executeTool('skill', { name: 'secret' }, ctx);
     assert.equal(hidden.isError, true);
-    ctx.explicitSkills!.add('gizli');
-    assert.match((await executeTool('skill', { name: 'gizli' }, ctx)).output, /<skill name="gizli"/);
+    ctx.explicitSkills!.add('secret');
+    assert.match((await executeTool('skill', { name: 'secret' }, ctx)).output, /<skill name="secret"/);
     assert.match((await executeTool('skill_file', { name: 'driver', path: 'references/api.md' }, ctx)).output, /^driver\/references\/api\.md\n# API/);
     assert.equal((await executeTool('skill_file', { name: 'nope', path: 'x' }, ctx)).isError, true);
     assert.equal((await executeTool('skill_file', { name: 'driver', path: '../../x' }, ctx)).isError, true);

@@ -1,144 +1,144 @@
 {
   "name": "java-inventory",
-  "description": "Java 8 envanter/sipariş projesi: 8 hata + 2 özellik. Gizli testler hidden/<görev>/ altında, referans çözümler solutions/<görev>/ altında.",
+  "description": "Java 8 inventory/order project: 8 bugs + 2 features, and three larger comparison tasks (K1–K3). Hidden tests under hidden/<task>/, reference solutions under solutions/<task>/.",
   "project": "../../java-inventory",
   "check": "javac -d tools tools/Build.java && java -cp tools Build test",
   "tasks": [
     {
       "id": "B1-tier-discount",
-      "title": "GOLD ve SILVER müşterilere sadakat indirimi hiç uygulanmıyor",
-      "prompt": "GOLD ve SILVER müşterilere sadakat indirimi hiç uygulanmıyor. GOLD müşteri %10, SILVER %5 indirim almalı (ara toplam üzerinden); KDV indirimli tutar üzerinden hesaplanmalı. Örnek: GOLD müşteri, 2 adet 100 TL'lik elektronik ürün → indirim 20 TL, KDV 36 TL, toplam 216 TL.",
+      "title": "No loyalty discount for GOLD and SILVER customers",
+      "prompt": "GOLD and SILVER customers never get their loyalty discount. A GOLD customer should get 10%, a SILVER customer 5% off the subtotal; VAT is calculated on the discounted amount. Example: a GOLD customer, 2 electronics items at 100 EUR each → discount 20 EUR, VAT 36 EUR, total 216 EUR.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B2-csv-quotes",
-      "title": "Uygulama örnek veri dosyasıyla (data/urunler",
-      "prompt": "Uygulama örnek veri dosyasıyla (data/products.csv) açılmıyor: 'Satır 4: 4 alan bekleniyordu, 5 bulundu'. Ürün adlarında virgül olabiliyor; CSV okuyucu tırnaklı alanları (\"Defter, A4 kareli\") ve tırnak içindeki çift tırnakları (\"Çay \"\"Rize\"\" 1kg\") doğru okumalı. Kapanmamış tırnak satır numarasıyla birlikte IOException vermeli.",
+      "title": "The app does not start with the sample CSV (quoted fields)",
+      "prompt": "The app does not start with the sample data file (data/products.csv): 'Line 4: expected 4 fields, found 5'. Product names can contain commas; the CSV reader must read quoted fields (\"Notebook, A4 squared\") and doubled quotes inside quotes (\"Tea \"\"Earl Grey\"\" 1kg\"). An unclosed quote must give an IOException with the line number.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B3-last-stock",
-      "title": "Depodaki stoğun tamamı sipariş edilemiyor: 5 adet stok varken 5 adetli",
-      "prompt": "Depodaki stoğun tamamı sipariş edilemiyor: 5 adet stok varken 5 adetlik sipariş 'Yetersiz stok' hatası veriyor. Mevcut stoğun tamamı rezerve edilebilmeli, fazlası reddedilmeli.",
+      "title": "The whole stock cannot be ordered",
+      "prompt": "The whole stock of a warehouse cannot be ordered: with 5 units in stock, an order for 5 units fails with 'Insufficient stock'. All available stock must be reservable; more than that is refused.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B4-cancel-stock",
-      "title": "İptal edilen siparişlerin stoğu geri gelmiyor: sipariş iptal edildikte",
-      "prompt": "İptal edilen siparişlerin stoğu geri gelmiyor: sipariş iptal edildikten sonra ürünlerin mevcut (available) miktarı sipariş öncesine dönmüyor. NEW veya CONFIRMED bir sipariş iptal edildiğinde ayrılan stok serbest bırakılmalı; aynı sipariş ikinci kez iptal edilememeli.",
+      "title": "A cancelled order does not give its stock back",
+      "prompt": "Cancelled orders do not give their stock back: after an order is cancelled, the available quantity of its products does not return to what it was before the order. When a NEW or CONFIRMED order is cancelled, its reserved stock must be released; the same order cannot be cancelled twice.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B5-sales-report",
-      "title": "Kategori bazında satış raporu (ReportService",
-      "prompt": "Kategori bazında satış raporu (ReportService.salesByCategory) iptal edilmiş siparişleri de satış olarak sayıyor. İptal edilen siparişler rapora hiç girmemeli; yalnızca iptal edilmiş siparişi olan kategori raporda görünmemeli.",
+      "title": "The sales report counts cancelled orders",
+      "prompt": "The sales report by category (ReportService.salesByCategory) counts cancelled orders as sales. Cancelled orders must not be in the report at all; a category that only has cancelled orders must not appear.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B6-date-range",
-      "title": "Aylık sipariş raporu ayın son günü verilen siparişleri göstermiyor",
-      "prompt": "Aylık sipariş raporu ayın son günü verilen siparişleri göstermiyor. DateRange iki ucu da dahil bir aralık olarak belgelenmiş ama bitiş günü aralığa dahil edilmiyor; tek günlük aralık da çalışmıyor.",
+      "title": "The monthly report misses the last day of the month",
+      "prompt": "The monthly order report does not show orders placed on the last day of the month. DateRange is documented as a range that includes both ends, but the end day is not included; a one-day range does not work either.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B7-vat-rounding",
-      "title": "KDV tutarları bazen 1 kuruş eksik çıkıyor (ör",
-      "prompt": "KDV tutarları bazen 1 kuruş eksik çıkıyor (ör. 10,05 TL'lik gıda ürününün KDV'si 1,01 yerine 1,00 TL). KDV hesabı kayan nokta (double) kullanmadan BigDecimal ile yapılmalı ve kuruşa HALF_UP yuvarlanmalı.",
+      "title": "VAT is sometimes one cent short",
+      "prompt": "VAT amounts are sometimes one cent short (e.g. the VAT of a 10.05 EUR food product is 1.00 instead of 1.01). VAT must be calculated with BigDecimal, without floating point (double), and rounded HALF_UP to the cent.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "B8-negative-stock",
-      "title": "Stok girişinde (InventoryService",
-      "prompt": "Stok girişinde (InventoryService.addStock) sıfır veya negatif miktar kabul ediliyor ve stok eksiye düşebiliyor. Pozitif olmayan miktar IllegalArgumentException ile reddedilmeli, stok değişmemeli.",
+      "title": "Zero or negative stock receipts are accepted",
+      "prompt": "Receiving stock (InventoryService.addStock) accepts a zero or negative quantity, and stock can go below zero. A quantity that is not positive must be refused with an IllegalArgumentException, and the stock must not change.",
       "tags": [
-        "hata",
+        "bug",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "F1-coupon",
-      "title": "Siparişlere kupon desteği ekle: OrderService",
-      "prompt": "Siparişlere kupon desteği ekle: OrderService.applyCoupon(String siparisId, String kod) ve Order.getCouponCode(). Şimdilik tek kupon var: YAZ15 (büyük/küçük harf duyarsız) — kademe indirimi düşüldükten sonra kalan ara toplamın %15'i kadar ek indirim; PricingService.discount bu indirimi de içermeli, KDV indirimli tutardan hesaplanmalı. Bilinmeyen kod IllegalArgumentException; ikinci kupon veya iptal/sevk edilmiş siparişe kupon IllegalStateException vermeli. getCouponCode kodu büyük harfle döndürmeli, kupon yoksa null.",
+      "title": "Coupon (SUMMER15) support",
+      "prompt": "Add coupon support to orders: OrderService.applyCoupon(String orderId, String code) and Order.getCouponCode(). There is one coupon for now: SUMMER15 (case-insensitive) – an extra discount of 15% of the subtotal left after the tier discount; PricingService.discount must include it, and VAT is calculated on the discounted amount. An unknown code gives an IllegalArgumentException; a second coupon, or a coupon on a cancelled or shipped order, gives an IllegalStateException. getCouponCode returns the code in upper case, or null without a coupon.",
       "tags": [
-        "özellik",
+        "feature",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "F2-low-stock-csv",
-      "title": "Düşük stok raporunu CSV olarak dışa aktar: ReportFormatter",
-      "prompt": "Düşük stok raporunu CSV olarak dışa aktar: ReportFormatter.lowStockCsv(List<StockLevel>) başlığı 'sku,ad,mevcut' olan, satır sonu \\n olan bir metin döndürmeli. Virgül, tırnak veya satır sonu içeren alanlar RFC 4180'e göre tırnaklanmalı (içteki tırnak iki kez yazılır). Boş liste yalnızca başlık satırını döndürür.",
+      "title": "Low-stock report as CSV",
+      "prompt": "Export the low-stock report as CSV: ReportFormatter.lowStockCsv(List<StockLevel>) returns text with the header 'sku,name,available' and \\n line ends. Fields that contain a comma, a quote or a line break are quoted as in RFC 4180 (a quote inside is written twice). An empty list returns only the header line.",
       "tags": [
-        "özellik",
+        "feature",
         "java"
       ],
       "timeoutSec": 900
     },
     {
       "id": "K1-warehouse-transfer",
-      "title": "Depolar arası stok transferi",
+      "title": "Stock transfer between warehouses",
       "tags": [
-        "özellik",
+        "feature",
         "java",
-        "orta",
-        "karşılaştırma"
+        "medium",
+        "comparison"
       ],
       "timeoutSec": 1500,
-      "prompt": "Depolar arası stok transferi ekle: InventoryService.transfer(String sku, String kaynakDepo, String hedefDepo, int adet). Yalnızca kaynak depodaki rezerve edilmemiş (available) birimler taşınabilir; rezervasyonlar bulundukları depoda kalır. Kaynakta yeterli serbest stok yoksa (kaynak depoda hiç kayıt olmaması dahil) InsufficientStockException fırlatılmalı ve hiçbir şey değişmemeli. Aynı depo, boş depo adı veya pozitif olmayan adet IllegalArgumentException vermeli. Hedef depoda kayıt yoksa oluşturulmalı. Transfer toplam eldeki stoğu değiştirmez. Depo bazında sorgu için InventoryService.onHand(String sku, String depo) ve available(String sku, String depo) eklensin (deposu olmayan ürün için 0). Mevcut testler geçmeye devam etmeli, Java 8 ile derlenmeli; yeni davranış için test yaz."
+      "prompt": "Add stock transfers between warehouses: InventoryService.transfer(String sku, String fromWarehouse, String toWarehouse, int quantity). Only unreserved (available) units of the source warehouse can move; reservations stay in their warehouse. When the source does not have enough free stock (including when it has no record at all), an InsufficientStockException is thrown and nothing changes. The same warehouse, an empty warehouse name or a quantity that is not positive gives an IllegalArgumentException. A missing record in the target warehouse is created. A transfer does not change the total stock on hand. Add InventoryService.onHand(String sku, String warehouse) and available(String sku, String warehouse) for per-warehouse queries (0 for a product the warehouse does not have). Existing tests must keep passing and it must compile with Java 8; write tests for the new behaviour."
     },
     {
       "id": "K2-order-update",
-      "title": "Açık siparişte miktar değiştirme",
+      "title": "Change quantities in an open order",
       "tags": [
-        "özellik",
+        "feature",
         "java",
-        "zor",
-        "karşılaştırma"
+        "hard",
+        "comparison"
       ],
       "timeoutSec": 1800,
-      "prompt": "Müşteri açık siparişindeki miktarları değiştirebilmeli: OrderService.changeQuantity(String siparisId, String sku, int yeniAdet). Kurallar: yalnızca NEW veya CONFIRMED siparişlerde çalışır, diğer durumlarda IllegalStateException. Adet artarsa fark rezerve edilir; stok yetmezse InsufficientStockException ve sipariş de stok da değişmez. Adet azalırsa fark serbest bırakılır. yeniAdet 0 ise satır siparişten çıkar ve rezervasyonu serbest kalır; siparişin son satırı silinemez (IllegalArgumentException, hiçbir şey değişmez); siparişte olmayan bir ürünü 0 yapmak da IllegalArgumentException. Negatif adet, olmayan sipariş veya katalogda olmayan ürün IllegalArgumentException. Siparişte olmayan bir ürün için yeniAdet > 0 ise satır sona eklenir ve rezerve edilir. Satır sırası korunur; Order.getLines() güncel satırları döndürür ve dışarıdan değiştirilemez olmaya devam eder; PricingService hesapları güncel satırlarla yapılır. Mevcut testler geçmeye devam etmeli, Java 8 ile derlenmeli; yeni davranış için test yaz."
+      "prompt": "A customer must be able to change the quantities in an open order: OrderService.changeQuantity(String orderId, String sku, int newQuantity). Rules: it works only for NEW or CONFIRMED orders, otherwise IllegalStateException. When the quantity grows, the difference is reserved; when the stock is not enough, InsufficientStockException and neither the order nor the stock changes. When it shrinks, the difference is released. newQuantity 0 removes the line from the order and releases its reservation; the last line of an order cannot be removed (IllegalArgumentException, nothing changes); setting a product that is not in the order to 0 is also an IllegalArgumentException. A negative quantity, an unknown order or a product not in the catalogue gives an IllegalArgumentException. For a product not in the order, newQuantity > 0 appends a line and reserves it. The order of the lines is kept; Order.getLines() returns the current lines and stays unmodifiable; PricingService calculates with the current lines. Existing tests must keep passing and it must compile with Java 8; write tests for the new behaviour."
     },
     {
       "id": "K3-returns",
-      "title": "Sevk edilmiş siparişlerde ürün iadesi",
+      "title": "Returns of shipped orders",
       "tags": [
-        "özellik",
+        "feature",
         "java",
-        "karmaşık",
-        "karşılaştırma"
+        "complex",
+        "comparison"
       ],
       "timeoutSec": 2400,
-      "prompt": "Sevk edilmiş siparişler için ürün iadesi ekle. OrderService.returnItems(String siparisId, String depo, Map<String,Integer> adetler) iade tutarını BigDecimal olarak döndürür. Yalnızca SHIPPED veya kısmen iade edilmiş siparişler iade alabilir, diğerleri IllegalStateException. Bir ürünün toplam iadesi (önceki iadeler dahil) sevk edilen adedi aşamaz; siparişte olmayan ürün, pozitif olmayan adet, boş depo adı veya boş iade IllegalArgumentException verir ve hata durumunda hiçbir şey değişmez (iade ya tamamen uygulanır ya hiç). İade edilen birimler verilen depoya eldeki stok olarak girer. Yeni sipariş durumları: kısmi iadede PARTIALLY_RETURNED, sevk edilen her şey iade edilince RETURNED. Order.getReturnedQuantity(String sku) o ürünün şimdiye kadar iade edilen adedini verir. İade edilmiş veya kısmen iade edilmiş sipariş iptal edilemez ve yeniden sevk edilemez (IllegalStateException). İade tutarı müşterinin o birimler için ödediği tutardır: birim fiyat × adet, siparişin indirim oranı uygulanmış, üzerine ürün kategorisinin KDV'si, toplam kuruşa HALF_UP yuvarlanır; aynı hesap PricingService.refund(Order, Map<String,Integer>) ile de yapılabilmeli (yalnızca hesaplar, siparişi değiştirmez). Tüm ürünler iade edilirse iade tutarı sipariş toplamına eşit olmalı. ReportService.salesByCategory iade edilen birimleri satıştan düşmeli; tamamen iade edilen kategori raporda görünmemeli. Mevcut testler geçmeye devam etmeli, Java 8 ile derlenmeli; yeni davranış için test yaz."
+      "prompt": "Add returns for shipped orders. OrderService.returnItems(String orderId, String warehouse, Map<String,Integer> quantities) returns the refund as a BigDecimal. Only SHIPPED or partially returned orders accept returns, others give an IllegalStateException. The total returned quantity of a product (earlier returns included) cannot exceed the shipped quantity; a product not in the order, a quantity that is not positive, an empty warehouse name or an empty return gives an IllegalArgumentException, and on an error nothing changes (a return is applied entirely or not at all). Returned units go into the given warehouse as stock on hand. New order states: PARTIALLY_RETURNED after a partial return, RETURNED when everything shipped came back. Order.getReturnedQuantity(String sku) gives the quantity of that product returned so far. A returned or partially returned order cannot be cancelled or shipped again (IllegalStateException). The refund is what the customer paid for those units: unit price × quantity with the order's discount rate applied, plus the VAT of the product's category, the total rounded HALF_UP to the cent; PricingService.refund(Order, Map<String,Integer>) must calculate the same (it only calculates, it does not change the order). When every product is returned, the refund equals the order total. ReportService.salesByCategory must subtract returned units from the sales; a fully returned category must not appear. Existing tests must keep passing and it must compile with Java 8; write tests for the new behaviour."
     }
   ]
 }

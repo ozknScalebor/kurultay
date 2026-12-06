@@ -66,6 +66,6 @@ public final class StockItem {
 
     @Override
     public String toString() {
-        return sku + "@" + warehouse + " eldeki=" + onHand + " rezerve=" + reserved;
+        return sku + "@" + warehouse + " onHand=" + onHand + " reserved=" + reserved;
     }
 }

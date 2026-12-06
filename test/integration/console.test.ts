@@ -45,7 +45,7 @@ async function session(lines: string[], opts: Partial<ConsoleOptions> & { cwd: s
 describe('Kurultay console', () => {
   it('shows the LLM panel, requires a workspace, prepares it automatically, then answers and works', async () => {
     const h = home();
-    const proj = tmpProject({ ...CLAMP_PROJECT, '.kurultay/skills/log-format/SKILL.md': '---\nname: log-format\ndescription: Log satırı biçimi\n---\nLOG' });
+    const proj = tmpProject({ ...CLAMP_PROJECT, '.kurultay/skills/log-format/SKILL.md': '---\nname: log-format\ndescription: Log line format\n---\nLOG' });
     const cwd = tmpProject({ 'notes.txt': 'not a project' });
     const { code, out } = await session(
       [
@@ -134,7 +134,7 @@ describe('Kurultay console', () => {
     assert.match(out, /dry-run: on/);
     assert.match(out, /auto-apply: on/);
     assert.match(out, /verbose log: on/);
-    assert.match(out, /log-format\s+Log satırı biçimi/);
+    assert.match(out, /log-format\s+Log line format/);
     assert.match(out, /Preloaded skills: log-format/);
     assert.match(out, /Skill not found: nope/);
     assert.match(out, /src\/mathutil\.js:1-/);
@@ -312,7 +312,7 @@ describe('Kurultay console', () => {
       g('add', '-A');
       g('commit', '-q', '-m', 'init');
     } catch {
-      t.skip('git yok');
+      t.skip('no git');
       return;
     }
     const plain = tmpProject({ 'a.c': 'int a;' });

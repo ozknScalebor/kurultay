@@ -13,9 +13,9 @@ public final class Product {
     public Product(String sku, String name, Category category, BigDecimal unitPrice) {
         this.sku = Validation.requireNonBlank(sku, "sku");
         this.name = Validation.requireNonBlank(name, "name");
-        if (category == null) throw new IllegalArgumentException("category boş olamaz");
+        if (category == null) throw new IllegalArgumentException("category cannot be empty");
         this.category = category;
-        if (unitPrice == null || unitPrice.signum() < 0) throw new IllegalArgumentException("unitPrice negatif olamaz: " + unitPrice);
+        if (unitPrice == null || unitPrice.signum() < 0) throw new IllegalArgumentException("unitPrice cannot be negative: " + unitPrice);
         this.unitPrice = unitPrice;
     }
 

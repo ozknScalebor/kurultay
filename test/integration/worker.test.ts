@@ -316,8 +316,8 @@ describe('AgentWorker', () => {
       'src/a.c': 'int a = 1;\n',
       'src/drivers/uart.c': 'int u;\n',
       '.kurultay/skills/c-style/SKILL.md': '---\nname: c-style\ndescription: C kod stili\nalways: true\n---\nPRELOADED-STYLE-1',
-      '.kurultay/skills/driver/SKILL.md': '---\nname: driver\ndescription: Sürücü ekleme adımları\npaths: ["src/drivers/**"]\n---\nDRIVER-BODY-2',
-      '.kurultay/skills/review/SKILL.md': '---\nname: review\ndescription: İnceleme listesi\n---\nREVIEW-BODY-3',
+      '.kurultay/skills/driver/SKILL.md': '---\nname: driver\ndescription: Steps for adding a driver\npaths: ["src/drivers/**"]\n---\nDRIVER-BODY-2',
+      '.kurultay/skills/review/SKILL.md': '---\nname: review\ndescription: Review checklist\n---\nREVIEW-BODY-3',
     };
     let seen: MockRequest | undefined;
     const { make, root } = await setup(

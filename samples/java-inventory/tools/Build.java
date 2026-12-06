@@ -55,7 +55,7 @@ public class Build {
                 break;
             }
             default:
-                System.err.println("Kullan\u0131m: java -cp tools Build compile|test|run|clean");
+                System.err.println("Usage: java -cp tools Build compile|test|run|clean");
                 System.exit(2);
         }
     }
@@ -67,7 +67,7 @@ public class Build {
     static boolean compile(Path srcRoot, Path out, List<Path> classpath) throws IOException {
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         if (javac == null) {
-            System.err.println("Derleyici bulunamad\u0131: JRE de\u011fil JDK kullan\u0131n (JAVA_HOME bir JDK'y\u0131 g\u00f6stermeli).");
+            System.err.println("No compiler found: use a JDK, not a JRE (JAVA_HOME must point to a JDK).");
             return false;
         }
         List<String> files = sources(srcRoot);
@@ -91,7 +91,7 @@ public class Build {
         }
         opts.addAll(files);
         int rc = javac.run(null, null, null, opts.toArray(new String[0]));
-        if (rc != 0) System.err.println("Derleme ba\u015far\u0131s\u0131z: " + srcRoot);
+        if (rc != 0) System.err.println("Compilation failed: " + srcRoot);
         return rc == 0;
     }
 

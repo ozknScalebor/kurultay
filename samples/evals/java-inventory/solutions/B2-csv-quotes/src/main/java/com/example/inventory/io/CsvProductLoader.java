@@ -10,8 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Reads products from CSV: {@code sku,ad,kategori,fiyat} with a header line.
- * Fields may be quoted ("Kalem, mavi"); a quote inside a quoted field is written twice ("").
+ * Reads products from CSV: {@code sku,name,category,price} with a header line.
+ * Fields may be quoted ("Pen, blue"); a quote inside a quoted field is written twice ("").
  */
 public class CsvProductLoader {
 
@@ -27,13 +27,13 @@ public class CsvProductLoader {
             try {
                 f = parseLine(line);
             } catch (IllegalArgumentException e) {
-                throw new IOException("Satır " + no + ": " + e.getMessage(), e);
+                throw new IOException("Line " + no + ": " + e.getMessage(), e);
             }
-            if (f.size() != 4) throw new IOException("Satır " + no + ": 4 alan bekleniyordu, " + f.size() + " bulundu: " + line);
+            if (f.size() != 4) throw new IOException("Line " + no + ": expected 4 fields, found " + f.size() + ": " + line);
             try {
                 out.add(new Product(f.get(0), f.get(1), Category.parse(f.get(2)), new BigDecimal(f.get(3).trim())));
             } catch (IllegalArgumentException e) {
-                throw new IOException("Satır " + no + ": " + e.getMessage(), e);
+                throw new IOException("Line " + no + ": " + e.getMessage(), e);
             }
         }
         return out;
@@ -67,7 +67,7 @@ public class CsvProductLoader {
                 cur.append(c);
             }
         }
-        if (quoted) throw new IllegalArgumentException("kapanmamış tırnak");
+        if (quoted) throw new IllegalArgumentException("unclosed quote");
         out.add(wasQuoted ? cur.toString() : cur.toString().trim());
         return out;
     }

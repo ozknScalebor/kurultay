@@ -16,18 +16,18 @@ import java.util.List;
 public class CsvProductLoaderTest {
     @Test
     public void readsSimpleLines() throws Exception {
-        List<Product> p = new CsvProductLoader().load(new StringReader("sku,ad,kategori,fiyat\nEL-1,Mouse,Elektronik,199.90\n\n# yorum\nGD-2,Çay,Gıda, 45\n"));
+        List<Product> p = new CsvProductLoader().load(new StringReader("sku,name,category,price\nEL-1,Mouse,Electronics,199.90\n\n# comment\nGD-2,Tea,Food, 45\n"));
         assertEquals(2, p.size());
         assertEquals("Mouse", p.get(0).getName());
-        assertEquals(Category.GIDA, p.get(1).getCategory());
+        assertEquals(Category.FOOD, p.get(1).getCategory());
         assertMoney("45", p.get(1).getUnitPrice());
     }
 
     @Test
     public void reportsBadLines() {
-        IOException e = assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("baslik\nEL-1,Mouse,Elektronik\n")));
-        assertTrue(e.getMessage().startsWith("Satır 2: 4 alan"), e.getMessage());
-        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("baslik\nEL-1,Mouse,Mobilya,10\n")));
-        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("baslik\nEL-1,Mouse,Gıda,on\n")));
+        IOException e = assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("header\nEL-1,Mouse,Electronics\n")));
+        assertTrue(e.getMessage().startsWith("Line 2: expected 4 fields"), e.getMessage());
+        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("header\nEL-1,Mouse,Furniture,10\n")));
+        assertThrows(IOException.class, () -> new CsvProductLoader().load(new StringReader("header\nEL-1,Mouse,Food,on\n")));
     }
 }

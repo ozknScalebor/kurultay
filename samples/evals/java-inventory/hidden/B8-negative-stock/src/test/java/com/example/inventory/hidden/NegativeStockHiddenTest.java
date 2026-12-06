@@ -10,9 +10,9 @@ public class NegativeStockHiddenTest {
     @Test
     public void addStockRejectsZeroAndNegative() {
         InventoryService inv = new InventoryService(new StockRepository());
-        inv.addStock("A", "ANKARA", 5);
-        assertThrows(IllegalArgumentException.class, () -> inv.addStock("A", "ANKARA", -3));
-        assertThrows(IllegalArgumentException.class, () -> inv.addStock("A", "ANKARA", 0));
+        inv.addStock("A", "NORTH", 5);
+        assertThrows(IllegalArgumentException.class, () -> inv.addStock("A", "NORTH", -3));
+        assertThrows(IllegalArgumentException.class, () -> inv.addStock("A", "NORTH", 0));
         assertEquals(5, inv.available("A"));
         assertEquals(5, inv.onHand("A"));
     }

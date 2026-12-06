@@ -18,8 +18,8 @@ public class OrderUpdateHiddenTest {
 
     private static Fixtures shop() {
         Fixtures f = new Fixtures();
-        f.inventory.addStock("KR-200", "ANKARA", 10);
-        f.inventory.addStock("EL-100", "ANKARA", 5);
+        f.inventory.addStock("KR-200", "NORTH", 10);
+        f.inventory.addStock("EL-100", "NORTH", 5);
         return f;
     }
 
@@ -68,7 +68,7 @@ public class OrderUpdateHiddenTest {
         Fixtures f = shop();
         Order o = f.orders.create(Fixtures.STANDARD, Fixtures.qty("KR-200", 2));
         assertThrows(IllegalArgumentException.class, () -> f.orders.changeQuantity(o.getId(), "KR-200", -1));
-        assertThrows(IllegalArgumentException.class, () -> f.orders.changeQuantity(o.getId(), "YOK-9", 1));
+        assertThrows(IllegalArgumentException.class, () -> f.orders.changeQuantity(o.getId(), "NONE-9", 1));
         assertThrows(IllegalArgumentException.class, () -> f.orders.changeQuantity("S99999", "KR-200", 1));
         assertEquals("KR-200x2", lines(f.orders.get(o.getId())));
         assertEquals(8, f.inventory.available("KR-200"));
