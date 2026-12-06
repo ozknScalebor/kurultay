@@ -101,6 +101,11 @@ async function main() {
       if (sc.settings) await svc.call('settings.save', { values: sc.settings });
       const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
       rec.project = project;
+      // a project "on the closed network": git may not fetch anything over the network (its
+      // submodules cannot be fetched, like at work); file:// stays allowed
+      const offline = !!catalog.projects[sc.project]?.offline;
+      if (offline) process.env.GIT_ALLOW_PROTOCOL = 'file';
+      else delete process.env.GIT_ALLOW_PROTOCOL;
       let id;
       for (const step of sc.steps) {
         if (step.config) {
@@ -207,6 +212,13 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       messaged = true;
       rec.events.push({ at: Date.now() - t0, what: `message: ${step.messageAfterAgentSec[1]}` });
       await svc.call('sessions.send', { id, text: step.messageAfterAgentSec[1], mode: 'task' });
+    }
+    if (s.question) {
+      // a question the work waits on (submodules that could not be fetched): the step's answer, else go on
+      const yes = step.answer !== 'no';
+      rec.events.push({ at: Date.now() - t0, what: `asked: ${s.question.text} – answered "${yes ? s.question.yes : s.question.no}"` });
+      await svc.call('sessions.answer', { id, yes });
+      continue;
     }
     if (s.waitingApply) {
       const { diff } = await svc.call('sessions.diff', { id });

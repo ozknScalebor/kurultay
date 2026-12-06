@@ -2,7 +2,7 @@
   "about": "Real-life scenarios with real models (scripts/scenarios.mjs, .github/workflows/scenarios.yml): the requests and the projects are like the ones the app meets at work – public projects only. Each turn's log is audited (scripts/scenario-audit.mjs): the generic checks on every turn, and the expectations of the scenario.",
   "projects": {
     "pdfsam": { "repo": "https://github.com/torakiki/pdfsam", "commit": "a47cd53637eb8e7cfecd4b86a6e755b5fbad4a88", "about": "JavaFX + Maven, 20 modules, 620 Java files; needs JDK 25 (the runner has 17: the build cannot run – like a company PC with an older JDK)" },
-    "nanogui": { "repo": "https://github.com/wjakob/nanogui", "commit": "e9ec8a1a9861cf578d9c6e85a6420080aa715c03", "about": "C++ + CMake, cloned without its submodules: the build cannot run (like a project whose external/ is missing)" },
+    "nanogui": { "repo": "https://github.com/wjakob/nanogui", "commit": "e9ec8a1a9861cf578d9c6e85a6420080aa715c03", "offline": true, "about": "C++ + CMake, cloned without its submodules, and git cannot reach the network (like a closed network): the submodules cannot be fetched, the build cannot run" },
     "unicode": { "fixture": "unicode", "dir": "çalışma alanı/kütüphane projesi", "about": "a small Node project in a folder with spaces and Turkish letters; node test.js passes after the fix" },
     "empty": { "empty": true, "dir": "boş proje", "about": "an empty folder" }
   },
@@ -23,7 +23,7 @@
     { "id": "J7-live-message", "group": "java", "project": "pdfsam", "title": "A message while the agent works", "steps": [{ "send": "Extract aracının dosya tablosundan Size sütununu kaldır", "mode": "task", "messageAfterAgentSec": [40, "Last modified sütununu da kaldır"] }], "expect": { "inboxRead": true, "changes": { "include": ["ExtractSelectionPane.java"], "exclude": ["LongColumn.java"] } } },
     { "id": "J8-stop-agent", "group": "java", "project": "pdfsam", "title": "Pause while the agent works", "steps": [{ "send": "Alternate mix aracının dosya tablosundan Pace sütununu kaldır", "mode": "task", "stopAfterAgentSec": 30 }], "expect": { "stopWithinSec": 15 } },
 
-    { "id": "C1-change-broken-build", "group": "cpp", "project": "nanogui", "title": "A change where the build cannot run (submodules missing)", "steps": [{ "send": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan", "mode": "task" }], "expect": { "mode": "task", "envNote": true, "changes": { "include": ["button"] }, "noRepair": true } },
+    { "id": "C1-change-broken-build", "group": "cpp", "project": "nanogui", "title": "A change where the build cannot run (submodules missing)", "steps": [{ "send": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan", "mode": "task" }], "expect": { "mode": "task", "asked": true, "envNote": true, "changes": { "include": ["button"] }, "noRepair": true } },
     { "id": "C2-why-build", "group": "cpp", "project": "nanogui", "title": "Why does the build fail? (sent as a task)", "steps": [{ "send": "Bu proje bende derlenmiyor, neden olabilir?", "mode": "task" }], "expect": { "mode": "plan", "autoMode": true, "noChange": true, "answer": ["submodule|ext/|recursive"] } },
     { "id": "C3-how", "group": "cpp", "project": "nanogui", "title": "How does something work (Ask)", "steps": [{ "send": "TextBox sınıfında metin nasıl çiziliyor, hangi fonksiyonlar kullanılıyor?", "mode": "question" }], "expect": { "mode": "question", "answer": ["draw|nvg"] } },
 

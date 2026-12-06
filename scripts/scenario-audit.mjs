@@ -167,6 +167,12 @@ export function auditExpect(sc) {
     add(lat === undefined ? (early ? 'warn' : 'fail') : lat <= x.stopWithinSec ? 'ok' : 'fail', 'stop', lat === undefined ? (early ? 'the test ended before the stop – nothing to measure' : 'no stop measured') : `stopped ${lat.toFixed(1)} s after Pause (limit ${x.stopWithinSec} s)`);
   }
   if (x.noArchitecture) add(sc.architecture ? 'fail' : 'ok', 'no half analysis', sc.architecture ? 'ARCHITECTURE.md was written by a stopped analysis' : 'no ARCHITECTURE.md from the stopped analysis');
+  if (x.asked) {
+    const q = (sc.events ?? []).find((e) => /^asked: /.test(e.what ?? ''));
+    const known = turns.some((t) => /going on without/.test(t.logText ?? ''));
+    add(q ? 'ok' : 'fail', 'asked to go on', q ? q.what : 'the missing submodules were not asked about');
+    if (q) add(known ? 'ok' : 'fail', 'missing code known', known ? 'the work went on knowing the submodules are not here' : 'no "going on without" line after the answer');
+  }
   if (x.envNote) {
     const told = turns.some((t) => /the agent is told not to repair it/.test(t.logText ?? ''));
     const broken = turns.some((t) => /also without the changes/.test(t.logText ?? ''));
