@@ -154,6 +154,13 @@ export function auditExpect(sc) {
   const turns = sc.turns ?? [];
   const first = turns[0];
   if (sc.error) add('fail', 'run', sc.error.split('\n')[0]);
+  // a catalog check (--validate): no agent, only the upstream tests on the base and on the fix
+  if (sc.validation) {
+    const { base, fix } = sc.validation;
+    add(base.passed ? 'fail' : 'ok', 'base fails', base.passed ? 'the tests already pass without a change – they do not show the problem' : `the tests fail without a change (${base.reason})`);
+    add(fix.passed ? 'ok' : 'fail', 'fix passes', fix.passed ? `the upstream fix passes (${fix.seconds} s)` : `the upstream fix does not pass: ${fix.reason}`);
+    return f;
+  }
   // a request that reads both ways ("is anything missing?") may expect either mode: ["plan", "question"]
   const modes = [x.mode].flat().filter(Boolean);
   if (modes.length && first) add(modes.includes(first.mode) ? 'ok' : 'fail', 'mode', `${first.mode}${first.autoMode ? ' (switched from task)' : ''} – expected ${modes.join(' or ')}`);
@@ -173,6 +180,10 @@ export function auditExpect(sc) {
     add(lat === undefined ? (early ? 'warn' : 'fail') : lat <= x.stopWithinSec ? 'ok' : 'fail', 'stop', lat === undefined ? (early ? 'the test ended before the stop – nothing to measure' : 'no stop measured') : `stopped ${lat.toFixed(1)} s after Pause (limit ${x.stopWithinSec} s)`);
   }
   if (x.noArchitecture) add(sc.architecture ? 'fail' : 'ok', 'no half analysis', sc.architecture ? 'ARCHITECTURE.md was written by a stopped analysis' : 'no ARCHITECTURE.md from the stopped analysis');
+  if (x.solved) {
+    const g = sc.grade;
+    add(!g ? 'fail' : g.passed ? 'ok' : 'fail', 'hidden tests', !g ? 'not graded' : g.passed ? `the upstream tests pass with the agent's change (${g.seconds} s)` : g.applied === false ? `the agent's change does not apply to a clean checkout: ${g.reason ?? ''}` : !g.changed ? 'the agent changed nothing' : `the upstream tests fail with the agent's change${g.reason ? ` – ${g.reason}` : ''}`);
+  }
   if (x.asked) {
     const q = (sc.events ?? []).find((e) => /^asked: /.test(e.what ?? ''));
     const known = turns.some((t) => /going on without/.test(t.logText ?? ''));
@@ -229,7 +240,7 @@ export function auditExpect(sc) {
 }
 
 /** Every scenario folder of <out>: audit.json and SCENARIOS.md. */
-export function auditAll(out) {
+export function auditAll(out, title = 'Scenarios') {
   const results = [];
   for (const name of readdirSync(out).sort()) {
     const dir = join(out, name);
@@ -250,12 +261,13 @@ export function auditAll(out) {
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });
     const fails = findings.filter((x) => x.level === 'fail').length;
     const warns = findings.filter((x) => x.level === 'warn').length;
-    results.push({ id: sc.id, title: sc.title, platform: sc.platform, seconds: sc.seconds, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, mode: t.mode, autoMode: t.autoMode, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
+    results.push({ id: sc.id, title: sc.title, platform: sc.platform, seconds: sc.seconds, solved: sc.grade ? !!sc.grade.passed : undefined, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, mode: t.mode, autoMode: t.autoMode, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
   }
   const n = (v) => results.filter((r) => r.verdict === v).length;
-  const summary = `${results.length} scenarios: ${n('pass')} pass, ${n('warn')} warn, ${n('fail')} fail`;
+  const graded = results.filter((r) => r.solved !== undefined);
+  const summary = `${results.length} scenarios: ${n('pass')} pass, ${n('warn')} warn, ${n('fail')} fail${graded.length ? ` · solved (hidden tests): ${graded.filter((r) => r.solved).length}/${graded.length}` : ''}`;
   const md = [
-    '# Scenarios',
+    `# ${title}`,
     '',
     summary,
     '',

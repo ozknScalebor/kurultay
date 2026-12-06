@@ -1,0 +1,78 @@
+name: Real-model run
+description: >-
+  Runs a catalog of scenarios or real-world problems with real models through the desktop app's
+  service (scripts/scenarios.mjs), audits the logs, keeps them on a log branch and as an artifact.
+  The caller checks out the repository and sets up the toolchains the catalog needs.
+inputs:
+  catalog:
+    description: catalog file (relative to the repository)
+    required: true
+  args:
+    description: arguments for scripts/scenarios.mjs (--group … / --only …)
+    required: true
+  name:
+    description: name of this run (log folder and artifact)
+    required: true
+  logs-branch:
+    description: branch that keeps the logs (created when missing)
+    required: true
+  title:
+    description: title of the report
+    required: false
+    default: Scenarios
+  strict:
+    description: fail the job when a scenario fails its audit
+    required: false
+    default: 'false'
+  validate:
+    description: check the catalog only (no models, no agent)
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Build Kurultay
+      shell: bash
+      run: npm ci && npm run build
+    - name: Models (GLM main, NIM second and helper)
+      if: inputs.validate != 'true'
+      shell: bash
+      run: node scripts/bench-config.mjs && node -e "const c=require(process.env.KURULTAY_HOME+'/config.json');console.log(JSON.stringify({main:c.orchestrator.primaryModel,endpoints:c.endpoints.map(e=>e.models),helper:c.helper?.models}))"
+    - name: Run
+      shell: bash
+      run: |
+        mkdir -p "$KURULTAY_HOME"
+        node scripts/scenarios.mjs --catalog "${{ inputs.catalog }}" --out run-out --work "${{ runner.temp }}/run-work" --title "${{ inputs.title }}" \
+          ${{ inputs.validate == 'true' && '--validate' || '' }} ${{ inputs.args }}
+        cat run-out/SCENARIOS.md >> "$GITHUB_STEP_SUMMARY" || true
+    - name: Keep the logs (branch ${{ inputs.logs-branch }})
+      if: always()
+      shell: bash
+      run: |
+        [ -d run-out ] || exit 0
+        dest="runs/${{ inputs.name }}"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        if git fetch --quiet origin "${{ inputs.logs-branch }}"; then
+          git worktree add --quiet --detach ../logs "origin/${{ inputs.logs-branch }}"
+        else
+          git worktree add --quiet --detach ../logs HEAD
+          (cd ../logs && git checkout --quiet --orphan "${{ inputs.logs-branch }}" && git rm -rqf . && printf '# %s\n\nLogs of the %s runs (runs/<run>/).\n' "${{ inputs.title }}" "${{ inputs.title }}" > README.md)
+        fi
+        mkdir -p "../logs/$dest" && cp -r run-out/. "../logs/$dest/"
+        # a very long event file is cut to its start and end (the full one stays in the artifact)
+        find "../logs/$dest" -name '*.events.jsonl' -size +8M -exec sh -c 'head -c 4000000 "$1" > "$1.cut"; echo "…" >> "$1.cut"; tail -c 3000000 "$1" >> "$1.cut"; mv "$1.cut" "$1"' _ {} \;
+        cd ../logs && git add -A && git commit -qm "${{ inputs.title }}: ${{ inputs.name }}" || exit 0
+        for i in 1 2 3 4 5; do git push -q origin "HEAD:${{ inputs.logs-branch }}" && break; git pull -q --rebase origin "${{ inputs.logs-branch }}"; done
+    - name: Keep the logs (artifact)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: run-out/
+        if-no-files-found: ignore
+    - name: Verdict
+      if: inputs.strict == 'true'
+      shell: bash
+      run: |
+        node -e "const a=require('./run-out/audit.json');const bad=a.results.filter(r=>r.verdict==='fail');if(bad.length){console.error('failed: '+bad.map(r=>r.id).join(', '));process.exit(1)}console.log(a.summary)"

@@ -1,4 +1,9 @@
-name: ci
+name: Release tests
+
+# Every push: static checks, unit, integration, CLI, coverage, sample projects, build detection,
+# offline packages and the desktop app. A release (a v* tag, or a push to main whose commit
+# message contains [release]) also runs the real-model scenarios (samples/scenarios, except the
+# model speed measurement – that is in Benchmark) and is published only when everything passed.
 
 on:
   push:
@@ -8,6 +13,20 @@ on:
     paths-ignore: ['benchmarks/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'also run the real-model scenarios (about 5 hours; they always run for a release)'
+        type: boolean
+        required: false
+        default: false
+      groups:
+        description: 'scenario jobs to run (comma separated: models,java-a,java-b,cpp,fixtures,windows)'
+        required: false
+        default: 'models,java-a,java-b,cpp,fixtures,windows'
+      only:
+        description: 'scenario ids (comma separated, empty = every scenario of the job)'
+        required: false
+        default: ''
 
 concurrency:
   # every commit on main has a group of its own: GitHub keeps only one *waiting* run per group, so a
@@ -26,7 +45,7 @@ env:
 jobs:
   # 1) fast gate: types, packaging metadata, zero runtime deps
   static:
-    name: Statik kontroller
+    name: Static checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,21 +53,21 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - name: Tip kontrolü (strict)
+      - name: Type check (strict)
         run: npm run typecheck
-      - name: ESLint (yüzen promise, kullanılmayan kod, güvensiz kalıplar)
+      - name: ESLint (floating promises, unused code, unsafe patterns)
         run: npm run lint
-      - name: Çalışma zamanı bağımlılığı olmamalı
+      - name: No runtime dependencies
         run: node -e "const p=require('./package.json');const d=Object.keys(p.dependencies||{});if(d.length){console.error('runtime deps:',d);process.exit(1)}"
-      - name: npm paket içeriği (testler ve kaynaklar pakete girmemeli)
+      - name: npm package contents (no tests or sources in the package)
         run: |
           npm run build
           npm pack --dry-run --json > pack.json
-          node -e "const f=require('./pack.json')[0].files.map(x=>x.path);for(const n of ['bin/kurultay.js','dist/src/cli.js','README.md','LICENSE'])if(!f.includes(n)){console.error('eksik:',n);process.exit(1)}const bad=f.filter(x=>/^(dist\/)?test\/|^src\/|\.ts$/.test(x)&&!x.endsWith('.d.ts'));if(bad.length){console.error('pakete girmemeli:',bad);process.exit(1)}console.log(f.length+' dosya OK')"
+          node -e "const f=require('./pack.json')[0].files.map(x=>x.path);for(const n of ['bin/kurultay.js','dist/src/cli.js','README.md','LICENSE'])if(!f.includes(n)){console.error('missing:',n);process.exit(1)}const bad=f.filter(x=>/^(dist\/)?test\/|^src\/|\.ts$/.test(x)&&!x.endsWith('.d.ts'));if(bad.length){console.error('must not be in the package:',bad);process.exit(1)}console.log(f.length+' files OK')"
 
   # 2) unit tests on every supported OS × Node
   unit:
-    name: Birim (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Unit (${{ matrix.os }}, Node ${{ matrix.node }})
     needs: static
     strategy:
       fail-fast: false
@@ -67,7 +86,7 @@ jobs:
 
   # 3) integration: router, workers, orchestrator, probe, analyzer, UI against mock LLM servers
   integration:
-    name: Entegrasyon (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Integration (${{ matrix.os }}, Node ${{ matrix.node }})
     needs: static
     strategy:
       fail-fast: false
@@ -86,7 +105,7 @@ jobs:
 
   # 4) the real CLI end to end (child processes, exit codes, files on disk)
   cli:
-    name: CLI uçtan uca (${{ matrix.os }})
+    name: CLI end to end (${{ matrix.os }})
     needs: static
     strategy:
       fail-fast: false
@@ -104,7 +123,7 @@ jobs:
 
   # 5) coverage gate
   coverage:
-    name: Kapsam eşiği
+    name: Coverage threshold
     needs: [unit, integration, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -124,7 +143,7 @@ jobs:
 
   # 5b) sample projects: every eval task must fail on the base project and pass with its reference solution
   samples:
-    name: Örnek projeler (${{ matrix.os }}${{ matrix.cxx && format(', {0}', matrix.cxx) || '' }})
+    name: Sample projects (${{ matrix.os }}${{ matrix.cxx && format(', {0}', matrix.cxx) || '' }})
     needs: static
     strategy:
       fail-fast: false
@@ -161,14 +180,14 @@ jobs:
         with: { distribution: zulu, java-version: '8' }
       - run: npm ci
       - run: npm run build
-      - name: java-envanter (JDK 8, --validate)
+      - name: java-envanter sample (JDK 8, --validate)
         run: node bin/kurultay.js eval samples/evals/java-envanter --validate
-      - name: cpp-telemetri (--validate)
+      - name: cpp-telemetri sample (--validate)
         run: node bin/kurultay.js eval samples/evals/cpp-telemetri --validate
 
   # 6) offline distributables per platform (tarball + portable bundle with its own Node)
   package:
-    name: Offline paket (${{ matrix.os }})
+    name: Offline package (${{ matrix.os }})
     needs: [unit, integration, cli]
     strategy:
       fail-fast: false
@@ -182,7 +201,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
-      - name: Paketle ve internetsiz kurulumu doğrula
+      - name: Package and check the offline install
         run: node scripts/ci-run.mjs package
       - uses: actions/upload-artifact@v4
         with:
@@ -198,7 +217,7 @@ jobs:
   #     (every screen and button against mock models, a fake Jira/GitLab and a local repository),
   #     then the portable Kurultay.exe (Windows, no setup) and the AppImage (Linux)
   desktop:
-    name: Masaüstü (${{ matrix.os }})
+    name: Desktop app (${{ matrix.os }})
     needs: static
     strategy:
       fail-fast: false
@@ -222,10 +241,10 @@ jobs:
       - run: npm run build
       - run: npm ci
         working-directory: desktop
-      - name: Paketle (klasör)
+      - name: Package (folder)
         working-directory: desktop
         run: node scripts/build.mjs --dir
-      - name: Paketlenmiş uygulamanın pencere testleri
+      - name: Window tests of the packaged app
         working-directory: desktop
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -239,7 +258,7 @@ jobs:
           name: desktop-screens-${{ runner.os }}
           path: desktop/test-output/*.png
           retention-days: 7
-      - name: Taşınabilir exe / AppImage
+      - name: Portable exe / AppImage
         working-directory: desktop
         run: node scripts/build.mjs
       - uses: actions/upload-artifact@v4
@@ -250,15 +269,101 @@ jobs:
             desktop/release/*.AppImage
           retention-days: 30
 
+  # 6c) build commands found by themselves: sample projects without any build command (C++ with
+  #     CMake with and without presets, Java with Maven, each also with a CI pipeline whose command
+  #     takes a value from outside) – Kurultay must find the build and the project must pass its tests
+  build-detect:
+    name: Build detection (${{ matrix.os }})
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17', cache: maven }
+      - name: Tools
+        shell: bash
+        run: cmake --version && mvn -v && java -version
+      - run: npm ci
+      - run: npm run build
+      - name: Find the build and build the samples
+        shell: bash
+        run: node scripts/build-detect-check.mjs
+
+  # 6d) real-model scenarios (samples/scenarios/scenarios.json): requests and projects like the ones
+  #     the app meets at work, driven through the desktop app's service with real models (main: the
+  #     Z.AI GLM key, second and helper on NVIDIA NIM); every log is audited. Only for a release or
+  #     when asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
+  scenarios:
+    name: Scenarios with real models (${{ matrix.job }})
+    needs: static
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.scenarios)
+    strategy:
+      fail-fast: false
+      # one GLM key for every job: one at a time (two jobs on one key hit its rate limit)
+      max-parallel: 1
+      matrix:
+        include:
+          # the model speed measurement (M3) is in Benchmark › speed
+          - { job: models, os: ubuntu-latest, args: '--only M1-quick-startup,M2-quick-join,M4-full-stop,M5-dead-endpoint' }
+          - { job: java-a, os: ubuntu-latest, args: '--only J0-stop-analysis,J1-remove-columns,J2-why,J3-where,J4-tests-missing' }
+          - { job: java-b, os: ubuntu-latest, args: '--only J5-plan-implement,J6-step-budget,J7-live-message,J8-stop-agent' }
+          - { job: cpp, os: ubuntu-latest, args: '--group cpp' }
+          - { job: fixtures, os: ubuntu-latest, args: '--group fixtures' }
+          - { job: windows, os: windows-latest, args: '--only J2-why,J3-where,F2-unicode-path,C2-why-build' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+      ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
+      KURULTAY_HOME: ${{ github.workspace }}/.scenario-home
+      NO_COLOR: '1'
+    steps:
+      - name: Selected
+        id: sel
+        shell: bash
+        run: |
+          groups="${{ github.event_name == 'workflow_dispatch' && inputs.groups || 'models,java-a,java-b,cpp,fixtures,windows' }}"
+          case ",$groups," in *",${{ matrix.job }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::${{ matrix.job }} not selected";; esac
+      - uses: actions/checkout@v5
+        if: steps.sel.outputs.run == '1'
+      - uses: actions/setup-node@v5
+        if: steps.sel.outputs.run == '1'
+        with: { node-version: 22, cache: npm }
+      # JDK 17 on purpose: pdfsam needs 25 – the build cannot run here, like on a company PC with an older JDK
+      - uses: actions/setup-java@v5
+        if: steps.sel.outputs.run == '1'
+        with: { distribution: temurin, java-version: '17' }
+      - uses: ./.github/actions/real-model-run
+        if: steps.sel.outputs.run == '1'
+        with:
+          catalog: samples/scenarios/scenarios.json
+          args: ${{ github.event_name == 'workflow_dispatch' && inputs.only && format('--only {0}', inputs.only) || matrix.args }}
+          name: release-${{ github.run_number }}-${{ matrix.job }}
+          logs-branch: scenario-logs
+          title: Scenarios
+          # a release is published only when no scenario failed (a provider outage: re-run the failed job)
+          strict: ${{ github.event_name != 'workflow_dispatch' }}
+
   # 7) releases with all offline bundles attached:
   #    - pushing a v* tag, or
   #    - a push to main whose commit message contains "[release]" (version from package.json)
   release:
-    name: Sürüm yayınla
+    name: Publish the release
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
-    needs: [coverage, package, samples, desktop]
+    needs: [coverage, package, samples, desktop, build-detect, scenarios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -294,19 +399,7 @@ jobs:
             exit 0
           fi
           # --target creates the tag on this commit when it does not exist yet
-          # the notes are this version's section of CHANGELOG.md (the bench adds Kurultay's score later)
+          # the notes are this version's section of CHANGELOG.md
           awk -v v="## $tag" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Kurultay $tag" > notes.md
           gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md
-
-  # 8) after a release: the comparison tasks with online models
-  #    (skipped when the GROQ_API_KEY secret is not set); results go into the release notes
-  bench:
-    name: Bench
-    needs: [release]
-    permissions:
-      contents: write
-    uses: ./.github/workflows/bench.yml
-    with:
-      name: ${{ needs.release.outputs.tag }}
-    secrets: inherit

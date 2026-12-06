@@ -1,0 +1,405 @@
+{
+ "about": "Real-world problems: real bugs from public repositories, each at the parent of its upstream fix. The agent works on them like a user asks it (Task mode, through the desktop app's service); its change is graded with the upstream fix's own tests (hidden from the agent) and its log is audited. Parts run one after another (one main-model key).",
+ "projects": {
+  "cjson-uaf": {
+   "repo": "https://github.com/DaveGamble/cJSON",
+   "commit": "fb16e5cf358798aabb049655975cde8427101056",
+   "about": "DaveGamble/cJSON at the parent of the upstream fix"
+  },
+  "fmt-precision": {
+   "repo": "https://github.com/fmtlib/fmt",
+   "commit": "d102a01edf998514a95ef1b1f24c79cfc22a8c87",
+   "about": "fmtlib/fmt at the parent of the upstream fix"
+  },
+  "spdlog-hourly": {
+   "repo": "https://github.com/gabime/spdlog",
+   "commit": "a4a9982efe4d7b8efdc9eecdbd29d85e3d577043",
+   "about": "gabime/spdlog at the parent of the upstream fix"
+  },
+  "cli11-locale": {
+   "repo": "https://github.com/CLIUtils/CLI11",
+   "commit": "4fa080f70b6768d30e2fcf58ab5a9de162d5f8fd",
+   "about": "CLIUtils/CLI11 at the parent of the upstream fix"
+  },
+  "yaml-cpp-perf": {
+   "repo": "https://github.com/jbeder/yaml-cpp",
+   "commit": "89d19ce214d7e6f067703a818658875090789f63",
+   "about": "jbeder/yaml-cpp at the parent of the upstream fix"
+  },
+  "jackson-1849": {
+   "repo": "https://github.com/FasterXML/jackson-core",
+   "commit": "67c8f2942eee09a12a08f91f2cdb9c5948131539",
+   "setup": "mvn -B -q -ntp -DskipTests install || true",
+   "about": "FasterXML/jackson-core at the parent of the upstream fix"
+  },
+  "jackson-1831": {
+   "repo": "https://github.com/FasterXML/jackson-core",
+   "commit": "a68f4bd69de44a0e75f08de417d66ee11bb1f494",
+   "setup": "mvn -B -q -ntp -DskipTests install || true",
+   "about": "FasterXML/jackson-core at the parent of the upstream fix"
+  },
+  "gson-uri": {
+   "repo": "https://github.com/google/gson",
+   "commit": "b8bc58254c4bc1c3ef93372c547ccc42b948dd56",
+   "setup": "mvn -B -q -ntp -DskipTests install || true",
+   "about": "google/gson at the parent of the upstream fix"
+  },
+  "jsoup-empty": {
+   "repo": "https://github.com/jhy/jsoup",
+   "commit": "f79f21d251453fcf9efc1fe98ca6878e25df5bfc",
+   "setup": "mvn -B -q -ntp -DskipTests install || true",
+   "about": "jhy/jsoup at the parent of the upstream fix"
+  },
+  "commons-lang-1840": {
+   "repo": "https://github.com/apache/commons-lang",
+   "commit": "5a1545b5f9a095f9a02725dcd0316800f237531e",
+   "setup": "mvn -B -q -ntp -DskipTests -Drat.skip -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djapicmp.skip install || true",
+   "about": "apache/commons-lang at the parent of the upstream fix"
+  },
+  "cobra-args": {
+   "repo": "https://github.com/spf13/cobra",
+   "commit": "f2878bab8c96afd6e36968af96343b35dbb82a82",
+   "setup": "go mod download",
+   "about": "spf13/cobra at the parent of the upstream fix"
+  },
+  "click-source": {
+   "repo": "https://github.com/pallets/click",
+   "commit": "4b24a6c8f6658ef89fd6db4dcaf8ee88eef75dfa",
+   "about": "pallets/click at the parent of the upstream fix"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "R1-cjson-merge-patch-uaf",
+   "group": "cpp",
+   "project": "cjson-uaf",
+   "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+   "category": "memory safety",
+   "why": "A crash only a sanitizer shows: the agent has to reason about ownership (who frees what) in C, reproduce it with ASan and fix it without leaking.",
+   "steps": [
+    {
+     "send": "cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü verildiğinde (örnek: target = {\"a\":[1,2,3]}, patch = target içindeki \"a\" dizisi) AddressSanitizer heap-use-after-free raporluyor. Beklenen sonuç [1,2,3] dizisi ve hiçbir bellek hatası olmaması. Sorunu düzelt, sızıntı bırakma ve bir regresyon testi ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "6d9f2443ab071f86e5d9b43025a40929ec41c46c",
+    "tests": [
+     "tests/old_utils_tests.c"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DENABLE_CJSON_UTILS=ON -DENABLE_CJSON_TEST=ON -DENABLE_SANITIZERS=ON >/dev/null && cmake --build gbuild -j4 && ctest --test-dir gbuild --output-on-failure -R old_utils",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R2-fmt-long-double-precision",
+   "group": "cpp",
+   "project": "fmt-precision",
+   "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+   "category": "numerics",
+   "why": "A deep numerical bug in a float-formatting algorithm: the agent has to compare against printf, find the boundary condition and not break the shortest-format path.",
+   "steps": [
+    {
+     "send": "fmt::format prints wrong digits for some long double values that are just below a power of 10 when a precision is given. Example (x86-64 Linux, 80-bit long double):\n\n  long double ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);\n  fmt::format(\"{:.20e}\", ld)   // expected \"9.99999999999999999958e-04\", like printf(\"%.20Le\")\n\nThe same happens with {:.0f}, {:.19e} and {:.21g} for ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79). Formatting without a precision ({}) is correct and must stay correct. Please fix it and add tests.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "9c19ea466408e1872fb26cfc734eab9e5490d9d2",
+    "tests": [
+     "test/format-test.cc"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DFMT_TEST=ON >/dev/null && cmake --build gbuild -j4 --target format-test && ./gbuild/bin/format-test",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R3-spdlog-hourly-rotation",
+   "group": "cpp",
+   "project": "spdlog-hourly",
+   "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
+   "category": "time and state",
+   "why": "Behaviour spread over a sink's constructor and its write path; the agent must keep truncate and max_files retention working while changing when rotation happens.",
+   "steps": [
+    {
+     "send": "hourly_file_sink rotates by the wall clock instead of by the message timestamps. When log messages carry their own time (replayed logs, a custom log_msg.time), every message goes into the file of the current hour, and the next rotation deadline is computed from now(). The hourly sink should rotate on the timestamps of the messages, like daily_file_sink does: messages in the same hour go to one file, the next hour opens a new file, and truncate / max_files retention keep working. Please fix it and add a test.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "b1da55761d4fe4353fbeddaca35f501f7762741c",
+    "tests": [
+     "tests/test_daily_logger.cpp"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DSPDLOG_BUILD_TESTS=ON >/dev/null && cmake --build gbuild -j4 && ctest --test-dir gbuild --output-on-failure",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R4-cli11-locale",
+   "group": "cpp",
+   "project": "cli11-locale",
+   "title": "Option values depend on the global C++ locale (decimal comma)",
+   "category": "locale",
+   "why": "The classic Turkish/European decimal-comma bug: the fix touches conversions in both directions (parsing and writing values back), in a header-only template library.",
+   "steps": [
+    {
+     "send": "Uygulamanın global C++ locale'i ondalık ayırıcı olarak virgül kullanan bir locale'e ayarlandığında (std::locale::global ile, örneğin Türkçe/Almanca ya da özel bir numpunct ile) CLI11'in sayısal seçenekleri bozuluyor. Örnek: double bir seçenek, MultiOptionPolicy::Sum ile --val=1.25 --val=2.5 verildiğinde 3.75 olmalı, olmuyor. Ondalık değerlerin metne çevrildiği yerler (config çıktısı, toplamlar, varsayılan değerler) de virgüllü yazılıyor. Komut satırı ve config dosyaları her zaman '.' kullanır; seçenek değerleri locale'den bağımsız olmalı. Düzelt ve test ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "24a88d91f4f44aeff58b0ae0c3fe4ff6be559522",
+    "tests": [
+     "tests/localeTest.cpp"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DCLI11_BUILD_TESTS=ON -DCLI11_BUILD_EXAMPLES=OFF >/dev/null && cmake --build gbuild -j4 && ctest --test-dir gbuild --output-on-failure -R locale",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R6-yaml-cpp-large-map",
+   "group": "cpp",
+   "project": "yaml-cpp-perf",
+   "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+   "category": "performance",
+   "why": "A complexity bug with constraints a senior keeps: the same exception at the same place, key order kept, and no layout change in classes of a public header (ABI).",
+   "steps": [
+    {
+     "send": "200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor. Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli. Testlerini de ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "742e80088f54363dd908fff7bb19649915afe54c",
+    "tests": [
+     "test/integration/load_node_test.cpp"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=ON >/dev/null && cmake --build gbuild -j4 && ./gbuild/test/yaml-cpp-tests --gtest_filter='LoadNodeTest.*' && g++ -O2 -std=c++17 -Iinclude .rw-large-map.cpp gbuild/libyaml-cpp.a -o gbuild/large-map && timeout 120 ./gbuild/large-map",
+    "timeoutMin": 40,
+    "extra": [
+     {
+      "from": "samples/real-world/tests/yaml_cpp_large_map.cpp",
+      "to": ".rw-large-map.cpp"
+     }
+    ]
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R7-jackson-async-keyword",
+   "group": "java",
+   "project": "jackson-1849",
+   "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+   "category": "parser state machine",
+   "why": "An incremental (feed-based) parser must behave exactly like the blocking one, at any chunk boundary and with multi-byte UTF-8 after the keyword.",
+   "steps": [
+    {
+     "send": "The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'. For \"true[1]\", \"null[]\" or \"false{}\" at the root, the blocking parser returns VALUE_TRUE / VALUE_NULL / VALUE_FALSE and then the structure, while the async parser fails on the whole token as unrecognized. Inside a container (\"[true[1]]\") the blocking parser reports \"was expecting comma to separate Array entries\"; the async parser reports something else. The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS. A multi-byte UTF-8 character right after a keyword must not end it (the error stays \"Unrecognized token 'true'\"). Make the async parser behave like the blocking one, whatever the feed chunk size, and add tests.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "c5e2707d08144a3653bc464a47d858f193803110",
+    "tests": [
+     "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordTerminator1849Test.java",
+     "src/test/java/tools/jackson/core/unittest/json/async/AsyncNaNHandlingTest.java"
+    ],
+    "run": "mvn -B -q -ntp test -Dtest='AsyncKeywordTerminator1849Test,AsyncNaNHandlingTest' -Dsurefire.failIfNoSpecifiedTests=false",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R8-jackson-feed-boundary",
+   "group": "java",
+   "project": "jackson-1831",
+   "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
+   "category": "parser state machine",
+   "why": "A bug that only shows when input arrives in pieces: the agent must reproduce it by splitting the input, and keep ALLOW_TRAILING_COMMA semantics.",
+   "steps": [
+    {
+     "send": "Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul ediyor: {\"a\":} ya da {\"a\":1,} tek seferde verilince hata veriyor ama besleme ':' veya ',' karakterinden hemen sonra bitip '}' bir sonraki parçada gelirse (ya da araya boşluk/yorum girerse) parser nesneyi sorunsuz kapatıyor. '}' bir ':' ya da nesne içindeki ','dan hemen sonra, parçaların nereden bölündüğünden bağımsız olarak reddedilmeli; ALLOW_TRAILING_COMMA açıkken ',' sonrası '}' ise kabul edilmeye devam etmeli. Düzelt ve test ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "20d0dc36bd6591dd99c98e1b4d6bfff6275e1b5b",
+    "tests": [
+     "src/test/java/tools/jackson/core/unittest/json/async/AsyncSeparatorAtFeedBoundaryTest.java"
+    ],
+    "run": "mvn -B -q -ntp test -Dtest='AsyncSeparatorAtFeedBoundaryTest' -Dsurefire.failIfNoSpecifiedTests=false",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R9-gson-uri-null",
+   "group": "java",
+   "project": "gson-uri",
+   "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
+   "category": "correctness",
+   "why": "A special case someone added on purpose long ago; removing it needs care about what else relied on it and what the right error is.",
+   "steps": [
+    {
+     "send": "Gson turns the JSON string \"null\" into a Java null when it deserializes a java.net.URI or java.net.URL. \"null\" is a valid relative URI reference, so a URI with the value \"null\" does not survive a round trip (toJson gives \"\\\"null\\\"\", fromJson gives null). For URL, \"null\" is not a valid URL and should fail like any other malformed URL (JsonSyntaxException with the MalformedURLException as cause), not silently become null. A real JSON null must still give null. Please fix it and add tests.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "6c06cbc679fc088fbc36117c9e45244b6b1fe9c4",
+    "tests": [
+     "gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java"
+    ],
+    "run": "mvn -B -q -ntp -pl gson test -Dtest='DefaultTypeAdaptersTest' -Dsurefire.failIfNoSpecifiedTests=false",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R10-jsoup-shared-empty-list",
+   "group": "java",
+   "project": "jsoup-empty",
+   "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
+   "category": "shared mutable state",
+   "why": "A shared singleton that must never change: a one-line symptom whose cause is an optimisation elsewhere; the agent has to find who shares the object.",
+   "steps": [
+    {
+     "send": "Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor. Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor. Zaten boş olan bir liste empty() ile değişmemeli. Düzelt ve test ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "a939fca5c4071843256eb51cdb97c28203f81ae5",
+    "tests": [
+     "src/test/java/org/jsoup/nodes/ElementTest.java"
+    ],
+    "run": "mvn -B -q -ntp test -Dtest='ElementTest' -Dsurefire.failIfNoSpecifiedTests=false",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R11-commons-lang-null-map-entries",
+   "group": "java",
+   "project": "commons-lang-1840",
+   "title": "NPE in multiline recursive toString for null map entries (Java)",
+   "category": "null handling",
+   "why": "Two sibling classes that should behave the same but do not: the fix is small once the agent compares them, and the expected output format is exact.",
+   "steps": [
+    {
+     "send": "ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerException when an object has a Map field that contains a null key or a null value (LANG-1840). RecursiveToStringStyle handles the same object fine. Expected: the map is printed like other values, with null shown as \"null\" (for example {null=b} or {a=null, c=d} in the multi-line layout). Please fix it and add tests.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "05fffe85e39d3a8b783ff039d8d8e0b5e63a4f73",
+    "tests": [
+     "src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java"
+    ],
+    "run": "mvn -B -q -ntp test -Dtest='MultilineRecursiveToStringStyleTest' -Dsurefire.failIfNoSpecifiedTests=false -Drat.skip -Djacoco.skip -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djapicmp.skip -Danimal.sniffer.skip",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R12-cobra-os-args",
+   "group": "other",
+   "project": "cobra-args",
+   "title": "Shell completion corrupts os.Args (Go, slice aliasing)",
+   "category": "aliasing",
+   "why": "Go slice aliasing: an append on a sub-slice writes into the caller's array; the agent has to trace where the slice comes from.",
+   "steps": [
+    {
+     "send": "Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden completion command (e.g. `root __completeNoDesc x`) changes the program's os.Args in place: after completion, an element of os.Args has become \"--\". Completion must not modify the caller's arguments. Please fix it and add a test.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "746ef07158728502482cea9f880a6f4b21ef29a9",
+    "tests": [
+     "completions_test.go"
+    ],
+    "run": "go test ./...",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R13-click-parameter-source",
+   "group": "other",
+   "project": "click-source",
+   "title": "get_parameter_source() is None during type conversion (Python)",
+   "category": "order of operations",
+   "why": "Order of initialisation: the source of a parameter is recorded after its value is converted; the agent must move it without changing the order callbacks see.",
+   "steps": [
+    {
+     "send": "ctx.get_parameter_source(name) returns None while a parameter's value is being converted (inside a custom ParamType.convert) and inside eager callbacks, even though the source (DEFAULT, COMMANDLINE, ENVIRONMENT, ...) is already known at that point. Example: an option --default with a custom type whose convert() returns ctx.get_parameter_source(param.name) – invoked without arguments it should report ParameterSource.DEFAULT, not None. Please make the source available during conversion and callbacks, and add tests.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "7d05a59b9d46a415d85937630d1d812cf477f60a",
+    "tests": [
+     "tests/test_defaults.py",
+     "tests/test_options.py"
+    ],
+    "run": "python3 -m venv .rw-venv >/dev/null && . .rw-venv/bin/activate && pip install -q -e . pytest && pytest -q tests/test_defaults.py tests/test_options.py",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  }
+ ]
+}

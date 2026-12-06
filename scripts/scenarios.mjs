@@ -59,10 +59,85 @@ export function prepareProject(p, key, work, fresh) {
     }
     git('checkout', '-q', 'FETCH_HEAD');
     if (!fresh) writeFileSync(ready, p.commit);
+    // before the agent: the development environment a developer would have (dependencies
+    // installed, caches warm) – its output must be ignored by the project's .gitignore
+    if (p.setup) {
+      try {
+        execFileSync('bash', ['-lc', p.setup], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], timeout: 40 * 60_000, maxBuffer: 64 << 20 });
+      } catch (e) {
+        writeFileSync(join(work, `.${key}.setup-failed.txt`), String(e.stdout ?? '') + String(e.stderr ?? e.message));
+      }
+    }
   } else if (p.fixture) {
     copyTree(join(root, 'samples', 'scenarios', 'fixtures', p.fixture), dir);
   }
   return dir;
+}
+
+/**
+ * Grade a change with the project's own (upstream) tests: a clean copy of the project at its commit,
+ * the change applied, the test files taken from the upstream fix commit (and any extra test files of
+ * the catalog), then the test command. mode: 'agent' (the agent's diff), 'base' (no change – must
+ * fail) or 'fix' (the upstream fix itself – must pass).
+ */
+export function grade(g, project, work, id, mode, diff = '') {
+  const t0 = Date.now();
+  const dir = join(work, `grade-${id}-${mode}`);
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60_000 });
+  const r = { mode, changed: mode !== 'agent' || !!diff.trim(), applied: undefined, passed: false, seconds: 0, reason: undefined, tail: '' };
+  try {
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: project, stdio: 'ignore' });
+    } catch {
+      /* none yet */
+    }
+    rmSync(dir, { recursive: true, force: true });
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', dir, 'HEAD'], { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (let i = 1; ; i++) {
+      try {
+        git('fetch', '-q', '--depth', '1', 'origin', g.fix);
+        break;
+      } catch (e) {
+        if (i >= 3) throw e;
+      }
+    }
+    if (mode === 'agent' && diff.trim()) {
+      const file = join(work, `grade-${id}.diff`);
+      writeFileSync(file, diff.endsWith('\n') ? diff : `${diff}\n`);
+      try {
+        git('apply', '--whitespace=nowarn', file);
+        r.applied = true;
+      } catch (e) {
+        r.applied = false;
+        r.reason = String(e.stderr ?? e.message).trim().split('\n').slice(0, 3).join(' ');
+        return r;
+      }
+    }
+    if (mode === 'fix') git('checkout', 'FETCH_HEAD', '--', '.');
+    else if (g.tests?.length) git('checkout', 'FETCH_HEAD', '--', ...g.tests);
+    for (const x of g.extra ?? []) {
+      mkdirSync(dirname(join(dir, x.to)), { recursive: true });
+      copyFileSync(join(root, x.from), join(dir, x.to));
+    }
+    try {
+      const out = execFileSync('bash', ['-lc', g.run], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: (g.timeoutMin ?? 30) * 60_000, maxBuffer: 256 << 20 });
+      r.passed = true;
+      r.tail = out.split('\n').slice(-60).join('\n');
+    } catch (e) {
+      r.tail = `${String(e.stdout ?? '')}\n${String(e.stderr ?? '')}`.split('\n').slice(-120).join('\n');
+      r.reason = e.signal === 'SIGTERM' ? `the tests did not finish in ${g.timeoutMin ?? 30} min` : `exit ${e.status ?? e.signal}`;
+    }
+  } catch (e) {
+    r.reason = `grading could not run: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`;
+  } finally {
+    r.seconds = Math.round((Date.now() - t0) / 1000);
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: project, stdio: 'ignore' });
+    } catch {
+      /* best effort */
+    }
+  }
+  return r;
 }
 
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
@@ -75,6 +150,7 @@ async function main() {
   const only = f.only ? String(f.only).split(',') : undefined;
   const groups = f.group ? String(f.group).split(',') : undefined;
   const skip = f.skip ? String(f.skip).split(',') : [];
+  const validate = !!f.validate;
   const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id));
   mkdirSync(out, { recursive: true });
   const home = process.env.KURULTAY_HOME;
@@ -84,7 +160,8 @@ async function main() {
   const { SETTINGS_CATALOG } = await import(pathToFileURL(join(root, 'dist', 'src', 'settings-catalog.js')).href);
   const defaults = (keys) => Object.fromEntries(keys.map((k) => [k, SETTINGS_CATALOG.find((d) => d.path === k)?.default]));
   const cfgFile = join(home, 'config.json');
-  const cfgSaved = readFileSync(cfgFile, 'utf8');
+  // a catalog check runs no model: no configuration needed
+  const cfgSaved = existsSync(cfgFile) ? readFileSync(cfgFile, 'utf8') : '{}';
   const svc = new DesktopService({});
   const changes = [];
   svc.on('change', (c) => changes.push({ at: Date.now(), ...c }));
@@ -107,7 +184,14 @@ async function main() {
       if (offline) process.env.GIT_ALLOW_PROTOCOL = 'file';
       else delete process.env.GIT_ALLOW_PROTOCOL;
       let id;
-      for (const step of sc.steps) {
+      if (validate) {
+        // the catalog itself: the upstream tests must fail without a change and pass with the upstream fix
+        if (!sc.grade) throw new Error('no grade in the catalog entry');
+        rec.validation = { base: grade(sc.grade, project, work, sc.id, 'base'), fix: grade(sc.grade, project, work, sc.id, 'fix') };
+        writeFileSync(join(dirOut, 'validation.txt'), ['base', 'fix'].map((k) => `=== ${k}: ${rec.validation[k].passed ? 'pass' : `fail (${rec.validation[k].reason})`} in ${rec.validation[k].seconds} s\n${rec.validation[k].tail}`).join('\n\n'));
+        log(`  base ${rec.validation.base.passed ? 'PASSES (bad)' : 'fails (good)'} · fix ${rec.validation.fix.passed ? 'passes (good)' : `FAILS (bad): ${rec.validation.fix.reason}`}`);
+      }
+      for (const step of validate ? [] : sc.steps) {
         if (step.config) {
           if (step.config === 'restore') {
             writeFileSync(cfgFile, cfgSaved);
@@ -167,12 +251,21 @@ async function main() {
         }
         await drive(svc, id, step, rec, dirOut, project, t0);
       }
+      // a problem with upstream tests: the agent's last change, graded on a clean copy
+      if (sc.grade && !validate) {
+        const diffs = readdirSync(dirOut).filter((n) => /^turn-\d+\.diff$/.test(n)).sort((a, b) => Number(b.match(/\d+/)[0]) - Number(a.match(/\d+/)[0]));
+        const diff = diffs.map((n) => readFileSync(join(dirOut, n), 'utf8')).find((d) => d.trim()) ?? '';
+        log(`  grading ${sc.id} with the upstream tests`);
+        rec.grade = grade(sc.grade, project, work, sc.id, 'agent', diff);
+        writeFileSync(join(dirOut, 'grade.txt'), `${JSON.stringify({ ...rec.grade, tail: undefined }, null, 2)}\n\n${rec.grade.tail}`);
+        log(`  ${rec.grade.passed ? '✔ solved' : `✖ not solved (${rec.grade.reason ?? 'tests fail'})`}`);
+      }
     } catch (e) {
       rec.error = String(e?.stack ?? e);
       log(`  ✖ ${sc.id}: ${e?.message ?? e}`);
     } finally {
       if (sc.settings) await svc.call('settings.save', { values: defaults(Object.keys(sc.settings)) }).catch(() => undefined);
-      writeFileSync(cfgFile, cfgSaved);
+      if (!validate) writeFileSync(cfgFile, cfgSaved);
       await proxy?.close();
       proxy = undefined;
     }
@@ -181,7 +274,7 @@ async function main() {
     log(`  ■ ${sc.id} in ${Math.round(rec.seconds)} s`);
   }
   await svc.dispose?.();
-  const audit = auditAll(out);
+  const audit = auditAll(out, f.title ? String(f.title) : 'Scenarios');
   log(`audit: ${audit.summary}`);
   process.exit(0);
 }

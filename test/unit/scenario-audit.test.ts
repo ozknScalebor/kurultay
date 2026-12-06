@@ -85,4 +85,27 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(f, 'dead endpoint'), ['fail'], 'a raw ECONNREFUSED is not plain words');
     assert.deepEqual(levels(f, 'the others'), ['ok']);
   });
+
+  it('a run again after an edit is the edit-and-check loop, not a repeat', async () => {
+    const a = await load();
+    const run = () => tool('run_command', { command: 'python3 check.py' });
+    const edit = () => tool('edit_file', { path: 'a.c', old_text: 'a', new_text: 'b' });
+    const loop = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [run(), edit(), run(), edit(), run(), edit(), run()], '', '', 'r', 'linux');
+    assert.deepEqual(levels(loop, 'repeated calls'), []);
+    const stuck = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [run(), run(), edit(), run()], '', '', 'r', 'linux');
+    assert.deepEqual(levels(stuck, 'repeated calls'), ['warn'], 'twice in a row without a change');
+  });
+
+  it('real-world problems: the hidden tests, and the catalog check', async () => {
+    const a = await load();
+    const solved = a.auditExpect({ expect: { solved: true }, turns: [], grade: { passed: true, changed: true, applied: true, seconds: 12 } });
+    assert.deepEqual(levels(solved, 'hidden tests'), ['ok']);
+    const failed = a.auditExpect({ expect: { solved: true }, turns: [], grade: { passed: false, changed: true, applied: false, reason: 'patch does not apply' } });
+    assert.match(failed.find((x) => x.check === 'hidden tests')!.detail, /does not apply/);
+    assert.deepEqual(levels(a.auditExpect({ expect: { solved: true }, turns: [] }), 'hidden tests'), ['fail']);
+    const ok = a.auditExpect({ expect: { mode: 'task', solved: true }, turns: [], validation: { base: { passed: false, reason: 'exit 1' }, fix: { passed: true, seconds: 30 } } });
+    assert.deepEqual(ok.map((x) => `${x.check}:${x.level}`), ['base fails:ok', 'fix passes:ok'], 'a catalog check looks at nothing else');
+    const bad = a.auditExpect({ expect: {}, turns: [], validation: { base: { passed: true }, fix: { passed: false, reason: 'exit 1' } } });
+    assert.deepEqual(bad.map((x) => x.level), ['fail', 'fail']);
+  });
 });

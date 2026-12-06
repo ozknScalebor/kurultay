@@ -1,0 +1,86 @@
+name: Real-world problems
+
+# Real bugs from public repositories (samples/real-world/problems.json), each checked out at the
+# parent of its upstream fix. Kurultay works on each like a user asks it at work: a Task through the
+# desktop app's service, with the first analysis, the build it finds itself and real models (main:
+# the Z.AI GLM key, second and helper on NVIDIA NIM). Its change is then graded on a clean copy with
+# the upstream fix's own tests, which the agent never sees, and its log is audited.
+#
+# The problems are split in parts that run one after another (one main-model key; a part stays
+# well under the 6-hour job limit). Logs: branch real-world-logs, runs/<run>-<part>/.
+# "validate" checks the catalog itself: without a change the tests must fail, with the upstream
+# fix they must pass (no models needed).
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: 'parts to run (comma separated: cpp,java,other)'
+        required: false
+        default: 'cpp,java,other'
+      only:
+        description: 'problem ids (comma separated, empty = every problem of the part)'
+        required: false
+        default: ''
+      validate:
+        description: 'check the catalog only (the upstream tests fail on the base, pass with the fix) – no models'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: real-world
+  cancel-in-progress: false
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      # one GLM key: one part at a time (a validation needs no key, but stays in line)
+      max-parallel: 1
+      matrix:
+        part: [cpp, java, other]
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+      ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
+      KURULTAY_HOME: ${{ github.workspace }}/.real-world-home
+      NO_COLOR: '1'
+    steps:
+      - name: Selected
+        id: sel
+        run: |
+          case ",${{ inputs.parts }}," in *",${{ matrix.part }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::part ${{ matrix.part }} not selected";; esac
+      - uses: actions/checkout@v5
+        if: steps.sel.outputs.run == '1'
+      - uses: actions/setup-node@v5
+        if: steps.sel.outputs.run == '1'
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        if: steps.sel.outputs.run == '1' && matrix.part == 'java'
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - uses: actions/setup-go@v5
+        if: steps.sel.outputs.run == '1' && matrix.part == 'other'
+        with: { go-version: stable }
+      - uses: actions/setup-python@v6
+        if: steps.sel.outputs.run == '1' && matrix.part == 'other'
+        with: { python-version: '3.12' }
+      - name: Tools
+        if: steps.sel.outputs.run == '1'
+        run: |
+          [ "${{ matrix.part }}" != cpp ] || { sudo apt-get install -y -qq libgtest-dev >/dev/null || true; }
+          cmake --version | head -1; g++ --version | head -1; java -version 2>&1 | head -1; mvn -v 2>/dev/null | head -1; go version 2>/dev/null; python3 --version
+      - uses: ./.github/actions/real-model-run
+        if: steps.sel.outputs.run == '1'
+        with:
+          catalog: samples/real-world/problems.json
+          args: --group ${{ matrix.part }} ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+          name: ${{ github.run_number }}-${{ matrix.part }}${{ inputs.validate && '-validate' || '' }}
+          logs-branch: real-world-logs
+          title: Real-world problems
+          validate: ${{ inputs.validate }}

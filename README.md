@@ -826,24 +826,37 @@ npm run test:coverage     # coverage thresholds: lines ≥ 96%, branches ≥ 88%
 
 The desktop app's service (`src/desktop`: work log, settings, checks, skills, sessions, Jira, model usage and the model kept for the Jira work) is covered by `test/unit/desktop.test.ts` and `test/integration/desktop.test.ts`; the window test runs with `npm run build`, then `cd desktop && npm ci && npm test` (Linux without a display: `xvfb-run -a npm test`).
 
-### CI pipeline (`.github/workflows/ci.yml`)
+### GitHub Actions
+
+Three workflows:
+
+**Release tests** (`.github/workflows/ci.yml`) – on every push, and the gate of every release:
 
 ```
 static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Windows × Node 20/22)
                                                  ├─ integration  (Linux/Windows × Node 20/22)
-                                                 ├─ CLI          (Linux/Windows)     
-                                                 └─ sample projects (JDK 8 + GCC: 20 tasks --validate)
-                                                 └─ desktop app (Linux/Windows: package, window tests on the packaged app,
-                                                    portable exe / AppImage)
+                                                 ├─ CLI          (Linux/Windows)
+                                                 ├─ sample projects (JDK 8 + GCC: 20 tasks --validate)
+                                                 ├─ build detection (Linux/Windows)
+                                                 ├─ desktop app (Linux/Windows: package, window tests on the packaged app,
+                                                 │  portable exe / AppImage)
+                                                 └─ scenarios with real models (release only, or when asked)
                                                         └─┬─ coverage gate
                                                           └─ offline packages (Linux/Windows → artifacts)
                                                                 └─ release (GitHub Release: cli + desktop files)
 ```
 
-**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once all tests pass, the Linux/Windows command-line packages and the desktop app are attached to the GitHub Release.
+- *Build detection*: sample projects without any build command, on Linux and Windows – C++ with CMake (with and without `CMakePresets.json`), Java with Maven (`samples/java-maven`), each also with a CI pipeline whose command takes a value from outside (`cmake --preset $PRESET`, `mvn package -P%PLATFORM%`). Kurultay must find the build and the project must build and pass its tests with it. Locally: `npm run build && node scripts/build-detect-check.mjs [cases]`.
+- *Scenarios with real models* (`samples/scenarios/scenarios.json`): requests and projects like the ones the app meets at work, driven through the desktop app's own service – Task / Plan / Ask, Implement, Pause, messages while the agent works, a model that stops answering, missing submodules, folders with spaces and Turkish letters, the model tests. Every turn's log is audited (`scripts/scenario-audit.mjs`); the logs go to the branch `scenario-logs`. About five hours; they run for a release (which is published only when none failed) or with *Run workflow › scenarios*. Main model: the `ZAI_API_KEY` secret, second and helper models: `NVIDIA_API_KEY`.
 
-Failing tests show up on GitHub as error annotations; result and coverage tables appear in the job summary.
+**Cutting a release:** push a tag such as `v0.3.1`, or bump the version in `package.json` and push to `main` with `[release]` in the commit message. Once all release tests pass, the Linux/Windows command-line packages and the desktop app are attached to the GitHub Release. Failing tests show up as error annotations; result and coverage tables appear in the job summary.
 
-**On demand: "Build commands found by themselves"** (`.github/workflows/build-detect.yml`, Actions › Run workflow – not part of every release). Sample projects without any build command, on Linux and Windows: C++ with CMake (with and without `CMakePresets.json`), Java with Maven (`samples/java-maven`), each also with a CI pipeline whose command takes a value from outside (`cmake --preset $PRESET`, `mvn package -P%PLATFORM%`). Kurultay must find the build – the build system, the pipeline, the build files – and the project must build and pass its tests with it. Locally: `npm run build && node scripts/build-detect-check.mjs [cases]` (needs cmake, a C++ compiler, a JDK and Maven with access to its repository).
+**Benchmark** (`.github/workflows/bench.yml`, by hand, *suite*):
+- *compare* – Kurultay against another coding agent on the comparison tasks (`samples/evals`), with the same models, time and hidden tests; `baseline` compares two Kurultay versions.
+- *speed* – the full measurement of every model (speed, parallel requests, tools, JSON).
+- *swebench* – grading of SWE-bench predictions with the official harness (also runs by itself when a predictions file is pushed).
+- *inspect* – prints files of a comparison run to the log.
+
+**Real-world problems** (`.github/workflows/real-world.yml`, by hand): real bugs from public repositories (`samples/real-world/problems.json`) – memory safety in C, float formatting, log rotation, locale-dependent parsing, an integer overflow found in a security review, a quadratic slowdown under ABI constraints, incremental JSON parsing, shared mutable state, slice aliasing in Go, order of initialisation in Python. Each project is checked out at the parent of its upstream fix; Kurultay works on it like a user asks it (a Task through the desktop app's service). Its change is graded on a clean copy with the upstream fix's own tests, which the agent never sees, and its log is audited – the logs (branch `real-world-logs`) show how it worked and what to improve. The problems run in parts (`cpp`, `java`, `other`) one after another; *validate* checks the catalog itself (the tests fail without a change and pass with the upstream fix). Locally: `node scripts/scenarios.mjs --catalog samples/real-world/problems.json --group cpp [--validate]`.
 
 Licence: MIT
