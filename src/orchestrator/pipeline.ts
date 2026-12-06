@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { parseYaml, type Yaml } from './yaml.js';
 
 /**
@@ -45,7 +45,7 @@ export function fromEnvironment(n: string, env: NodeJS.ProcessEnv = process.env)
 /** The names of the variables a command still uses: $X, ${X}, $(X), ${{ env.X }}, $[[ inputs.X ]]. */
 export function variablesIn(cmd: string): string[] {
   const out = new Set<string>();
-  for (const m of cmd.matchAll(/\$\{\{\s*(?:env|vars|inputs|parameters)\.([A-Za-z_][\w.]*)\s*\}\}|\$\[\[\s*inputs\.([A-Za-z_][\w-]*)[^\]]*\]\]|\$\{([A-Za-z_][\w.]*)(?:[:]?[-=+?][^}]*)?\}|\$\(([A-Za-z_][\w.]*)\)|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%/g)) out.add(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7]);
+  for (const m of cmd.matchAll(/\$\{\{\s*(?:env|vars|inputs|parameters)\.([A-Za-z_][\w.]*)\s*\}\}|\$\{\{\s*((?:matrix|runner|github|steps|needs|secrets)\.[A-Za-z_][\w.-]*)\s*\}\}|\$\[\[\s*inputs\.([A-Za-z_][\w-]*)[^\]]*\]\]|\$\{([A-Za-z_][\w.]*)(?:[:]?[-=+?][^}]*)?\}|\$\(([A-Za-z_][\w.]*)\)|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%/g)) out.add(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? m[8]);
   return [...out];
 }
 
@@ -76,6 +76,13 @@ interface Script {
   context: string;
   lines: string[];
   cwd?: string;
+}
+
+/** A command of a script with the folder it runs in; `made`: the script created that folder (mkdir) first. */
+interface Cmd {
+  cmd: string;
+  cwd?: string;
+  made?: boolean;
 }
 
 function asLines(v: Yaml): string[] {
@@ -147,6 +154,10 @@ function expand(cmd: string, vars: Record<string, string>): string {
   for (let round = 0; round < 3; round++) {
     s = s
       .replace(/\$\{\{\s*(?:env|vars)\.([A-Za-z_][\w.]*)\s*\}\}/g, (m, n: string) => get(n) ?? m)
+      // GitHub: the job's matrix (its first entry), the checkout folder and the folder around it
+      .replace(/\$\{\{\s*(matrix\.[\w.-]+)\s*\}\}/g, (m, n: string) => vars[n] ?? m)
+      .replace(/\$\{\{\s*github\.workspace\s*\}\}/g, '.')
+      .replace(/\$\{\{\s*runner\.workspace\s*\}\}\/[^/\s]+/g, '.')
       .replace(/\$\{\{\s*inputs\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
       .replace(/\$\{\{\s*parameters\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`parameters.${n}`] ?? get(n) ?? m)
       .replace(/\$\[\[\s*inputs\.([A-Za-z_][\w-]*)\s*\]\]/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
@@ -160,21 +171,29 @@ function expand(cmd: string, vars: Record<string, string>): string {
 }
 
 /** The commands of one script, with `cd` folded in and continuation lines joined; `missing` gets the variables of build/test commands with no value. */
-function commands(s: Script, vars: Record<string, string>, missing?: Set<string>, waiting?: Set<string>): string[] {
+function commands(s: Script, vars: Record<string, string>, missing?: Set<string>, waiting?: Set<string>, made = new Set<string>()): Cmd[] {
   const joined: string[] = [];
   for (const raw of s.lines) {
     const line = raw.trim();
     if (joined.length && /\\$/.test(joined[joined.length - 1])) joined[joined.length - 1] = `${joined[joined.length - 1].slice(0, -1).trimEnd()} ${line}`;
     else if (line && !line.startsWith('#')) joined.push(line);
   }
-  const out: string[] = [];
+  const out: Cmd[] = [];
   let cwd = s.cwd && s.cwd !== '.' ? expand(s.cwd, vars) : undefined;
+  const at = (d: string) => (d === '.' || d === './' ? cwd : cwd && !/^[\\/]|^[A-Za-z]:/.test(d) ? posix.normalize(`${cwd}/${d}`) : posix.normalize(d));
+  // folders the job makes before it goes into them (a fresh checkout has no build/): `made`, shared by its steps
   for (const line of joined) {
     const cmd = expand(line, vars).replace(/\s+/g, ' ').trim();
+    const mk = /^(?:mkdir(?:\s+-p)?|cmake\s+-E\s+make_directory)\s+("[^"]+"|'[^']+'|\S+)\s*$/.exec(cmd);
+    if (mk) {
+      const d = at(mk[1].replace(/^["']|["']$/g, ''));
+      if (d && d !== '.') made.add(d);
+      continue;
+    }
     const cd = /^cd\s+("[^"]+"|'[^']+'|\S+)\s*$/.exec(cmd);
     if (cd) {
-      const d = cd[1].replace(/^["']|["']$/g, '');
-      cwd = d === '.' || d === './' ? undefined : cwd && !/^[\\/]|^[A-Za-z]:/.test(d) ? `${cwd}/${d}` : d;
+      const d = at(cd[1].replace(/^["']|["']$/g, ''));
+      cwd = !d || d === '.' ? undefined : d;
       continue;
     }
     // VAR=value prefixes, then the tool
@@ -188,9 +207,31 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
       continue;
     }
     if (!TOOL.test(bare) || unknown.length) continue;
-    out.push(cwd ? `cd ${/\s/.test(cwd) ? `"${cwd}"` : cwd} && ${cmd}` : cmd);
+    out.push({ cmd, ...(cwd ? { cwd, ...(made.has(cwd) ? { made: true } : {}) } : {}) });
   }
   return out;
+}
+
+const quote = (d: string) => (/\s/.test(d) ? `"${d}"` : d);
+
+/**
+ * Commands as one line that starts in the project folder: each runs in its own folder, reached
+ * from the folder of the one before (not "cd build && …" twice, which would look for build/build).
+ */
+function chain(cmds: Cmd[], platform: NodeJS.Platform): string {
+  const parts: string[] = [];
+  let here = '.';
+  for (const c of cmds) {
+    const want = c.cwd ?? '.';
+    if (want !== here) {
+      const rel = posix.relative(here, want) || '.';
+      if (c.made) parts.push(platform === 'win32' ? `(if not exist ${quote(rel)} mkdir ${quote(rel)})` : `mkdir -p ${quote(rel)}`);
+      parts.push(`cd ${quote(rel)}`);
+      here = want;
+    }
+    parts.push(forPlatform(c.cmd, platform));
+  }
+  return parts.join(' && ');
 }
 
 // cmd.exe reads the machine's variables as %NAME%
@@ -208,30 +249,110 @@ export function verifyFromPipeline(text: string, source: string, platform: NodeJ
   return verifyFromDoc(doc, source, platform, known);
 }
 
+/** Folders of a host: a job for another system (or built with a cross toolchain) does not build here. */
+const HOSTS: Record<string, RegExp> = { linux: /ubuntu|linux|debian|fedora|centos|rhel|alpine/i, win32: /windows|win\d|msvc|mingw|msys/i, darwin: /macos|mac-|osx|darwin/i };
+const OTHER_OS = /\b(?:windows|macos|osx|freebsd|netbsd|openbsd|solaris|illumos|android|ios|tvos|watchos)\b/i;
+/** cross compilation and special targets: needs a toolchain this PC does not have */
+const CROSS = /CMAKE_TOOLCHAIN_FILE|toolchain|arm-none-eabi|aarch64-linux-gnu|arm-linux-gnueabi|riscv\d*-|qemu|emscripten|emcmake|emsdk|\bndk\b|ANDROID_|freertos|zephyr|idf\.py|platformio|-DCMAKE_SYSTEM_NAME/i;
+/** jobs that are not the plain build and tests */
+const SIDE_JOB = /\b(?:docs?|samples?|examples?|lint|bench\w*|coverage|sanitizers?|asan|tsan|msan|ubsan|valgrind|fuzz\w*|nightly)\b/i;
+
+/** The first entry of a GitHub job's matrix as values (matrix.os, matrix.config.flags …); an os entry of this host first. */
+function matrixValues(job: Record<string, Yaml>, platform: NodeJS.Platform): Record<string, string> {
+  const strategy = job.strategy;
+  const m = strategy && typeof strategy === 'object' && !Array.isArray(strategy) ? strategy.matrix : undefined;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
+  const out: Record<string, string> = {};
+  const put = (prefix: string, v: Yaml) => {
+    if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) put(`${prefix}.${k}`, x);
+    else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[prefix] ??= String(v);
+  };
+  for (const [k, v] of Object.entries(m)) {
+    if (k === 'include' || k === 'exclude') continue;
+    if (Array.isArray(v) && v.length) put(`matrix.${k}`, v.find((x) => typeof x === 'string' && HOSTS[platform]?.test(x)) ?? v[0]);
+    else put(`matrix.${k}`, v);
+  }
+  if (Array.isArray(m.include)) {
+    const first = m.include.find((x) => JSON.stringify(x).match(HOSTS[platform] ?? /$^/)) ?? m.include[0];
+    if (first && typeof first === 'object' && !Array.isArray(first)) for (const [k, x] of Object.entries(first)) put(`matrix.${k}`, x);
+  }
+  return out;
+}
+
+/** How well a GitHub job builds and tests on this host (higher is better). */
+function jobScore(id: string, job: Record<string, Yaml>, vars: Record<string, string>, platform: NodeJS.Platform): number {
+  const runsOn = expand(JSON.stringify(job['runs-on'] ?? ''), vars);
+  const name = `${id} ${typeof job.name === 'string' ? job.name : ''}`;
+  let score = 0;
+  if (HOSTS[platform]?.test(runsOn)) score += 3;
+  else if (/ubuntu|windows|macos|self-hosted/i.test(runsOn)) score -= 5;
+  if (OTHER_OS.test(name) && !HOSTS[platform]?.test(name)) score -= 4;
+  if (CROSS.test(JSON.stringify(job.steps ?? ''))) score -= 4;
+  if (SIDE_JOB.test(name)) score -= 2;
+  return score;
+}
+
 /** `known`: values found for the pipeline's open variables (verify.variables, the code); the pipeline's own values come first. */
 function verifyFromDoc(doc: Yaml, source: string, platform: NodeJS.Platform, known: Record<string, string> = {}): PipelineVerify | undefined {
-  const vars: Record<string, string> = {};
-  const scripts = collect(doc, vars).filter((s) => !OTHER_JOB.test(s.context));
-  for (const [n, v] of Object.entries(known)) {
-    if (vars[n] === undefined || vars[n] === '') vars[n] = v;
-    if (vars[`inputs.${n}`] === undefined) vars[`inputs.${n}`] = v;
-    if (vars[`parameters.${n}`] === undefined) vars[`parameters.${n}`] = v;
-  }
-  const build: string[] = [];
-  const test: string[] = [];
-  const missing = new Set<string>();
-  const waiting = new Set<string>();
-  for (const s of scripts) {
-    for (const c of commands(s, vars, missing, waiting)) {
-      const own = c.replace(/^cd (?:"[^"]+"|\S+) && /, '');
-      const isTest = !NO_TESTS.test(own) && (TEST.test(own) || (!BUILD.test(own) && /\btest/i.test(s.context)));
-      const into = isTest ? test : build;
-      if (!into.includes(c)) into.push(c);
+  return bestOf(candidates(doc, platform, known), source, platform)?.verify;
+}
+
+/** Commands of the doc: one candidate per GitHub job (a job runs on its own machine), else one for the whole pipeline. */
+function candidates(doc: Yaml, platform: NodeJS.Platform, known: Record<string, string>): Array<{ build: Cmd[]; test: Cmd[]; missing: Set<string>; waiting: Set<string>; score: number }> {
+  const fill = (vars: Record<string, string>) => {
+    for (const [n, v] of Object.entries(known)) {
+      if (vars[n] === undefined || vars[n] === '') vars[n] = v;
+      if (vars[`inputs.${n}`] === undefined) vars[`inputs.${n}`] = v;
+      if (vars[`parameters.${n}`] === undefined) vars[`parameters.${n}`] = v;
     }
+  };
+  const gather = (scripts: Script[], vars: Record<string, string>) => {
+    const build: Cmd[] = [];
+    const test: Cmd[] = [];
+    const missing = new Set<string>();
+    const waiting = new Set<string>();
+    const key = (c: Cmd) => `${c.cwd ?? '.'}\u0000${c.cmd}`;
+    const made = new Set<string>();
+    for (const sc of scripts) {
+      for (const c of commands(sc, vars, missing, waiting, made)) {
+        const isTest = !NO_TESTS.test(c.cmd) && (TEST.test(c.cmd) || (!BUILD.test(c.cmd) && /\btest/i.test(sc.context)));
+        const into = isTest ? test : build;
+        if (!into.some((x) => key(x) === key(c))) into.push(c);
+      }
+    }
+    return { build, test, missing, waiting };
+  };
+  const jobs = doc && typeof doc === 'object' && !Array.isArray(doc) ? doc.jobs : undefined;
+  const ghJobs = jobs && typeof jobs === 'object' && !Array.isArray(jobs) ? Object.entries(jobs).filter(([, j]) => j && typeof j === 'object' && !Array.isArray(j) && Array.isArray((j as Record<string, Yaml>).steps)) : [];
+  if (ghJobs.length) {
+    const top: Record<string, string> = {};
+    collect({ env: (doc as Record<string, Yaml>).env ?? {} } as Yaml, top);
+    return ghJobs.map(([id, j]) => {
+      const job = j as Record<string, Yaml>;
+      const vars: Record<string, string> = { ...top, ...matrixValues(job, platform) };
+      const scripts = collect(job, vars).filter((x) => !OTHER_JOB.test(`${id} ${x.context}`));
+      fill(vars);
+      const g = gather(scripts, vars);
+      return { ...g, score: jobScore(id, job, vars, platform) + (OTHER_JOB.test(id) ? -10 : 0) };
+    });
   }
-  if (!build.length && !test.length && !missing.size) return undefined;
-  const join3 = (xs: string[]) => xs.slice(0, 3).map((c) => forPlatform(c, platform)).join(' && ');
-  return { build: join3(build), test: join3(test), source, ...(missing.size ? { missing: [...missing], waiting: [...waiting].slice(0, 10) } : {}) };
+  const vars: Record<string, string> = {};
+  const scripts = collect(doc, vars).filter((x) => !OTHER_JOB.test(x.context));
+  fill(vars);
+  return [{ ...gather(scripts, vars), score: 0 }];
+}
+
+/** The candidate that builds and tests best on this host: commands it has, values it lacks, its own score. */
+function bestOf(cands: ReturnType<typeof candidates>, source: string, platform: NodeJS.Platform): { verify: PipelineVerify; score: number } | undefined {
+  let best: (ReturnType<typeof candidates>[number] & { total: number }) | undefined;
+  for (const c of cands) {
+    if (!c.build.length && !c.test.length && !c.missing.size) continue;
+    const total = c.score + (c.build.length ? 3 : 0) + (c.test.length ? 3 : 0) - (c.missing.size ? 2 : 0);
+    if (!best || total > best.total) best = { ...c, total };
+  }
+  if (!best) return undefined;
+  const take = (xs: Cmd[]) => chain(xs.slice(0, 6), platform);
+  return { verify: { build: take(best.build), test: take(best.test), source, ...(best.missing.size ? { missing: [...best.missing], waiting: [...best.waiting].slice(0, 10) } : {}) }, score: best.total };
 }
 
 /** Local files a pattern names: a path, or one "*" in the file name (ci/*.yml). */
@@ -286,15 +407,25 @@ function withIncludes(root: string, file: string, depth = 0, seen = new Set<stri
 
 /** Build and test commands of one file of the project (GitLab includes followed). */
 function verifyFromFile(root: string, file: string, platform: NodeJS.Platform, known?: Record<string, string>): PipelineVerify | undefined {
+  return scoredFromFile(root, file, platform, known)?.verify;
+}
+
+function scoredFromFile(root: string, file: string, platform: NodeJS.Platform, known?: Record<string, string>): { verify: PipelineVerify; score: number } | undefined {
   try {
-    return verifyFromDoc(withIncludes(root, file), file, platform, known);
+    const r = bestOf(candidates(withIncludes(root, file), platform, known ?? {}), file, platform);
+    if (!r) return undefined;
+    // the file's name: a pipeline for another system, a cross target or a side job counts less
+    const name = file.split('/').pop() ?? file;
+    const host = HOSTS[platform]?.test(name) || (platform !== 'win32' && /unix|posix/i.test(name));
+    const score = r.score + (host ? 2 : 0) - (!host && (OTHER_OS.test(name.replace(/[-_.]/g, ' ')) || /freebsd|netbsd|openbsd|solaris|win\b/i.test(name)) ? 4 : 0) - (CROSS.test(name) ? 4 : 0) - (SIDE_JOB.test(name.replace(/[-_.]/g, ' ')) ? 2 : 0);
+    return { verify: r.verify, score };
   } catch {
     return undefined;
   }
 }
 
 /**
- * The first pipeline file of the project that has build or test commands; `file` (verify.pipelineFile)
+ * The pipeline file of the project whose build and test commands fit this host best; `file` (verify.pipelineFile)
  * names it when the project keeps it elsewhere (GitLab: Settings → CI/CD → CI/CD configuration file).
  */
 export function detectPipelineVerify(root: string, platform: NodeJS.Platform = process.platform, file?: string, known?: Record<string, string>): PipelineVerify | undefined {
@@ -307,9 +438,11 @@ export function detectPipelineVerify(root: string, platform: NodeJS.Platform = p
       /* no such folder */
     }
   }
+  // every pipeline file is read: the one whose job builds and tests best on this host wins (first on a tie)
+  let best: { verify: PipelineVerify; score: number } | undefined;
   for (const f of files) {
-    const r = verifyFromFile(root, f, platform, known);
-    if (r && (r.build || r.test || r.missing)) return r;
+    const r = scoredFromFile(root, f, platform, known);
+    if (r && (r.verify.build || r.verify.test || r.verify.missing) && (!best || r.score > best.score)) best = r;
   }
-  return undefined;
+  return best?.verify;
 }

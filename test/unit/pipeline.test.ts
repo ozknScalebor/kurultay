@@ -103,6 +103,9 @@ plain: first
     assert.equal(parseYaml(''), null);
     assert.deepEqual(parseYaml('- a\n- b'), ['a', 'b']);
   });
+  it('reads flow maps (a GitHub matrix entry)', () => {
+    assert.deepEqual(parseYaml('m:\n  - { flags: -DASAN=ON, name: "a, b", n: 2 }\n  - {}\n'), { m: [{ flags: '-DASAN=ON', name: 'a, b', n: 2 }, {}] });
+  });
 });
 
 describe('Build and test commands from the CI pipeline', () => {
@@ -191,6 +194,67 @@ steps:
     assert.deepEqual([off.verifyFrom, off.config.verify.build], ['pom.xml', 'mvn -B -q -DskipTests package']);
     const none = await createApp({ root, config: join(tmpProject({ 'c.json': cfg({ verify: { fromPipeline: false, fromBuildSystem: false } }) }), 'c.json'), requireModels: false, learn: false });
     assert.equal(none.verifyFrom, undefined);
+  });
+
+  it('several GitHub jobs and files: the one for this host, not a cross build; its matrix; folders reached once', () => {
+    // one file: a cross build for a microcontroller, a macOS job, a Linux job with a matrix and a docs job
+    const wf = `
+jobs:
+  build-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cmake -B build -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake && cmake --build build
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - run: cmake -B build && cmake --build build
+  build-linux:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        config:
+          - { flags: -DASAN=ON, name: asan }
+          - { flags: -DTSAN=ON, name: tsan }
+    steps:
+      - name: Configure
+        run: |
+          mkdir -p build
+          cd build
+          cmake .. \${{ matrix.config.flags }}
+      - name: Build and test
+        run: |
+          cd build
+          cmake --build .
+          make
+          ctest --output-on-failure
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make html
+`;
+    assert.deepEqual(verifyFromPipeline(wf, 'ci.yml', 'linux'), { build: 'mkdir -p build && cd build && cmake .. -DASAN=ON && cmake --build . && make', test: 'mkdir -p build && cd build && ctest --output-on-failure', source: 'ci.yml' });
+    assert.match(verifyFromPipeline(wf, 'ci.yml', 'win32')!.build, /^\(if not exist build mkdir build\) && cd build && cmake \.\. -DASAN=ON/);
+    // a value of a context the pipeline does not give is asked for, not left in the command
+    assert.deepEqual(verifyFromPipeline('jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make ${{ steps.cfg.outputs.target }}\n', 'x.yml', 'linux')?.missing, ['steps.cfg.outputs.target']);
+    // several files: the one for this host wins over the one that comes first by name
+    const root = tmpProject({
+      '.github/workflows/CI-freertos.yml': 'jobs:\n  f:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -S test/freertos -B b -DCMAKE_TOOLCHAIN_FILE=arm.cmake && cmake --build b\n      - run: ctest --test-dir b\n',
+      '.github/workflows/CI-unix.yml': 'jobs:\n  build-linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -B build && cmake --build build\n      - run: ctest --test-dir build\n',
+      '.github/workflows/CI-win.yml': 'jobs:\n  build-windows:\n    runs-on: windows-latest\n    steps:\n      - run: cmake -B build -A x64 && cmake --build build\n      - run: ctest --test-dir build -C Debug\n',
+    });
+    assert.equal(detectPipelineVerify(root, 'linux')?.source, '.github/workflows/CI-unix.yml');
+    assert.equal(detectPipelineVerify(root, 'win32')?.source, '.github/workflows/CI-win.yml');
+  });
+
+  it('a pipeline whose commands do not build here falls back to the build system', async () => {
+    const root = tmpProject({ '.github/workflows/ci.yml': 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make -C build distcheck\n', 'CMakeLists.txt': 'project(x)\nenable_testing()\n' });
+    const cfg = JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }] });
+    const bus = new EventBus();
+    const app = await createApp({ root, config: join(tmpProject({ 'c.json': cfg }), 'c.json'), bus, requireModels: false, learn: false });
+    assert.equal(app.config.verify.build, 'make -C build distcheck');
+    assert.deepEqual(app.config.verify.alternatives, [{ build: 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j 4', test: 'ctest --test-dir build -C Debug --output-on-failure', source: 'CMakeLists.txt' }]);
+    assert.ok(bus.history.some((e) => /when its build fails: CMakeLists\.txt's/.test(e.message ?? '')));
   });
 
   it('GitLab includes: local files (also with a pattern and nested), their variables; other projects and URLs are skipped; pipelineFile', () => {

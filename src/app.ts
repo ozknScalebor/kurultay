@@ -75,11 +75,15 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
   }
   if (!p || (!p.build && !p.test && !p.missing)) return undefined;
   const { alternatives: _old, ...rest } = config.verify;
-  config.verify = { ...rest, build: p.build, test: p.test };
+  // a pipeline's commands need what its CI machine had (a step left out, a tool installed there):
+  // when they do not build here, the project's build system is tried before the build counts as broken
+  const fallback = config.verify.fromBuildSystem !== false ? detectBuildSystem(root) : undefined;
+  const alt = fallback && p.build && (fallback.build !== p.build || fallback.test !== p.test) ? [{ build: fallback.build, test: fallback.test, source: fallback.source }] : undefined;
+  config.verify = { ...rest, build: p.build, test: p.test, ...(alt ? { alternatives: alt } : {}) };
   mark('pipeline');
-  announce(`${p.source}\n${p.build}\n${p.test}\n${(p.missing ?? []).join(',')}`);
+  announce(`${p.source}\n${p.build}\n${p.test}\n${(p.missing ?? []).join(',')}\n${alt?.[0]?.build ?? ''}`);
   if (!quiet) {
-    if (p.build || p.test) bus?.info('verify', `build/test commands from ${p.source}: ${[p.build && `build \`${p.build}\``, p.test && `test \`${p.test}\``].filter(Boolean).join(' · ')}`, { source: p.source, build: p.build, test: p.test });
+    if (p.build || p.test) bus?.info('verify', `build/test commands from ${p.source}: ${[p.build && `build \`${p.build}\``, p.test && `test \`${p.test}\``].filter(Boolean).join(' · ')}${alt ? ` – when its build fails: ${alt[0].source}'s (build \`${alt[0].build}\`${alt[0].test ? ` · test \`${alt[0].test}\`` : ''})` : ''}`, { source: p.source, build: p.build, test: p.test, ...(alt ? { fallback: alt[0] } : {}) });
     if (p.missing?.length) bus?.warn('verify', `${p.source}: no value yet for ${p.missing.map((n) => `$${n}`).join(', ')} (pipeline inputs) – the commands that use ${p.missing.length > 1 ? 'them' : 'it'} are left out until the analysis finds the value in the code, or verify.variables sets it`);
   }
   return p.source;

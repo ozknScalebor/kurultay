@@ -1,7 +1,7 @@
 /**
  * A small YAML reader – enough for CI pipeline files (.gitlab-ci.yml, GitHub/Gitea workflows,
  * azure-pipelines.yml, bitbucket-pipelines.yml): block maps and lists, plain and quoted scalars,
- * literal (|) and folded (>) blocks, flow lists, comments, anchors with aliases and `<<` merges.
+ * literal (|) and folded (>) blocks, flow lists and maps, comments, anchors with aliases and `<<` merges.
  * Tags (!reference, !!str) are dropped; anything it cannot read becomes a string. No dependency.
  */
 
@@ -63,6 +63,15 @@ export function parseYaml(text: string): Yaml {
     if (s.startsWith('[') && s.endsWith(']')) {
       const inner = s.slice(1, -1).trim();
       return inner ? splitFlow(inner).map((x) => scalar(x)) : [];
+    }
+    if (s.startsWith('{') && s.endsWith('}')) {
+      // flow mapping: { flags: -DASAN=ON, name: asan }
+      const out: { [k: string]: Yaml } = {};
+      for (const part of splitFlow(s.slice(1, -1).trim())) {
+        const kv = /^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^:]+?))\s*:(?:\s+(.*))?$/.exec(part);
+        if (kv) out[String(unquote(kv[1].trim()))] = scalar(kv[2] ?? '');
+      }
+      return out;
     }
     if (/^(?:~|null)$/i.test(s) || s === '') return s === '' ? '' : null;
     if (/^(?:true|false)$/i.test(s)) return s.toLowerCase() === 'true';
