@@ -23,9 +23,12 @@ export interface PipelineVerify {
   waiting?: string[];
 }
 
+/** The checkout folder in an expanded command: made relative to the folder the command runs in. */
+const ROOT = '\u0001';
+const ROOTS = /\u0001/g;
 /** Variables the CI system sets for every run: a value that builds the same locally. */
 const PREDEFINED: Array<[RegExp, string]> = [
-  [/^(?:CD|WORKSPACE|CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|Build\.Repository\.LocalPath|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/, '.'],
+  [/^(?:CD|WORKSPACE|CI_PROJECT_DIR|GITHUB_WORKSPACE|BITBUCKET_CLONE_DIR|CI_WORKSPACE|DRONE_WORKSPACE|Build\.SourcesDirectory|Build\.Repository\.LocalPath|System\.DefaultWorkingDirectory|Pipeline\.Workspace)$/, ROOT],
   [/^(?:CI_PIPELINE_I?ID|CI_JOB_ID|CI_CONCURRENT_ID|Build\.BuildId|Build\.BuildNumber|GITHUB_RUN_NUMBER|GITHUB_RUN_ID|BITBUCKET_BUILD_NUMBER|DRONE_BUILD_NUMBER|CI_PIPELINE_NUMBER|BUILD_NUMBER)$/, '0'],
   [/^(?:CI_COMMIT_SHORT_SHA|CI_COMMIT_SHA|GITHUB_SHA|Build\.SourceVersion|BITBUCKET_COMMIT|DRONE_COMMIT_SHA|CI_COMMIT_REF_SLUG|CI_COMMIT_REF_NAME|CI_COMMIT_BRANCH|GITHUB_REF_NAME|Build\.SourceBranchName|BITBUCKET_BRANCH|DRONE_BRANCH)$/, 'local'],
 ];
@@ -62,15 +65,15 @@ export function isBuildCommand(cmd: string): boolean {
   return cmd.split(/&&|\|\||[;&|]/).some((part) => TOOL.test(part.trim()));
 }
 
-const TOOL = /^(?:\.[\\/])?(?:mvnw?|gradlew?|ant|make|gmake|cmake|ctest|ninja|meson|npm|yarn|pnpm|dotnet|msbuild|go|cargo|pytest|tox|nox|bazel|bazelisk|sbt|qmake|scons|phpunit|jest|vitest|python3?\s+-m\s+(?:pytest|unittest|tox|build)|eclipsec?(?:\.exe)?|xvfb-run)(?:\.(?:bat|cmd|exe))?(?:\s|$)/i;
+const TOOL = /^(?:\.[\\/])?(?:mvnw?|gradlew?|ant|make|gmake|cmake|ctest|ninja|meson|npm|yarn|pnpm|dotnet|msbuild|go|cargo|pytest|tox|nox|bazel|bazelisk|sbt|qmake|scons|phpunit|jest|vitest|python3?\s+-m\s+(?:pytest|unittest|tox|build)|eclipsec?(?:\.exe)?|xvfb-run|(?:\.\.?\/)+(?:configure|autogen\.sh|bootstrap(?:\.sh)?)|autoreconf)(?:\.(?:bat|cmd|exe))?(?:\s|$)/i;
 /** never run as a check: they change something outside the work tree, or need the network */
 const UNSAFE = /\brelease:\S|semantic-release|\brun\s+release\b|\b(?:deploy|publish|upload|push|docker|podman|buildah|kaniko|kubectl|helm|scp|ssh|rsync|curl|wget|sonar\S*|twine|terraform|gcloud|aws|az|gh|jfrog|nexus|artifactory|install\s+-g|login)\b|\b(?:npm|yarn|pnpm)\s+(?:ci|install|i|add)\b|\bpip3?\s+install\b|\bapt(?:-get)?\b|\byum\b|\bdnf\b|\bapk\b|\bchoco\b|\bsudo\b|\brm\s+-rf\s+\//i;
 /** jobs and steps that are not about building or testing */
 const OTHER_JOB = /\b(?:deploy\S*|release|publish|pages|docker|container|image|sonar\S*|security|sast|dast|scan|lint|format|docs?|upload|notify|cleanup)\b/i;
-const TEST = /\b(?:test|tests|verify|check|ctest|pytest|tox|nox|jest|vitest|phpunit|unittest|integration-test)\b/;
+const TEST = /\b(?:test|tests|verify|check|distcheck|ctest|pytest|tox|nox|jest|vitest|phpunit|unittest|integration-test)\b/;
 const NO_TESTS = /skipTests|maven\.test\.skip|-x\s+test\b|--exclude-task\s+test/;
 /** a command that says it builds (the job name only decides when the command does not) */
-const BUILD = /\b(?:build|compile|package|assemble|install|configure)\b|^cmake\s+-S|^(?:\.\/)?(?:g?make|ninja|msbuild)(?:\s+(?!test|check)\S+)*\s*$/;
+const BUILD = /\b(?:build|compile|package|assemble|install|configure)\b|^cmake\s+(?!--build|-E|-P)|^(?:\.\/)?(?:g?make|ninja|msbuild)(?:\s+(?!test|check)\S+)*\s*$/;
 
 interface Script {
   context: string;
@@ -156,8 +159,20 @@ function expand(cmd: string, vars: Record<string, string>): string {
       .replace(/\$\{\{\s*(?:env|vars)\.([A-Za-z_][\w.]*)\s*\}\}/g, (m, n: string) => get(n) ?? m)
       // GitHub: the job's matrix (its first entry), the checkout folder and the folder around it
       .replace(/\$\{\{\s*(matrix\.[\w.-]+)\s*\}\}/g, (m, n: string) => vars[n] ?? m)
-      .replace(/\$\{\{\s*github\.workspace\s*\}\}/g, '.')
-      .replace(/\$\{\{\s*runner\.workspace\s*\}\}\/[^/\s]+/g, '.')
+      .replace(/\$\{\{\s*github\.workspace\s*\}\}/g, ROOT)
+      // a folder next to the checkout (\${{ runner.workspace }}/build): one inside it here, so nothing is written outside
+      .replace(/\$\{\{\s*runner\.workspace\s*\}\}\/([^/\s]+)/g, `${ROOT}/$1`)
+      // a GitHub expression with fallbacks: \${{ matrix.examples || 'ON' }}
+      .replace(/\$\{\{\s*([^{}]*?\|\|[^{}]*?)\s*\}\}/g, (m, expr: string) => {
+        for (const alt of expr.split('||').map((x) => x.trim())) {
+          const lit = /^'([^']*)'$|^"([^"]*)"$/.exec(alt);
+          if (lit) return lit[1] ?? lit[2];
+          const ref = /^(?:(env|vars)\.)?([A-Za-z_][\w.-]*)$/.exec(alt);
+          const v = ref ? (ref[1] ? get(ref[2]) : (vars[ref[2]] ?? get(ref[2]))) : undefined;
+          if (v !== undefined && v !== '') return v;
+        }
+        return m;
+      })
       .replace(/\$\{\{\s*inputs\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
       .replace(/\$\{\{\s*parameters\.([A-Za-z_][\w.-]*)\s*\}\}/g, (m, n: string) => vars[`parameters.${n}`] ?? get(n) ?? m)
       .replace(/\$\[\[\s*inputs\.([A-Za-z_][\w-]*)\s*\]\]/g, (m, n: string) => vars[`inputs.${n}`] ?? get(n) ?? m)
@@ -179,15 +194,41 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
     else if (line && !line.startsWith('#')) joined.push(line);
   }
   const out: Cmd[] = [];
-  let cwd = s.cwd && s.cwd !== '.' ? expand(s.cwd, vars) : undefined;
+  const folder = (d: string) => posix.normalize(d.replace(ROOTS, '.'));
+  let cwd = s.cwd && s.cwd !== '.' ? folder(expand(s.cwd, vars)) : undefined;
+  if (cwd === '.') cwd = undefined;
   const at = (d: string) => (d === '.' || d === './' ? cwd : cwd && !/^[\\/]|^[A-Za-z]:/.test(d) ? posix.normalize(`${cwd}/${d}`) : posix.normalize(d));
   // folders the job makes before it goes into them (a fresh checkout has no build/): `made`, shared by its steps
-  for (const line of joined) {
-    const cmd = expand(line, vars).replace(/\s+/g, ' ').trim();
+  const assigned = new Map<string, string>();
+  // "mkdir -p build && cd build" on one line: each part on its own (a cd changes the folder of the next)
+  // "(cd build && ../configure)": a subshell – its cd ends with it
+  const parts = joined.flatMap((line) => {
+    const sub = /^\((.*)\)$/.exec(line);
+    return sub && splitAnd(sub[1]).length > 1 && !/[()]/.test(sub[1]) ? [PUSH, ...splitAnd(sub[1]), POP] : splitAnd(line);
+  });
+  const saved: Array<string | undefined> = [];
+  for (const line of parts) {
+    if (line === PUSH) {
+      saved.push(cwd);
+      continue;
+    }
+    if (line === POP) {
+      cwd = saved.pop();
+      continue;
+    }
+    const raw = expand(line, vars).replace(/\s+/g, ' ').trim();
+    // folders: from the checkout; arguments: relative to where the command runs
+    const cmd = raw.replace(ROOTS, posix.relative(cwd ?? '.', '.') || '.');
     const mk = /^(?:mkdir(?:\s+-p)?|cmake\s+-E\s+make_directory)\s+("[^"]+"|'[^']+'|\S+)\s*$/.exec(cmd);
     if (mk) {
       const d = at(mk[1].replace(/^["']|["']$/g, ''));
       if (d && d !== '.') made.add(d);
+      continue;
+    }
+    // NAME=value on its own: a shell variable of the script (the last one written wins – the else branch)
+    const set = /^(?:export\s+)?([A-Za-z_]\w*)=(\S.*|)$/.exec(cmd);
+    if (set && !/\s/.test(set[2].replace(/"[^"]*"|'[^']*'|\$\([^)]*\)|`[^`]*`/g, ''))) {
+      assigned.set(set[1], cmd.replace(/^export\s+/, ''));
       continue;
     }
     const cd = /^cd\s+("[^"]+"|'[^']+'|\S+)\s*$/.exec(cmd);
@@ -199,7 +240,10 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
     // VAR=value prefixes, then the tool
     const bare = cmd.replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '');
     if (UNSAFE.test(cmd)) continue;
-    const unknown = variablesIn(bare).filter((n) => !fromEnvironment(n));
+    // a GitHub expression no value could be given for (\${{ format(…) }}): the command waits like for a variable
+    const exprs = [...bare.matchAll(/\$\{\{([\s\S]*?)\}\}/g)].map((m) => m[1].trim().slice(0, 60));
+    const shellSet = variablesIn(bare).filter((n) => assigned.has(n) && !fromEnvironment(n));
+    const unknown = [...new Set([...variablesIn(bare).filter((n) => !fromEnvironment(n) && !assigned.has(n)), ...exprs])];
     // a build/test tool whose arguments (or the tool itself: $MAKE) still need a value
     if (unknown.length && (TOOL.test(bare) || /^\$/.test(bare))) {
       for (const n of unknown) missing?.add(n.replace(/^inputs\./, ''));
@@ -207,8 +251,38 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
       continue;
     }
     if (!TOOL.test(bare) || unknown.length) continue;
-    out.push({ cmd, ...(cwd ? { cwd, ...(made.has(cwd) ? { made: true } : {}) } : {}) });
+    // the script's own variables it uses are set right before it (on a POSIX shell)
+    const pre = shellSet.map((n) => assigned.get(n)!).join(' && ');
+    out.push({ cmd: pre ? `${pre} && ${cmd}` : cmd, ...(cwd ? { cwd, ...(made.has(cwd) ? { made: true } : {}) } : {}) });
   }
+  return out;
+}
+
+const PUSH = '\u0002(';
+const POP = '\u0002)';
+
+/** A shell line split at its top-level " && " (not inside quotes or parentheses). */
+function splitAnd(line: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let q: string | undefined;
+  let cur = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === q) q = undefined;
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === '(' || c === '{') depth++;
+    else if (c === ')' || c === '}') depth--;
+    else if (depth === 0 && line.startsWith('&&', i)) {
+      out.push(cur.trim());
+      cur = '';
+      i++;
+      continue;
+    }
+    cur += c;
+  }
+  if (cur.trim()) out.push(cur.trim());
   return out;
 }
 
@@ -255,7 +329,25 @@ const OTHER_OS = /\b(?:windows|macos|osx|freebsd|netbsd|openbsd|solaris|illumos|
 /** cross compilation and special targets: needs a toolchain this PC does not have */
 const CROSS = /CMAKE_TOOLCHAIN_FILE|toolchain|arm-none-eabi|aarch64-linux-gnu|arm-linux-gnueabi|riscv\d*-|qemu|emscripten|emcmake|emsdk|\bndk\b|ANDROID_|freertos|zephyr|idf\.py|platformio|-DCMAKE_SYSTEM_NAME/i;
 /** jobs that are not the plain build and tests */
-const SIDE_JOB = /\b(?:docs?|samples?|examples?|lint|bench\w*|coverage|sanitizers?|asan|tsan|msan|ubsan|valgrind|fuzz\w*|nightly)\b/i;
+const SIDE_JOB = /\b(?:docs?|samples?|examples?|lint|bench\w*|coverage|sanitizers?|asan|tsan|msan|ubsan|valgrind|fuzz\w*|nightly|codeql|analy[sz](?:e|is)|scorecard|supply-chain|security|clang-tidy|format|namespace|release|publish|deploy|packag\w*)\b/i;
+/** Whether the program a command starts with is installed here (a job that needs bazel cannot run without it). */
+const found = new Map<string, boolean>();
+export function installed(cmd: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  const tool = cmd.replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').split(/\s+/)[0] ?? '';
+  // a path in the project (./gradlew, ./build.sh), a variable or a shell built-in: not looked for
+  if (!tool || /[\\/$%]/.test(tool) || /^(?:cd|mkdir|echo|set|export|if|for|true)$/.test(tool)) return true;
+  const key = `${platform}:${tool}`;
+  const hit = found.get(key);
+  if (hit !== undefined) return hit;
+  const dirs = (env.PATH ?? env.Path ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
+  const exts = platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : [''];
+  const ok = dirs.some((d) => exts.some((e) => existsSync(join(d, tool + e))));
+  found.set(key, ok);
+  return ok;
+}
+
+/** a build that leaves the tests out checks less */
+const TESTS_OFF = /(?:TESTS?|TESTING)=(?:OFF|0|NO|FALSE)\b|skipTests|maven\.test\.skip/i;
 
 /** The first entry of a GitHub job's matrix as values (matrix.os, matrix.config.flags …); an os entry of this host first. */
 function matrixValues(job: Record<string, Yaml>, platform: NodeJS.Platform): Record<string, string> {
@@ -275,6 +367,8 @@ function matrixValues(job: Record<string, Yaml>, platform: NodeJS.Platform): Rec
   if (Array.isArray(m.include)) {
     const first = m.include.find((x) => JSON.stringify(x).match(HOSTS[platform] ?? /$^/)) ?? m.include[0];
     if (first && typeof first === 'object' && !Array.isArray(first)) for (const [k, x] of Object.entries(first)) put(`matrix.${k}`, x);
+    // a key other entries have and this one does not is empty in this run (as GitHub does)
+    for (const e of m.include) if (e && typeof e === 'object' && !Array.isArray(e)) for (const k of Object.keys(e)) out[`matrix.${k}`] ??= '';
   }
   return out;
 }
@@ -315,7 +409,9 @@ function candidates(doc: Yaml, platform: NodeJS.Platform, known: Record<string, 
     const made = new Set<string>();
     for (const sc of scripts) {
       for (const c of commands(sc, vars, missing, waiting, made)) {
-        const isTest = !NO_TESTS.test(c.cmd) && (TEST.test(c.cmd) || (!BUILD.test(c.cmd) && /\btest/i.test(sc.context)));
+        // what the command does, not the script variables set before it
+        const own = c.cmd.replace(/^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*) && )+/, '');
+        const isTest = !NO_TESTS.test(own) && (TEST.test(own) || (!BUILD.test(own) && /\btest/i.test(sc.context)));
         const into = isTest ? test : build;
         if (!into.some((x) => key(x) === key(c))) into.push(c);
       }
@@ -347,7 +443,7 @@ function bestOf(cands: ReturnType<typeof candidates>, source: string, platform: 
   let best: (ReturnType<typeof candidates>[number] & { total: number }) | undefined;
   for (const c of cands) {
     if (!c.build.length && !c.test.length && !c.missing.size) continue;
-    const total = c.score + (c.build.length ? 3 : 0) + (c.test.length ? 3 : 0) - (c.missing.size ? 2 : 0);
+    const total = c.score + (c.build.length ? 3 : 0) + (c.test.length ? 3 : 0) - (c.missing.size ? 2 : 0) - (c.build.some((x) => TESTS_OFF.test(x.cmd)) ? 3 : 0) - ([...c.build, ...c.test].some((x) => !installed(x.cmd, platform)) ? 5 : 0);
     if (!best || total > best.total) best = { ...c, total };
   }
   if (!best) return undefined;

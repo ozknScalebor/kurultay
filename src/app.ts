@@ -53,8 +53,11 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
   const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
   // last: the project's build system itself (CMakeLists.txt, pom.xml, build.gradle…), when the
   // pipeline gives nothing runnable
-  const runnable = p && (p.build || p.test) ? p : undefined;
-  const system = !runnable && config.verify.fromBuildSystem !== false ? detectBuildSystem(root) : undefined;
+  // a pipeline with some of its build/test commands still waiting for a value is not runnable as a
+  // whole (the build without its configure step): the build system goes first then
+  const system0 = p && (p.build || p.test) && p.waiting?.length && config.verify.fromBuildSystem !== false ? detectBuildSystem(root) : undefined;
+  const runnable = p && (p.build || p.test) && !system0 ? p : undefined;
+  const system = system0 ?? (!runnable && config.verify.fromBuildSystem !== false ? detectBuildSystem(root) : undefined);
   if (skill) {
     // the skill's commands come first; when their build fails, the pipeline's (else the build system's) are tried
     const other = runnable ?? system;

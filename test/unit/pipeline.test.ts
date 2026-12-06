@@ -248,13 +248,33 @@ jobs:
   });
 
   it('a pipeline whose commands do not build here falls back to the build system', async () => {
-    const root = tmpProject({ '.github/workflows/ci.yml': 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make -C build distcheck\n', 'CMakeLists.txt': 'project(x)\nenable_testing()\n' });
+    const root = tmpProject({ '.github/workflows/ci.yml': 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make -C build all\n', 'CMakeLists.txt': 'project(x)\nenable_testing()\n' });
     const cfg = JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }] });
     const bus = new EventBus();
     const app = await createApp({ root, config: join(tmpProject({ 'c.json': cfg }), 'c.json'), bus, requireModels: false, learn: false });
-    assert.equal(app.config.verify.build, 'make -C build distcheck');
+    assert.equal(app.config.verify.build, 'make -C build all');
     assert.deepEqual(app.config.verify.alternatives, [{ build: 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j 4', test: 'ctest --test-dir build -C Debug --output-on-failure', source: 'CMakeLists.txt' }]);
     assert.ok(bus.history.some((e) => /when its build fails: CMakeLists\.txt's/.test(e.message ?? '')));
+  });
+
+  it('GitHub jobs: subshell cd, autotools configure, a folder next to the checkout, script variables, configure is a build step', () => {
+    const auto = 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          ./autogen.sh\n          mkdir build\n          (cd build && ../configure)\n      - run: make -C build -j4\n';
+    assert.deepEqual(verifyFromPipeline(auto, 'ci.yml', 'linux'), { build: './autogen.sh && mkdir -p build && cd build && ../configure && cd .. && make -C build -j4', test: '', source: 'ci.yml' });
+    // ${{ runner.workspace }}/build is outside the checkout there: a folder inside it here, $GITHUB_WORKSPACE relative to it
+    const ws = 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -E make_directory ${{runner.workspace}}/build\n      - name: Build and test\n        working-directory: ${{runner.workspace}}/build\n        run: |\n          threads=`nproc`\n          cmake $GITHUB_WORKSPACE\n          cmake --build . --parallel $threads\n      - working-directory: ${{runner.workspace}}/build\n        run: ctest\n';
+    assert.deepEqual(verifyFromPipeline(ws, 'ci.yml', 'linux'), { build: 'mkdir -p build && cd build && cmake .. && threads=`nproc` && cmake --build . --parallel $threads', test: 'mkdir -p build && cd build && ctest', source: 'ci.yml' });
+    // an expression with braces inside (format('{0}')) is a value it does not have
+    const fmt = `jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake \${{format('-G "{0}"', matrix.gen)}} -S . -B build\n      - run: cmake --build build\n`;
+    const v = verifyFromPipeline(fmt, 'ci.yml', 'linux');
+    assert.equal(v?.build, 'cmake --build build');
+    assert.equal(v?.waiting?.length, 1);
+  });
+
+  it('a pipeline with a step still waiting for a value: the build system goes first', async () => {
+    const root = tmpProject({ '.github/workflows/ci.yml': `jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake \${{ format('{0}', matrix.gen) }} -S . -B build\n      - run: cmake --build build\n`, 'CMakeLists.txt': 'project(x)\nenable_testing()\n' });
+    const cfg = JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }] });
+    const app = await createApp({ root, config: join(tmpProject({ 'c.json': cfg }), 'c.json'), bus: new EventBus(), requireModels: false, learn: false });
+    assert.equal(app.config.verify.build, 'cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build --config Debug -j 4');
   });
 
   it('GitLab includes: local files (also with a pattern and nested), their variables; other projects and URLs are skipped; pipelineFile', () => {
