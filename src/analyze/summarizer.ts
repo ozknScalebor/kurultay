@@ -1,3 +1,4 @@
+import { syncArchitectureNote } from './submodules.js';
 import { resolvePipelineVars } from './pipeline-vars.js';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -153,6 +154,8 @@ export class ProjectAnalyzer {
     const flowPaths = (flows as PromiseFulfilledResult<string[]>).value;
     this.writeIndexMarkdown(modules);
     if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
+    // the submodules that are not checked out: written last, so the section stays at the end
+    syncArchitectureNote(this.index.stateDir);
     this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
     this.router.learned?.save();
     return {

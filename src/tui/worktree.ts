@@ -78,7 +78,7 @@ export function slugify(name: string): string {
 }
 
 /** What every work tree of a project can share: the index, the architecture analysis, the measured capabilities, rules and skills. */
-export const SHARED_STATE = ['index', 'ARCHITECTURE.md', 'INDEX.md', 'modules', 'flows', 'PROJECT_NOTES.md', 'capabilities.json', 'CAPABILITIES.md', 'rules', 'skills', 'review_rules.md', 'pipeline-vars.json'];
+export const SHARED_STATE = ['index', 'ARCHITECTURE.md', 'INDEX.md', 'modules', 'flows', 'PROJECT_NOTES.md', 'capabilities.json', 'CAPABILITIES.md', 'rules', 'skills', 'review_rules.md', 'pipeline-vars.json', 'submodules.json'];
 
 /** Copy the shared state folders/files from one state dir to another (missing ones are skipped). */
 export function copySharedState(src: string, dst: string): number {

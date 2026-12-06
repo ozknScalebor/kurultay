@@ -1,3 +1,4 @@
+import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -78,6 +79,8 @@ export interface SessionData {
   turns: Turn[];
   /** the work waits for "Apply to project" / "Discard" */
   waitingApply?: boolean;
+  /** the work waits for an answer to a question (Go on / Stop) */
+  question?: { text: string; detail: string[]; yes: string; no: string };
   /** the model chosen for this session (a model name); none: the best free model */
   model?: string;
 }
@@ -275,7 +278,7 @@ function stateDirOf(root: string): string {
 }
 
 export class DesktopService extends EventEmitter {
-  private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }>();
+  private readonly running = new Map<string, { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void; answer?: (yes: boolean) => void }>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
   private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker };
@@ -366,6 +369,8 @@ export class DesktopService extends EventEmitter {
         return this.stopSession(s('id'));
       case 'sessions.apply':
         return this.apply(s('id'), p.apply !== false);
+      case 'sessions.answer':
+        return this.answer(s('id'), p.yes !== false);
       case 'sessions.diff':
         return this.diff(s('id'));
       case 'sessions.remove':
@@ -670,6 +675,7 @@ export class DesktopService extends EventEmitter {
       if (s.status === 'running' || s.status === 'waiting') {
         s.status = 'stopped';
         s.waitingApply = false;
+        s.question = undefined;
         const t = s.turns[s.turns.length - 1];
         if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
       }
@@ -924,13 +930,14 @@ export class DesktopService extends EventEmitter {
       t.todoOwner = log.todoOwner;
       this.running.delete(s.id);
       s.waitingApply = false;
+      s.question = undefined;
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
     });
   }
 
-  private async runTurn(s: SessionData, t: Turn, live: { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void }): Promise<void> {
+  private async runTurn(s: SessionData, t: Turn, live: { ctl: AbortController; inbox: Inbox; log: WorkLog; apply?: (yes: boolean) => void; answer?: (yes: boolean) => void }): Promise<void> {
     const { log, ctl } = live;
     const bus = new EventBus();
     bus.on('event', (e) => log.onEvent(e));
@@ -949,6 +956,8 @@ export class DesktopService extends EventEmitter {
       // the whole turn in the session's event log: the model measurement, the analysis and an Ask
       // answer too, not only the agent's run (which writes to the same file)
       bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
+      // an Ask only reads: it is not stopped by missing submodules, only told about them
+      await this.submodules(s, root, app.stateDir, live, t.mode !== 'question');
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       // models without a capability profile are measured once (saved for every project)
       const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
@@ -1092,6 +1101,81 @@ export class DesktopService extends EventEmitter {
       clearInterval(beat);
       this.endUsage(s.id);
     }
+  }
+
+  /**
+   * The project's git submodules: the missing ones are fetched (git submodule update); when that
+   * does not work, the person is asked whether to go on without them – the build will not run and
+   * what uses them cannot be checked. The answer is kept for the same missing folders (asked again
+   * after a day, when fetching is tried again). The analysis and the agent know what is missing.
+   */
+  private async submodules(s: SessionData, root: string, stateDir: string, live: { ctl: AbortController; log: WorkLog; answer?: (yes: boolean) => void }, ask = true): Promise<void> {
+    const { log, ctl } = live;
+    const found = findSubmodules(root);
+    if (!found.all.length) {
+      writeSubmoduleState(stateDir, undefined);
+      return;
+    }
+    const prev = readSubmoduleState(stateDir);
+    const accepted = (paths: string[]) => !!prev?.accepted && paths.length === prev.accepted.length && paths.every((p) => prev.accepted!.includes(p));
+    const recent = !!prev && Date.now() - Date.parse(prev.at) < 24 * 3600_000;
+    const skip = found.missing.length > 0 && recent && accepted(found.missing.map((m) => m.path));
+    const step = found.missing.length && !skip ? log.step('git', `fetching ${plural(found.missing.length, 'missing submodule')}: ${found.missing.map((m) => m.path).join(', ')}`, [], { stage: 'project' }) : undefined;
+    const state = await prepareSubmodules(root, stateDir, { fetch: !skip, signal: ctl.signal, error: skip ? prev?.error : undefined });
+    if (!state) return;
+    const fetched = found.missing.length - state.missing.length;
+    if (!state.missing.length) {
+      if (step !== undefined) log.add(step, [`fetched – ${plural(state.all.length, 'submodule')}, all here`]);
+      else log.step('info', `submodules: ${plural(state.all.length, 'submodule')}, all here`, [], { stage: 'project' });
+      return;
+    }
+    const names = state.missing.map((m) => m.path).join(', ');
+    if (step !== undefined) log.add(step, [fetched ? `fetched ${fetched}; not fetched: ${names}` : 'not fetched', ...(state.error ? [`! ${state.error}`] : [])]);
+    if (state.accepted || !ask) {
+      log.step('info', state.accepted ? `going on without the submodules ${names} (you chose this earlier) – the analysis and the agent know their code is not here` : `the submodules ${names} are not here – the answer knows their code is missing`, [], { stage: 'project' });
+      return;
+    }
+    const detail = [
+      ...state.missing.map((m) => `${m.path}${m.url ? ` – ${m.url}` : ''}`),
+      ...(state.error ? [`git: ${state.error}`] : []),
+      'Without them the build will not run here, and the code that uses them cannot be checked by building.',
+    ];
+    const text = `${plural(state.missing.length, 'submodule')} of the project ${state.missing.length === 1 ? 'is' : 'are'} not here and could not be fetched. Go on without ${state.missing.length === 1 ? 'it' : 'them'}?`;
+    log.step('wait', text, detail, { stage: 'project' });
+    s.status = 'waiting';
+    s.question = { text, detail, yes: 'Go on without them', no: 'Stop' };
+    this.emit('notify', { title: 'Kurultay: a question', body: `${basename(root)} – ${s.title}: submodules could not be fetched` });
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
+    const yes = await new Promise<boolean>((res, rej) => {
+      const stop = () => rej(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('stopped by you'));
+      if (ctl.signal.aborted) return stop();
+      ctl.signal.addEventListener('abort', stop, { once: true });
+      live.answer = (v) => {
+        ctl.signal.removeEventListener('abort', stop);
+        res(v);
+      };
+    }).finally(() => {
+      live.answer = undefined;
+      s.question = undefined;
+      s.status = 'running';
+      this.save(s);
+      this.changed('session', s.id);
+    });
+    if (!yes) {
+      ctl.abort(new Error(`stopped: the submodules ${names} are not here – fetch them (git submodule update --init --recursive) and start again`));
+      ctl.signal.throwIfAborted();
+    }
+    writeSubmoduleState(stateDir, { ...state, accepted: state.missing.map((m) => m.path) });
+    log.step('info', `going on without ${names} – the analysis and the agent know their code is not here`, [], { stage: 'project' });
+  }
+
+  private answer(id: string, yes: boolean) {
+    const live = this.running.get(id);
+    if (!live?.answer) throw new Error('nothing waits for an answer');
+    live.answer(yes);
+    return { ok: true };
   }
 
   /** A project's app: it never uses the model the Jira work keeps, and runs on the session's model when one is chosen. */

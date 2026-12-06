@@ -1,3 +1,4 @@
+import { prepareSubmodules, submoduleLine } from '../analyze/submodules.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { basename, join } from 'node:path';
@@ -500,6 +501,15 @@ export class KurultayConsole {
     this.out(`  ${color.green('✓')} MCP: ${plural(m.size, 'tool')} (${Object.keys(this.app.config.mcp?.servers ?? {}).join(', ')})`);
   }
 
+  /** Missing submodules are fetched once per project in a session; what stays missing is said and kept for the agent. */
+  private submodulesChecked?: string;
+  private async submodules(): Promise<void> {
+    if (!this.app || this.submodulesChecked === this.app.root) return;
+    this.submodulesChecked = this.app.root;
+    const line = submoduleLine(await prepareSubmodules(this.app.root, this.app.stateDir, { fetch: true }).catch(() => undefined));
+    if (line) this.out(color.yellow(`  ! ${line}`));
+  }
+
   reindex(quiet = false): void {
     const { index, stats } = loadOrBuildIndex(this.app!);
     index.embedder = this.embedder;
@@ -601,6 +611,7 @@ export class KurultayConsole {
   async analyze(force: boolean): Promise<void> {
     const app = this.app!;
     if (!app.router.size) return this.out(color.yellow('No model; cannot analyse.'));
+    await this.submodules();
     this.reindex(true);
     const r = await this.withAbort('Analysis', (signal) => new ProjectAnalyzer(this.index!, app.router, app.config, this.bus).run({ force, signal }));
     if (!r) return;
@@ -681,6 +692,7 @@ export class KurultayConsole {
     if (!task && !resumeId) return this.out(color.yellow('Type a task: /run <task>'));
     const app = this.app!;
     if (!app.router.size) return this.out(color.yellow('No model.'));
+    await this.submodules();
     this.reindex(true);
     if (this.embedder) await this.semantic(true);
     const m = expandMentions(task, (p) => this.index?.files.some((f) => f.path === p) ?? false);

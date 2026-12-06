@@ -1,3 +1,4 @@
+import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js';
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -438,14 +439,16 @@ ${mine[0].excerpt.slice(-1500)}
       const { tree, target, continued, submodules } = await shared.issueTree(treeDir, branch, resuming);
       this.log(`repo\t${url}`, 'info');
       this.log(`branch\t${branch} → ${target}${continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
-      if (submodules.paths.length) {
-        if (submodules.error) this.log(`submodules could not all be fetched (${submodules.error}) – the work goes on without them`, 'warn');
-        else this.log(`submods\t${submodules.paths.join(', ')}`, 'info');
-      }
       // the project folder of the repository: index, analysis, skills and rules – made from the
       // shared clone at the target branch, used by every issue of the repository
       mkdirSync(join(project, 'skills'), { recursive: true });
       copySharedState(project, join(treeDir, '.kurultay'));
+      // submodules that could not be fetched: the analysis (the project folder's ARCHITECTURE.md) and
+      // the agent (the work tree's state) know their code is not here – a fact, not a warning
+      const subs = await prepareSubmodules(treeDir, join(treeDir, '.kurultay'), { error: submodules.error });
+      writeSubmoduleState(project, subs);
+      if (subs?.missing.length) this.log(`submods\t${plural(subs.all.length, 'submodule')}; not here: ${subs.missing.map((m) => m.path).join(', ')}${subs.error ? ` (${subs.error})` : ''} – the analysis and the agent know`, 'info');
+      else if (subs) this.log(`submods\t${subs.all.join(', ')}`, 'info');
       this.log(`project\t${project}`, 'info');
       // the skills of this repository (its own folders and the project folder); user-wide ones apply too but are not listed
       const skills = SkillRegistry.discover(treeDir, { includeUser: false }).visible();

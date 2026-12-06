@@ -1,3 +1,4 @@
+import { missingCodeNote, stripArchitectureNote } from '../analyze/submodules.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { KurultayConfig, RunMode } from '../config.js';
@@ -268,7 +269,10 @@ export class Orchestrator {
   private buildContext(text: string, files: string[] = [], budget = this.contextBudget(0.3, []), retrieved?: string[]): string {
     const parts: string[] = [];
     const archPath = join(this.stateDir, 'ARCHITECTURE.md');
-    if (existsSync(archPath)) parts.push(`# PROJECT ARCHITECTURE (abridged)\n${truncateTokens(readFileSync(archPath, 'utf8'), Math.floor(budget * 0.35))}`);
+    if (existsSync(archPath)) parts.push(`# PROJECT ARCHITECTURE (abridged)\n${truncateTokens(stripArchitectureNote(readFileSync(archPath, 'utf8')), Math.floor(budget * 0.35))}`);
+    // submodules that are not checked out: always in full, the agent must not look for them
+    const missing = missingCodeNote(this.stateDir);
+    if (missing) parts.push(`# CODE NOT PRESENT HERE\n${missing}`);
     if (this.index) {
       const focus = focusTerms(text);
       const hits = retrieved ?? this.index.search(text, 6).map((h) => h.path);

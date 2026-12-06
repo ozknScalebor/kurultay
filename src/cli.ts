@@ -1,3 +1,4 @@
+import { prepareSubmodules, submoduleLine } from './analyze/submodules.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -207,6 +208,8 @@ async function cmdAnalyze(app: App, flags: Args['flags']) {
   requireModels(app);
   const stop = await withUi(app, flags);
   try {
+    const sm = submoduleLine(await prepareSubmodules(app.root, app.stateDir, { fetch: true }));
+    if (sm) out(color.yellow(sm));
     const { index } = loadOrBuildIndex(app);
     const s = index.stats();
     out(`${color.bold('Analysis')}: ${plural(s.files, 'file')}, ${plural(app.router.size, 'model')}, ${app.router.totalCapacity()} parallel slots`);
@@ -293,6 +296,8 @@ async function cmdRun(app: App, args: Args) {
   process.once('SIGINT', onSig);
   let mcp: Awaited<ReturnType<typeof startMcp>>;
   try {
+    const sm = submoduleLine(await prepareSubmodules(app.root, app.stateDir, { fetch: true, signal: ctrl.signal }));
+    if (sm) out(color.yellow(sm));
     const { index } = loadOrBuildIndex(app);
     await prepareRetrieval(app, index, { signal: ctrl.signal });
     if (!existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) out(color.yellow('Tip: run "kurultay analyze" once so the models know the project architecture.'));

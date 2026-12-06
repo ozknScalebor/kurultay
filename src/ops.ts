@@ -1,3 +1,4 @@
+import { missingCodeNote, stripArchitectureNote } from './analyze/submodules.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from './app.js';
@@ -31,7 +32,8 @@ export async function askProject(
   const focus = focusTerms(retrieval);
   const hits = await index.hybridSearch(retrieval, 6, undefined, opts.signal);
   const ctx = [
-    existsSync(arch) ? `# ARCHITECTURE\n${readFileSync(arch, 'utf8')}` : '',
+    existsSync(arch) ? `# ARCHITECTURE\n${stripArchitectureNote(readFileSync(arch, 'utf8'))}` : '',
+    missingCodeNote(app.stateDir) ? `# CODE NOT PRESENT HERE\n${missingCodeNote(app.stateDir)}` : '',
     existsSync(notes) ? `# PROJECT NOTES\n${readFileSync(notes, 'utf8')}` : '',
     `# REPO MAP\n${index.repoMap(1500, { files: hits.map((h) => h.path), identifiers: focus.identifiers })}`,
     `# RELEVANT CODE\n${hits.map((h) => `## ${h.path}:${h.startLine}-${h.endLine}\n${h.text}`).join('\n\n')}`,

@@ -360,6 +360,54 @@ describe('desktop service', () => {
     await quick.dispose();
   });
 
+  it('submodules that cannot be fetched: it asks to go on, the agent knows, the answer is kept', async () => {
+    const sub = tmpProject({ ...PROJECT, '.gitmodules': '[submodule "gone"]\n\tpath = ext/gone\n\turl = file:///nowhere/gone.git\n' }, { git: true });
+    const asked = async (sid: string) =>
+      until(async () => {
+        const s = await session(sid);
+        return s.question ? s : undefined;
+      }, 90_000, 'the question');
+    const end = async (sid: string) =>
+      until(async () => {
+        const s = await session(sid);
+        return !s.running ? s : undefined;
+      }, 90_000, 'the end');
+    // Stop: nothing is done
+    const first = (await svc.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
+    const q = await asked(first.id);
+    assert.equal(q.status, 'waiting');
+    assert.match(q.question!.text, /1 submodule of the project is not here and could not be fetched\. Go on without it\?/);
+    assert.ok(q.question!.detail.some((d) => d.startsWith('ext/gone – file:///nowhere/gone.git')));
+    assert.ok(q.question!.detail.some((d) => /the build will not run here/.test(d)));
+    assert.ok(notes.some((n) => /a question/.test(n.title)));
+    await svc.call('sessions.answer', { id: first.id, yes: false });
+    const stopped = await end(first.id);
+    assert.equal(stopped.status, 'stopped');
+    assert.match(stopped.turns[0].result?.error ?? '', /submodules ext\/gone are not here/);
+    await assert.rejects(() => svc.call('sessions.answer', { id: first.id }), /nothing waits/);
+    // Go on: the agent is told the code is not here, the answer is kept for these folders
+    const before = mock.log.length;
+    const second = (await svc.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
+    await asked(second.id);
+    await svc.call('sessions.answer', { id: second.id, yes: true });
+    await until(async () => ((await session(second.id)).waitingApply ? true : undefined), 90_000, 'the apply question');
+    const prompts = mock.log.slice(before).map((r) => JSON.stringify(r.body));
+    assert.ok(prompts.some((b) => b.includes('# CODE NOT PRESENT HERE') && b.includes('ext/gone')), 'the agent knows');
+    assert.deepEqual(JSON.parse(readFileSync(join(sub, '.kurultay', 'submodules.json'), 'utf8')).accepted, ['ext/gone']);
+    await svc.call('sessions.apply', { id: second.id, apply: false });
+    await end(second.id);
+    // the next run does not ask again
+    const third = (await svc.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
+    const waiting = await until(async () => {
+      const s = await session(third.id);
+      assert.equal(s.question, undefined, 'asked again');
+      return s.waitingApply ? s : undefined;
+    }, 90_000, 'the apply question');
+    assert.ok(stage(waiting.turns[0].log, 'project').lines.some((l) => /going on without the submodules ext\/gone \(you chose this earlier\)/.test(l.what)));
+    await svc.call('sessions.apply', { id: third.id, apply: false });
+    await end(third.id);
+  });
+
   it('does a Jira issue and shows it stage by stage', async () => {
     const list = (await svc.call('jira.list', { refresh: true })) as { configured: boolean; issues: Array<{ key: string; state: string; detail: string; project: string }>; watching: boolean };
     assert.equal(list.configured, true);
