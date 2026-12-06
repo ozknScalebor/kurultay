@@ -1,0 +1,67 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 84
+}
+
+[       OK ] LoadNodeTest.NumericConversion (0 ms)
+[ RUN      ] LoadNodeTest.Binary
+[       OK ] LoadNodeTest.Binary (0 ms)
+[ RUN      ] LoadNodeTest.BinaryWithWhitespaces
+[       OK ] LoadNodeTest.BinaryWithWhitespaces (0 ms)
+[ RUN      ] LoadNodeTest.IterateSequence
+[       OK ] LoadNodeTest.IterateSequence (0 ms)
+[ RUN      ] LoadNodeTest.IterateMap
+[       OK ] LoadNodeTest.IterateMap (0 ms)
+[ RUN      ] LoadNodeTest.CloneScalar
+[       OK ] LoadNodeTest.CloneScalar (0 ms)
+[ RUN      ] LoadNodeTest.CloneSeq
+[       OK ] LoadNodeTest.CloneSeq (0 ms)
+[ RUN      ] LoadNodeTest.CloneMap
+[       OK ] LoadNodeTest.CloneMap (0 ms)
+[ RUN      ] LoadNodeTest.CloneAlias
+[       OK ] LoadNodeTest.CloneAlias (0 ms)
+[ RUN      ] LoadNodeTest.ForceInsertIntoMap
+[       OK ] LoadNodeTest.ForceInsertIntoMap (0 ms)
+[ RUN      ] LoadNodeTest.ResetNode
+[       OK ] LoadNodeTest.ResetNode (0 ms)
+[ RUN      ] LoadNodeTest.EmptyString
+[       OK ] LoadNodeTest.EmptyString (0 ms)
+[ RUN      ] LoadNodeTest.DereferenceIteratorError
+[       OK ] LoadNodeTest.DereferenceIteratorError (0 ms)
+[ RUN      ] LoadNodeTest.BlockCRNLEncoded
+[       OK ] LoadNodeTest.BlockCRNLEncoded (0 ms)
+[ RUN      ] LoadNodeTest.BlockCREncoded
+[       OK ] LoadNodeTest.BlockCREncoded (0 ms)
+[ RUN      ] LoadNodeTest.IncorrectSeqEnd
+[       OK ] LoadNodeTest.IncorrectSeqEnd (0 ms)
+[ RUN      ] LoadNodeTest.NonUniqueMapKey
+[       OK ] LoadNodeTest.NonUniqueMapKey (0 ms)
+[ RUN      ] LoadNodeTest.NonUniqueMapKeyInLargeMap
+[       OK ] LoadNodeTest.NonUniqueMapKeyInLargeMap (8 ms)
+[ RUN      ] LoadNodeTest.LargeMapKeepsKeyOrder
+[       OK ] LoadNodeTest.LargeMapKeepsKeyOrder (2 ms)
+[ RUN      ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap
+[       OK ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap (0 ms)
+[ RUN      ] LoadNodeTest.NonUniqueMapKeyThroughAlias
+[       OK ] LoadNodeTest.NonUniqueMapKeyThroughAlias (0 ms)
+[ RUN      ] LoadNodeTest.NonUniqueMapKeyReportsMapMark
+[       OK ] LoadNodeTest.NonUniqueMapKeyReportsMapMark (0 ms)
+[ RUN      ] LoadNodeTest.RootBlockScalarColumnZero
+[       OK ] LoadNodeTest.RootBlockScalarColumnZero (0 ms)
+[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace
+[       OK ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace (0 ms)
+[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers
+[       OK ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers (0 ms)
+[ RUN      ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected
+[       OK ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected (0 ms)
+[ RUN      ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars
+[       OK ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars (0 ms)
+[----------] 36 tests from LoadNodeTest (12 ms total)
+
+[----------] Global test environment tear-down
+[==========] 36 tests from 1 test suite ran. (12 ms total)
+[  PASSED  ] 36 tests.
+200000 keys loaded in 0.56 s, size 200000

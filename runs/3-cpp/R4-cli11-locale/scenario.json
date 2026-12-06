@@ -1,0 +1,70 @@
+{
+  "id": "R4-cli11-locale",
+  "group": "cpp",
+  "title": "Option values depend on the global C++ locale (decimal comma)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T20:06:12.950Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-06T20-06-13-1",
+      "text": "Uygulamanın global C++ locale'i ondalık ayırıcı olarak virgül kullanan bir locale'e ayarlandığında (std::locale::global ile, örneğin Türkçe/Almanca ya da özel bir numpunct ile) CLI11'in sayısal seçenekleri bozuluyor. Örnek: double bir seçenek, MultiOptionPolicy::Sum ile --val=1.25 --val=2.5 verildiğinde 3.75 olmalı, olmuyor. Ondalık değerlerin metne çevrildiği yerler (config çıktısı, toplamlar, varsayılan değerler) de virgüllü yazılıyor. Komut satırı ve config dosyaları her zaman '.' kullanır; seçenek değerleri locale'den bağımsız olmalı. Düzelt ve test ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "include/CLI/TypeTools.hpp",
+            "added": 28,
+            "removed": 5
+          },
+          {
+            "path": "include/CLI/impl/TypeTools_inl.hpp",
+            "added": 3,
+            "removed": 0
+          },
+          {
+            "path": "tests/localeTest.cpp",
+            "added": 54,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/cli11-locale/cli11-locale/.kurultay/sessions/desktop-2026-12-06T20-06-13-1/changes.diff",
+        "tokens": 3145862,
+        "requests": 43,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1180,
+      "seconds": 1184.584
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1182904,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/cli11-locale/cli11-locale",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": false,
+    "passed": false,
+    "seconds": 0,
+    "reason": "error: patch failed: tests/localeTest.cpp:45 error: tests/localeTest.cpp: patch does not apply",
+    "tail": ""
+  },
+  "seconds": 1185.234
+}

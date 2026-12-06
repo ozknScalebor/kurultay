@@ -1,0 +1,258 @@
+{
+  "summary": "5 scenarios: 2 pass, 1 warn, 2 fail · solved (hidden tests): 3/5",
+  "results": [
+    {
+      "id": "I1-fmt-precision-cause",
+      "title": "Look into: why are these long double digits wrong? (no change)",
+      "platform": "linux",
+      "seconds": 860.194,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"7 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "cause found",
+          "detail": "the answer names the cause the upstream fix removed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "planned",
+          "files": [],
+          "model": "glm-5.3-flash",
+          "seconds": 860.189
+        }
+      ]
+    },
+    {
+      "id": "R2-fmt-long-double-precision",
+      "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+      "platform": "linux",
+      "seconds": 1700.306,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (36 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "ChangeLog.md",
+            "include/fmt/format.h",
+            "test/format-test.cc"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1664.393
+        }
+      ]
+    },
+    {
+      "id": "R3-spdlog-hourly-rotation",
+      "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
+      "platform": "linux",
+      "seconds": 1186.668,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the agent's change does not apply to a clean checkout: error: patch failed: tests/test_daily_logger.cpp:168 error: tests/test_daily_logger.cpp: patch does not apply"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/spdlog/sinks/hourly_file_sink.h",
+            "tests/includes.h",
+            "tests/test_daily_logger.cpp"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1186.178
+        }
+      ]
+    },
+    {
+      "id": "R4-cli11-locale",
+      "title": "Option values depend on the global C++ locale (decimal comma)",
+      "platform": "linux",
+      "seconds": 1185.234,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "2 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the agent's change does not apply to a clean checkout: error: patch failed: tests/localeTest.cpp:45 error: tests/localeTest.cpp: patch does not apply"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/CLI/TypeTools.hpp",
+            "include/CLI/impl/TypeTools_inl.hpp",
+            "tests/localeTest.cpp"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1184.584
+        }
+      ]
+    },
+    {
+      "id": "R6-yaml-cpp-large-map",
+      "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+      "platform": "linux",
+      "seconds": 1366.445,
+      "solved": true,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "2 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "todo list",
+          "detail": "none of 6 items done at the end"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (84 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/yaml-cpp/node/detail/impl.h",
+            "include/yaml-cpp/node/detail/node_data.h",
+            "src/node_data.cpp",
+            "src/nodebuilder.cpp",
+            "src/nodebuilder.h"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1282.261
+        }
+      ]
+    }
+  ]
+}

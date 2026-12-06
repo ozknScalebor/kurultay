@@ -1,0 +1,9 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": false,
+  "passed": false,
+  "seconds": 0,
+  "reason": "error: patch failed: tests/localeTest.cpp:45 error: tests/localeTest.cpp: patch does not apply"
+}
+

@@ -1,0 +1,58 @@
+--- a/ChangeLog.md
++++ b/ChangeLog.md
+@@ -1,5 +1,10 @@
+ # 12.3.0 - TBD
+ 
++- Fixed formatting of extended-precision (`long double`) values just below a
++  power of 10 with an explicit precision, which previously produced a leading
++  zero digit or rounded at a wrong digit position
++  (https://github.com/fmtlib/fmt/issues/4871).
++
+ - Added a formatter for `std::exception_ptr` that formats the referenced
+   exception (or `none` when null)
+   (https://github.com/fmtlib/fmt/issues/4808,
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -3254,7 +3254,15 @@
+   if (!upper) upper = &lower;
+   bool shortest = num_digits < 0;
+   if ((flags & dragon::fixup) != 0) {
+-    if (add_compare(numerator, *upper, denominator) + even <= 0) {
++    // With the shortest representation the number of digits is chosen based on
++    // the rounding interval, so the power of 10 can be dropped only when the
++    // whole interval is below it. Otherwise the digits are a rounded rendering
++    // of the value itself and the check is simply whether it is less than that
++    // power of 10, i.e. whether its first digit would be 0.
++    bool drop_exp10 =
++        shortest ? add_compare(numerator, *upper, denominator) + even <= 0
++                 : compare(numerator, denominator) < 0;
++    if (drop_exp10) {
+       --exp10;
+       numerator *= 10;
+       if (num_digits < 0) {
+--- a/test/format-test.cc
++++ b/test/format-test.cc
+@@ -1870,6 +1870,23 @@
+   }
+ }
+ 
++TEST(format_test, format_long_double_precision) {
++  if (std::numeric_limits<long double>::digits != 64)
++    GTEST_SKIP() << "long double is not an extended-precision type";
++  // Values just below a power of 10 used to get a leading zero digit or be
++  // rounded at a wrong digit position when a precision was given.
++  auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
++  EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
++  EXPECT_EQ(fmt::format("{}", ld), "0.001");
++
++  ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
++  EXPECT_EQ(fmt::format("{:.0f}", ld),
++            "9999999999999999999741184793924429452148736");
++  EXPECT_EQ(fmt::format("{:.19e}", ld), "9.9999999999999999997e+42");
++  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999974e+42");
++  EXPECT_EQ(fmt::format("{}", ld), "1e+43");
++}
++
+ TEST(format_test, format_char) {
+   const char types[] = "cbBdoxX";
+   check_unknown_types('a', types, "char");

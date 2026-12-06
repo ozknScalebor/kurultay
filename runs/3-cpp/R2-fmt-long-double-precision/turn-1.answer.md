@@ -1,0 +1,3 @@
+Fixed wrong digits when formatting `long double` values just below a power of 10 with an explicit precision.
+
+**Root cause** (include/fmt/format.h, `format_dragon`): the fixup step that corrects the estimated decimal exponent dropped `exp10` by one whenever the whole *rounding interval* was below `10^exp10`. That decision is right for the shortest representation, but for a given precision the digits represent the value itself, so the test must be on the value: a value in `[10^(exp-1), 10^exp)` g

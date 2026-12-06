@@ -1,0 +1,124 @@
+--- a/include/yaml-cpp/node/detail/impl.h
++++ b/include/yaml-cpp/node/detail/impl.h
+@@ -227,7 +227,7 @@
+ 
+   node& k = convert_to_node(key, pMemory);
+   node& v = convert_to_node(value, pMemory);
+-  insert_map_pair(k, v, true);
++  insert_map_pair(k, v);
+ }
+ 
+ template <typename T>
+--- a/include/yaml-cpp/node/detail/node_data.h
++++ b/include/yaml-cpp/node/detail/node_data.h
+@@ -99,7 +99,7 @@
+   void reset_sequence();
+   void reset_map();
+ 
+-  void insert_map_pair(node& key, node& value, bool force = false);
++  void insert_map_pair(node& key, node& value);
+   void convert_to_map(const shared_memory_holder& pMemory);
+   void convert_sequence_to_map(const shared_memory_holder& pMemory);
+ 
+--- a/src/node_data.cpp
++++ b/src/node_data.cpp
+@@ -243,6 +243,11 @@
+       return *it.second;
+   }
+ 
++  if (!key.scalar().empty())
++    for (const auto& mapEntry : m_map)
++      if (mapEntry.first->scalar() == key.scalar())
++        throw NonUniqueMapKey(m_mark, key);
++
+   node& value = pMemory->create_node();
+   insert_map_pair(key, value);
+   return value;
+@@ -283,12 +288,7 @@
+   m_undefinedPairs.clear();
+ }
+ 
+-void node_data::insert_map_pair(node& key, node& value, bool force) {
+-  if (!force && !key.scalar().empty())
+-    for (const auto& mapEntry : m_map)
+-      if (mapEntry.first->scalar() == key.scalar())
+-        throw NonUniqueMapKey(m_mark, key);
+-
++void node_data::insert_map_pair(node& key, node& value) {
+   m_map.emplace_back(&key, &value);
+ 
+   if (!key.is_defined() || !value.is_defined())
+--- a/src/nodebuilder.cpp
++++ b/src/nodebuilder.cpp
+@@ -1,4 +1,6 @@
+ #include <cassert>
++#include <cstddef>
++#include <unordered_set>
+ 
+ #include "nodebuilder.h"
+ #include "yaml-cpp/node/detail/node.h"
+@@ -9,6 +11,19 @@
+ namespace YAML {
+ struct Mark;
+ 
++namespace {
++
++// Detects duplicate keys by scalar content, like the per-pair scan of the whole
++// map this replaces: comparing every new pair against all existing ones made
++// loading a map with n keys take O(n^2).
++bool DuplicateKey(const std::unordered_set<std::string>& keys,
++                  const detail::node& key) {
++  const std::string& scalar = key.scalar();
++  return !scalar.empty() && keys.count(scalar) != 0;
++}
++
++}  // namespace
++
+ NodeBuilder::NodeBuilder()
+     : m_pMemory(std::make_shared<detail::memory_holder>()),
+       m_pRoot(nullptr),
+@@ -69,11 +84,13 @@
+   node.set_tag(tag);
+   node.set_style(style);
+   m_mapDepth++;
++  m_mapKeys.emplace_back();
+ }
+ 
+ void NodeBuilder::OnMapEnd() {
+   assert(m_mapDepth > 0);
+   m_mapDepth--;
++  m_mapKeys.pop_back();
+   Pop();
+ }
+ 
+@@ -114,6 +131,9 @@
+     assert(!m_keys.empty());
+     PushedKey& key = m_keys.back();
+     if (key.second) {
++      if (DuplicateKey(m_mapKeys.back(), *key.first))
++        throw NonUniqueMapKey(collection.mark(), *key.first);
++      m_mapKeys.back().insert(key.first->scalar());
+       collection.insert(*key.first, node, m_pMemory);
+       m_keys.pop_back();
+     } else {
+--- a/src/nodebuilder.h
++++ b/src/nodebuilder.h
+@@ -7,6 +7,8 @@
+ #pragma once
+ #endif
+ 
++#include <string>
++#include <unordered_set>
+ #include <vector>
+ 
+ #include "yaml-cpp/anchor.h"
+@@ -68,6 +70,9 @@
+   using PushedKey = std::pair<detail::node*, bool>;
+   std::vector<PushedKey> m_keys;
+   std::size_t m_mapDepth;
++
++  // Per open map: key scalars seen so far, for duplicate detection.
++  std::vector<std::unordered_set<std::string>> m_mapKeys;
+ };
+ }  // namespace YAML
+ 

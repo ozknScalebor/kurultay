@@ -1,0 +1,9 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": false,
+  "passed": false,
+  "seconds": 0,
+  "reason": "error: patch failed: tests/test_daily_logger.cpp:168 error: tests/test_daily_logger.cpp: patch does not apply"
+}
+

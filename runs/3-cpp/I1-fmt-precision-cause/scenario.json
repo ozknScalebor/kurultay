@@ -1,0 +1,42 @@
+{
+  "id": "I1-fmt-precision-cause",
+  "group": "cpp",
+  "title": "Look into: why are these long double digits wrong? (no change)",
+  "expect": {
+    "mode": "plan",
+    "noChange": true,
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T19:32:06.088Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-06T19-32-06-1",
+      "text": "fmt::format(\"{:.20e}\", std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73)) yanlış basamaklar yazıyor; printf(\"%.20Le\") 9.99999999999999999958e-04 veriyor. Kodu değiştirme: hatanın kök nedenini bul – hangi dosyada, hangi fonksiyonda, hangi koşul yüzünden – ve nasıl düzeltilmesi gerektiğini anlat.",
+      "mode": "plan",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 425,
+      "seconds": 860.189
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/fmt-precision/fmt-precision",
+  "architecture": true,
+  "grade": {
+    "mode": "answer",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 0
+  },
+  "seconds": 860.194
+}

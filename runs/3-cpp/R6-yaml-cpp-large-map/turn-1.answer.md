@@ -1,0 +1,3 @@
+STATUS: Perf düzeltmesi uygulandı ve kendim tarafından doğrulandı (derleme + bench + semantik prob), ancak adım limiti dolduğu için TEST SUİTİNİ ÇALIŞTIRAMADIM ve in-suite testleri EKLEYEMEDİM — bunlar eksik (aşağıda listeli).
+
+BULGU (kök neden): Yüklemeyi yavaşlatan şey `src/node_data.cpp` içindeki `node_data::insert_map_pair` (eski satır 286-290) fonksiyonuydu: her yeni anahtar-değer çiftinde `m_map`'in TÜM mevcut anahtarlarını string karşılaştırmasıyla tarıyordu → O(n²). Bu yol yalnızca `Node

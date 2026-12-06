@@ -1,0 +1,198 @@
+--- a/include/CLI/TypeTools.hpp
++++ b/include/CLI/TypeTools.hpp
+@@ -12,6 +12,7 @@
+ #include <algorithm>
+ #include <cctype>
+ #include <cerrno>
++#include <clocale>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstdlib>
+@@ -18,6 +19,7 @@
+ #include <exception>
+ #include <iomanip>
+ #include <limits>
++#include <locale>
+ #include <memory>
+ #include <sstream>
+ #include <string>
+@@ -251,10 +253,16 @@
+ /// Templated operation to get a value from a stream
+ template <typename T, enable_if_t<is_istreamable<T>::value, detail::enabler> = detail::dummy>
+ bool from_stream(const std::string &istring, T &obj) {
++    // the command line and config files use '.' as the decimal separator independent of the global locale
+     std::istringstream is;
++    is.imbue(std::locale::classic());
+     is.str(istring);
+     is >> obj;
+-    return !is.fail() && !is.rdbuf()->in_avail();
++    if(is.fail()) {
++        return false;
++    }
++    is >> std::ws;
++    return is.eof();
+ }
+ 
+ template <typename T, enable_if_t<!is_istreamable<T>::value, detail::enabler> = detail::dummy>
+@@ -358,6 +366,8 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::ostringstream stream;
++    // the command line and config files use '.' as the decimal separator independent of the global locale
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<typename std::decay<T>::type>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -369,6 +379,7 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::stringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << value;
+     return stream.str();
+ }
+@@ -490,6 +501,8 @@
+ template <typename T, enable_if_t<std::is_floating_point<T>::value, detail::enabler> = detail::dummy>
+ std::string value_string(const T &value) {
+     std::ostringstream stream;
++    // the command line and config files use '.' as the decimal separator independent of the global locale
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -1173,20 +1186,30 @@
+     if(input.empty()) {
+         return false;
+     }
++    // the command line and config files always use '.' as the decimal separator, which must stay independent of
++    // the current C locale that controls the decimal point recognized by strtold
++    std::string classic_input;
++    const char *decimal_point = std::localeconv()->decimal_point;
++    if(decimal_point != nullptr && decimal_point[0] != '.' && decimal_point[1] == '\0' &&
++       input.find('.') != std::string::npos) {
++        classic_input = input;
++        std::replace(classic_input.begin(), classic_input.end(), '.', decimal_point[0]);
++    }
++    const char *const src = classic_input.empty() ? input.c_str() : classic_input.c_str();
+     char *val = nullptr;
+-    auto output_ld = std::strtold(input.c_str(), &val);
++    auto output_ld = std::strtold(src, &val);
+     // strtold performs no conversion (and leaves val == start) for inputs like whitespace-only strings;
+     // treat that as a failure rather than reporting a successful conversion to 0
+-    if(val == input.c_str()) {
++    if(val == src) {
+         return false;
+     }
+     output = static_cast<T>(output_ld);
+-    if(val == (input.c_str() + input.size())) {
++    if(val == (src + input.size())) {
+         return true;
+     }
+     while(std::isspace(static_cast<unsigned char>(*val))) {
+         ++val;
+-        if(val == (input.c_str() + input.size())) {
++        if(val == (src + input.size())) {
+             return true;
+         }
+     }
+--- a/include/CLI/impl/TypeTools_inl.hpp
++++ b/include/CLI/impl/TypeTools_inl.hpp
+@@ -18,6 +18,7 @@
+ #include <cstdint>
+ #include <cstdlib>
+ #include <limits>
++#include <locale>
+ #include <sstream>
+ #include <string>
+ #include <utility>
+@@ -122,6 +123,8 @@
+         }
+     } else {
+         std::ostringstream out;
++        // the command line and config files use '.' as the decimal separator independent of the global locale
++        out.imbue(std::locale::classic());
+         out.precision(16);
+         out << val;
+         output = out.str();
+--- a/tests/localeTest.cpp
++++ b/tests/localeTest.cpp
+@@ -12,10 +12,16 @@
+ #include <iostream>
+ #include <locale>
+ #include <numeric>
++#include <sstream>
+ #include <string>
++#include <type_traits>
+ #include <utility>
+ #include <vector>
+ 
++using tstring = std::conditional<std::is_same<input_t::value_type, std::string>::value, std::string, std::wstring>::type;
++using tchar = tstring::value_type;
++using tstream = std::basic_istringstream<tchar>;
++
+ // Custom facet for thousands separator
+ class CustomThousandsSeparator : public std::numpunct<char> {
+   protected:
+@@ -23,9 +29,34 @@
+     std::string do_grouping() const override { return "\2"; }  // Group digits in sets of 2
+ };
+ 
++// Custom facet that uses a comma as the decimal point marker
++class CommaDecimalSeparator : public std::numpunct<char> {
++  protected:
++    char do_decimal_point() const override { return ','; }
++};
++
++/// Restores the classic locale and removes the cout imbue on destruction
++class LocaleGuard {
++  public:
++    LocaleGuard() {
++        saved_locale_ = std::locale();
++        std::cout.imbue(std::locale::classic());
++    }
++    ~LocaleGuard() {
++        std::locale::global(std::locale::classic());
++        std::cout.imbue(saved_locale_);
++    }
++    LocaleGuard(const LocaleGuard &) = delete;
++    LocaleGuard &operator=(const LocaleGuard &) = delete;
++
++  private:
++    std::locale saved_locale_{};
++};
++
+ #if CLI11_HAS_RTTI != 0
+ // derived from https://github.com/CLIUtils/CLI11/pull/1160
+ TEST_CASE_METHOD(TApp, "locale", "[separators]") {
++    LocaleGuard guard;
+     std::locale customLocale(std::locale::classic(), new CustomThousandsSeparator);
+     std::locale::global(customLocale);  // Set as the default system-wide locale
+ 
+@@ -45,4 +76,27 @@
+     CHECK_THAT(qux, Catch::Matchers::WithinAbs(3456.78, 0.01));
+ }
+ #endif
++
++// The command line and config files always use '.' as the decimal separator, so option values must be
++// independent of the application's global C++ locale
++TEST_CASE_METHOD(TApp, "localeIndependentDecimalSeparators", "[separators]") {
++    LocaleGuard guard;
++    std::locale commaDecimalLocale(std::locale::classic(), new CommaDecimalSeparator);
++    std::locale::global(commaDecimalLocale);  // Set as the default system-wide locale
++    std::cout.imbue(commaDecimalLocale);
++
++    double val{0.0};
++    double dval{0.0};
++
++    app.add_option("--val", val, "Some double")->multi_option_policy(CLI::MultiOptionPolicy::Sum)->force_callback();
++    app.add_option("--dval", dval, "Some double")->default_val(2.75)->force_callback();
++
++    args = {"--val", tstring("1.25"), "--val", tstring("2.5")};
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, Catch::Matchers::WithinAbs(3.75, 0.0001));
++    CHECK(dval == 2.75);
++    CHECK(app.config_to_str(true, true).find("val=3.75") != std::string::npos);
++    CHECK(app.config_to_str(true, true).find("dval=2.75") != std::string::npos);
++}
+ 

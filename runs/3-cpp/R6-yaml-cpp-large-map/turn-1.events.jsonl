@@ -1,0 +1,1175 @@
+{"ts":1796588759757,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"request.kind","attempt":1,"prompt":296,"window":202752,"maxTokens":32768}}
+{"ts":1796588762164,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"request.kind","ms":2407,"in":287,"out":144,"finish":"stop","window":202752}}
+{"ts":1796588762164,"type":"analyze.start","message":"356 files to summarise","data":{"files":356,"models":3}}
+{"ts":1796588762171,"type":"log.info","source":"analyze","message":"summarising 356 files in 97 batches on 14 parallel slots"}
+{"ts":1796588762174,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7490,"window":202752,"maxTokens":32768}}
+{"ts":1796588762174,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8757,"window":131072,"maxTokens":32768}}
+{"ts":1796588762175,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8368,"window":202752,"maxTokens":32768}}
+{"ts":1796588762175,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":6370,"window":202752,"maxTokens":32768}}
+{"ts":1796588762175,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8109,"window":131072,"maxTokens":32768}}
+{"ts":1796588762176,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9137,"window":202752,"maxTokens":32768}}
+{"ts":1796588762177,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":9526,"window":131072,"maxTokens":32768}}
+{"ts":1796588762178,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":5484,"window":131072,"maxTokens":32768}}
+{"ts":1796588762178,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12561,"window":131072,"maxTokens":32768}}
+{"ts":1796588762180,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":10542,"window":131072,"maxTokens":32768}}
+{"ts":1796588762181,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":7440,"window":131072,"maxTokens":32768}}
+{"ts":1796588762181,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":5323,"window":131072,"maxTokens":32768}}
+{"ts":1796588762182,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12134,"window":131072,"maxTokens":32768}}
+{"ts":1796588766942,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":4760,"in":11418,"out":176,"finish":"stop","window":131072}}
+{"ts":1796588766942,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588766942,"type":"analyze.progress","data":{"phase":"files","done":1,"total":356}}
+{"ts":1796588766942,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":6340,"window":131072,"maxTokens":32768}}
+{"ts":1796588768364,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":6186,"in":10416,"out":186,"finish":"stop","window":131072}}
+{"ts":1796588768365,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588768365,"type":"analyze.progress","data":{"phase":"files","done":2,"total":356}}
+{"ts":1796588768365,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12136,"window":131072,"maxTokens":32768}}
+{"ts":1796588770091,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7917,"in":10177,"out":1243,"finish":"stop","window":131072}}
+{"ts":1796588770091,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588770091,"type":"analyze.progress","data":{"phase":"files","done":14,"total":356}}
+{"ts":1796588770091,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":4299,"window":131072,"maxTokens":32768}}
+{"ts":1796588771841,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1750,"in":3831,"out":163,"finish":"stop","window":131072}}
+{"ts":1796588771842,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588771842,"type":"analyze.progress","data":{"phase":"files","done":15,"total":356}}
+{"ts":1796588771842,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":4981,"window":131072,"maxTokens":32768}}
+{"ts":1796588772111,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9936,"in":8673,"out":1218,"finish":"stop","window":131072}}
+{"ts":1796588772111,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":0.9166666666666666}}
+{"ts":1796588772111,"type":"analyze.progress","data":{"phase":"files","done":27,"total":356}}
+{"ts":1796588772112,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7951,"window":131072,"maxTokens":32768}}
+{"ts":1796588773358,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":4992,"in":11385,"out":194,"finish":"stop","window":131072}}
+{"ts":1796588773358,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588773358,"type":"analyze.progress","data":{"phase":"files","done":28,"total":356}}
+{"ts":1796588773358,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":11997,"window":131072,"maxTokens":32768}}
+{"ts":1796588777293,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":5451,"in":4587,"out":534,"finish":"stop","window":131072}}
+{"ts":1796588777293,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588777293,"type":"analyze.progress","data":{"phase":"files","done":32,"total":356}}
+{"ts":1796588777294,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6010,"window":131072,"maxTokens":32768}}
+{"ts":1796588778623,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1329,"in":5578,"out":140,"finish":"stop","window":131072}}
+{"ts":1796588778623,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588778623,"type":"analyze.progress","data":{"phase":"files","done":33,"total":356}}
+{"ts":1796588778623,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12136,"window":131072,"maxTokens":32768}}
+{"ts":1796588779314,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7202,"in":7131,"out":607,"finish":"stop","window":131072}}
+{"ts":1796588779314,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588779314,"type":"analyze.progress","data":{"phase":"files","done":37,"total":356}}
+{"ts":1796588779314,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":2755,"window":131072,"maxTokens":32768}}
+{"ts":1796588780349,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1725,"in":11070,"out":154,"finish":"stop","window":131072}}
+{"ts":1796588780349,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588780349,"type":"analyze.progress","data":{"phase":"files","done":38,"total":356}}
+{"ts":1796588780349,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12562,"window":131072,"maxTokens":32768}}
+{"ts":1796588780841,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":18660,"in":7792,"out":881,"finish":"stop","window":131072}}
+{"ts":1796588780841,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588780841,"type":"analyze.progress","data":{"phase":"files","done":46,"total":356}}
+{"ts":1796588780841,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":8576,"window":131072,"maxTokens":32768}}
+{"ts":1796588780938,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":18760,"in":7146,"out":836,"finish":"stop","window":131072}}
+{"ts":1796588780938,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588780938,"type":"analyze.progress","data":{"phase":"files","done":54,"total":356}}
+{"ts":1796588780954,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12535,"window":131072,"maxTokens":32768}}
+{"ts":1796588781134,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":14192,"in":5797,"out":473,"finish":"stop","window":131072}}
+{"ts":1796588781134,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588781134,"type":"analyze.progress","data":{"phase":"files","done":57,"total":356}}
+{"ts":1796588781134,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":8196,"window":131072,"maxTokens":32768}}
+{"ts":1796588781801,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":2487,"in":2597,"out":302,"finish":"stop","window":131072}}
+{"ts":1796588781801,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588781801,"type":"analyze.progress","data":{"phase":"files","done":60,"total":356}}
+{"ts":1796588781801,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":3350,"window":131072,"maxTokens":32768}}
+{"ts":1796588781999,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1650,"in":10895,"out":175,"finish":"stop","window":131072}}
+{"ts":1796588781999,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588781999,"type":"analyze.progress","data":{"phase":"files","done":61,"total":356}}
+{"ts":1796588781999,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12568,"window":131072,"maxTokens":32768}}
+{"ts":1796588783227,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1426,"in":3103,"out":178,"finish":"stop","window":131072}}
+{"ts":1796588783227,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588783227,"type":"analyze.progress","data":{"phase":"files","done":62,"total":356}}
+{"ts":1796588783227,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6895,"window":131072,"maxTokens":32768}}
+{"ts":1796588783509,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1510,"in":11106,"out":178,"finish":"stop","window":131072}}
+{"ts":1796588783509,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588783509,"type":"analyze.progress","data":{"phase":"files","done":63,"total":356}}
+{"ts":1796588783509,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8486,"window":131072,"maxTokens":32768}}
+{"ts":1796588785082,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":22907,"in":6070,"out":2151,"finish":"stop","window":202752}}
+{"ts":1796588785082,"type":"llm.wait","source":"glm-5.3-flash@zai","data":{"reason":"slot","ms":22908,"purpose":"summary.file"}}
+{"ts":1796588785082,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8472,"window":202752,"maxTokens":32768}}
+{"ts":1796588785084,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588785084,"type":"analyze.progress","data":{"phase":"files","done":74,"total":356}}
+{"ts":1796588785084,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":5528,"window":131072,"maxTokens":32768}}
+{"ts":1796588785363,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":4409,"in":11206,"out":214,"finish":"stop","window":131072}}
+{"ts":1796588785363,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588785363,"type":"analyze.progress","data":{"phase":"files","done":75,"total":356}}
+{"ts":1796588785363,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":7897,"window":131072,"maxTokens":32768}}
+{"ts":1796588785838,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":12480,"in":11672,"out":468,"finish":"stop","window":131072}}
+{"ts":1796588785838,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588785838,"type":"analyze.progress","data":{"phase":"files","done":77,"total":356}}
+{"ts":1796588785838,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":8359,"window":131072,"maxTokens":32768}}
+{"ts":1796588787926,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":7085,"in":8777,"out":358,"finish":"stop","window":131072}}
+{"ts":1796588787926,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588787926,"type":"analyze.progress","data":{"phase":"files","done":79,"total":356}}
+{"ts":1796588787926,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":7104,"window":131072,"maxTokens":32768}}
+{"ts":1796588788180,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":4671,"in":9246,"out":732,"finish":"stop","window":131072}}
+{"ts":1796588788180,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588788180,"type":"analyze.progress","data":{"phase":"files","done":85,"total":356}}
+{"ts":1796588788181,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12461,"window":131072,"maxTokens":32768}}
+{"ts":1796588789651,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":6424,"in":6962,"out":726,"finish":"stop","window":131072}}
+{"ts":1796588789651,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588789651,"type":"analyze.progress","data":{"phase":"files","done":92,"total":356}}
+{"ts":1796588789651,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":3769,"window":131072,"maxTokens":32768}}
+{"ts":1796588790174,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":27999,"in":8666,"out":2731,"finish":"stop","window":202752}}
+{"ts":1796588790174,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588790174,"type":"analyze.progress","data":{"phase":"files","done":104,"total":356}}
+{"ts":1796588790188,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":10244,"window":202752,"maxTokens":32768}}
+{"ts":1796588791283,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1632,"in":4034,"out":165,"finish":"stop","window":131072}}
+{"ts":1796588791283,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588791283,"type":"analyze.progress","data":{"phase":"files","done":105,"total":356}}
+{"ts":1796588791283,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8467,"window":131072,"maxTokens":32768}}
+{"ts":1796588791585,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":3404,"in":12409,"out":188,"finish":"stop","window":131072}}
+{"ts":1796588791585,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588791585,"type":"analyze.progress","data":{"phase":"files","done":106,"total":356}}
+{"ts":1796588791585,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12423,"window":131072,"maxTokens":32768}}
+{"ts":1796588792088,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":10954,"in":8041,"out":411,"finish":"stop","window":131072}}
+{"ts":1796588792088,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588792088,"type":"analyze.progress","data":{"phase":"files","done":108,"total":356}}
+{"ts":1796588792088,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12526,"window":131072,"maxTokens":32768}}
+{"ts":1796588793584,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1999,"in":14487,"out":166,"finish":"stop","window":131072}}
+{"ts":1796588793584,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588793584,"type":"analyze.progress","data":{"phase":"files","done":109,"total":356}}
+{"ts":1796588793584,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12486,"window":131072,"maxTokens":32768}}
+{"ts":1796588793662,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":31486,"in":8817,"out":3429,"finish":"stop","window":202752}}
+{"ts":1796588793662,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588793662,"type":"analyze.progress","data":{"phase":"files","done":117,"total":356}}
+{"ts":1796588793662,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12503,"window":202752,"maxTokens":32768}}
+{"ts":1796588794819,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":32645,"in":7559,"out":3597,"finish":"stop","window":202752}}
+{"ts":1796588794819,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588794819,"type":"analyze.progress","data":{"phase":"files","done":129,"total":356}}
+{"ts":1796588794820,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12467,"window":202752,"maxTokens":32768}}
+{"ts":1796588795080,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1496,"in":13400,"out":141,"finish":"stop","window":131072}}
+{"ts":1796588795080,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588795080,"type":"analyze.progress","data":{"phase":"files","done":130,"total":356}}
+{"ts":1796588795080,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7805,"window":131072,"maxTokens":32768}}
+{"ts":1796588795893,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":4610,"in":8803,"out":382,"finish":"stop","window":131072}}
+{"ts":1796588795893,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588795893,"type":"analyze.progress","data":{"phase":"files","done":132,"total":356}}
+{"ts":1796588795893,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12445,"window":131072,"maxTokens":32768}}
+{"ts":1796588796255,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":34078,"in":10255,"out":1120,"finish":"stop","window":131072}}
+{"ts":1796588796255,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588796255,"type":"analyze.progress","data":{"phase":"files","done":140,"total":356}}
+{"ts":1796588796256,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":8537,"window":131072,"maxTokens":32768}}
+{"ts":1796588796562,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":11478,"in":5351,"out":212,"finish":"stop","window":131072}}
+{"ts":1796588796562,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588796562,"type":"analyze.progress","data":{"phase":"files","done":141,"total":356}}
+{"ts":1796588796562,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":6960,"window":131072,"maxTokens":32768}}
+{"ts":1796588797506,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":12143,"in":7559,"out":434,"finish":"stop","window":131072}}
+{"ts":1796588797507,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588797507,"type":"analyze.progress","data":{"phase":"files","done":144,"total":356}}
+{"ts":1796588797507,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":9264,"window":131072,"maxTokens":32768}}
+{"ts":1796588797671,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1778,"in":13068,"out":160,"finish":"stop","window":131072}}
+{"ts":1796588797671,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588797671,"type":"analyze.progress","data":{"phase":"files","done":145,"total":356}}
+{"ts":1796588797672,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7027,"window":131072,"maxTokens":32768}}
+{"ts":1796588798594,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":3514,"in":9422,"out":540,"finish":"stop","window":131072}}
+{"ts":1796588798594,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588798594,"type":"analyze.progress","data":{"phase":"files","done":149,"total":356}}
+{"ts":1796588798594,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12591,"window":131072,"maxTokens":32768}}
+{"ts":1796588798759,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":6671,"in":13314,"out":242,"finish":"stop","window":131072}}
+{"ts":1796588798759,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588798759,"type":"analyze.progress","data":{"phase":"files","done":150,"total":356}}
+{"ts":1796588798775,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":10402,"window":131072,"maxTokens":32768}}
+{"ts":1796588798933,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1261,"in":5899,"out":147,"finish":"stop","window":131072}}
+{"ts":1796588798934,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588798934,"type":"analyze.progress","data":{"phase":"files","done":151,"total":356}}
+{"ts":1796588798934,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12587,"window":131072,"maxTokens":32768}}
+{"ts":1796588799949,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":37769,"in":11323,"out":967,"finish":"stop","window":131072}}
+{"ts":1796588799949,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588799949,"type":"analyze.progress","data":{"phase":"files","done":157,"total":356}}
+{"ts":1796588799949,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":6697,"window":131072,"maxTokens":32768}}
+{"ts":1796588800499,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1565,"in":11480,"out":169,"finish":"stop","window":131072}}
+{"ts":1796588800499,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588800499,"type":"analyze.progress","data":{"phase":"files","done":158,"total":356}}
+{"ts":1796588800499,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12587,"window":131072,"maxTokens":32768}}
+{"ts":1796588800652,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":2058,"in":12363,"out":228,"finish":"stop","window":131072}}
+{"ts":1796588800652,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588800652,"type":"analyze.progress","data":{"phase":"files","done":159,"total":356}}
+{"ts":1796588800652,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8225,"window":131072,"maxTokens":32768}}
+{"ts":1796588801089,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":10901,"in":9795,"out":946,"finish":"stop","window":202752}}
+{"ts":1796588801089,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588801089,"type":"analyze.progress","data":{"phase":"files","done":160,"total":356}}
+{"ts":1796588801089,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12616,"window":202752,"maxTokens":32768}}
+{"ts":1796588801626,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":39445,"in":6668,"out":1367,"finish":"stop","window":131072}}
+{"ts":1796588801627,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588801627,"type":"analyze.progress","data":{"phase":"files","done":172,"total":356}}
+{"ts":1796588801627,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":10534,"window":131072,"maxTokens":32768}}
+{"ts":1796588801712,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1213,"in":10780,"out":158,"finish":"stop","window":131072}}
+{"ts":1796588801712,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588801712,"type":"analyze.progress","data":{"phase":"files","done":173,"total":356}}
+{"ts":1796588801712,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10035,"window":131072,"maxTokens":32768}}
+{"ts":1796588802042,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":8380,"in":12744,"out":772,"finish":"stop","window":202752}}
+{"ts":1796588802042,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588802042,"type":"analyze.progress","data":{"phase":"files","done":174,"total":356}}
+{"ts":1796588802042,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7455,"window":202752,"maxTokens":32768}}
+{"ts":1796588802469,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":17387,"in":8559,"out":1783,"finish":"stop","window":202752}}
+{"ts":1796588802470,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588802470,"type":"analyze.progress","data":{"phase":"files","done":181,"total":356}}
+{"ts":1796588802470,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12599,"window":202752,"maxTokens":32768}}
+{"ts":1796588803008,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":15082,"in":7299,"out":609,"finish":"stop","window":131072}}
+{"ts":1796588803008,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588803008,"type":"analyze.progress","data":{"phase":"files","done":185,"total":356}}
+{"ts":1796588803008,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":4783,"window":131072,"maxTokens":32768}}
+{"ts":1796588803375,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":8555,"in":13430,"out":810,"finish":"stop","window":202752}}
+{"ts":1796588803375,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588803375,"type":"analyze.progress","data":{"phase":"files","done":186,"total":356}}
+{"ts":1796588803375,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12622,"window":202752,"maxTokens":32768}}
+{"ts":1796588803563,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":2911,"in":7793,"out":238,"finish":"stop","window":131072}}
+{"ts":1796588803563,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588803563,"type":"analyze.progress","data":{"phase":"files","done":188,"total":356}}
+{"ts":1796588803564,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":1182,"window":131072,"maxTokens":32768}}
+{"ts":1796588804036,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":7474,"in":6364,"out":330,"finish":"stop","window":131072}}
+{"ts":1796588804036,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588804036,"type":"analyze.progress","data":{"phase":"files","done":190,"total":356}}
+{"ts":1796588804036,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12560,"window":131072,"maxTokens":32768}}
+{"ts":1796588805007,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1443,"in":1149,"out":153,"finish":"stop","window":131072}}
+{"ts":1796588805008,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588805008,"type":"analyze.progress","data":{"phase":"files","done":191,"total":356}}
+{"ts":1796588805008,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6962,"window":131072,"maxTokens":32768}}
+{"ts":1796588808013,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":11757,"in":8894,"out":696,"finish":"stop","window":131072}}
+{"ts":1796588808014,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588808014,"type":"analyze.progress","data":{"phase":"files","done":196,"total":356}}
+{"ts":1796588808014,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12617,"window":131072,"maxTokens":32768}}
+{"ts":1796588808441,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":3433,"in":7104,"out":421,"finish":"stop","window":131072}}
+{"ts":1796588808441,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588808441,"type":"analyze.progress","data":{"phase":"files","done":199,"total":356}}
+{"ts":1796588808441,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10869,"window":131072,"maxTokens":32768}}
+{"ts":1796588808886,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":5878,"in":4609,"out":239,"finish":"stop","window":131072}}
+{"ts":1796588808886,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588808886,"type":"analyze.progress","data":{"phase":"files","done":200,"total":356}}
+{"ts":1796588808907,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12557,"window":131072,"maxTokens":32768}}
+{"ts":1796588809923,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":8834,"in":11323,"out":788,"finish":"stop","window":202752}}
+{"ts":1796588809923,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588809923,"type":"analyze.progress","data":{"phase":"files","done":201,"total":356}}
+{"ts":1796588809923,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7919,"window":202752,"maxTokens":32768}}
+{"ts":1796588809986,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":5950,"in":11945,"out":239,"finish":"stop","window":131072}}
+{"ts":1796588809986,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588809986,"type":"analyze.progress","data":{"phase":"files","done":202,"total":356}}
+{"ts":1796588809986,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":7565,"window":131072,"maxTokens":32768}}
+{"ts":1796588811924,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":10212,"in":10116,"out":1084,"finish":"stop","window":131072}}
+{"ts":1796588811925,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588811925,"type":"analyze.progress","data":{"phase":"files","done":212,"total":356}}
+{"ts":1796588811925,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7628,"window":131072,"maxTokens":32768}}
+{"ts":1796588812538,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":15031,"in":8819,"out":444,"finish":"stop","window":131072}}
+{"ts":1796588812539,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588812539,"type":"analyze.progress","data":{"phase":"files","done":214,"total":356}}
+{"ts":1796588812539,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":7965,"window":131072,"maxTokens":32768}}
+{"ts":1796588813363,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":10893,"in":10834,"out":1247,"finish":"stop","window":202752}}
+{"ts":1796588813363,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588813363,"type":"analyze.progress","data":{"phase":"files","done":215,"total":356}}
+{"ts":1796588813364,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9006,"window":202752,"maxTokens":32768}}
+{"ts":1796588814246,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":15471,"in":8848,"out":656,"finish":"stop","window":131072}}
+{"ts":1796588814246,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588814246,"type":"analyze.progress","data":{"phase":"files","done":218,"total":356}}
+{"ts":1796588814247,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":10705,"window":131072,"maxTokens":32768}}
+{"ts":1796588814684,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":5777,"in":12260,"out":206,"finish":"stop","window":131072}}
+{"ts":1796588814684,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588814684,"type":"analyze.progress","data":{"phase":"files","done":219,"total":356}}
+{"ts":1796588814685,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":5688,"window":131072,"maxTokens":32768}}
+{"ts":1796588815255,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":11880,"in":10772,"out":1298,"finish":"stop","window":202752}}
+{"ts":1796588815255,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588815255,"type":"analyze.progress","data":{"phase":"files","done":220,"total":356}}
+{"ts":1796588815255,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12384,"window":202752,"maxTokens":32768}}
+{"ts":1796588815657,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7215,"in":11035,"out":1089,"finish":"stop","window":131072}}
+{"ts":1796588815657,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588815657,"type":"analyze.progress","data":{"phase":"files","done":227,"total":356}}
+{"ts":1796588815657,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":1624,"window":131072,"maxTokens":32768}}
+{"ts":1796588816203,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":4278,"in":7622,"out":630,"finish":"stop","window":131072}}
+{"ts":1796588816204,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588816204,"type":"analyze.progress","data":{"phase":"files","done":231,"total":356}}
+{"ts":1796588816204,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":11915,"window":131072,"maxTokens":32768}}
+{"ts":1796588817279,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":9265,"in":12068,"out":262,"finish":"stop","window":131072}}
+{"ts":1796588817279,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588817279,"type":"analyze.progress","data":{"phase":"files","done":232,"total":356}}
+{"ts":1796588817279,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12565,"window":131072,"maxTokens":32768}}
+{"ts":1796588817700,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":17751,"in":6363,"out":1004,"finish":"stop","window":131072}}
+{"ts":1796588817700,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588817700,"type":"analyze.progress","data":{"phase":"files","done":238,"total":356}}
+{"ts":1796588817700,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":9947,"window":131072,"maxTokens":32768}}
+{"ts":1796588817810,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1606,"in":12015,"out":169,"finish":"stop","window":131072}}
+{"ts":1796588817810,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588817810,"type":"analyze.progress","data":{"phase":"files","done":239,"total":356}}
+{"ts":1796588817810,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10109,"window":131072,"maxTokens":32768}}
+{"ts":1796588820026,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":4369,"in":1582,"out":283,"finish":"stop","window":131072}}
+{"ts":1796588820026,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588820026,"type":"analyze.progress","data":{"phase":"files","done":241,"total":356}}
+{"ts":1796588820026,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":12482,"window":131072,"maxTokens":32768}}
+{"ts":1796588821676,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1649,"in":12806,"out":183,"finish":"stop","window":131072}}
+{"ts":1796588821676,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588821676,"type":"analyze.progress","data":{"phase":"files","done":242,"total":356}}
+{"ts":1796588821676,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9472,"window":131072,"maxTokens":32768}}
+{"ts":1796588821713,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":11727,"in":7567,"out":380,"finish":"stop","window":131072}}
+{"ts":1796588821714,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588821714,"type":"analyze.progress","data":{"phase":"files","done":244,"total":356}}
+{"ts":1796588821714,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":4924,"window":131072,"maxTokens":32768}}
+{"ts":1796588822530,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":8283,"in":9962,"out":233,"finish":"stop","window":131072}}
+{"ts":1796588822530,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588822530,"type":"analyze.progress","data":{"phase":"files","done":245,"total":356}}
+{"ts":1796588822531,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12580,"window":131072,"maxTokens":32768}}
+{"ts":1796588823210,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":7954,"in":10907,"out":760,"finish":"stop","window":202752}}
+{"ts":1796588823210,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588823210,"type":"analyze.progress","data":{"phase":"files","done":246,"total":356}}
+{"ts":1796588823210,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8537,"window":202752,"maxTokens":32768}}
+{"ts":1796588823733,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":10369,"in":7155,"out":1063,"finish":"stop","window":202752}}
+{"ts":1796588823733,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588823733,"type":"analyze.progress","data":{"phase":"files","done":249,"total":356}}
+{"ts":1796588823733,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9299,"window":202752,"maxTokens":32768}}
+{"ts":1796588824440,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":7161,"in":13918,"out":183,"finish":"stop","window":131072}}
+{"ts":1796588824440,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588824440,"type":"analyze.progress","data":{"phase":"files","done":250,"total":356}}
+{"ts":1796588824458,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":4285,"window":131072,"maxTokens":32768}}
+{"ts":1796588824928,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":15005,"in":7090,"out":1824,"finish":"stop","window":202752}}
+{"ts":1796588824928,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588824928,"type":"analyze.progress","data":{"phase":"files","done":254,"total":356}}
+{"ts":1796588824929,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":12490,"window":202752,"maxTokens":32768}}
+{"ts":1796588826096,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":24054,"in":6190,"out":2928,"finish":"stop","window":202752}}
+{"ts":1796588826096,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588826096,"type":"analyze.progress","data":{"phase":"files","done":260,"total":356}}
+{"ts":1796588826096,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":2317,"window":202752,"maxTokens":32768}}
+{"ts":1796588827926,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":42088,"in":8645,"out":1111,"finish":"stop","window":131072}}
+{"ts":1796588827926,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588827926,"type":"analyze.progress","data":{"phase":"files","done":267,"total":356}}
+{"ts":1796588827926,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12440,"window":131072,"maxTokens":32768}}
+{"ts":1796588827988,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":5457,"in":13639,"out":187,"finish":"stop","window":131072}}
+{"ts":1796588827988,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588827988,"type":"analyze.progress","data":{"phase":"files","done":268,"total":356}}
+{"ts":1796588827989,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":12447,"window":131072,"maxTokens":32768}}
+{"ts":1796588829039,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7363,"in":9610,"out":1080,"finish":"stop","window":131072}}
+{"ts":1796588829039,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588829039,"type":"analyze.progress","data":{"phase":"files","done":278,"total":356}}
+{"ts":1796588829039,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6309,"window":131072,"maxTokens":32768}}
+{"ts":1796588829358,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":16819,"in":7738,"out":596,"finish":"stop","window":131072}}
+{"ts":1796588829358,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588829358,"type":"analyze.progress","data":{"phase":"files","done":281,"total":356}}
+{"ts":1796588829358,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":4790,"window":131072,"maxTokens":32768}}
+{"ts":1796588831263,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":6334,"in":14530,"out":513,"finish":"stop","window":202752}}
+{"ts":1796588831263,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588831263,"type":"analyze.progress","data":{"phase":"files","done":282,"total":356}}
+{"ts":1796588831263,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7528,"window":202752,"maxTokens":32768}}
+{"ts":1796588832387,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":14577,"in":10350,"out":1117,"finish":"stop","window":131072}}
+{"ts":1796588832387,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588832387,"type":"analyze.progress","data":{"phase":"files","done":292,"total":356}}
+{"ts":1796588832387,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8025,"window":131072,"maxTokens":32768}}
+{"ts":1796588832394,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":3355,"in":7131,"out":342,"finish":"stop","window":131072}}
+{"ts":1796588832394,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588832394,"type":"analyze.progress","data":{"phase":"files","done":295,"total":356}}
+{"ts":1796588832424,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":4498,"in":14799,"out":174,"finish":"stop","window":131072}}
+{"ts":1796588832424,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588832424,"type":"analyze.progress","data":{"phase":"files","done":296,"total":356}}
+{"ts":1796588833165,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":7069,"in":2359,"out":739,"finish":"stop","window":202752}}
+{"ts":1796588833165,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588833165,"type":"analyze.progress","data":{"phase":"files","done":298,"total":356}}
+{"ts":1796588833503,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":5514,"in":14309,"out":214,"finish":"stop","window":131072}}
+{"ts":1796588833504,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588833504,"type":"analyze.progress","data":{"phase":"files","done":299,"total":356}}
+{"ts":1796588835506,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":13792,"in":4845,"out":663,"finish":"stop","window":131072}}
+{"ts":1796588835506,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588835506,"type":"analyze.progress","data":{"phase":"files","done":303,"total":356}}
+{"ts":1796588837478,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":13744,"in":8003,"out":1542,"finish":"stop","window":202752}}
+{"ts":1796588837478,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588837478,"type":"analyze.progress","data":{"phase":"files","done":308,"total":356}}
+{"ts":1796588840038,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":38411,"in":10262,"out":1055,"finish":"stop","window":131072}}
+{"ts":1796588840038,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588840038,"type":"analyze.progress","data":{"phase":"files","done":316,"total":356}}
+{"ts":1796588840431,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8044,"in":8865,"out":752,"finish":"stop","window":131072}}
+{"ts":1796588840431,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796588840431,"type":"analyze.progress","data":{"phase":"files","done":324,"total":356}}
+{"ts":1796588842103,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":12745,"in":5529,"out":387,"finish":"stop","window":131072}}
+{"ts":1796588842104,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588842104,"type":"analyze.progress","data":{"phase":"files","done":327,"total":356}}
+{"ts":1796588842936,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":28251,"in":5643,"out":784,"finish":"stop","window":131072}}
+{"ts":1796588842936,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588842936,"type":"analyze.progress","data":{"phase":"files","done":332,"total":356}}
+{"ts":1796588843484,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":12221,"in":7922,"out":1181,"finish":"stop","window":202752}}
+{"ts":1796588843484,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588843484,"type":"analyze.progress","data":{"phase":"files","done":336,"total":356}}
+{"ts":1796588845646,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":27946,"in":10226,"out":1276,"finish":"stop","window":131072}}
+{"ts":1796588845647,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588845647,"type":"analyze.progress","data":{"phase":"files","done":346,"total":356}}
+{"ts":1796588845811,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.file","ms":22601,"in":7634,"out":2620,"finish":"stop","window":202752}}
+{"ts":1796588845811,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796588845811,"type":"analyze.progress","data":{"phase":"files","done":351,"total":356}}
+{"ts":1796588847561,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":23103,"in":4354,"out":660,"finish":"stop","window":131072}}
+{"ts":1796588847561,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796588847562,"type":"analyze.progress","data":{"phase":"files","done":356,"total":356}}
+{"ts":1796588847580,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":620,"window":131072,"maxTokens":32768}}
+{"ts":1796588847580,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","attempt":1,"prompt":208,"window":202752,"maxTokens":32768}}
+{"ts":1796588847581,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","attempt":1,"prompt":5857,"window":202752,"maxTokens":32768}}
+{"ts":1796588847581,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":532,"window":131072,"maxTokens":32768}}
+{"ts":1796588847581,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","attempt":1,"prompt":573,"window":202752,"maxTokens":32768}}
+{"ts":1796588847581,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","attempt":1,"prompt":9907,"window":202752,"maxTokens":32768}}
+{"ts":1796588847582,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":284,"window":131072,"maxTokens":32768}}
+{"ts":1796588847582,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":883,"window":131072,"maxTokens":32768}}
+{"ts":1796588847583,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":8700,"window":131072,"maxTokens":32768}}
+{"ts":1796588847584,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":1919,"window":131072,"maxTokens":32768}}
+{"ts":1796588847584,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":406,"window":131072,"maxTokens":32768}}
+{"ts":1796588847584,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":3153,"window":131072,"maxTokens":32768}}
+{"ts":1796588847585,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":414,"window":131072,"maxTokens":32768}}
+{"ts":1796588847585,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":304,"window":131072,"maxTokens":32768}}
+{"ts":1796588847863,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"HTTP 429 (nvidia/nemotron-3-ultra-550b-a55b@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"summary.module","retry":true}}
+{"ts":1796588847863,"type":"llm.wait","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"summary.module"}}
+{"ts":1796588850513,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":2933,"in":526,"out":423,"finish":"stop","window":131072}}
+{"ts":1796588850513,"type":"analyze.progress","data":{"phase":"modules","module":"(root)"}}
+{"ts":1796588850513,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":220,"window":131072,"maxTokens":32768}}
+{"ts":1796588850736,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":3155,"in":463,"out":519,"finish":"stop","window":131072}}
+{"ts":1796588850736,"type":"analyze.progress","data":{"phase":"modules","module":"test/cmake"}}
+{"ts":1796588850737,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":5497,"window":131072,"maxTokens":32768}}
+{"ts":1796588852862,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":2,"prompt":304,"window":131072,"maxTokens":32768}}
+{"ts":1796588852875,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":2362,"in":203,"out":223,"finish":"stop","window":131072}}
+{"ts":1796588852875,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/docs"}}
+{"ts":1796588852875,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2810,"window":131072,"maxTokens":32768}}
+{"ts":1796588857507,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":9925,"in":246,"out":396,"finish":"stop","window":131072}}
+{"ts":1796588857507,"type":"analyze.progress","data":{"phase":"modules","module":"cmake"}}
+{"ts":1796588857507,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":3491,"window":131072,"maxTokens":32768}}
+{"ts":1796588860219,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","ms":12638,"in":497,"out":1347,"finish":"stop","window":202752}}
+{"ts":1796588860219,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0"}}
+{"ts":1796588860219,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","attempt":1,"prompt":12612,"window":202752,"maxTokens":32768}}
+{"ts":1796588860785,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":13200,"in":363,"out":531,"finish":"stop","window":131072}}
+{"ts":1796588860785,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest"}}
+{"ts":1796588860786,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":2655,"window":131072,"maxTokens":32768}}
+{"ts":1796588860875,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":8013,"in":281,"out":436,"finish":"stop","window":131072}}
+{"ts":1796588860875,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/cmake"}}
+{"ts":1796588860875,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":696,"window":131072,"maxTokens":32768}}
+{"ts":1796588863458,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":12721,"in":4778,"out":2095,"finish":"stop","window":131072}}
+{"ts":1796588863458,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/include"}}
+{"ts":1796588863458,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":1241,"window":131072,"maxTokens":32768}}
+{"ts":1796588865365,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":17783,"in":758,"out":621,"finish":"stop","window":131072}}
+{"ts":1796588865365,"type":"analyze.progress","data":{"phase":"modules","module":"docs"}}
+{"ts":1796588865734,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":18149,"in":413,"out":636,"finish":"stop","window":131072}}
+{"ts":1796588865734,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/ci"}}
+{"ts":1796588866689,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","ms":19109,"in":193,"out":1997,"finish":"stop","window":202752}}
+{"ts":1796588866689,"type":"analyze.progress","data":{"phase":"modules","module":".github"}}
+{"ts":1796588867629,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":14754,"in":2675,"out":2107,"finish":"stop","window":131072}}
+{"ts":1796588867629,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/samples"}}
+{"ts":1796588874298,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":10840,"in":1129,"out":1499,"finish":"stop","window":131072}}
+{"ts":1796588874298,"type":"analyze.progress","data":{"phase":"modules","module":"util"}}
+{"ts":1796588876812,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","ms":29231,"in":4838,"out":3028,"finish":"stop","window":202752}}
+{"ts":1796588876812,"type":"analyze.progress","data":{"phase":"modules","module":"include"}}
+{"ts":1796588878026,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","ms":30445,"in":8003,"out":3508,"finish":"stop","window":202752}}
+{"ts":1796588878026,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googlemock"}}
+{"ts":1796588880774,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":33190,"in":1728,"out":1925,"finish":"stop","window":131072}}
+{"ts":1796588880774,"type":"analyze.progress","data":{"phase":"modules","module":"test"}}
+{"ts":1796588892511,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.module","ms":32292,"in":10322,"out":3663,"finish":"stop","window":202752}}
+{"ts":1796588892511,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/test"}}
+{"ts":1796588896734,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":49150,"in":2467,"out":1637,"finish":"stop","window":131072}}
+{"ts":1796588896735,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/docs"}}
+{"ts":1796588899170,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":38384,"in":2361,"out":1921,"finish":"stop","window":131072}}
+{"ts":1796588899170,"type":"analyze.progress","data":{"phase":"modules","module":"test/integration"}}
+{"ts":1796588910090,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":49215,"in":684,"out":1177,"finish":"stop","window":131072}}
+{"ts":1796588910091,"type":"analyze.progress","data":{"phase":"modules","module":"test/node"}}
+{"ts":1796588934770,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":77263,"in":3094,"out":2536,"finish":"stop","window":131072}}
+{"ts":1796588934770,"type":"analyze.progress","data":{"phase":"modules","module":"test/googletest-1.16.0/googletest/src"}}
+{"ts":1796588941413,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":93830,"in":7379,"out":3787,"finish":"stop","window":131072}}
+{"ts":1796588941413,"type":"analyze.progress","data":{"phase":"modules","module":"src"}}
+{"ts":1796588941419,"type":"log.info","source":"analyze","message":"3 independent drafts of the architecture document: nvidia/nemotron-3.5-lightning-30b-a3b@helper, glm-5.3-flash@zai, nvidia/nemotron-3-ultra-550b-a55b@nvidia"}
+{"ts":1796588941423,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":12222,"window":131072,"maxTokens":32768}}
+{"ts":1796588941424,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":12222,"window":202752,"maxTokens":32768}}
+{"ts":1796588941424,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.notes","attempt":1,"prompt":10150,"window":202752,"maxTokens":32768}}
+{"ts":1796588941424,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.flows.structure","attempt":1,"prompt":10343,"window":202752,"maxTokens":32768}}
+{"ts":1796588941426,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":12222,"window":131072,"maxTokens":32768}}
+{"ts":1796588967867,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.architecture.draft","ms":26444,"in":11839,"out":3071,"finish":"stop","window":131072}}
+{"ts":1796588978771,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.flows.structure","ms":37347,"in":9294,"out":4073,"finish":"stop","window":202752}}
+{"ts":1796588978772,"type":"log.info","source":"analyze","message":"writing 6 flow documents on all models"}
+{"ts":1796588978775,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":7529,"window":131072,"maxTokens":32768}}
+{"ts":1796588978775,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":5605,"window":131072,"maxTokens":32768}}
+{"ts":1796588978776,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":6699,"window":202752,"maxTokens":32768}}
+{"ts":1796588978777,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":7159,"window":131072,"maxTokens":32768}}
+{"ts":1796588978777,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":7744,"window":131072,"maxTokens":32768}}
+{"ts":1796588978778,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":7587,"window":131072,"maxTokens":32768}}
+{"ts":1796588990593,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","ms":11818,"in":9791,"out":1678,"finish":"stop","window":131072}}
+{"ts":1796588993278,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","ms":14502,"in":7043,"out":1905,"finish":"stop","window":131072}}
+{"ts":1796589015619,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.notes","ms":74195,"in":9242,"out":7181,"finish":"stop","window":202752}}
+{"ts":1796589045448,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","ms":66670,"in":10214,"out":3292,"finish":"stop","window":131072}}
+{"ts":1796589050169,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.architecture.draft","ms":108743,"in":11839,"out":3023,"finish":"stop","window":131072}}
+{"ts":1796589055603,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.architecture.draft","ms":114178,"in":11118,"out":12220,"finish":"stop","window":202752}}
+{"ts":1796589055603,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"summary.architecture.chair","attempt":1,"prompt":18141,"window":202752,"maxTokens":32768}}
+{"ts":1796589059776,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","ms":80999,"in":9321,"out":3523,"finish":"stop","window":131072}}
+{"ts":1796589060975,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"analyze.flows.page","ms":82199,"in":7857,"out":9713,"finish":"stop","window":202752}}
+{"ts":1796589076416,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","ms":97639,"in":10715,"out":4769,"finish":"stop","window":131072}}
+{"ts":1796589221131,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"summary.architecture.chair","ms":165528,"in":16547,"out":18378,"finish":"stop","window":202752}}
+{"ts":1796589221134,"type":"analyze.done","data":{"usage":{"nvidia/nemotron-3-ultra-550b-a55b@nvidia":55,"nvidia/nemotron-3.5-lightning-30b-a3b@helper":46,"glm-5.3-flash@zai":30},"failures":0}}
+{"ts":1796589221138,"type":"run.start","message":"200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor. Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli. Testlerini de ekle.","data":{"sessionId":"desktop-2026-12-06T20-25-58-1","models":3}}
+{"ts":1796589221139,"type":"run.plan","data":{"mode":"single","subtasks":["200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 a"],"acceptance":["200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor;","10.000 anahtarda bile belirgin yavaş.","Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor.","Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli.","Testlerini de ekle."],"round":1,"fast":true}}
+{"ts":1796589221139,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796589221140,"type":"subtask.start","source":"T1","data":{"title":"200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 a","models":["glm-5.3-flash@zai"]}}
+{"ts":1796589222743,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"localize.files","attempt":1,"prompt":1844,"window":202752,"maxTokens":32768}}
+{"ts":1796589278973,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"localize.files","ms":56230,"in":1755,"out":5600,"finish":"stop","window":202752}}
+{"ts":1796589278973,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"localize.elements","attempt":1,"prompt":2879,"window":202752,"maxTokens":32768}}
+{"ts":1796589366176,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"localize.elements","ms":87203,"in":3022,"out":8962,"finish":"stop","window":202752}}
+{"ts":1796589366177,"type":"log.info","source":"T1","message":"localised: src/node_data.cpp:insert, remove, src/node_data.cpp:reset_map, insert_map_pair, src/node_data.cpp:convert_sequence_to_map, test/integration/load_node_test.cpp, test/node/node_test.cpp"}
+{"ts":1796589366194,"type":"worker.start","source":"T1-1","data":{"model":"glm-5.3-flash@zai","task":"Overall goal: 200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde ge","skills":[]}}
+{"ts":1796589366195,"type":"worker.todos","source":"T1-1","data":{"todos":[{"content":"200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor;","status":"pending"},{"content":"10.000 anahtarda bile belirgin yavaş.","status":"pending"},{"content":"Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor.","status":"pending"},{"content":"Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli.","status":"pending"},{"content":"Testlerini de ekle.","status":"pending"}]}}
+{"ts":1796589366196,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":34754,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":0}}}
+{"ts":1796589486196,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":120000}}
+{"ts":1796589486197,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":34754,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":0}}}
+{"ts":1796589492453,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","ms":6256,"in":37739,"out":295,"finish":"tool_calls","window":131072}}
+{"ts":1796589492454,"type":"log.info","source":"T1-1","message":"glm-5.3-flash@zai took over 120 s; nvidia/nemotron-3-ultra-550b-a55b@nvidia answered first"}
+{"ts":1796589492455,"type":"worker.tool","source":"T1-1","data":{"tool":"todo_write","args":{"todos":[{"id":"1","content":"Reproduce the performance issue with a test case","status":"in_progress"},{"id":"2","content":"Analyze the duplicate key checking code in node_data.cpp","status":"pending"},{"id":"3","content":"Optimize duplicate key checking using a hash-based lookup","status":"pending"},{"id":"4","content":"Ensure NonUniqueMapKey error behavior is preserved","status":"pending"},{"id":"5","content":"Add tests for the optimization","status":"pending"},{"id":"6","content":"Run the test suite to verify the fix","status":"pending"}]}}}
+{"ts":1796589492455,"type":"llm.error","source":"glm-5.3-flash@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589492455,"type":"worker.tool.done","source":"T1-1","data":{"tool":"todo_write","error":false,"output":"Todo list (0/6 done):\n[~] 1. Reproduce the performance issue with a test case\n[ ] 2. Analyze the duplicate key checking code in node_data.cpp\n[ ] 3. Optimize duplicate key checking using a hash-based lookup\n[ ] 4. Ensure NonUniqueMapKey error behavior is preserved\n[ ] 5. Add tests for the optimization\n[ ] 6. Run the test suite to verify the fix"}}
+{"ts":1796589492455,"type":"worker.todos","source":"T1-1","data":{"todos":[{"content":"Reproduce the performance issue with a test case","status":"in_progress"},{"content":"Analyze the duplicate key checking code in node_data.cpp","status":"pending"},{"content":"Optimize duplicate key checking using a hash-based lookup","status":"pending"},{"content":"Ensure NonUniqueMapKey error behavior is preserved","status":"pending"},{"content":"Add tests for the optimization","status":"pending"},{"content":"Run the test suite to verify the fix","status":"pending"}]}}
+{"ts":1796589492456,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":35066,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":313}}}
+{"ts":1796589493834,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1378,"in":35042,"out":34,"finish":"tool_calls","window":202752}}
+{"ts":1796589493834,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"src/node_data.cpp"}}}
+{"ts":1796589493883,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"src/node_data.cpp (335 lines)\n  1│ #include <algorithm>\n  2│ #include <cassert>\n  3│ #include <iterator>\n  4│ #include <new>\n  5│ #include <sstream>\n  6│ \n  7│ #include \"yaml-cpp/exceptions.h\"\n  8│ #include \"yaml-cpp/node/detail/memory.h\"\n  9│ #include \"yaml-cpp/node/detail/node.h\"  // IWYU pragma: keep\n 10│ #include \"yaml-cpp/node/detail/node_data.h\"\n 11│ #include \"yaml-cpp/node/detail/node_iterator.h\"\n 12│ #include \"yaml-cpp/node/ptr.h\"\n 13│ #include \"yaml-cpp/node/type.h\"\n 14│ \n 15│ namespace YAML {\n 16│ namespace detail {\n 17│ YAML_CPP_API std::atomic<size_t> node::m_amount{0};\n 18│ \n 19│ const std::string& node_data::empty_scalar() {\n 20│   // We want the return value to be lazy-initialized static storage, but without\n 21│   // a spurious atexit handler that destroys it at program shutdown.\n 22│   alignas(std::string) static unsigned char storage[sizeof(std::string)];\n 23│   static const std::string* result = new (storage) std::string();\n 24│   return *result;\n 25│ }\n 26│ \n 27│ node_data::node_data()\n 28│     : m_isDefined(false),\n 29│       m_mark(Mark::null_mark()),\n… 316 more lines"}}
+{"ts":1796589493883,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/node/detail/node_data.h"}}}
+{"ts":1796589493925,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/detail/node_data.h (137 lines)\n  1│ #ifndef VALUE_DETAIL_NODE_DATA_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  2│ #define VALUE_DETAIL_NODE_DATA_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  3│ \n  4│ \n  5│ \n  6│ \n  7│ #if defined(_MSC_VER) ||                                            \\\n  8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n  9│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n 10│ #pragma once\n 11│ \n 12│ \n 13│ #endif\n 14│ \n 15│ // IWYU pragma: private, include \"yaml-cpp/yaml.h\"\n 16│ // IWYU pragma: friend \"yaml-cpp/.*\"\n 17│ \n 18│ \n 19│ #include <list>\n 20│ #include <map>\n 21│ #include <string>\n 22│ #include <utility>\n 23│ #include <vector>\n 24│ \n 25│ #include \"yaml-cpp/dll.h\"\n 26│ #include \"yaml-cpp/node/detail/node_iterator.h\"\n 27│ #include \"yaml-cpp/node/iterator.h\"\n 28│ #include \"yaml-cpp/node/ptr.h\"\n 29│ #include \"yaml-cpp/node/type.h\"\n… 118 more lines"}}
+{"ts":1796589493926,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":39368,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":4615}}}
+{"ts":1796589523926,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":30000}}
+{"ts":1796589523926,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":39368,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":4615}}}
+{"ts":1796589527128,"type":"worker.token","source":"T1-1","data":{"t":"Now"}}
+{"ts":1796589527158,"type":"worker.token","source":"T1-1","data":{"t":" I understand the issue. The"}}
+{"ts":1796589527187,"type":"worker.token","source":"T1-1","data":{"t":" `insert_map_pair` function"}}
+{"ts":1796589527217,"type":"worker.token","source":"T1-1","data":{"t":" does a linear search through `"}}
+{"ts":1796589527246,"type":"worker.token","source":"T1-1","data":{"t":"m_map` to check for"}}
+{"ts":1796589527275,"type":"worker.token","source":"T1-1","data":{"t":" duplicate keys, which is O"}}
+{"ts":1796589527306,"type":"worker.token","source":"T1-1","data":{"t":"(n) per insertion,"}}
+{"ts":1796589527336,"type":"worker.token","source":"T1-1","data":{"t":" leading to O(n²)"}}
+{"ts":1796589527365,"type":"worker.token","source":"T1-1","data":{"t":" overall. Let me first"}}
+{"ts":1796589527395,"type":"worker.token","source":"T1-1","data":{"t":" create a test"}}
+{"ts":1796589527423,"type":"worker.token","source":"T1-1","data":{"t":" to reproduce the performance"}}
+{"ts":1796589527454,"type":"worker.token","source":"T1-1","data":{"t":" issue.\n"}}
+{"ts":1796589527875,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","ms":3949,"in":43804,"out":349,"finish":"tool_calls","window":131072}}
+{"ts":1796589527876,"type":"log.info","source":"T1-1","message":"glm-5.3-flash@zai took over 30 s; nvidia/nemotron-3-ultra-550b-a55b@nvidia answered first"}
+{"ts":1796589527876,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test/integration/load_node_test.cpp"}}}
+{"ts":1796589527926,"type":"llm.error","source":"glm-5.3-flash@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589527926,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test/integration/load_node_test.cpp (673 lines)\n  1│ #include \"yaml-cpp/yaml.h\"  // IWYU pragma: keep\n  2│ \n  3│ #include <sstream>\n  4│ #include <string>\n  5│ \n  6│ #include \"gtest/gtest.h\"\n  7│ \n  8│ namespace YAML {\n  9│ namespace {\n 10│ class FailingStreamBuf : public std::stringbuf {\n 11│  public:\n 12│   explicit FailingStreamBuf(const std::string& input)\n 13│       : std::stringbuf(input), first_read_(true) {}\n 14│ \n 15│  protected:\n 16│   std::streamsize xsgetn(char* output, std::streamsize count) override {\n 17│     if (first_read_) {\n 18│       first_read_ = false;\n 19│       return std::stringbuf::xsgetn(output, count > 32 ? 32 : count);\n 20│     }\n 21│     throw std::ios_base::failure(\"simulated read failure\");\n 22│   }\n 23│ \n 24│  private:\n 25│   bool first_read_;\n 26│ };\n 27│ \n 28│ // Fails on the very first read, which the buffer above cannot do: it serves 32\n 29│ // bytes before throwing, so Stream's constructor completes and the failure is\n… 654 more lines"}}
+{"ts":1796589527928,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":43923,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":9170}}}
+{"ts":1796589529494,"type":"worker.token","source":"T1-1","data":{"t":"Let"}}
+{"ts":1796589529538,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796589529539,"type":"worker.token","source":"T1-1","data":{"t":" search"}}
+{"ts":1796589529539,"type":"worker.token","source":"T1-1","data":{"t":" for"}}
+{"ts":1796589529539,"type":"worker.token","source":"T1-1","data":{"t":" existing"}}
+{"ts":1796589529539,"type":"worker.token","source":"T1-1","data":{"t":" Non"}}
+{"ts":1796589529539,"type":"worker.token","source":"T1-1","data":{"t":"Unique"}}
+{"ts":1796589529571,"type":"worker.token","source":"T1-1","data":{"t":"Map"}}
+{"ts":1796589529572,"type":"worker.token","source":"T1-1","data":{"t":"Key"}}
+{"ts":1796589529572,"type":"worker.token","source":"T1-1","data":{"t":" tests"}}
+{"ts":1796589529572,"type":"worker.token","source":"T1-1","data":{"t":" and"}}
+{"ts":1796589529572,"type":"worker.token","source":"T1-1","data":{"t":" understand"}}
+{"ts":1796589529600,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589529600,"type":"worker.token","source":"T1-1","data":{"t":" full"}}
+{"ts":1796589529630,"type":"worker.token","source":"T1-1","data":{"t":" flow"}}
+{"ts":1796589529630,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589529743,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1815,"in":45279,"out":78,"finish":"tool_calls","window":202752}}
+{"ts":1796589529743,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"pattern":"NonUniqueMapKey"}}}
+{"ts":1796589529763,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/exceptions.h:325: class YAML_CPP_API NonUniqueMapKey : public RepresentationException {\ninclude/yaml-cpp/exceptions.h:328: NonUniqueMapKey(const Mark& mark_, const Key& /*key*/)\ninclude/yaml-cpp/exceptions.h:330: NonUniqueMapKey(const NonUniqueMapKey&) = default;\ninclude/yaml-cpp/exceptions.h:331: ~NonUniqueMapKey() YAML_CPP_NOEXCEPT override;\nsrc/exceptions.cpp:21: NonUniqueMapKey::~NonUniqueMapKey() YAML_CPP_NOEXCEPT = default;\nsrc/node_data.cpp:290: throw NonUniqueMapKey(m_mark, key);\ntest/integration/load_node_test.cpp:546: TEST(LoadNodeTest, NonUniqueMapKey) {\ntest/integration/load_node_test.cpp:547: EXPECT_THROW(Load(\"{a: A, b: B, a: A}\"), NonUniqueMapKey);"}}
+{"ts":1796589529764,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"pattern":"insert_map_pair|force_insert"}}}
+{"ts":1796589529783,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/node/convert.h:285: node.force_insert(element.first, element.second);\ninclude/yaml-cpp/node/convert.h:311: node.force_insert(element.first, element.second);\ninclude/yaml-cpp/node/detail/impl.h:179: insert_map_pair(k, v);\ninclude/yaml-cpp/node/detail/impl.h:214: inline void node_data::force_insert(const Key& key, const Value& value,\ninclude/yaml-cpp/node/detail/impl.h:230: insert_map_pair(k, v, true);\ninclude/yaml-cpp/node/detail/node_data.h:89: void force_insert(const Key& key, const Value& value,\ninclude/yaml-cpp/node/detail/node_data.h:102: void insert_map_pair(node& key, node& value, bool force = false);\ninclude/yaml-cpp/node/detail/node_ref.h:96: void force_insert(const Key& key, const Value& value,\ninclude/yaml-cpp/node/detail/node_ref.h:98: m_pData->force_insert(key, value, pMemory);\ninclude/yaml-cpp/node/detail/node.h:171: void force_insert(const Key& key, const Value& value,\ninclude/yaml-cpp/node/detail/node.h:173: m_pRef->force_insert(key, value, pMemory);\ninclude/yaml-cpp/node/impl.h:417: inline void Node::force_insert(const Key& key, const Value& value) {\ninclude/yaml-cpp/node/impl.h:419: m_pNode->force_insert(key, value, m_pMemory);\ninclude/yaml-cpp/node/node.h:130: void force_insert(const Key& key, const Value& value);\nsrc/node_data.cpp:210: insert_map_pair(key, value);\nsrc/node_data.cpp:247: insert_map_pair(key, value);\nsrc/node_data.cpp:286: void node_data::insert_map_pair(node& key, node& value, bool force) {\nsrc/node_data.cpp:327: insert_map_pair(key, *m_sequence[i]);\ntest/integration/load_node_test.cpp:257: node.force_insert(\"x\", \"y\");\ntest/integration/load_node_test.cpp:258: node.force_insert(\"a\", 5);\ntest/node/node_test.cpp:336: node.force_insert(k2, v2);"}}
+{"ts":1796589529784,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":44692,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":9939}}}
+{"ts":1796589531980,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2196,"in":46050,"out":127,"finish":"tool_calls","window":202752}}
+{"ts":1796589531980,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test/integration/load_node_test.cpp","start_line":230,"end_line":270}}}
+{"ts":1796589531996,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test/integration/load_node_test.cpp (673 lines)\n230│   EXPECT_EQ(clone.size(), node.size());\n231│   for (std::size_t i = 0; i < node.size(); i++) {\n232│     EXPECT_EQ(clone[i].as<int>(), node[i].as<int>());\n233│   }\n234│ }\n235│ \n236│ TEST(LoadNodeTest, CloneMap) {\n237│   Node node = Load(\"{foo: bar}\");\n238│   Node clone = Clone(node);\n239│   EXPECT_FALSE(clone == node);\n240│   EXPECT_EQ(NodeType::Map, clone.Type());\n241│   EXPECT_EQ(clone.size(), node.size());\n242│   EXPECT_EQ(clone[\"foo\"].as<std::string>(), node[\"foo\"].as<std::string>());\n243│ }\n244│ \n245│ TEST(LoadNodeTest, CloneAlias) {\n246│   Node node = Load(\"&foo [*foo]\");\n247│   Node clone = Clone(node);\n248│   EXPECT_FALSE(clone == node);\n249│   EXPECT_EQ(NodeType::Sequence, clone.Type());\n250│   EXPECT_EQ(clone.size(), node.size());\n251│   EXPECT_EQ(clone[0], clone);\n252│ }\n253│ \n254│ TEST(LoadNodeTest, ForceInsertIntoMap) {\n255│   Node node;\n256│   node[\"a\"] = \"b\";\n257│   node.force_insert(\"x\", \"y\");\n258│   node.force_insert(\"a\", 5);\n… 23 more lines"}}
+{"ts":1796589531996,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test/integration/load_node_test.cpp","start_line":530,"end_line":556}}}
+{"ts":1796589532006,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test/integration/load_node_test.cpp (673 lines)\n530│       \"  some arbitrary text \\r\"\n531│       \"  spanning some \\r\"\n532│       \"  lines, that are split \\r\"\n533│       \"  by CR and NL\\r\"\n534│       \"followup: 1\");\n535│   EXPECT_EQ(\n536│       \"some arbitrary text \\nspanning some \\nlines, that are split \\nby CR and \"\n537│       \"NL\\n\",\n538│       node[\"blockText\"].as<std::string>());\n539│   EXPECT_EQ(1, node[\"followup\"].as<int>());\n540│ }\n541│ \n542│ TEST(LoadNodeTest, IncorrectSeqEnd) {\n543│   EXPECT_THROW(Load(\"[foo]_bar\"), ParserException);\n544│ }\n545│ \n546│ TEST(LoadNodeTest, NonUniqueMapKey) {\n547│   EXPECT_THROW(Load(\"{a: A, b: B, a: A}\"), NonUniqueMapKey);\n548│ }\n549│ \n550│ TEST(LoadNodeTest, RootBlockScalarColumnZero) {\n551│   EXPECT_EQ(\"foo\\nbar\\n\", Load(\"|\\nfoo\\nbar\\n\").as<std::string>());\n552│   EXPECT_EQ(\"foo bar\\n\", Load(\">\\nfoo\\nbar\\n\").as<std::string>());\n553│   EXPECT_EQ(\"line1 line2 line3\\n\",\n554│             Load(\"--- >\\nline1\\nline2\\nline3\\n\").as<std::string>());\n555│   EXPECT_EQ(\"line1\\nline2\\nline3\\n\",\n556│             Load(\"--- |\\nline1\\nline2\\nline3\\n\").as<std::string>());\n… (showing lines 530-556 of 673; continue with start_line=557)\n\n… 5 more lines"}}
+{"ts":1796589532007,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":45878,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":11124}}}
+{"ts":1796589562007,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":30000}}
+{"ts":1796589562008,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":45878,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":11124}}}
+{"ts":1796589563644,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":31637,"in":47480,"out":2843,"finish":"tool_calls","window":202752}}
+{"ts":1796589563645,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/node/detail/node.h"}}}
+{"ts":1796589563688,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589563689,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/detail/node.h (187 lines)\n  1│ #ifndef NODE_DETAIL_NODE_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  2│ #define NODE_DETAIL_NODE_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  3│ \n  4│ \n  5│ \n  6│ \n  7│ #if defined(_MSC_VER) ||                                            \\\n  8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n  9│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n 10│ #pragma once\n 11│ \n 12│ \n 13│ #endif\n 14│ \n 15│ // IWYU pragma: private, include \"yaml-cpp/yaml.h\"\n 16│ // IWYU pragma: friend \"yaml-cpp/.*\"\n 17│ \n 18│ \n 19│ #include \"yaml-cpp/dll.h\"\n 20│ #include \"yaml-cpp/emitterstyle.h\"\n 21│ #include \"yaml-cpp/node/detail/node_ref.h\"\n 22│ #include \"yaml-cpp/node/ptr.h\"\n 23│ #include \"yaml-cpp/node/type.h\"\n 24│ #include <set>\n 25│ #include <atomic>\n 26│ \n 27│ namespace YAML {\n 28│ namespace detail {\n 29│ class node {\n… 168 more lines"}}
+{"ts":1796589563689,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/node/detail/memory.h"}}}
+{"ts":1796589563703,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/detail/memory.h (58 lines)\n 1│ #ifndef VALUE_DETAIL_MEMORY_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n 2│ #define VALUE_DETAIL_MEMORY_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n 3│ \n 4│ \n 5│ \n 6│ \n 7│ #if defined(_MSC_VER) ||                                            \\\n 8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n 9│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n10│ #pragma once\n11│ \n12│ \n13│ #endif\n14│ \n15│ // IWYU pragma: private, include \"yaml-cpp/yaml.h\"\n16│ // IWYU pragma: friend \"yaml-cpp/.*\"\n17│ \n18│ \n19│ #include <set>\n20│ \n21│ #include \"yaml-cpp/dll.h\"\n22│ #include \"yaml-cpp/node/ptr.h\"\n23│ \n24│ namespace YAML {\n25│ namespace detail {\n26│ class node;\n27│ }  // namespace detail\n28│ }  // namespace YAML\n29│ \n… 34 more lines"}}
+{"ts":1796589563703,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/node/detail/node_ref.h"}}}
+{"ts":1796589563724,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/detail/node_ref.h (108 lines)\n  1│ #ifndef VALUE_DETAIL_NODE_REF_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  2│ #define VALUE_DETAIL_NODE_REF_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  3│ \n  4│ \n  5│ \n  6│ \n  7│ #if defined(_MSC_VER) ||                                            \\\n  8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n  9│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n 10│ #pragma once\n 11│ \n 12│ \n 13│ #endif\n 14│ \n 15│ // IWYU pragma: private, include \"yaml-cpp/yaml.h\"\n 16│ // IWYU pragma: friend \"yaml-cpp/.*\"\n 17│ \n 18│ \n 19│ #include \"yaml-cpp/dll.h\"\n 20│ #include \"yaml-cpp/node/type.h\"\n 21│ #include \"yaml-cpp/node/ptr.h\"\n 22│ #include \"yaml-cpp/node/detail/node_data.h\"\n 23│ \n 24│ namespace YAML {\n 25│ namespace detail {\n 26│ class node_ref {\n 27│  public:\n 28│   node_ref() : m_pData(std::make_shared<node_data>()) {}\n 29│   node_ref(const node_ref&) = delete;\n… 87 more lines"}}
+{"ts":1796589563725,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":49704,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":14950}}}
+{"ts":1796589593725,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":30000}}
+{"ts":1796589593726,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":49704,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":14950}}}
+{"ts":1796589594229,"type":"worker.token","source":"T1-1","data":{"t":"Let"}}
+{"ts":1796589594260,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796589594260,"type":"worker.token","source":"T1-1","data":{"t":" trace"}}
+{"ts":1796589594288,"type":"worker.token","source":"T1-1","data":{"t":" who"}}
+{"ts":1796589594288,"type":"worker.token","source":"T1-1","data":{"t":" calls"}}
+{"ts":1796589594288,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589594289,"type":"worker.token","source":"T1-1","data":{"t":"node"}}
+{"ts":1796589594289,"type":"worker.token","source":"T1-1","data":{"t":"::"}}
+{"ts":1796589594289,"type":"worker.token","source":"T1-1","data":{"t":"insert"}}
+{"ts":1796589594318,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589594318,"type":"worker.token","source":"T1-1","data":{"t":" and"}}
+{"ts":1796589594318,"type":"worker.token","source":"T1-1","data":{"t":" look"}}
+{"ts":1796589594348,"type":"worker.token","source":"T1-1","data":{"t":" at"}}
+{"ts":1796589594349,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589594349,"type":"worker.token","source":"T1-1","data":{"t":" Node"}}
+{"ts":1796589594349,"type":"worker.token","source":"T1-1","data":{"t":"Builder"}}
+{"ts":1796589594349,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589594616,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":30891,"in":53235,"out":2752,"finish":"tool_calls","window":202752}}
+{"ts":1796589594617,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"pattern":"->insert\\(|\\.insert\\(key|m_pNode->insert|pNode->insert"}}}
+{"ts":1796589594639,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589594639,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/node/detail/node_ref.h:67: m_pData->insert(key, value, pMemory);\ninclude/yaml-cpp/node/detail/node.h:129: m_pRef->insert(key, value, pMemory);\ntest/googletest-1.16.0/googletest/src/gtest-port.cc:510: ->insert(std::make_pair(current_thread, ThreadLocalValues()))\ntest/googletest-1.16.0/googletest/src/gtest.cc:528: GetIgnoredParameterizedTestSuites()->insert(test_suite);"}}
+{"ts":1796589594639,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"src/node_builder.cpp"}}}
+{"ts":1796589594640,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":true,"output":"No such file: src/node_builder.cpp. read_file reads the project's own files and your changes – not what a command made in the work folder, a link it made, or anything outside the project."}}
+{"ts":1796589594641,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":49971,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":15218}}}
+{"ts":1796589597363,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2722,"in":54916,"out":114,"finish":"tool_calls","window":202752}}
+{"ts":1796589597363,"type":"worker.tool","source":"T1-1","data":{"tool":"find_symbol","args":{"name":"NodeBuilder"}}}
+{"ts":1796589597366,"type":"worker.tool.done","source":"T1-1","data":{"tool":"find_symbol","error":false,"output":"src/nodebuilder.h:27 [class] class NodeBuilder : public EventHandler\n   used by: src/nodebuilder.cpp, src/parse.cpp, src/node.cpp, include/yaml-cpp/node/node.h\nsrc/nodebuilder.h:2 [macro] #define NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n   used by: src/nodebuilder.cpp, src/parse.cpp, src/node.cpp, include/yaml-cpp/node/node.h"}}
+{"ts":1796589597367,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":50104,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":15350}}}
+{"ts":1796589598880,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1512,"in":55147,"out":28,"finish":"tool_calls","window":202752}}
+{"ts":1796589598880,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"src/nodebuilder.cpp"}}}
+{"ts":1796589598912,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"src/nodebuilder.cpp (135 lines)\n  1│ #include <cassert>\n  2│ \n  3│ #include \"nodebuilder.h\"\n  4│ #include \"yaml-cpp/node/detail/node.h\"\n  5│ #include \"yaml-cpp/node/impl.h\"\n  6│ #include \"yaml-cpp/node/node.h\"\n  7│ #include \"yaml-cpp/node/type.h\"\n  8│ \n  9│ namespace YAML {\n 10│ struct Mark;\n 11│ \n 12│ NodeBuilder::NodeBuilder()\n 13│     : m_pMemory(std::make_shared<detail::memory_holder>()),\n 14│       m_pRoot(nullptr),\n 15│       m_stack{},\n 16│       m_anchors{},\n 17│       m_keys{},\n 18│       m_mapDepth(0) {\n 19│   m_anchors.push_back(nullptr);  // since the anchors start at 1\n 20│ }\n 21│ \n 22│ NodeBuilder::~NodeBuilder() = default;\n 23│ \n 24│ Node NodeBuilder::Root() {\n 25│   if (!m_pRoot)\n 26│     return Node();\n 27│ \n 28│   return Node(*m_pRoot, m_pMemory);\n 29│ }\n… 116 more lines"}}
+{"ts":1796589598913,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"src/nodebuilder.h"}}}
+{"ts":1796589598934,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"src/nodebuilder.h (75 lines)\n 1│ #ifndef NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n 2│ #define NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n 3│ \n 4│ #if defined(_MSC_VER) ||                                            \\\n 5│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n 6│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n 7│ #pragma once\n 8│ #endif\n 9│ \n10│ #include <vector>\n11│ \n12│ #include \"yaml-cpp/anchor.h\"\n13│ #include \"yaml-cpp/emitterstyle.h\"\n14│ #include \"yaml-cpp/eventhandler.h\"\n15│ #include \"yaml-cpp/node/ptr.h\"\n16│ \n17│ namespace YAML {\n18│ namespace detail {\n19│ class node;\n20│ }  // namespace detail\n21│ struct Mark;\n22│ }  // namespace YAML\n23│ \n24│ namespace YAML {\n25│ class Node;\n26│ \n27│ class NodeBuilder : public EventHandler {\n28│  public:\n29│   NodeBuilder();\n… 56 more lines"}}
+{"ts":1796589598934,"type":"worker.guard","source":"T1-1","message":"You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.","data":{"kind":"exploration"}}
+{"ts":1796589598935,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":52449,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":17695}}}
+{"ts":1796589613529,"type":"worker.token","source":"T1-1","data":{"t":"The"}}
+{"ts":1796589613561,"type":"worker.token","source":"T1-1","data":{"t":" key"}}
+{"ts":1796589613592,"type":"worker.token","source":"T1-1","data":{"t":" insight"}}
+{"ts":1796589613592,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589613633,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589613633,"type":"worker.token","source":"T1-1","data":{"t":"Node"}}
+{"ts":1796589613633,"type":"worker.token","source":"T1-1","data":{"t":"Builder"}}
+{"ts":1796589613634,"type":"worker.token","source":"T1-1","data":{"t":"::"}}
+{"ts":1796589613634,"type":"worker.token","source":"T1-1","data":{"t":"Pop"}}
+{"ts":1796589613634,"type":"worker.token","source":"T1-1","data":{"t":"()`"}}
+{"ts":1796589613664,"type":"worker.token","source":"T1-1","data":{"t":" is"}}
+{"ts":1796589613664,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589613664,"type":"worker.token","source":"T1-1","data":{"t":" only"}}
+{"ts":1796589613664,"type":"worker.token","source":"T1-1","data":{"t":" caller"}}
+{"ts":1796589613665,"type":"worker.token","source":"T1-1","data":{"t":" of"}}
+{"ts":1796589613665,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589613696,"type":"worker.token","source":"T1-1","data":{"t":"node"}}
+{"ts":1796589613696,"type":"worker.token","source":"T1-1","data":{"t":"::"}}
+{"ts":1796589613697,"type":"worker.token","source":"T1-1","data":{"t":"insert"}}
+{"ts":1796589613697,"type":"worker.token","source":"T1-1","data":{"t":"`,"}}
+{"ts":1796589613727,"type":"worker.token","source":"T1-1","data":{"t":" so"}}
+{"ts":1796589613728,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589613728,"type":"worker.token","source":"T1-1","data":{"t":" duplicate"}}
+{"ts":1796589613728,"type":"worker.token","source":"T1-1","data":{"t":" check"}}
+{"ts":1796589613728,"type":"worker.token","source":"T1-1","data":{"t":" is"}}
+{"ts":1796589613728,"type":"worker.token","source":"T1-1","data":{"t":" parse"}}
+{"ts":1796589613759,"type":"worker.token","source":"T1-1","data":{"t":"-re"}}
+{"ts":1796589613791,"type":"worker.token","source":"T1-1","data":{"t":"achable"}}
+{"ts":1796589613791,"type":"worker.token","source":"T1-1","data":{"t":" only"}}
+{"ts":1796589613820,"type":"worker.token","source":"T1-1","data":{"t":" through"}}
+{"ts":1796589613869,"type":"worker.token","source":"T1-1","data":{"t":" it"}}
+{"ts":1796589613899,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796589613899,"type":"worker.token","source":"T1-1","data":{"t":" But"}}
+{"ts":1796589613944,"type":"worker.token","source":"T1-1","data":{"t":" I"}}
+{"ts":1796589613973,"type":"worker.token","source":"T1-1","data":{"t":" must"}}
+{"ts":1796589614006,"type":"worker.token","source":"T1-1","data":{"t":" verify"}}
+{"ts":1796589614006,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589614037,"type":"worker.token","source":"T1-1","data":{"t":" user"}}
+{"ts":1796589614037,"type":"worker.token","source":"T1-1","data":{"t":"-API"}}
+{"ts":1796589614038,"type":"worker.token","source":"T1-1","data":{"t":" path"}}
+{"ts":1796589614038,"type":"worker.token","source":"T1-1","data":{"t":" (`"}}
+{"ts":1796589614080,"type":"worker.token","source":"T1-1","data":{"t":"get"}}
+{"ts":1796589614109,"type":"worker.token","source":"T1-1","data":{"t":"`)"}}
+{"ts":1796589614109,"type":"worker.token","source":"T1-1","data":{"t":" can"}}
+{"ts":1796589614141,"type":"worker.token","source":"T1-1","data":{"t":" also"}}
+{"ts":1796589614141,"type":"worker.token","source":"T1-1","data":{"t":" throw"}}
+{"ts":1796589614141,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589614173,"type":"worker.token","source":"T1-1","data":{"t":"Non"}}
+{"ts":1796589614173,"type":"worker.token","source":"T1-1","data":{"t":"Unique"}}
+{"ts":1796589614174,"type":"worker.token","source":"T1-1","data":{"t":"Map"}}
+{"ts":1796589614174,"type":"worker.token","source":"T1-1","data":{"t":"Key"}}
+{"ts":1796589614174,"type":"worker.token","source":"T1-1","data":{"t":"`."}}
+{"ts":1796589614174,"type":"worker.token","source":"T1-1","data":{"t":" Let"}}
+{"ts":1796589614208,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796589614208,"type":"worker.token","source":"T1-1","data":{"t":" read"}}
+{"ts":1796589614208,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589614208,"type":"worker.token","source":"T1-1","data":{"t":"impl"}}
+{"ts":1796589614235,"type":"worker.token","source":"T1-1","data":{"t":".h"}}
+{"ts":1796589614235,"type":"worker.token","source":"T1-1","data":{"t":"`:"}}
+{"ts":1796589614318,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":15383,"in":57718,"out":1420,"finish":"tool_calls","window":202752}}
+{"ts":1796589614319,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/node/detail/impl.h"}}}
+{"ts":1796589614363,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/detail/impl.h (245 lines)\n  1│ #ifndef NODE_DETAIL_IMPL_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  2│ #define NODE_DETAIL_IMPL_H_62B23520_7C8E_11DE_8A39_0800200C9A66\n  3│ \n  4│ \n  5│ \n  6│ \n  7│ #if defined(_MSC_VER) ||                                            \\\n  8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \\\n  9│      (__GNUC__ >= 4))  // GCC supports \"pragma once\" correctly since 3.4\n 10│ #pragma once\n 11│ \n 12│ \n 13│ #endif\n 14│ \n 15│ // IWYU pragma: private, include \"yaml-cpp/yaml.h\"\n 16│ // IWYU pragma: friend \"yaml-cpp/.*\"\n 17│ \n 18│ \n 19│ #include \"yaml-cpp/node/detail/node.h\"\n 20│ #include \"yaml-cpp/node/detail/node_data.h\"\n 21│ \n 22│ #include <algorithm>\n 23│ #include <type_traits>\n 24│ \n 25│ namespace YAML {\n 26│ namespace detail {\n 27│ template <typename Key, typename Enable = void>\n 28│ struct get_idx {\n 29│   static node* get(const std::vector<node*>& /* sequence */,\n… 226 more lines"}}
+{"ts":1796589614364,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":55054,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":20300}}}
+{"ts":1796589652825,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":38462.5}}
+{"ts":1796589652826,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":55054,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":20300}}}
+{"ts":1796589683424,"type":"worker.token","source":"T1-1","data":{"t":"Now"}}
+{"ts":1796589683453,"type":"worker.token","source":"T1-1","data":{"t":" let"}}
+{"ts":1796589683454,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796589683454,"type":"worker.token","source":"T1-1","data":{"t":" check"}}
+{"ts":1796589683454,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589683484,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589683484,"type":"worker.token","source":"T1-1","data":{"t":"Node"}}
+{"ts":1796589683484,"type":"worker.token","source":"T1-1","data":{"t":"::"}}
+{"ts":1796589683484,"type":"worker.token","source":"T1-1","data":{"t":"operator"}}
+{"ts":1796589683484,"type":"worker.token","source":"T1-1","data":{"t":"[]"}}
+{"ts":1796589683513,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589683514,"type":"worker.token","source":"T1-1","data":{"t":" over"}}
+{"ts":1796589683514,"type":"worker.token","source":"T1-1","data":{"t":"loads"}}
+{"ts":1796589683514,"type":"worker.token","source":"T1-1","data":{"t":" and"}}
+{"ts":1796589683514,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589683514,"type":"worker.token","source":"T1-1","data":{"t":" exceptions"}}
+{"ts":1796589683543,"type":"worker.token","source":"T1-1","data":{"t":" header"}}
+{"ts":1796589683543,"type":"worker.token","source":"T1-1","data":{"t":" for"}}
+{"ts":1796589683581,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589683601,"type":"worker.token","source":"T1-1","data":{"t":"Non"}}
+{"ts":1796589683602,"type":"worker.token","source":"T1-1","data":{"t":"Unique"}}
+{"ts":1796589683602,"type":"worker.token","source":"T1-1","data":{"t":"Map"}}
+{"ts":1796589683602,"type":"worker.token","source":"T1-1","data":{"t":"Key"}}
+{"ts":1796589683602,"type":"worker.token","source":"T1-1","data":{"t":"`:"}}
+{"ts":1796589684010,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":69646,"in":61827,"out":6259,"finish":"tool_calls","window":202752}}
+{"ts":1796589684012,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"pattern":"operator\\[\\]","path_filter":"include/yaml-cpp/node/*"}}}
+{"ts":1796589684012,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589684013,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/node/impl.h:366: inline const Node Node::operator[](const Key& key) const {\ninclude/yaml-cpp/node/impl.h:377: inline Node Node::operator[](const Key& key) {\ninclude/yaml-cpp/node/impl.h:389: inline const Node Node::operator[](const Node& key) const {\ninclude/yaml-cpp/node/impl.h:401: inline Node Node::operator[](const Node& key) {\ninclude/yaml-cpp/node/node.h:118: const Node operator[](const Key& key) const;\ninclude/yaml-cpp/node/node.h:120: Node operator[](const Key& key);\ninclude/yaml-cpp/node/node.h:124: const Node operator[](const Node& key) const;\ninclude/yaml-cpp/node/node.h:125: Node operator[](const Node& key);"}}
+{"ts":1796589684013,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"include/yaml-cpp/exceptions.h","start_line":300,"end_line":345}}}
+{"ts":1796589684023,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/exceptions.h (352 lines)\n300│ \n301│ class YAML_CPP_API EmitterException : public Exception {\n302│  public:\n303│   EmitterException(const std::string& msg_)\n304│       : Exception(Mark::null_mark(), msg_) {}\n305│   EmitterException(const EmitterException&) = default;\n306│   ~EmitterException() YAML_CPP_NOEXCEPT override;\n307│ };\n308│ \n309│ class YAML_CPP_API BadStream : public Exception {\n310│  public:\n311│   BadStream() : Exception(Mark::null_mark(), ErrorMsg::BAD_STREAM) {}\n312│   BadStream(const BadStream&) = default;\n313│   ~BadStream() YAML_CPP_NOEXCEPT override;\n314│ };\n315│ \n316│ class YAML_CPP_API BadFile : public Exception {\n317│  public:\n318│   explicit BadFile(const std::string& filename)\n319│       : Exception(Mark::null_mark(),\n320│                   std::string(ErrorMsg::BAD_FILE) + \": \" + filename) {}\n321│   BadFile(const BadFile&) = default;\n322│   ~BadFile() YAML_CPP_NOEXCEPT override;\n323│ };\n324│ \n325│ class YAML_CPP_API NonUniqueMapKey : public RepresentationException {\n326│  public:\n327│   template <typename Key>\n328│   NonUniqueMapKey(const Mark& mark_, const Key& /*key*/)\n… 23 more lines"}}
+{"ts":1796589684024,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":56018,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":21265}}}
+{"ts":1796589689465,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":5440,"in":64197,"out":35,"finish":"tool_calls","window":202752}}
+{"ts":1796589689465,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"end_line":440,"path":"include/yaml-cpp/node/impl.h","start_line":340}}}
+{"ts":1796589689480,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"include/yaml-cpp/node/impl.h (435 lines)\n340│   return reverse_iterator(begin());\n341│ }\n342│ \n343│ // sequence\n344│ template <typename T>\n345│ inline void Node::push_back(const T& rhs) {\n346│   if (!m_isValid)\n347│     throw InvalidNode(m_invalidKey);\n348│   push_back(Node(rhs));\n349│ }\n350│ \n351│ inline void Node::push_back(const Node& rhs) {\n352│   EnsureNodeExists();\n353│   rhs.EnsureNodeExists();\n354│ \n355│   m_pNode->push_back(*rhs.m_pNode, m_pMemory);\n356│   m_pMemory->merge(*rhs.m_pMemory);\n357│ }\n358│ \n359│ template<typename Key>\n360│ std::string key_to_string(const Key& key) {\n361│   return streamable_to_string<Key, is_streamable<std::stringstream, Key>::value>().impl(key);\n362│ }\n363│ \n364│ // indexing\n365│ template <typename Key>\n366│ inline const Node Node::operator[](const Key& key) const {\n367│   EnsureNodeExists();\n368│   detail::node* value =\n… 77 more lines"}}
+{"ts":1796589689482,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":57107,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":22354}}}
+{"ts":1796589719482,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":30000}}
+{"ts":1796589719483,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":57107,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":22354}}}
+{"ts":1796589777207,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589777242,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589777242,"type":"worker.token","source":"T1-1","data":{"t":" k"}}
+{"ts":1796589777274,"type":"worker.token","source":"T1-1","data":{"t":"alan"}}
+{"ts":1796589777274,"type":"worker.token","source":"T1-1","data":{"t":" det"}}
+{"ts":1796589777306,"type":"worker.token","source":"T1-1","data":{"t":"ay"}}
+{"ts":1796589777306,"type":"worker.token","source":"T1-1","data":{"t":"ları"}}
+{"ts":1796589777306,"type":"worker.token","source":"T1-1","data":{"t":" kontrol"}}
+{"ts":1796589777337,"type":"worker.token","source":"T1-1","data":{"t":" ed"}}
+{"ts":1796589777337,"type":"worker.token","source":"T1-1","data":{"t":"ey"}}
+{"ts":1796589777337,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796589777337,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589777337,"type":"worker.token","source":"T1-1","data":{"t":" kat"}}
+{"ts":1796589777368,"type":"worker.token","source":"T1-1","data":{"t":"kı"}}
+{"ts":1796589777398,"type":"worker.token","source":"T1-1","data":{"t":" graf"}}
+{"ts":1796589777432,"type":"worker.token","source":"T1-1","data":{"t":"ik"}}
+{"ts":1796589777462,"type":"worker.token","source":"T1-1","data":{"t":" olu"}}
+{"ts":1796589777462,"type":"worker.token","source":"T1-1","data":{"t":"şt"}}
+{"ts":1796589777463,"type":"worker.token","source":"T1-1","data":{"t":"ur"}}
+{"ts":1796589777463,"type":"worker.token","source":"T1-1","data":{"t":"uc"}}
+{"ts":1796589777494,"type":"worker.token","source":"T1-1","data":{"t":"u"}}
+{"ts":1796589777494,"type":"worker.token","source":"T1-1","data":{"t":" y"}}
+{"ts":1796589777531,"type":"worker.token","source":"T1-1","data":{"t":"olu"}}
+{"ts":1796589777531,"type":"worker.token","source":"T1-1","data":{"t":","}}
+{"ts":1796589777559,"type":"worker.token","source":"T1-1","data":{"t":" yapı"}}
+{"ts":1796589777559,"type":"worker.token","source":"T1-1","data":{"t":" iş"}}
+{"ts":1796589777600,"type":"worker.token","source":"T1-1","data":{"t":"aret"}}
+{"ts":1796589777643,"type":"worker.token","source":"T1-1","data":{"t":"leri"}}
+{"ts":1796589777643,"type":"worker.token","source":"T1-1","data":{"t":" ve"}}
+{"ts":1796589777674,"type":"worker.token","source":"T1-1","data":{"t":" B"}}
+{"ts":1796589777674,"type":"worker.token","source":"T1-1","data":{"t":"azel"}}
+{"ts":1796589777674,"type":"worker.token","source":"T1-1","data":{"t":" kur"}}
+{"ts":1796589777705,"type":"worker.token","source":"T1-1","data":{"t":"ulum"}}
+{"ts":1796589777705,"type":"worker.token","source":"T1-1","data":{"t":"u"}}
+{"ts":1796589777735,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589778241,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":88759,"in":65450,"out":7351,"finish":"tool_calls","window":202752}}
+{"ts":1796589778243,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"path_filter":"src/contrib/*","pattern":"AssignInMap|insert_map_pair|force_insert"}}}
+{"ts":1796589778244,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589778244,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"src/contrib/graphbuilderadapter.cpp:85: m_builder.AssignInMap(pContainer, m_pKeyNode, pNode);"}}
+{"ts":1796589778244,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"pattern":"Wextra|Wall|USE_STRICT","path_filter":"CMakeLists.txt"}}}
+{"ts":1796589778245,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"CMakeLists.txt:24: option(YAML_CPP_USE_STRICT_FLAGS \"Uses strict compilation flags e.g.: -Wall\" ${YAML_CPP_MAIN_PROJECT})\nCMakeLists.txt:96: if (YAML_CPP_USE_STRICT_FLAGS)\nCMakeLists.txt:99: $<${print-warnings}:-Wall -Wextra -Wshadow -Weffc++ -Wno-long-long>"}}
+{"ts":1796589778245,"type":"worker.tool","source":"T1-1","data":{"tool":"list_dir","args":{"path":"."}}}
+{"ts":1796589778245,"type":"worker.tool.done","source":"T1-1","data":{"tool":"list_dir","error":false,"output":".github/\ncmake/\ndocs/\ninclude/\nsrc/\ntest/\nutil/\n.bazelignore\n.clang-format\n.codedocs\n.editorconfig\n.gitignore\nBUILD.bazel\ncmake_uninstall.cmake.in\nCMakeLists.txt\nCONTRIBUTING.md\ninstall.txt\nLICENSE\nMODULE.bazel\nMODULE.bazel.lock\nREADME.md\nSECURITY.md\nyaml-cpp-config.cmake.in\nyaml-cpp.pc.in"}}
+{"ts":1796589778247,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":57450,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":22696}}}
+{"ts":1796589781190,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2943,"in":67340,"out":154,"finish":"tool_calls","window":202752}}
+{"ts":1796589781190,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"BUILD.bazel"}}}
+{"ts":1796589781201,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"BUILD.bazel (35 lines)\n 1│ load(\"@rules_cc//cc:defs.bzl\", \"cc_library\")\n 2│ \n 3│ exports_files([\"LICENSE\"])\n 4│ \n 5│ yaml_cpp_defines = select({\n 6│     # On Windows, ensure static linking is used.\n 7│     \"@platforms//os:windows\": [\"YAML_CPP_STATIC_DEFINE\", \"YAML_CPP_NO_CONTRIB\"],\n 8│     \"//conditions:default\": [],\n 9│ })\n10│ \n11│ yaml_copts = select({\n12│     \"@platforms//os:windows\": [],\n13│     \"//conditions:default\": [\n14│         \"-fexceptions\",\n15│     ],\n16│ })\n17│ \n18│ cc_library(\n19│     name = \"yaml-cpp_internal\",\n20│     visibility = [\"//:__subpackages__\"],\n21│     strip_include_prefix = \"src\",\n22│     hdrs = glob([\"src/**/*.h\"]),\n23│     copts = yaml_copts,\n24│ )\n25│ \n26│ cc_library(\n27│     name = \"yaml-cpp\",\n28│     visibility = [\"//visibility:public\"],\n29│     includes = [\"include\"],\n… 9 more lines"}}
+{"ts":1796589781203,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":57809,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":23056}}}
+{"ts":1796589819665,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":38462.5}}
+{"ts":1796589819666,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":57809,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":23056}}}
+{"ts":1796589822497,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","ms":2831,"in":75647,"out":77,"finish":"tool_calls","window":131072}}
+{"ts":1796589822497,"type":"log.info","source":"T1-1","message":"glm-5.3-flash@zai took over 38 s; nvidia/nemotron-3-ultra-550b-a55b@nvidia answered first"}
+{"ts":1796589822497,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test/BUILD.bazel"}}}
+{"ts":1796589822506,"type":"llm.error","source":"glm-5.3-flash@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589822506,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test/BUILD.bazel (31 lines)\n 1│ load(\"@rules_cc//cc:defs.bzl\", \"cc_library\", \"cc_test\")\n 2│ \n 3│ package(default_visibility = [\"//test:__subpackages__\"])\n 4│ \n 5│ cc_library(\n 6│     name = \"mock_event_handler\",\n 7│     hdrs = [\"mock_event_handler.h\"],\n 8│     strip_include_prefix = \"//test\",\n 9│ )\n10│ \n11│ cc_library(\n12│     name = \"specexamples\",\n13│     hdrs = [\"specexamples.h\"],\n14│     strip_include_prefix = \"//test\",\n15│ )\n16│ \n17│ cc_test(\n18│     name = \"test\",\n19│     srcs = glob([\n20│         \"*.cpp\",\n21│         \"node/*.cpp\",\n22│     ]),\n23│     deps = [\n24│         \":mock_event_handler\",\n25│         \":specexamples\",\n26│         \"//:yaml-cpp\",\n27│         \"//:yaml-cpp_internal\",\n28│         \"@googletest//:gtest_main\",\n29│     ],\n… 5 more lines"}}
+{"ts":1796589822507,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":58113,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":23360}}}
+{"ts":1796589824309,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1802,"in":68165,"out":49,"finish":"tool_calls","window":202752}}
+{"ts":1796589824309,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test/CMakeLists.txt"}}}
+{"ts":1796589824336,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test/CMakeLists.txt (68 lines)\n 1│ find_package(Threads REQUIRED)\n 2│ \n 3│ set(gtest_force_shared_crt ON CACHE BOOL \"\" FORCE)\n 4│ set(BUILD_MOCK ON CACHE BOOL \"\" FORCE)\n 5│ set(INSTALL_GTEST OFF CACHE BOOL \"\" FORCE)\n 6│ \n 7│ if(YAML_USE_SYSTEM_GTEST)\n 8│   find_package(GTest)\n 9│   if (NOT GTEST_FOUND)\n10│     message(FATAL_ERROR \"system googletest was requested but not found\")\n11│   endif()\n12│ else()\n13│     add_subdirectory(\n14│       \"${CMAKE_CURRENT_SOURCE_DIR}/googletest-1.16.0\"\n15│       \"${CMAKE_CURRENT_BINARY_DIR}/prefix\")\n16│     include_directories(SYSTEM \"${CMAKE_CURRENT_SOURCE_DIR}/googletest-1.16.0/googletest/include\")\n17│ endif()\n18│ \n19│ file(GLOB test-new-api-sources CONFIGURE_DEPENDS \"new-api/*.cpp\")\n20│ file(GLOB test-sources CONFIGURE_DEPENDS \"*.cpp\" \"integration/*.cpp\" \"node/*.cpp\")\n21│ \n22│ add_executable(yaml-cpp-tests \"\")\n23│ target_sources(yaml-cpp-tests\n24│   PRIVATE\n25│     ${test-new-api-sources}\n26│     ${test-sources})\n27│ target_include_directories(yaml-cpp-tests\n28│   PRIVATE\n29│     ${CMAKE_CURRENT_SOURCE_DIR}/integration\n… 44 more lines"}}
+{"ts":1796589824336,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"path_filter":"include/yaml-cpp/node/ptr.h","pattern":"shared_memory_holder|shared_node|using|typedef"}}}
+{"ts":1796589824336,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/node/ptr.h:29: using shared_node = std::shared_ptr<node>;\ninclude/yaml-cpp/node/ptr.h:30: using shared_node_ref = std::shared_ptr<node_ref>;\ninclude/yaml-cpp/node/ptr.h:31: using shared_node_data = std::shared_ptr<node_data>;\ninclude/yaml-cpp/node/ptr.h:32: using shared_memory_holder = std::shared_ptr<memory_holder>;\ninclude/yaml-cpp/node/ptr.h:33: using shared_memory = std::shared_ptr<memory>;"}}
+{"ts":1796589824338,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":59142,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":24389}}}
+{"ts":1796589854338,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-5.3-flash@zai","backup":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","afterMs":30000}}
+{"ts":1796589854339,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":59142,"window":131072,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":24389}}}
+{"ts":1796589856528,"type":"worker.token","source":"T1-1","data":{"t":"Now I have a complete"}}
+{"ts":1796589856562,"type":"worker.token","source":"T1-1","data":{"t":" understanding"}}
+{"ts":1796589856597,"type":"worker.token","source":"T1-1","data":{"t":". Let me create a"}}
+{"ts":1796589856634,"type":"worker.token","source":"T1-1","data":{"t":" reproduction script first to verify the"}}
+{"ts":1796589856666,"type":"worker.token","source":"T1-1","data":{"t":" performance issue:\n"}}
+{"ts":1796589857096,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","ms":2757,"in":77344,"out":91,"finish":"tool_calls","window":131072}}
+{"ts":1796589857097,"type":"log.info","source":"T1-1","message":"glm-5.3-flash@zai took over 30 s; nvidia/nemotron-3-ultra-550b-a55b@nvidia answered first"}
+{"ts":1796589857097,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"mkdir -p .kurultay-scratch"}}}
+{"ts":1796589857097,"type":"tool.command","source":"T1-1","message":"mkdir -p .kurultay-scratch"}
+{"ts":1796589857098,"type":"llm.error","source":"glm-5.3-flash@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796589857341,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ mkdir -p .kurultay-scratch\n[exit code 0]\n(the command ran successfully and printed nothing)"}}
+{"ts":1796589857342,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":59245,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":24491}}}
+{"ts":1796589862610,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":5268,"in":69320,"out":399,"finish":"tool_calls","window":202752}}
+{"ts":1796589862610,"type":"worker.tool","source":"T1-1","data":{"tool":"write_file","args":{"content":"// Reproduction of the slow flat-map load (T1).\n// Builds the CURRENT library so…","path":".kurultay-scratch/repro_bench.cpp"}}}
+{"ts":1796589863478,"type":"tool.write","source":"T1-1","data":{"path":".kurultay-scratch/repro_bench.cpp","diff":"@@ -0,0 +1,38 @@\n+// Reproduction of the slow flat-map load (T1).\n+// Builds the CURRENT library sources directly with g++ and measures Load() on\n+// flat maps of increasing size. A quadratic duplicate-key check shows a ~4x\n+// growth in time when the key count doubles.\n+#include <chrono>\n+#include <cstdio>\n+#include <sstream>\n+#include <string>\n+\n+#include \"yaml-cpp/yaml.h\"\n+\n+static std::string MakeInput(int keys) {\n+  std::string in;\n+  in.reserve(static_cast<std::size_t>(keys) * 16);\n+  for (int i = 0; i < keys; ++i) {\n+    in += \"key\" + std::to_string(i) + \": value\" + std::to_string(i) + \"\\n\";\n+  }\n+  return in;\n+}\n+\n+int main(int argc, char** argv) {\n+  int sizes[] = {5000, 10000, 20000, 40000};\n+  if (argc > 1) sizes[0] = std::atoi(argv[1]);\n+  double prev = 0;\n+  for (int n : sizes) {\n+    std::string in = MakeInput(n);\n+    auto t0 = std::chrono::steady_clock::now();\n+    YAML::Node node = YAML::Load(in);\n+    auto t1 = std::chrono::steady_clock::now();\n+    double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();\n+    double ratio = prev > 0 ? ms / prev : 0;\n+    std::printf(\"n=%6d  %10.1f ms   ratio=%.2f  size=%zu\\n\", n, ms, ratio,\n+                node.size());\n+    prev = ms;\n+  }\n+  return 0;\n+}\n+"}}
+{"ts":1796589863479,"type":"worker.tool.done","source":"T1-1","data":{"tool":"write_file","error":false,"output":"Created: .kurultay-scratch/repro_bench.cpp (38 lines)"}}
+{"ts":1796589863480,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":59669,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":24915}}}
+{"ts":1796589866211,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2731,"in":69740,"out":183,"finish":"tool_calls","window":202752}}
+{"ts":1796589866211,"type":"worker.tool","source":"T1-1","data":{"tool":"write_file","args":{"content":"#!/usr/bin/env bash\n# Builds the CURRENT library + repro benchmark against a cho…","path":".kurultay-scratch/run_bench.sh"}}}
+{"ts":1796589866211,"type":"tool.write","source":"T1-1","data":{"path":".kurultay-scratch/run_bench.sh","diff":"@@ -0,0 +1,13 @@\n+#!/usr/bin/env bash\n+# Builds the CURRENT library + repro benchmark against a chosen build dir and\n+# runs it. Usage: ./run_bench.sh <build_dir> [extra args to bench]\n+set -euo pipefail\n+BUILD_DIR=${1:?build dir}\n+shift || true\n+SRC=\"src/*.cpp\"\n+SRC_WITH_CONTRIB=\"$SRC src/contrib/*.cpp\"\n+INC=\"-Iinclude -Isrc\"\n+g++ -std=c++11 -O2 -DNDEBUG $INC $SRC_WITH_CONTRIB .kurultay-scratch/repro_bench.cpp -o .kurultay-scratch/repro_bench -pthread\n+echo \"== benchmark (args: $*) ==\"\n+.kurultay-scratch/repro_bench \"$@\"\n+"}}
+{"ts":1796589866211,"type":"worker.tool.done","source":"T1-1","data":{"tool":"write_file","error":false,"output":"Created: .kurultay-scratch/run_bench.sh (13 lines)"}}
+{"ts":1796589866213,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":59883,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":25130}}}
+{"ts":1796589867783,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1570,"in":69943,"out":57,"finish":"tool_calls","window":202752}}
+{"ts":1796589867784,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"chmod +x .kurultay-scratch/run_bench.sh && ./.kurultay-scratch/run_bench.sh .kur…","timeout_sec":600}}}
+{"ts":1796589867784,"type":"tool.command","source":"T1-1","message":"chmod +x .kurultay-scratch/run_bench.sh && ./.kurultay-scratch/run_bench.sh .kurultay-scratch 2>&1 | tail -20"}
+{"ts":1796589890547,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ chmod +x .kurultay-scratch/run_bench.sh && ./.kurultay-scratch/run_bench.sh .kurultay-scratch 2>&1 | tail -20\n[exit code 0]\n== benchmark (args: ) ==\nn=  5000        75.5 ms   ratio=0.00  size=5000\nn= 10000       304.9 ms   ratio=4.04  size=10000\nn= 20000       954.1 ms   ratio=3.13  size=20000\nn= 40000      4291.8 ms   ratio=4.50  size=40000"}}
+{"ts":1796589890549,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":60050,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":25297}}}
+{"ts":1796589893731,"type":"worker.token","source":"T1-1","data":{"t":"Re"}}
+{"ts":1796589893731,"type":"worker.token","source":"T1-1","data":{"t":"produ"}}
+{"ts":1796589893731,"type":"worker.token","source":"T1-1","data":{"t":"ced"}}
+{"ts":1796589893732,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589893760,"type":"worker.token","source":"T1-1","data":{"t":" **"}}
+{"ts":1796589893791,"type":"worker.token","source":"T1-1","data":{"t":"qu"}}
+{"ts":1796589893822,"type":"worker.token","source":"T1-1","data":{"t":"adratic"}}
+{"ts":1796589893822,"type":"worker.token","source":"T1-1","data":{"t":"**"}}
+{"ts":1796589893822,"type":"worker.token","source":"T1-1","data":{"t":" growth"}}
+{"ts":1796589893822,"type":"worker.token","source":"T1-1","data":{"t":" ("}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":"ratio"}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":"≈"}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":"4"}}
+{"ts":1796589893853,"type":"worker.token","source":"T1-1","data":{"t":" per"}}
+{"ts":1796589893883,"type":"worker.token","source":"T1-1","data":{"t":" doubling"}}
+{"ts":1796589893883,"type":"worker.token","source":"T1-1","data":{"t":";"}}
+{"ts":1796589893914,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893914,"type":"worker.token","source":"T1-1","data":{"t":"40"}}
+{"ts":1796589893914,"type":"worker.token","source":"T1-1","data":{"t":"k"}}
+{"ts":1796589893914,"type":"worker.token","source":"T1-1","data":{"t":" keys"}}
+{"ts":1796589893914,"type":"worker.token","source":"T1-1","data":{"t":" already"}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":"4"}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":"3"}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":"s"}}
+{"ts":1796589893944,"type":"worker.token","source":"T1-1","data":{"t":" ⇒"}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":"200"}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":"k"}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":" keys"}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796589893979,"type":"worker.token","source":"T1-1","data":{"t":"≈"}}
+{"ts":1796589894009,"type":"worker.token","source":"T1-1","data":{"t":" minutes"}}
+{"ts":1796589894009,"type":"worker.token","source":"T1-1","data":{"t":")."}}
+{"ts":1796589894009,"type":"worker.token","source":"T1-1","data":{"t":" Now"}}
+{"ts":1796589894039,"type":"worker.token","source":"T1-1","data":{"t":" let"}}
+{"ts":1796589894039,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796589894040,"type":"worker.token","source":"T1-1","data":{"t":" capture"}}
+{"ts":1796589894040,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589894040,"type":"worker.token","source":"T1-1","data":{"t":" *"}}
+{"ts":1796589894070,"type":"worker.token","source":"T1-1","data":{"t":"current"}}
+{"ts":1796589894070,"type":"worker.token","source":"T1-1","data":{"t":"*"}}
+{"ts":1796589894070,"type":"worker.token","source":"T1-1","data":{"t":" error"}}
+{"ts":1796589894101,"type":"worker.token","source":"T1-1","data":{"t":" mark"}}
+{"ts":1796589894101,"type":"worker.token","source":"T1-1","data":{"t":"/location"}}
+{"ts":1796589894101,"type":"worker.token","source":"T1-1","data":{"t":" so"}}
+{"ts":1796589894101,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589894101,"type":"worker.token","source":"T1-1","data":{"t":" fix"}}
+{"ts":1796589894144,"type":"worker.token","source":"T1-1","data":{"t":" preserves"}}
+{"ts":1796589894144,"type":"worker.token","source":"T1-1","data":{"t":" it"}}
+{"ts":1796589894144,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589899886,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":9337,"in":70154,"out":887,"finish":"tool_calls","window":202752}}
+{"ts":1796589899886,"type":"worker.tool","source":"T1-1","data":{"tool":"write_file","args":{"content":"// Prints the current NonUniqueMapKey mark (pos/line/column) for various\n// dupl…","path":".kurultay-scratch/semantics.cpp"}}}
+{"ts":1796589900772,"type":"tool.write","source":"T1-1","data":{"path":".kurultay-scratch/semantics.cpp","diff":"@@ -0,0 +1,67 @@\n+// Prints the current NonUniqueMapKey mark (pos/line/column) for various\n+// duplicate-key layouts, so the fix can be verified to keep the same location.\n+#include <cstdio>\n+#include <string>\n+#include <vector>\n+\n+#include \"yaml-cpp/yaml.h\"\n+\n+static void Try(const char* label, const std::string& in) {\n+  std::printf(\"%-34s\", label);\n+  try {\n+    YAML::Node n = YAML::Load(in);\n+    std::printf(\"NO THROW (size=%zu)\", n.size());\n+  } catch (const YAML::NonUniqueMapKey& e) {\n+    std::printf(\"NonUniqueMapKey pos=%d line=%d column=%d\", e.mark.pos,\n+                e.mark.line, e.mark.column);\n+  } catch (const std::exception& e) {\n+    std::printf(\"OTHER: %s\", e.what());\n+  }\n+  std::printf(\"\\n\");\n+}\n+\n+int main() {\n+  Try(\"flow dup\", \"{a: A, b: B, a: A}\");\n+  Try(\"block dup\", \"a: 1\\nb: 2\\na: 3\\n\");\n+  Try(\"nested inner dup\", \"outer:\\n  a: 1\\n  a: 2\\n\");\n+  Try(\"siblings same keys\", \"x:\\n  a: 1\\n  b: 2\\ny:\\n  a: 3\\n  c: 4\\n\");\n+  Try(\"empty scalar keys\", \"a: 1\\n:\\n\");\n+  Try(\"empty dup\", \"a: 1\\n:\\n:\\n\");\n+  Try(\"top flow map\", \"[{a: 1, a: 2}]\");\n+  Try(\"dup of empty key vs named\", \": v\\na: 1\\n\");\n+\n+  // User-API duplicate (get() path).\n+  std::printf(\"%-34s\", \"user API node[Node(\\\"a\\\")]=v\");\n+  try {\n+    YAML::Node n = YAML::Load(\"a: 1\\nb: 2\\n\");\n+    YAML::Node key(\"a\");\n+    n[key] = 3;\n+    std::printf(\"NO THROW (size=%zu)\", n.size());\n+  } catch (const YAML::NonUniqueMapKey& e) {\n+    std::printf(\"NonUniqueMapKey pos=%d line=%d column=%d\", e.mark.pos,\n+                e.mark.line, e.mark.column);\n+  } catch (const std::exception& e) {\n+    std::printf(\"OTHER: %s\", e.what());\n+  }\n+  std::printf(\"\\n\");\n+\n+  // force_insert must stay exempt.\n+  std::printf(\"%-34s\", \"force_insert duplicate key\");\n+  try {\n+    YAML::Node n;\n+    n[\"a\"] = 1;\n+    n.force_insert(\"a\", 2);\n+    std::printf(\"NO THROW (size=%zu)\", n.size());\n+  } catch (const std::exception& e) {\n+    std::printf(\"THREW: %s\", e.what());\n+  }\n+  std::printf(\"\\n\");\n+\n+  // Order preservation probe.\n+  std::printf(\"order: \");\n+  YAML::Node n = YAML::Load(\"b: 1\\na: 2\\nc: 3\\n\");\n+  for (const auto& kv : n) std::printf(\"%s \", kv.first.as<std::string>().c_str());\n+  std::printf(\"\\n\");\n+  return 0;\n+}\n+"}}
+{"ts":1796589900772,"type":"worker.tool.done","source":"T1-1","data":{"tool":"write_file","error":false,"output":"Created: .kurultay-scratch/semantics.cpp (67 lines)"}}
+{"ts":1796589900775,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":60885,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26132}}}
+{"ts":1796589903551,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2776,"in":71061,"out":118,"finish":"tool_calls","window":202752}}
+{"ts":1796589903552,"type":"worker.tool","source":"T1-1","data":{"tool":"write_file","args":{"content":"#!/usr/bin/env bash\n# Builds and runs the semantics probe. Usage: ./run_semantic…","path":".kurultay-scratch/run_semantics.sh"}}}
+{"ts":1796589903552,"type":"tool.write","source":"T1-1","data":{"path":".kurultay-scratch/run_semantics.sh","diff":"@@ -0,0 +1,7 @@\n+#!/usr/bin/env bash\n+# Builds and runs the semantics probe. Usage: ./run_semantics.sh\n+set -euo pipefail\n+g++ -std=c++11 -O2 -DNDEBUG -Iinclude -Isrc src/*.cpp src/contrib/*.cpp \\\n+    .kurultay-scratch/semantics.cpp -o .kurultay-scratch/semantics -pthread\n+.kurultay-scratch/semantics\n+"}}
+{"ts":1796589903552,"type":"worker.tool.done","source":"T1-1","data":{"tool":"write_file","error":false,"output":"Created: .kurultay-scratch/run_semantics.sh (7 lines)"}}
+{"ts":1796589903554,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61030,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26277}}}
+{"ts":1796589905337,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1783,"in":71199,"out":43,"finish":"tool_calls","window":202752}}
+{"ts":1796589905337,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"chmod +x .kurultay-scratch/run_semantics.sh && ./.kurultay-scratch/run_semantics…","timeout_sec":120}}}
+{"ts":1796589905337,"type":"tool.command","source":"T1-1","message":"chmod +x .kurultay-scratch/run_semantics.sh && ./.kurultay-scratch/run_semantics.sh"}
+{"ts":1796589923364,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ chmod +x .kurultay-scratch/run_semantics.sh && ./.kurultay-scratch/run_semantics.sh\n[exit code 0]\nflow dup                          NonUniqueMapKey pos=0 line=0 column=0\nblock dup                         NonUniqueMapKey pos=0 line=0 column=0\nnested inner dup                  NonUniqueMapKey pos=9 line=1 column=2\nsiblings same keys                NO THROW (size=2)\nempty scalar keys                 NO THROW (size=2)\nempty dup                         NO THROW (size=2)\ntop flow map                      NonUniqueMapKey pos=1 line=0 column=1\ndup of empty key vs named         NO THROW (size=2)\nuser API node[Node(\"a\")]=v        NonUniqueMapKey pos=0 line=0 column=0\nforce_insert duplicate key        NO THROW (size=2)\norder: b a c"}}
+{"ts":1796589923366,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61298,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26545}}}
+{"ts":1796589924680,"type":"worker.token","source":"T1-1","data":{"t":"Sem"}}
+{"ts":1796589924708,"type":"worker.token","source":"T1-1","data":{"t":"antics"}}
+{"ts":1796589924708,"type":"worker.token","source":"T1-1","data":{"t":" captured"}}
+{"ts":1796589924708,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796589924747,"type":"worker.token","source":"T1-1","data":{"t":" Now"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":" I"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":"'ll"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":" implement"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":" fix"}}
+{"ts":1796589924775,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796589924802,"type":"worker.token","source":"T1-1","data":{"t":" First"}}
+{"ts":1796589924803,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589924832,"type":"worker.token","source":"T1-1","data":{"t":"Node"}}
+{"ts":1796589924862,"type":"worker.token","source":"T1-1","data":{"t":"Builder"}}
+{"ts":1796589924862,"type":"worker.token","source":"T1-1","data":{"t":"`:"}}
+{"ts":1796589925329,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1963,"in":71438,"out":88,"finish":"tool_calls","window":202752}}
+{"ts":1796589925329,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"#include <cassert>\n\n#include <unordered_set>\n\n#include \"nodebuilder.h\"\n#include …","old_text":"#include <cassert>\n\n#include \"nodebuilder.h\"\n#include \"yaml-cpp/node/detail/node…","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589925999,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.cpp","diff":"@@ -1,5 +1,7 @@\n #include <cassert>\n \n+#include <unordered_set>\n+\n #include \"nodebuilder.h\"\n #include \"yaml-cpp/node/detail/node.h\"\n #include \"yaml-cpp/node/impl.h\""}}
+{"ts":1796589925999,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.cpp"}}
+{"ts":1796589926002,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61438,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26685}}}
+{"ts":1796589927572,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1570,"in":71536,"out":50,"finish":"tool_calls","window":202752}}
+{"ts":1796589927572,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"#include \"yaml-cpp/node/type.h\"\n\n#include <cstddef>","old_text":"#include \"yaml-cpp/node/type.h\"","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589928243,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.cpp","diff":"@@ -8,6 +8,8 @@\n #include \"yaml-cpp/node/node.h\"\n #include \"yaml-cpp/node/type.h\"\n \n+#include <cstddef>\n+\n namespace YAML {\n struct Mark;"}}
+{"ts":1796589928244,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.cpp"}}
+{"ts":1796589928246,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61522,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26769}}}
+{"ts":1796589930407,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2161,"in":71596,"out":160,"finish":"tool_calls","window":202752}}
+{"ts":1796589930408,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"      : m_pMemory(std::make_shared<detail::memory_holder>()),\n      m_pRoot(null…","old_text":"      : m_pMemory(std::make_shared<detail::memory_holder>()),\n      m_pRoot(null…","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589931073,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.cpp","diff":"@@ -15,15 +15,13 @@\n \n NodeBuilder::NodeBuilder()\n     : m_pMemory(std::make_shared<detail::memory_holder>()),\n-      m_pRoot(nullptr),\n-      m_stack{},\n-      m_anchors{},\n-      m_keys{},\n-      m_mapDepth(0) {\n-  m_anchors.push_back(nullptr);  // since the anchors start at 1\n-}\n-\n-NodeBuilder::~NodeBuilder() = default;\n+    m_pRoot(nullptr),\n+    m_stack{},\n+    m_anchors{},\n+    m_keys{},\n+    m_mapDepth(0) {\n+    m_anchors.push_back(nullptr);  // since the anchors start at 1\n+    }\n \n Node NodeBuilder::Root() {\n   if (!m_pRoot)"}}
+{"ts":1796589931073,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.cpp"}}
+{"ts":1796589931075,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61724,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":26971}}}
+{"ts":1796589932742,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1667,"in":71766,"out":74,"finish":"tool_calls","window":202752}}
+{"ts":1796589932742,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"  m_anchors.push_back(nullptr);  // since the anchors start at 1\n}\n\nNodeBuilder:…","old_text":"  m_anchors.push_back(nullptr);  // since the anchors start at 1\n}","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589933412,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.cpp","diff":"@@ -23,6 +23,8 @@\n     m_anchors.push_back(nullptr);  // since the anchors start at 1\n     }\n \n+    NodeBuilder::~NodeBuilder() = default;\n+\n Node NodeBuilder::Root() {\n   if (!m_pRoot)\n     return Node();"}}
+{"ts":1796589933412,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.cpp"}}
+{"ts":1796589933414,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":61831,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":27078}}}
+{"ts":1796589934671,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589934701,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589934701,"type":"worker.token","source":"T1-1","data":{"t":" check"}}
+{"ts":1796589934731,"type":"worker.token","source":"T1-1","data":{"t":" helper"}}
+{"ts":1796589934775,"type":"worker.token","source":"T1-1","data":{"t":" fon"}}
+{"ts":1796589934775,"type":"worker.token","source":"T1-1","data":{"t":"ks"}}
+{"ts":1796589934775,"type":"worker.token","source":"T1-1","data":{"t":"iy"}}
+{"ts":1796589934776,"type":"worker.token","source":"T1-1","data":{"t":"onu"}}
+{"ts":1796589934804,"type":"worker.token","source":"T1-1","data":{"t":" ve"}}
+{"ts":1796589934805,"type":"worker.token","source":"T1-1","data":{"t":" e"}}
+{"ts":1796589934834,"type":"worker.token","source":"T1-1","data":{"t":"kle"}}
+{"ts":1796589934864,"type":"worker.token","source":"T1-1","data":{"t":"me"}}
+{"ts":1796589934864,"type":"worker.token","source":"T1-1","data":{"t":" nok"}}
+{"ts":1796589934893,"type":"worker.token","source":"T1-1","data":{"t":"t"}}
+{"ts":1796589934893,"type":"worker.token","source":"T1-1","data":{"t":"aları"}}
+{"ts":1796589934893,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589936273,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2859,"in":71850,"out":173,"finish":"tool_calls","window":202752}}
+{"ts":1796589936273,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"namespace YAML {\nnamespace {\n\n// Detects duplicate keys by scalar content, mirro…","old_text":"namespace YAML {\n\nNodeBuilder::NodeBuilder()","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589936276,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":true,"output":"src/nodebuilder.cpp: the search text was not found in the file. Read the file again and copy the lines exactly.\nClosest match (line 14, 65% similar):\nstruct Mark;\n\nNodeBuilder::NodeBuilder()\nRead the file again with read_file first; your assumption does not match its real content."}}
+{"ts":1796589936276,"type":"worker.issue","source":"glm-5.3-flash@zai","data":{"kind":"edit_failed","worker":"T1-1"}}
+{"ts":1796589936279,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":62130,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":27377}}}
+{"ts":1796589938367,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2088,"in":72092,"out":29,"finish":"tool_calls","window":202752}}
+{"ts":1796589938368,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"end_line":40,"path":"src/nodebuilder.cpp","start_line":1}}}
+{"ts":1796589938383,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"src/nodebuilder.cpp (139 lines)\n 1│ #include <cassert>\n 2│ \n 3│ #include <unordered_set>\n 4│ \n 5│ #include \"nodebuilder.h\"\n 6│ #include \"yaml-cpp/node/detail/node.h\"\n 7│ #include \"yaml-cpp/node/impl.h\"\n 8│ #include \"yaml-cpp/node/node.h\"\n 9│ #include \"yaml-cpp/node/type.h\"\n10│ \n11│ #include <cstddef>\n12│ \n13│ namespace YAML {\n14│ struct Mark;\n15│ \n16│ NodeBuilder::NodeBuilder()\n17│     : m_pMemory(std::make_shared<detail::memory_holder>()),\n18│     m_pRoot(nullptr),\n19│     m_stack{},\n20│     m_anchors{},\n21│     m_keys{},\n22│     m_mapDepth(0) {\n23│     m_anchors.push_back(nullptr);  // since the anchors start at 1\n24│     }\n25│ \n26│     NodeBuilder::~NodeBuilder() = default;\n27│ \n28│ Node NodeBuilder::Root() {\n29│   if (!m_pRoot)\n… 22 more lines"}}
+{"ts":1796589938385,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":62667,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":27914}}}
+{"ts":1796589939981,"type":"worker.token","source":"T1-1","data":{"t":"Edit"}}
+{"ts":1796589940010,"type":"worker.token","source":"T1-1","data":{"t":"'"}}
+{"ts":1796589940041,"type":"worker.token","source":"T1-1","data":{"t":"ler"}}
+{"ts":1796589940041,"type":"worker.token","source":"T1-1","data":{"t":" gir"}}
+{"ts":1796589940071,"type":"worker.token","source":"T1-1","data":{"t":"int"}}
+{"ts":1796589940071,"type":"worker.token","source":"T1-1","data":{"t":"ileri"}}
+{"ts":1796589940102,"type":"worker.token","source":"T1-1","data":{"t":" bo"}}
+{"ts":1796589940102,"type":"worker.token","source":"T1-1","data":{"t":"z"}}
+{"ts":1796589940131,"type":"worker.token","source":"T1-1","data":{"t":"du"}}
+{"ts":1796589940131,"type":"worker.token","source":"T1-1","data":{"t":" —"}}
+{"ts":1796589940172,"type":"worker.token","source":"T1-1","data":{"t":" on"}}
+{"ts":1796589940201,"type":"worker.token","source":"T1-1","data":{"t":"un"}}
+{"ts":1796589940201,"type":"worker.token","source":"T1-1","data":{"t":" yerine"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":"node"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":"builder"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":".cpp"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589940231,"type":"worker.token","source":"T1-1","data":{"t":"'"}}
+{"ts":1796589940273,"type":"worker.token","source":"T1-1","data":{"t":"yi"}}
+{"ts":1796589940303,"type":"worker.token","source":"T1-1","data":{"t":" tem"}}
+{"ts":1796589940303,"type":"worker.token","source":"T1-1","data":{"t":"iz"}}
+{"ts":1796589940303,"type":"worker.token","source":"T1-1","data":{"t":" bir"}}
+{"ts":1796589940333,"type":"worker.token","source":"T1-1","data":{"t":" şekilde"}}
+{"ts":1796589940333,"type":"worker.token","source":"T1-1","data":{"t":" yen"}}
+{"ts":1796589940362,"type":"worker.token","source":"T1-1","data":{"t":"iden"}}
+{"ts":1796589940362,"type":"worker.token","source":"T1-1","data":{"t":" yaz"}}
+{"ts":1796589940393,"type":"worker.token","source":"T1-1","data":{"t":"ay"}}
+{"ts":1796589940393,"type":"worker.token","source":"T1-1","data":{"t":"ım"}}
+{"ts":1796589940393,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589946563,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":8178,"in":72671,"out":1109,"finish":"tool_calls","window":202752}}
+{"ts":1796589946564,"type":"worker.tool","source":"T1-1","data":{"tool":"write_file","args":{"content":"#include <cassert>\n#include <cstddef>\n#include <unordered_set>\n\n#include \"nodebu…","path":"src/nodebuilder.cpp"}}}
+{"ts":1796589947875,"type":"tool.write","source":"T1-1","data":{"path":"src/nodebuilder.cpp","diff":"@@ -1,5 +1,5 @@\n #include <cassert>\n-\n+#include <cstddef>\n #include <unordered_set>\n \n #include \"nodebuilder.h\"\n@@ -8,22 +8,33 @@\n #include \"yaml-cpp/node/node.h\"\n #include \"yaml-cpp/node/type.h\"\n \n-#include <cstddef>\n-\n namespace YAML {\n struct Mark;\n \n+namespace {\n+\n+// Detects duplicate keys by scalar content, like the per-pair scan of the whole\n+// map this replaces: comparing every new pair against all existing ones made\n+// loading a map with n keys take O(n^2).\n+bool DuplicateKey(const std::unordered_set<std::string>& keys,\n+                  const detail::node& key) {\n+  const std::string& scalar = key.scalar();\n+  return !scalar.empty() && keys.count(scalar) != 0;\n+}\n+\n+}  // namespace\n+\n NodeBuilder::NodeBuilder()\n     : m_pMemory(std::make_shared<detail::memory_holder>()),\n-    m_pRoot(nullptr),\n-    m_stack{},\n-    m_anchors{},\n-    m_keys{},\n-    m_mapDepth(0) {\n-    m_anchors.push_back(nullptr);  // since the anchors start at 1\n-    }\n+      m_pRoot(nullptr),\n+      m_stack{},\n+      m_anchors{},\n+      m_keys{},\n+      m_mapDepth(0) {\n+  m_anchors.push_back(nullptr);  // since the anchors start at 1\n+}\n \n-    NodeBuilder::~NodeBuilder() = default;\n+NodeBuilder::~NodeBuilder() = default;\n \n Node NodeBuilder::Root() {\n   if (!m_pRoot)\n@@ -73,11 +84,13 @@\n   node.set_tag(tag);\n   node.set_style(style);\n   m_mapDepth++;\n+  m_mapKeys.emplace_back();\n }\n \n void NodeBuilder::OnMapEnd() {\n   assert(m_mapDepth > 0);\n   m_mapDepth--;\n+  m_mapKeys.pop_back();\n   Pop();\n }\n \n@@ -118,6 +131,9 @@\n     assert(!m_keys.empty());\n     PushedKey& key = m_keys.back();\n     if (key.second) {\n+      if (DuplicateKey(m_mapKeys.back(), *key.first))\n+        throw NonUniqueMapKey(collection.mark(), *key.first);\n+      m_mapKeys.back().insert(key.first->scalar());\n       collection.insert(*key.first, node, m_pMemory);\n       m_keys.pop_back();\n     } else {"}}
+{"ts":1796589947876,"type":"worker.tool.done","source":"T1-1","data":{"tool":"write_file","error":false,"output":"Updated: src/nodebuilder.cpp (155 lines)\n⚠ c++ found compile errors in src/nodebuilder.cpp (fix them):\nsrc/nodebuilder.cpp:87:3: error: ‘m_mapKeys’ was not declared in this scope; did you mean ‘m_keys’?\n   87 |   m_mapKeys.emplace_back();\n      |   ^~~~~~~~~\nsrc/nodebuilder.cpp:93:3: error: ‘m_mapKeys’ was not declared in this scope; did you mean ‘m_keys’?\n   93 |   m_mapKeys.pop_back();\n      |   ^~~~~~~~~\nsrc/nodebuilder.cpp:134:24: error: ‘m_mapKeys’ was not declared in this scope; did you mean ‘m_keys’?\n  134 |       if (DuplicateKey(m_mapKeys.back(), *key.first))\n      |                        ^~~~~~~~~\nsrc/nodebuilder.cpp:136:7: error: ‘m_mapKeys’ was not declared in this scope; did you mean ‘m_keys’?\n  136 |       m_mapKeys.back().insert(key.first->scalar());\n      |       ^~~~~~~~~"}}
+{"ts":1796589947878,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":64149,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":29396}}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":"m"}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":"_map"}}
+{"ts":1796589949069,"type":"worker.token","source":"T1-1","data":{"t":"Keys"}}
+{"ts":1796589949110,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589949110,"type":"worker.token","source":"T1-1","data":{"t":" ü"}}
+{"ts":1796589949110,"type":"worker.token","source":"T1-1","data":{"t":"yes"}}
+{"ts":1796589949139,"type":"worker.token","source":"T1-1","data":{"t":"ini"}}
+{"ts":1796589949139,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589949171,"type":"worker.token","source":"T1-1","data":{"t":"node"}}
+{"ts":1796589949171,"type":"worker.token","source":"T1-1","data":{"t":"builder"}}
+{"ts":1796589949171,"type":"worker.token","source":"T1-1","data":{"t":".h"}}
+{"ts":1796589949172,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589949172,"type":"worker.token","source":"T1-1","data":{"t":" iç"}}
+{"ts":1796589949201,"type":"worker.token","source":"T1-1","data":{"t":"ine"}}
+{"ts":1796589949201,"type":"worker.token","source":"T1-1","data":{"t":" ek"}}
+{"ts":1796589949231,"type":"worker.token","source":"T1-1","data":{"t":"ley"}}
+{"ts":1796589949231,"type":"worker.token","source":"T1-1","data":{"t":"in"}}
+{"ts":1796589949259,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589950008,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2129,"in":74012,"out":157,"finish":"tool_calls","window":202752}}
+{"ts":1796589950008,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"  using PushedKey = std::pair<detail::node*, bool>;\n  std::vector<PushedKey> m_k…","old_text":"  using PushedKey = std::pair<detail::node*, bool>;\n  std::vector<PushedKey> m_k…","path":"src/nodebuilder.h"}}}
+{"ts":1796589950835,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.h","diff":"@@ -68,6 +68,9 @@\n   using PushedKey = std::pair<detail::node*, bool>;\n   std::vector<PushedKey> m_keys;\n   std::size_t m_mapDepth;\n+\n+  // Per open map: key scalars seen so far, for duplicate detection.\n+  std::vector<std::unordered_set<std::string>> m_mapKeys;\n };\n }  // namespace YAML"}}
+{"ts":1796589950835,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.h\n⚠ c++ found compile errors in src/nodebuilder.h (fix them):\nsrc/nodebuilder.h:73:20: error: ‘unordered_set’ is not a member of ‘std’\n   73 |   std::vector<std::unordered_set<std::string>> m_mapKeys;\n      |                    ^~~~~~~~~~~~~\nsrc/nodebuilder.h:73:39: error: template argument 1 is invalid\n   73 |   std::vector<std::unordered_set<std::string>> m_mapKeys;\n      |                                       ^~~~~~\nsrc/nodebuilder.h:73:39: error: template argument 2 is invalid\n   73 |   std::vector<std::unordered_set<std::string>> m_mapKeys;\nsrc/nodebuilder.h:73:45: error: expected unqualified-id before ‘>’ token\n   73 |   std::vector<std::unordered_set<std::string>> m_mapKeys;\n      |                                             ^~"}}
+{"ts":1796589950835,"type":"worker.budget","source":"T1-1","message":"9 steps left","data":{"left":9,"maxSteps":40}}
+{"ts":1796589950838,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":64587,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":29834}}}
+{"ts":1796589953325,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2487,"in":74425,"out":113,"finish":"tool_calls","window":202752}}
+{"ts":1796589953325,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"#include <string>\n#include <unordered_set>\n#include <vector>","old_text":"#include <vector>","path":"src/nodebuilder.h"}}}
+{"ts":1796589953778,"type":"tool.edit","source":"T1-1","data":{"path":"src/nodebuilder.h","diff":"@@ -7,6 +7,8 @@\n #pragma once\n #endif\n \n+#include <string>\n+#include <unordered_set>\n #include <vector>\n \n #include \"yaml-cpp/anchor.h\""}}
+{"ts":1796589953778,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/nodebuilder.h"}}
+{"ts":1796589953781,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":64665,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":29912}}}
+{"ts":1796589955118,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589955118,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589955118,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589955118,"type":"worker.token","source":"T1-1","data":{"t":"src"}}
+{"ts":1796589955148,"type":"worker.token","source":"T1-1","data":{"t":"/node"}}
+{"ts":1796589955148,"type":"worker.token","source":"T1-1","data":{"t":"_data"}}
+{"ts":1796589955148,"type":"worker.token","source":"T1-1","data":{"t":".cpp"}}
+{"ts":1796589955148,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589955148,"type":"worker.token","source":"T1-1","data":{"t":" dos"}}
+{"ts":1796589955179,"type":"worker.token","source":"T1-1","data":{"t":"yas"}}
+{"ts":1796589955180,"type":"worker.token","source":"T1-1","data":{"t":"ındaki"}}
+{"ts":1796589955210,"type":"worker.token","source":"T1-1","data":{"t":" O"}}
+{"ts":1796589955210,"type":"worker.token","source":"T1-1","data":{"t":"(n"}}
+{"ts":1796589955210,"type":"worker.token","source":"T1-1","data":{"t":"²"}}
+{"ts":1796589955210,"type":"worker.token","source":"T1-1","data":{"t":")"}}
+{"ts":1796589955210,"type":"worker.token","source":"T1-1","data":{"t":" kontrol"}}
+{"ts":1796589955240,"type":"worker.token","source":"T1-1","data":{"t":"ünü"}}
+{"ts":1796589955240,"type":"worker.token","source":"T1-1","data":{"t":" kald"}}
+{"ts":1796589955298,"type":"worker.token","source":"T1-1","data":{"t":"ır"}}
+{"ts":1796589955329,"type":"worker.token","source":"T1-1","data":{"t":"ın"}}
+{"ts":1796589955329,"type":"worker.token","source":"T1-1","data":{"t":" ve"}}
+{"ts":1796589955329,"type":"worker.token","source":"T1-1","data":{"t":" art"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":"ık"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":" kullan"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":"lm"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":"ayan"}}
+{"ts":1796589955470,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":"force"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":" param"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":"et"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":"res"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":"ini"}}
+{"ts":1796589955528,"type":"worker.token","source":"T1-1","data":{"t":" son"}}
+{"ts":1796589955559,"type":"worker.token","source":"T1-1","data":{"t":"landır"}}
+{"ts":1796589955559,"type":"worker.token","source":"T1-1","data":{"t":"ın"}}
+{"ts":1796589955559,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589956544,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2763,"in":74548,"out":223,"finish":"tool_calls","window":202752}}
+{"ts":1796589956544,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"void node_data::insert_map_pair(node& key, node& value) {\n  m_map.emplace_back(&…","old_text":"void node_data::insert_map_pair(node& key, node& value, bool force) {\n  if (!for…","path":"src/node_data.cpp"}}}
+{"ts":1796589957802,"type":"tool.edit","source":"T1-1","data":{"path":"src/node_data.cpp","diff":"@@ -283,12 +283,7 @@\n   m_undefinedPairs.clear();\n }\n \n-void node_data::insert_map_pair(node& key, node& value, bool force) {\n-  if (!force && !key.scalar().empty())\n-    for (const auto& mapEntry : m_map)\n-      if (mapEntry.first->scalar() == key.scalar())\n-        throw NonUniqueMapKey(m_mark, key);\n-\n+void node_data::insert_map_pair(node& key, node& value) {\n   m_map.emplace_back(&key, &value);\n \n   if (!key.is_defined() || !value.is_defined())"}}
+{"ts":1796589957804,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/node_data.cpp\n⚠ c++ found compile errors in src/node_data.cpp (fix them):\nsrc/node_data.cpp:286:6: error: no declaration matches ‘void YAML::detail::node_data::insert_map_pair(YAML::detail::node&, YAML::detail::node&)’\n  286 | void node_data::insert_map_pair(node& key, node& value) {\n      |      ^~~~~~~~~"}}
+{"ts":1796589957806,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":65004,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":30250}}}
+{"ts":1796589960024,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2218,"in":74865,"out":167,"finish":"tool_calls","window":202752}}
+{"ts":1796589960024,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"  void insert_map_pair(node& key, node& value);","old_text":"  void insert_map_pair(node& key, node& value, bool force = false);","path":"include/yaml-cpp/node/detail/node_data.h"}}}
+{"ts":1796589960514,"type":"tool.edit","source":"T1-1","data":{"path":"include/yaml-cpp/node/detail/node_data.h","diff":"@@ -99,7 +99,7 @@\n   void reset_sequence();\n   void reset_map();\n \n-  void insert_map_pair(node& key, node& value, bool force = false);\n+  void insert_map_pair(node& key, node& value);\n   void convert_to_map(const shared_memory_holder& pMemory);\n   void convert_sequence_to_map(const shared_memory_holder& pMemory);"}}
+{"ts":1796589960515,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: include/yaml-cpp/node/detail/node_data.h"}}
+{"ts":1796589960515,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"  node& k = convert_to_node(key, pMemory);\n  node& v = convert_to_node(value, pM…","old_text":"  node& k = convert_to_node(key, pMemory);\n  node& v = convert_to_node(value, pM…","path":"include/yaml-cpp/node/detail/impl.h"}}}
+{"ts":1796589961629,"type":"tool.edit","source":"T1-1","data":{"path":"include/yaml-cpp/node/detail/impl.h","diff":"@@ -227,7 +227,7 @@\n \n   node& k = convert_to_node(key, pMemory);\n   node& v = convert_to_node(value, pMemory);\n-  insert_map_pair(k, v, true);\n+  insert_map_pair(k, v);\n }\n \n template <typename T>"}}
+{"ts":1796589961630,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: include/yaml-cpp/node/detail/impl.h\n(2 errors were already in include/yaml-cpp/node/detail/impl.h before your edit – not caused by you; leave them unless the task is about them)"}}
+{"ts":1796589961632,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":65277,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":30523}}}
+{"ts":1796589963086,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":1454,"in":75097,"out":29,"finish":"tool_calls","window":202752}}
+{"ts":1796589963087,"type":"worker.tool","source":"T1-1","data":{"tool":"grep","args":{"path_filter":"include/yaml-cpp/node/detail/impl.h","pattern":"insert_map_pair"}}}
+{"ts":1796589963087,"type":"worker.tool.done","source":"T1-1","data":{"tool":"grep","error":false,"output":"include/yaml-cpp/node/detail/impl.h:179: insert_map_pair(k, v);\ninclude/yaml-cpp/node/detail/impl.h:230: insert_map_pair(k, v);"}}
+{"ts":1796589963089,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":65365,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":30612}}}
+{"ts":1796589966209,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589966209,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589966209,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":"src"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":"/node"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":"_data"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":".cpp"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589966238,"type":"worker.token","source":"T1-1","data":{"t":" dos"}}
+{"ts":1796589966267,"type":"worker.token","source":"T1-1","data":{"t":"yas"}}
+{"ts":1796589966267,"type":"worker.token","source":"T1-1","data":{"t":"ındaki"}}
+{"ts":1796589966267,"type":"worker.token","source":"T1-1","data":{"t":" kullanıcı"}}
+{"ts":1796589966308,"type":"worker.token","source":"T1-1","data":{"t":" API"}}
+{"ts":1796589966308,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796589966308,"type":"worker.token","source":"T1-1","data":{"t":"get"}}
+{"ts":1796589966337,"type":"worker.token","source":"T1-1","data":{"t":"(node"}}
+{"ts":1796589966337,"type":"worker.token","source":"T1-1","data":{"t":"&)"}}
+{"ts":1796589966337,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796589966337,"type":"worker.token","source":"T1-1","data":{"t":" yol"}}
+{"ts":1796589966368,"type":"worker.token","source":"T1-1","data":{"t":"una"}}
+{"ts":1796589966368,"type":"worker.token","source":"T1-1","data":{"t":" y"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":"in"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":"elen"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":"en"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":" ana"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":"htar"}}
+{"ts":1796589966398,"type":"worker.token","source":"T1-1","data":{"t":" kontrol"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":"ünü"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":" ek"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":"ley"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":"ey"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796589966427,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589966597,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":3508,"in":75170,"out":153,"finish":"tool_calls","window":202752}}
+{"ts":1796589966597,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"end_line":300,"path":"src/node_data.cpp","start_line":196}}}
+{"ts":1796589966616,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"src/node_data.cpp (330 lines)\n196│ void node_data::insert(node& key, node& value,\n197│                        const shared_memory_holder& pMemory) {\n198│   switch (m_type) {\n199│     case NodeType::Map:\n200│       break;\n201│     case NodeType::Undefined:\n202│     case NodeType::Null:\n203│     case NodeType::Sequence:\n204│       convert_to_map(pMemory);\n205│       break;\n206│     case NodeType::Scalar:\n207│       throw BadSubscript(m_mark, key);\n208│   }\n209│ \n210│   insert_map_pair(key, value);\n211│ }\n212│ \n213│ // indexing\n214│ node* node_data::get(node& key,\n215│                      const shared_memory_holder& /* pMemory */) const {\n216│   if (m_type != NodeType::Map) {\n217│     return nullptr;\n218│   }\n219│ \n220│   for (const auto& it : m_map) {\n221│     if (it.first->is(key))\n222│       return it.second;\n223│   }\n224│ \n… 87 more lines"}}
+{"ts":1796589966619,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":66485,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":31731}}}
+{"ts":1796589968753,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2134,"in":76497,"out":177,"finish":"tool_calls","window":202752}}
+{"ts":1796589968753,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"  for (const auto& it : m_map) {\n    if (it.first->is(key))\n      return *it.sec…","old_text":"  for (const auto& it : m_map) {\n    if (it.first->is(key))\n      return *it.sec…","path":"src/node_data.cpp"}}}
+{"ts":1796589969406,"type":"tool.edit","source":"T1-1","data":{"path":"src/node_data.cpp","diff":"@@ -243,6 +243,11 @@\n       return *it.second;\n   }\n \n+  if (!key.scalar().empty())\n+    for (const auto& mapEntry : m_map)\n+      if (mapEntry.first->scalar() == key.scalar())\n+        throw NonUniqueMapKey(m_mark, key);\n+\n   node& value = pMemory->create_node();\n   insert_map_pair(key, value);\n   return value;"}}
+{"ts":1796589969407,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: src/node_data.cpp"}}
+{"ts":1796589969409,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":66697,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":31943}}}
+{"ts":1796589971040,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796589971070,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796589971071,"type":"worker.token","source":"T1-1","data":{"t":" kit"}}
+{"ts":1796589971100,"type":"worker.token","source":"T1-1","data":{"t":"ap"}}
+{"ts":1796589971100,"type":"worker.token","source":"T1-1","data":{"t":"lığ"}}
+{"ts":1796589971129,"type":"worker.token","source":"T1-1","data":{"t":"ın"}}
+{"ts":1796589971129,"type":"worker.token","source":"T1-1","data":{"t":" der"}}
+{"ts":1796589971159,"type":"worker.token","source":"T1-1","data":{"t":"l"}}
+{"ts":1796589971159,"type":"worker.token","source":"T1-1","data":{"t":"endi"}}
+{"ts":1796589971159,"type":"worker.token","source":"T1-1","data":{"t":"ğini"}}
+{"ts":1796589971159,"type":"worker.token","source":"T1-1","data":{"t":" doğ"}}
+{"ts":1796589971189,"type":"worker.token","source":"T1-1","data":{"t":"r"}}
+{"ts":1796589971189,"type":"worker.token","source":"T1-1","data":{"t":"ul"}}
+{"ts":1796589971218,"type":"worker.token","source":"T1-1","data":{"t":"ay"}}
+{"ts":1796589971218,"type":"worker.token","source":"T1-1","data":{"t":"ay"}}
+{"ts":1796589971218,"type":"worker.token","source":"T1-1","data":{"t":"ım"}}
+{"ts":1796589971218,"type":"worker.token","source":"T1-1","data":{"t":" ve"}}
+{"ts":1796589971219,"type":"worker.token","source":"T1-1","data":{"t":" yen"}}
+{"ts":1796589971249,"type":"worker.token","source":"T1-1","data":{"t":"iden"}}
+{"ts":1796589971249,"type":"worker.token","source":"T1-1","data":{"t":" ü"}}
+{"ts":1796589971283,"type":"worker.token","source":"T1-1","data":{"t":"ret"}}
+{"ts":1796589971283,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796589971283,"type":"worker.token","source":"T1-1","data":{"t":" ile"}}
+{"ts":1796589971309,"type":"worker.token","source":"T1-1","data":{"t":" sem"}}
+{"ts":1796589971337,"type":"worker.token","source":"T1-1","data":{"t":"ant"}}
+{"ts":1796589971337,"type":"worker.token","source":"T1-1","data":{"t":"ik"}}
+{"ts":1796589971337,"type":"worker.token","source":"T1-1","data":{"t":" kont"}}
+{"ts":1796589971369,"type":"worker.token","source":"T1-1","data":{"t":"roller"}}
+{"ts":1796589971369,"type":"worker.token","source":"T1-1","data":{"t":"ini"}}
+{"ts":1796589971369,"type":"worker.token","source":"T1-1","data":{"t":" çalış"}}
+{"ts":1796589971398,"type":"worker.token","source":"T1-1","data":{"t":"tı"}}
+{"ts":1796589971398,"type":"worker.token","source":"T1-1","data":{"t":"ray"}}
+{"ts":1796589971427,"type":"worker.token","source":"T1-1","data":{"t":"ım"}}
+{"ts":1796589971427,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589971870,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2460,"in":76684,"out":136,"finish":"tool_calls","window":202752}}
+{"ts":1796589971870,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"g++ -std=c++11 -O2 -DNDEBUG -Wall -Wextra -Wshadow -Iinclude -Isrc -c src/*.cpp …","timeout_sec":300}}}
+{"ts":1796589971871,"type":"tool.command","source":"T1-1","message":"g++ -std=c++11 -O2 -DNDEBUG -Wall -Wextra -Wshadow -Iinclude -Isrc -c src/*.cpp src/contrib/*.cpp -o /dev/null 2>&1 | head -30; echo \"compile-exit=$?\""}
+{"ts":1796589972084,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ g++ -std=c++11 -O2 -DNDEBUG -Wall -Wextra -Wshadow -Iinclude -Isrc -c src/*.cpp src/contrib/*.cpp -o /dev/null 2>&1 | head -30; echo \"compile-exit=$?\"\n[exit code 0]\ng++: fatal error: cannot specify ‘-o’ with ‘-c’, ‘-S’ or ‘-E’ with multiple files\ncompilation terminated.\ncompile-exit=0"}}
+{"ts":1796589972087,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":66889,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":32135}}}
+{"ts":1796589974729,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":2642,"in":76929,"out":184,"finish":"tool_calls","window":202752}}
+{"ts":1796589974730,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"cd /tmp && mkdir -p yobj && cd - >/dev/null && for f in src/*.cpp src/contrib/*.…","timeout_sec":600}}}
+{"ts":1796589974730,"type":"tool.command","source":"T1-1","message":"cd /tmp && mkdir -p yobj && cd - >/dev/null && for f in src/*.cpp src/contrib/*.cpp; do g++ -std=c++11 -O2 -DNDEBUG -Wall -Wextra -Wshadow -Iinclude -Isrc -c \"$f\" -o \"/tmp/yobj/$(basename ${f%.cpp}).o\" || echo \"FAILED: $f\"; done; echo \"all-compiled\"; ar rcs /tmp/yobj/libyaml.a /tmp/yobj/*.o && g++ -std=c++11 -O2 -DNDEBUG -Iinclude .kurultay-scratch/semantics.cpp /tmp/yobj/libyaml.a -pthread -o .kurultay-scratch/semantics && .kurultay-scratch/semantics"}
+{"ts":1796589993830,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ cd /tmp && mkdir -p yobj && cd - >/dev/null && for f in src/*.cpp src/contrib/*.cpp; do g++ -std=c++11 -O2 -DNDEBUG -Wall -Wextra -Wshadow -Iinclude -Isrc -c \"$f\" -o \"/tmp/yobj/$(basename ${f%.cpp}).o\" || echo \"FAILED: $f\"; done; echo \"all-compiled\"; ar rcs /tmp/yobj/libyaml.a /tmp/yobj/*.o && g++ -std=c++11 -O2 -DNDEBUG -Iinclude .kurultay-scratch/semantics.cpp /tmp/yobj/libyaml.a -pthread -o .kurultay-scratch/semantics && .kurultay-scratch/semantics\n[exit code 0]\nall-compiled\nflow dup                          NonUniqueMapKey pos=0 line=0 column=0\nblock dup                         NonUniqueMapKey pos=0 line=0 column=0\nnested inner dup                  NonUniqueMapKey pos=9 line=1 column=2\nsiblings same keys                NO THROW (size=2)\nempty scalar keys                 NO THROW (size=2)\nempty dup                         NO THROW (size=2)\ntop flow map                      NonUniqueMapKey pos=1 line=0 column=1\ndup of empty key vs named         NO THROW (size=2)\nuser API node[Node(\"a\")]=v        NonUniqueMapKey pos=0 line=0 column=0\nforce_insert duplicate key        NO THROW (size=2)\norder: b a c"}}
+{"ts":1796589993833,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":67374,"window":202752,"maxTokens":32768,"parts":{"system":1239,"tools":1364,"task":33514,"history":32620}}}
+{"ts":1796589996586,"type":"worker.token","source":"T1-1","data":{"t":"Sem"}}
+{"ts":1796589996616,"type":"worker.token","source":"T1-1","data":{"t":"antics"}}
+{"ts":1796589996645,"type":"worker.token","source":"T1-1","data":{"t":" are"}}
+{"ts":1796589996676,"type":"worker.token","source":"T1-1","data":{"t":" byte"}}
+{"ts":1796589996676,"type":"worker.token","source":"T1-1","data":{"t":"-"}}
+{"ts":1796589996677,"type":"worker.token","source":"T1-1","data":{"t":"ident"}}
+{"ts":1796589996677,"type":"worker.token","source":"T1-1","data":{"t":"ical"}}
+{"ts":1796589996677,"type":"worker.token","source":"T1-1","data":{"t":" to"}}
+{"ts":1796589996677,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589996714,"type":"worker.token","source":"T1-1","data":{"t":" baseline"}}
+{"ts":1796589996754,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796589996754,"type":"worker.token","source":"T1-1","data":{"t":" Now"}}
+{"ts":1796589996754,"type":"worker.token","source":"T1-1","data":{"t":" the"}}
+{"ts":1796589996754,"type":"worker.token","source":"T1-1","data":{"t":" performance"}}
+{"ts":1796589996782,"type":"worker.token","source":"T1-1","data":{"t":" check"}}
+{"ts":1796589996782,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796589997356,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1","ms":3523,"in":77454,"out":316,"finish":"tool_calls","window":202752}}
+{"ts":1796589997356,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"ar rcs /tmp/yobj/libyaml.a /tmp/yobj/*.o && g++ -std=c++11 -O2 -DNDEBUG -Iinclud…","timeout_sec":600}}}
+{"ts":1796589997356,"type":"tool.command","source":"T1-1","message":"ar rcs /tmp/yobj/libyaml.a /tmp/yobj/*.o && g++ -std=c++11 -O2 -DNDEBUG -Iinclude .kurultay-scratch/repro_bench.cpp /tmp/yobj/libyaml.a -pthread -o .kurultay-scratch/repro_bench && .kurultay-scratch/repro_bench && .kurultay-scratch/repro_bench 200000"}
+{"ts":1796589999567,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ ar rcs /tmp/yobj/libyaml.a /tmp/yobj/*.o && g++ -std=c++11 -O2 -DNDEBUG -Iinclude .kurultay-scratch/repro_bench.cpp /tmp/yobj/libyaml.a -pthread -o .kurultay-scratch/repro_bench && .kurultay-scratch/repro_bench && .kurultay-scratch/repro_bench 200000\n[exit code 0]\nn=  5000        12.4 ms   ratio=0.00  size=5000\nn= 10000        22.5 ms   ratio=1.82  size=10000\nn= 20000        48.6 ms   ratio=2.16  size=20000\nn= 40000       101.9 ms   ratio=2.10  size=40000\nn=200000       617.6 ms   ratio=0.00  size=200000\nn= 10000        20.0 ms   ratio=0.03  size=10000\nn= 20000        42.0 ms   ratio=2.10  size=20000\nn= 40000        87.1 ms   ratio=2.07  size=40000"}}
+{"ts":1796589999568,"type":"llm.request","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1:report","attempt":1,"prompt":67761,"window":202752,"maxTokens":32768}}
+{"ts":1796590037198,"type":"llm.response","source":"glm-5.3-flash@zai","data":{"purpose":"worker:T1-1:report","ms":37630,"in":78124,"out":3668,"finish":"tool_calls","window":202752}}
+{"ts":1796590037198,"type":"worker.report","source":"T1-1","message":"STATUS: Perf düzeltmesi uygulandı ve kendim tarafından doğrulandı (derleme + bench + semantik prob), ancak adım limiti dolduğu için TEST SUİTİNİ ÇALIŞTIRAMADIM ","data":{"chars":4171}}
+{"ts":1796590037199,"type":"worker.end","source":"T1-1","data":{"status":"max_steps","steps":40,"files":9,"models":["nvidia/nemotron-3-ultra-550b-a55b@nvidia","glm-5.3-flash@zai"],"skills":[]}}
+{"ts":1796590037408,"type":"subtask.winner","source":"T1","data":{"worker":"T1-1","models":["nvidia/nemotron-3-ultra-550b-a55b@nvidia","glm-5.3-flash@zai"]}}
+{"ts":1796590037408,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"coder","ok":false}}
+{"ts":1796590037408,"type":"model.outcome","source":"glm-5.3-flash@zai","data":{"role":"coder","ok":false}}
+{"ts":1796590037818,"type":"run.verify","data":{"ok":false,"skipped":false,"steps":[{"name":"build","command":"cmake ${{format(matrix.generator != 'Default Generator' && '-G \"{0}\"' || '', matrix.generator)}} -S \"${{ github.workspace }}\" -B build -D CMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} -D CMAKE_INSTALL_PREFIX=\"${{ github.workspace }}/install-prefix\" -D CMAKE_BUILD_TYPE=Debug -D CMAKE_CXX_FLAGS_DEBUG=\"${{ matrix.googletest == 'build' && '-g -D_GLIBCXX_DEBUG -D_GLIBCXX_DEBUG_PEDANTIC' || '-g' }}\" -D YAML_BUILD_SHARED_LIBS=${{ matrix.build == 'shared' && 'ON' || 'OFF' }} -D YAML_USE_SYSTEM_GTEST=${{ matrix.googletest == 'system' && 'ON' || 'OFF' }} -D YAML_CPP_BUILD_TESTS=ON && cmake --build build --config Debug --verbose --parallel && cmake --install build --config Debug","ok":false,"ms":198,"tail":"bash: line 1: ${{format(matrix.generator != 'Default Generator' && '-G \"{0}\"' || '', matrix.generator)}}: bad substitution"}]}}
+{"ts":1796590037818,"type":"log.warn","source":"verify","message":"`cmake ${{format(matrix.generator != 'Default Generator' && '-G \"{0}\"' || '', matrix.generator)}} -S \"${{ github.workspace }}\" -B build -D CMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} -D CMAKE_INSTALL_PREFIX=\"${{ github.workspace }}/install-prefix\" -D CMAKE_BUILD_TYPE=Debug -D CMAKE_CXX_FLAGS_DEBUG=\"${{ matrix.googletest == 'build' && '-g -D_GLIBCXX_DEBUG -D_GLIBCXX_DEBUG_PEDANTIC' || '-g' }}\" -D YAML_BUILD_SHARED_LIBS=${{ matrix.build == 'shared' && 'ON' || 'OFF' }} -D YAML_USE_SYSTEM_GTEST=${{ matrix.googletest == 'system' && 'ON' || 'OFF' }} -D YAML_CPP_BUILD_TESTS=ON && cmake --build build --config Debug --verbose --parallel && cmake --install build --config Debug` does not build the project here, also without the changes – the build/test step is skipped (a problem of the environment or the build command, not of this work)"}
+{"ts":1796590037818,"type":"run.verify","data":{"ok":true,"skipped":true,"note":"`cmake ${{format(matrix.generator != 'Default Generator' && '-G \"{0}\"' || '', matrix.generator)}} -S \"${{ github.workspace }}\" -B build -D CMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} -D CMAKE_INSTALL_PREFIX=\"${{ github.workspace }}/install-prefix\" -D CMAKE_BUILD_TYPE=Debug -D CMAKE_CXX_FLAGS_DEBUG=\"${{ matrix.googletest == 'build' && '-g -D_GLIBCXX_DEBUG -D_GLIBCXX_DEBUG_PEDANTIC' || '-g' }}\" -D YAML_BUILD_SHARED_LIBS=${{ matrix.build == 'shared' && 'ON' || 'OFF' }} -D YAML_USE_SYSTEM_GTEST=${{ matrix.googletest == 'system' && 'ON' || 'OFF' }} -D YAML_CPP_BUILD_TESTS=ON && cmake --build build --config Debug --verbose --parallel && cmake --install build --config Debug` does not build the project here, also without the changes","steps":[]}}
+{"ts":1796590037819,"type":"log.info","source":"run","message":"4 throwaway files under .kurultay-scratch/ not applied: .kurultay-scratch/repro_bench.cpp, .kurultay-scratch/run_bench.sh, .kurultay-scratch/run_semantics.sh, .kurultay-scratch/semantics.cpp"}
+{"ts":1796590038879,"type":"run.end","data":{"status":"dry-run","files":5,"timing":{"totalSeconds":816.7,"planning":0,"planCouncil":false,"coding":671,"slowerCandidates":0,"selection":0,"fixes":0,"verify":0.6,"requirements":0,"rateLimitWait":0,"slotWait":0,"models":2,"multiModel":0,"multiModelShare":0}}}
