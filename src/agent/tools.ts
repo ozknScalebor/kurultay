@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { SkillRegistry } from '../skills/skills.js';
@@ -77,6 +77,22 @@ function spilledFile(raw: string, ctx: Pick<ToolContext, 'config'>): string | un
   if (!p.startsWith(prefix)) return undefined;
   const name = p.slice(prefix.length);
   return /^[\w.-]+$/.test(name) && !name.startsWith('.') ? `${prefix}${name}` : undefined;
+}
+
+/** The saved tool outputs a command names, copied into the folder it runs in. */
+function copySpills(cmd: string, ctx: Pick<ToolContext, 'root' | 'config'>, cwd: string): void {
+  const dir = `${ctx.config.stateDir.replace(/\\/g, '/')}/${TOOL_OUTPUT_DIR}/`;
+  const esc = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const m of cmd.replace(/\\/g, '/').matchAll(new RegExp(`${esc}([\\w.-]+)`, 'g'))) {
+    const rel = spilledFile(`${dir}${m[1]}`, ctx);
+    if (!rel || !existsSync(join(ctx.root, rel))) continue;
+    try {
+      mkdirSync(join(cwd, dir), { recursive: true });
+      copyFileSync(join(ctx.root, rel), join(cwd, rel));
+    } catch {
+      // the command says the file is not there
+    }
+  }
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -679,7 +695,15 @@ const TOOLS: Record<string, ToolDef> = {
         env: tools.scrubEnv === false ? undefined : scrubEnv(process.env, tools.envPassthrough).env,
         bwrap: os.use ? { network: tools.osSandboxNetwork ?? false, writable: tools.osSandboxWritable } : undefined,
       };
-      const r = await ctx.materializer.execute(ctx.overlay, (cwd) => runShell(cmd, cwd, timeout, ctx.signal, shellOpts), ctx.signal);
+      const r = await ctx.materializer.execute(
+        ctx.overlay,
+        (cwd) => {
+          // a command on a saved tool output (grep … .kurultay/tool-output/x.txt): the copy it runs in has it too
+          if (resolve(cwd) !== resolve(ctx.root)) copySpills(cmd, ctx, cwd);
+          return runShell(cmd, cwd, timeout, ctx.signal, shellOpts);
+        },
+        ctx.signal,
+      );
       const status = r.timedOut ? 'TIMED OUT' : `exit code ${r.code}`;
       // `mvn … | tail -30` exits with tail's 0: a build that says it failed has failed all the same
       // a pipe, a `;` or an `|| true` hides the build's own exit code: its output still tells

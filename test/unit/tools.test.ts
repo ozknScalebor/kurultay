@@ -205,6 +205,8 @@ describe('context savers (from Qwen Code)', () => {
     const page = await executeTool('read_file', { path: r.path!, start_line: 150, end_line: 151 }, c);
     assert.match(page.output, /150│ line 149/);
     assert.deepEqual(c.overlay.ownChanges(), []);
+    // a command on it runs in a copy of the project: the copy has the file too
+    if (process.platform !== 'win32') assert.match((await executeTool('run_command', { command: `tail -n 1 ${r.path}` }, c)).output, /exit code 0\]\nline 299/);
     assert.match((await executeTool('read_file', { path: '.kurultay/tool-output/../index/x' }, c)).output, /protected folder/);
     // executeTool spills every tool's long output, but never read_file's
     const many = Array.from({ length: 2000 }, (_, i) => `f${i}.txt`);
