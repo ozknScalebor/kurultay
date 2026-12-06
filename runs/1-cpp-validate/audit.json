@@ -1,0 +1,115 @@
+{
+  "summary": "5 scenarios: 5 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "R1-cjson-merge-patch-uaf",
+      "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+      "platform": "linux",
+      "seconds": 24.823,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 8)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (10 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R2-fmt-long-double-precision",
+      "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+      "platform": "linux",
+      "seconds": 59.816,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (29 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R3-spdlog-hourly-rotation",
+      "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
+      "platform": "linux",
+      "seconds": 243.76,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 8)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (123 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R4-cli11-locale",
+      "title": "Option values depend on the global C++ locale (decimal comma)",
+      "platform": "linux",
+      "seconds": 258.158,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 8)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (128 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R6-yaml-cpp-large-map",
+      "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+      "platform": "linux",
+      "seconds": 249.395,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 124)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (65 s)"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}

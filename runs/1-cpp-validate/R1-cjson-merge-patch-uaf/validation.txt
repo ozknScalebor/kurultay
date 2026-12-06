@@ -1,0 +1,168 @@
+=== base: fail (exit 8) in 14 s
+[  1%] Building C object CMakeFiles/cjson.dir/cJSON.c.o
+[  3%] Building C object tests/CMakeFiles/unity.dir/unity/src/unity.c.o
+[  5%] Linking C static library libunity.a
+[  7%] Linking C shared library libcjson.so
+[  7%] Built target cjson
+[  9%] Building C object CMakeFiles/cjson_utils.dir/cJSON_Utils.c.o
+[ 11%] Building C object CMakeFiles/cJSON_test.dir/test.c.o
+[ 13%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/fuzz_main.c.o
+[ 15%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/cjson_read_fuzzer.c.o
+[ 16%] Linking C executable cJSON_test
+[ 18%] Linking C executable fuzz_main
+[ 18%] Built target cJSON_test
+[ 18%] Built target fuzz_main
+[ 20%] Linking C shared library libcjson_utils.so
+[ 20%] Built target cjson_utils
+[ 20%] Built target unity
+[ 22%] Building C object tests/CMakeFiles/parse_examples.dir/parse_examples.c.o
+[ 26%] Building C object tests/CMakeFiles/parse_hex4.dir/parse_hex4.c.o
+[ 26%] Building C object tests/CMakeFiles/parse_number.dir/parse_number.c.o
+[ 28%] Building C object tests/CMakeFiles/parse_string.dir/parse_string.c.o
+[ 30%] Linking C executable parse_hex4
+[ 32%] Linking C executable parse_number
+[ 33%] Linking C executable parse_string
+[ 35%] Linking C executable parse_examples
+[ 35%] Built target parse_number
+[ 35%] Built target parse_hex4
+[ 39%] Building C object tests/CMakeFiles/parse_object.dir/parse_object.c.o
+[ 39%] Building C object tests/CMakeFiles/parse_array.dir/parse_array.c.o
+[ 39%] Built target parse_string
+[ 41%] Building C object tests/CMakeFiles/parse_value.dir/parse_value.c.o
+[ 41%] Built target parse_examples
+[ 43%] Building C object tests/CMakeFiles/print_string.dir/print_string.c.o
+[ 45%] Linking C executable parse_object
+[ 47%] Linking C executable parse_value
+[ 49%] Linking C executable print_string
+[ 50%] Linking C executable parse_array
+[ 50%] Built target parse_object
+[ 50%] Built target parse_value
+[ 52%] Building C object tests/CMakeFiles/print_number.dir/print_number.c.o
+[ 54%] Building C object tests/CMakeFiles/print_array.dir/print_array.c.o
+[ 54%] Built target print_string
+[ 54%] Built target parse_array
+[ 56%] Building C object tests/CMakeFiles/print_object.dir/print_object.c.o
+[ 58%] Building C object tests/CMakeFiles/print_value.dir/print_value.c.o
+[ 60%] Linking C executable print_array
+[ 62%] Linking C executable print_number
+[ 64%] Linking C executable print_object
+[ 64%] Built target print_array
+[ 66%] Building C object tests/CMakeFiles/misc_tests.dir/misc_tests.c.o
+[ 66%] Built target print_object
+[ 66%] Built target print_number
+[ 67%] Building C object tests/CMakeFiles/parse_with_opts.dir/parse_with_opts.c.o
+[ 69%] Building C object tests/CMakeFiles/compare_tests.dir/compare_tests.c.o
+[ 71%] Linking C executable print_value
+[ 71%] Built target print_value
+[ 73%] Building C object tests/CMakeFiles/cjson_add.dir/cjson_add.c.o
+[ 75%] Linking C executable parse_with_opts
+[ 77%] Linking C executable compare_tests
+[ 77%] Built target parse_with_opts
+[ 79%] Building C object tests/CMakeFiles/readme_examples.dir/readme_examples.c.o
+[ 79%] Built target compare_tests
+[ 81%] Building C object tests/CMakeFiles/minify_tests.dir/minify_tests.c.o
+[ 83%] Linking C executable misc_tests
+[ 83%] Built target misc_tests
+[ 84%] Building C object tests/CMakeFiles/json_patch_tests.dir/json_patch_tests.c.o
+[ 86%] Linking C executable cjson_add
+[ 86%] Built target cjson_add
+[ 88%] Building C object tests/CMakeFiles/old_utils_tests.dir/old_utils_tests.c.o
+[ 90%] Linking C executable minify_tests
+[ 92%] Linking C executable readme_examples
+[ 92%] Built target minify_tests
+[ 92%] Built target readme_examples
+[ 94%] Building C object tests/CMakeFiles/misc_utils_tests.dir/misc_utils_tests.c.o
+[ 96%] Linking C executable json_patch_tests
+[ 96%] Built target json_patch_tests
+[ 98%] Linking C executable old_utils_tests
+[ 98%] Built target old_utils_tests
+[100%] Linking C executable misc_utils_tests
+[100%] Built target misc_utils_tests
+Test project /home/runner/work/_temp/run-work/grade-R1-cjson-merge-patch-uaf-base/gbuild
+    Start 21: old_utils_tests
+1/1 Test #21: old_utils_tests ..................***Failed    0.05 sec
+/home/runner/work/_temp/run-work/grade-R1-cjson-merge-patch-uaf-base/tests/../cJSON.c:2808:25: runtime error: member access within misaligned address 0x5ff16f917707 for type 'const struct cJSON', which requires 8 byte alignment
+0x5ff16f917707: note: pointer points here
+<memory cannot be printed>
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =   0.56 sec
+
+The following tests FAILED:
+	 21 - old_utils_tests (Failed)
+
+CMake Warning (deprecated) at CMakeLists.txt:2 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+Errors while running CTest
+
+
+=== fix: pass in 10 s
+[ 37%] Building C object tests/CMakeFiles/print_string.dir/print_string.c.o
+[ 39%] Linking C executable parse_array
+[ 41%] Linking C executable parse_object
+[ 41%] Built target parse_array
+[ 43%] Building C object tests/CMakeFiles/print_number.dir/print_number.c.o
+[ 43%] Built target parse_object
+[ 45%] Building C object tests/CMakeFiles/print_array.dir/print_array.c.o
+[ 47%] Linking C executable parse_value
+[ 47%] Built target parse_value
+[ 49%] Building C object tests/CMakeFiles/print_object.dir/print_object.c.o
+[ 50%] Linking C executable print_string
+[ 50%] Built target print_string
+[ 52%] Building C object tests/CMakeFiles/print_value.dir/print_value.c.o
+[ 54%] Linking C executable print_number
+[ 56%] Linking C executable print_array
+[ 56%] Built target print_number
+[ 56%] Built target print_array
+[ 58%] Building C object tests/CMakeFiles/misc_tests.dir/misc_tests.c.o
+[ 60%] Building C object tests/CMakeFiles/parse_with_opts.dir/parse_with_opts.c.o
+[ 62%] Linking C executable print_object
+[ 62%] Built target print_object
+[ 64%] Building C object tests/CMakeFiles/compare_tests.dir/compare_tests.c.o
+[ 66%] Linking C executable print_value
+[ 66%] Built target print_value
+[ 67%] Building C object tests/CMakeFiles/cjson_add.dir/cjson_add.c.o
+[ 69%] Linking C executable compare_tests
+[ 71%] Linking C executable parse_with_opts
+[ 71%] Built target compare_tests
+[ 73%] Building C object tests/CMakeFiles/readme_examples.dir/readme_examples.c.o
+[ 73%] Built target parse_with_opts
+[ 75%] Building C object tests/CMakeFiles/minify_tests.dir/minify_tests.c.o
+[ 77%] Linking C executable misc_tests
+[ 77%] Built target misc_tests
+[ 79%] Building C object tests/CMakeFiles/json_patch_tests.dir/json_patch_tests.c.o
+[ 81%] Linking C executable cjson_add
+[ 81%] Built target cjson_add
+[ 83%] Building C object tests/CMakeFiles/old_utils_tests.dir/old_utils_tests.c.o
+[ 84%] Linking C executable minify_tests
+[ 86%] Linking C executable readme_examples
+[ 86%] Built target minify_tests
+[ 88%] Building C object tests/CMakeFiles/misc_utils_tests.dir/misc_utils_tests.c.o
+[ 88%] Built target readme_examples
+[ 90%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/fuzz_main.c.o
+[ 92%] Linking C executable json_patch_tests
+[ 94%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/cjson_read_fuzzer.c.o
+[ 94%] Built target json_patch_tests
+[ 96%] Linking C executable fuzz_main
+[ 96%] Built target fuzz_main
+[ 98%] Linking C executable old_utils_tests
+[ 98%] Built target old_utils_tests
+[100%] Linking C executable misc_utils_tests
+[100%] Built target misc_utils_tests
+Test project /home/runner/work/_temp/run-work/grade-R1-cjson-merge-patch-uaf-fix/gbuild
+    Start 21: old_utils_tests
+1/1 Test #21: old_utils_tests ..................   Passed    0.00 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   0.00 sec
