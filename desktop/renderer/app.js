@@ -518,6 +518,13 @@ function workLog(maxHeight, opts = {}) {
     setTop = -1;
   };
   for (const ev of ['wheel', 'touchmove', 'keydown', 'pointerdown']) log.addEventListener(ev, userScroll, { passive: true });
+  // a wheel or a key up is the user's wish at once: a redraw that lands before its scroll event
+  // (and sticks to the end again) does not undo it
+  const up = () => {
+    if (log.scrollHeight > log.clientHeight && follow.checked) follow.checked = false;
+  };
+  log.addEventListener('wheel', (e) => e.deltaY < 0 && up(), { passive: true });
+  log.addEventListener('keydown', (e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && up());
   log.addEventListener('scroll', () => {
     if (!byUser || log.scrollTop === setTop) return;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
