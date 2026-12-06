@@ -1,0 +1,134 @@
+=== base: fail (exit 1) in 5 s
+                }
+    
+        @click.command()
+        @click.option("--default", type=Source(), default="/tmp/file")
+        @click.option("--nodefault", type=Source())
+        def cli(default, nodefault):
+            click.echo(f"default: {default}")
+            click.echo(f"nodefault: {nodefault}")
+    
+        result = runner.invoke(cli, [])
+        assert not result.exception
+        assert "default: {'value': '/tmp/file', 'source': " in result.output
+>       assert "'source': None}" not in result.output.split("default:")[1].split("\n")[0]
+E       assert "'source': None}" not in " {'value': ...urce': None}"
+E         
+E         "'source': None}" is contained here:
+E            {'value': '/tmp/file', 'source': None}
+E         ?                         +++++++++++++++
+
+tests/test_defaults.py:296: AssertionError
+_________________ test_parameter_source_during_eager_callback __________________
+
+runner = <click.testing.CliRunner object at 0x7bdaaadb7770>
+
+    def test_parameter_source_during_eager_callback(runner):
+        """``get_parameter_source()`` is available during eager callbacks.
+    
+        Regression test for https://github.com/pallets/click/issues/3458.
+        """
+    
+        def eager_cb(ctx, param, value):
+            source = ctx.get_parameter_source(param.name)
+            click.echo(f"callback source={source.name if source else None}")
+    
+        @click.command()
+        @click.option(
+            "--flag/--no-flag",
+            default=False,
+            is_eager=True,
+            callback=eager_cb,
+            expose_value=False,
+        )
+        def cli():
+            source = click.get_current_context().get_parameter_source("flag")
+            click.echo(f"final source={source.name}")
+    
+        result = runner.invoke(cli, [])
+        assert not result.exception
+>       assert "callback source=DEFAULT" in result.output
+E       AssertionError: assert 'callback source=DEFAULT' in 'callback source=None\nfinal source=DEFAULT\n'
+E        +  where 'callback source=None\nfinal source=DEFAULT\n' = <Result okay>.output
+
+tests/test_defaults.py:338: AssertionError
+_______________ test_flask_debug_env_not_stomped_by_default_flag _______________
+
+runner = <click.testing.CliRunner object at 0x7bdaaadb62d0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bdaaadb5be0>
+
+    def test_flask_debug_env_not_stomped_by_default_flag(runner, monkeypatch):
+        """Eager callback must not overwrite env when the flag used its default.
+    
+        Covers the Flask ``_set_debug`` pattern (pallets/flask#6025). Regression test
+        for https://github.com/pallets/click/issues/3458.
+        """
+    
+        monkeypatch.delenv("APP_DEBUG", raising=False)
+    
+        def set_debug(ctx, param, value):
+            source = ctx.get_parameter_source(param.name)
+            if source is not None and source in (
+                ParameterSource.DEFAULT,
+                ParameterSource.DEFAULT_MAP,
+            ):
+                return None
+            os.environ["APP_DEBUG"] = "1" if value else "0"
+            return value
+    
+        @click.command()
+        @click.option(
+            "--debug/--no-debug",
+            default=False,
+            is_eager=True,
+            expose_value=False,
+            callback=set_debug,
+        )
+        def cli():
+            click.echo(f"APP_DEBUG={os.environ.get('APP_DEBUG', '')}")
+    
+        monkeypatch.setenv("APP_DEBUG", "1")
+        result = runner.invoke(cli, [])
+        assert result.exit_code == 0
+>       assert result.output.strip() == "APP_DEBUG=1"
+E       AssertionError: assert 'APP_DEBUG=0' == 'APP_DEBUG=1'
+E         
+E         - APP_DEBUG=1
+E         ?           ^
+E         + APP_DEBUG=0
+E         ?           ^
+
+tests/test_defaults.py:380: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_defaults.py::test_parameter_source_during_paramtype_convert - assert "'source': None}" not in " {'value': ...urce': None}"
+  
+  "'source': None}" is contained here:
+     {'value': '/tmp/file', 'source': None}
+  ?                         +++++++++++++++
+FAILED tests/test_defaults.py::test_parameter_source_during_eager_callback - AssertionError: assert 'callback source=DEFAULT' in 'callback source=None\nfinal source=DEFAULT\n'
+ +  where 'callback source=None\nfinal source=DEFAULT\n' = <Result okay>.output
+FAILED tests/test_defaults.py::test_flask_debug_env_not_stomped_by_default_flag - AssertionError: assert 'APP_DEBUG=0' == 'APP_DEBUG=1'
+  
+  - APP_DEBUG=1
+  ?           ^
+  + APP_DEBUG=0
+  ?           ^
+3 failed, 679 passed in 0.60s
+
+
+[notice] A new release of pip is available: 25.0.1 -> 26.3
+[notice] To update, run: pip install --upgrade pip
+
+
+=== fix: pass in 4 s
+........................................................................ [ 10%]
+........................................................................ [ 21%]
+........................................................................ [ 31%]
+........................................................................ [ 42%]
+........................................................................ [ 52%]
+........................................................................ [ 63%]
+........................................................................ [ 73%]
+........................................................................ [ 84%]
+........................................................................ [ 95%]
+..................................                                       [100%]
+682 passed in 0.52s

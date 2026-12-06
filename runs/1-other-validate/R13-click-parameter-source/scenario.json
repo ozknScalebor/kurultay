@@ -1,0 +1,33 @@
+{
+  "id": "R13-click-parameter-source",
+  "group": "other",
+  "title": "get_parameter_source() is None during type conversion (Python)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T17:47:02.967Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/click-source/click-source",
+  "validation": {
+    "base": {
+      "mode": "base",
+      "changed": true,
+      "passed": false,
+      "seconds": 5,
+      "reason": "exit 1",
+      "tail": "                }\n    \n        @click.command()\n        @click.option(\"--default\", type=Source(), default=\"/tmp/file\")\n        @click.option(\"--nodefault\", type=Source())\n        def cli(default, nodefault):\n            click.echo(f\"default: {default}\")\n            click.echo(f\"nodefault: {nodefault}\")\n    \n        result = runner.invoke(cli, [])\n        assert not result.exception\n        assert \"default: {'value': '/tmp/file', 'source': \" in result.output\n>       assert \"'source': None}\" not in result.output.split(\"default:\")[1].split(\"\\n\")[0]\nE       assert \"'source': None}\" not in \" {'value': ...urce': None}\"\nE         \nE         \"'source': None}\" is contained here:\nE            {'value': '/tmp/file', 'source': None}\nE         ?                         +++++++++++++++\n\ntests/test_defaults.py:296: AssertionError\n_________________ test_parameter_source_during_eager_callback __________________\n\nrunner = <click.testing.CliRunner object at 0x7bdaaadb7770>\n\n    def test_parameter_source_during_eager_callback(runner):\n        \"\"\"``get_parameter_source()`` is available during eager callbacks.\n    \n        Regression test for https://github.com/pallets/click/issues/3458.\n        \"\"\"\n    \n        def eager_cb(ctx, param, value):\n            source = ctx.get_parameter_source(param.name)\n            click.echo(f\"callback source={source.name if source else None}\")\n    \n        @click.command()\n        @click.option(\n            \"--flag/--no-flag\",\n            default=False,\n            is_eager=True,\n            callback=eager_cb,\n            expose_value=False,\n        )\n        def cli():\n            source = click.get_current_context().get_parameter_source(\"flag\")\n            click.echo(f\"final source={source.name}\")\n    \n        result = runner.invoke(cli, [])\n        assert not result.exception\n>       assert \"callback source=DEFAULT\" in result.output\nE       AssertionError: assert 'callback source=DEFAULT' in 'callback source=None\\nfinal source=DEFAULT\\n'\nE        +  where 'callback source=None\\nfinal source=DEFAULT\\n' = <Result okay>.output\n\ntests/test_defaults.py:338: AssertionError\n_______________ test_flask_debug_env_not_stomped_by_default_flag _______________\n\nrunner = <click.testing.CliRunner object at 0x7bdaaadb62d0>\nmonkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bdaaadb5be0>\n\n    def test_flask_debug_env_not_stomped_by_default_flag(runner, monkeypatch):\n        \"\"\"Eager callback must not overwrite env when the flag used its default.\n    \n        Covers the Flask ``_set_debug`` pattern (pallets/flask#6025). Regression test\n        for https://github.com/pallets/click/issues/3458.\n        \"\"\"\n    \n        monkeypatch.delenv(\"APP_DEBUG\", raising=False)\n    \n        def set_debug(ctx, param, value):\n            source = ctx.get_parameter_source(param.name)\n            if source is not None and source in (\n                ParameterSource.DEFAULT,\n                ParameterSource.DEFAULT_MAP,\n            ):\n                return None\n            os.environ[\"APP_DEBUG\"] = \"1\" if value else \"0\"\n            return value\n    \n        @click.command()\n        @click.option(\n            \"--debug/--no-debug\",\n            default=False,\n            is_eager=True,\n            expose_value=False,\n            callback=set_debug,\n        )\n        def cli():\n            click.echo(f\"APP_DEBUG={os.environ.get('APP_DEBUG', '')}\")\n    \n        monkeypatch.setenv(\"APP_DEBUG\", \"1\")\n        result = runner.invoke(cli, [])\n        assert result.exit_code == 0\n>       assert result.output.strip() == \"APP_DEBUG=1\"\nE       AssertionError: assert 'APP_DEBUG=0' == 'APP_DEBUG=1'\nE         \nE         - APP_DEBUG=1\nE         ?           ^\nE         + APP_DEBUG=0\nE         ?           ^\n\ntests/test_defaults.py:380: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_defaults.py::test_parameter_source_during_paramtype_convert - assert \"'source': None}\" not in \" {'value': ...urce': None}\"\n  \n  \"'source': None}\" is contained here:\n     {'value': '/tmp/file', 'source': None}\n  ?                         +++++++++++++++\nFAILED tests/test_defaults.py::test_parameter_source_during_eager_callback - AssertionError: assert 'callback source=DEFAULT' in 'callback source=None\\nfinal source=DEFAULT\\n'\n +  where 'callback source=None\\nfinal source=DEFAULT\\n' = <Result okay>.output\nFAILED tests/test_defaults.py::test_flask_debug_env_not_stomped_by_default_flag - AssertionError: assert 'APP_DEBUG=0' == 'APP_DEBUG=1'\n  \n  - APP_DEBUG=1\n  ?           ^\n  + APP_DEBUG=0\n  ?           ^\n3 failed, 679 passed in 0.60s\n\n\n[notice] A new release of pip is available: 25.0.1 -> 26.3\n[notice] To update, run: pip install --upgrade pip\n"
+    },
+    "fix": {
+      "mode": "fix",
+      "changed": true,
+      "passed": true,
+      "seconds": 4,
+      "tail": "........................................................................ [ 10%]\n........................................................................ [ 21%]\n........................................................................ [ 31%]\n........................................................................ [ 42%]\n........................................................................ [ 52%]\n........................................................................ [ 63%]\n........................................................................ [ 73%]\n........................................................................ [ 84%]\n........................................................................ [ 95%]\n..................................                                       [100%]\n682 passed in 0.52s\n"
+    }
+  },
+  "seconds": 9.921
+}

@@ -1,0 +1,49 @@
+{
+  "summary": "2 scenarios: 2 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "R12-cobra-os-args",
+      "title": "Shell completion corrupts os.Args (Go, slice aliasing)",
+      "platform": "linux",
+      "seconds": 16.497,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (2 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R13-click-parameter-source",
+      "title": "get_parameter_source() is None during type conversion (Python)",
+      "platform": "linux",
+      "seconds": 9.921,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "base fails",
+          "detail": "the tests fail without a change (exit 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fix passes",
+          "detail": "the upstream fix passes (4 s)"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}
