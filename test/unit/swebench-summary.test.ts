@@ -62,10 +62,10 @@ describe('bench scripts', () => {
       name: 'v0.1.0',
       models: 'Kurultay: main glm-5.3-flash + other (nvidia) · Qwen Code: glm-5.3-flash',
       tasks: [
-        { suite: 'java-envanter', id: 'K1 #1', kurultay: { passed: true, seconds: 120 }, qwen: { passed: true, seconds: 100 } },
-        { suite: 'java-envanter', id: 'K1 #2', kurultay: { passed: true, seconds: 120 } },
-        { suite: 'cpp-telemetri', id: 'K2 #1', kurultay: { passed: false, seconds: 300 } },
-        { suite: 'cpp-telemetri', id: 'K2 #2', kurultay: { passed: true, seconds: 60 } },
+        { suite: 'java-inventory', id: 'K1 #1', kurultay: { passed: true, seconds: 120 }, qwen: { passed: true, seconds: 100 } },
+        { suite: 'java-inventory', id: 'K1 #2', kurultay: { passed: true, seconds: 120 } },
+        { suite: 'cpp-telemetry', id: 'K2 #1', kurultay: { passed: false, seconds: 300 } },
+        { suite: 'cpp-telemetry', id: 'K2 #2', kurultay: { passed: true, seconds: 60 } },
       ],
     });
     assert.equal(ev, '### Kurultay evaluation\n\nOn the bundled feature tasks (2 tasks – Java 8 and C++17, hidden acceptance tests, 2 trials each), Kurultay v0.1.0 solved **3/4 (75%)** with glm-5.3-flash, in 10.0 min.');

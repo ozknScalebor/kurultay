@@ -2,7 +2,7 @@
 /* global setTimeout, clearTimeout */
 // Head-to-head bench: Kurultay and Qwen Code on the same tasks, scored with the same hidden tests.
 //
-//   node scripts/bench.mjs --out bench-out [--suites java-envanter,cpp-telemetri] [--tasks K1-depo-transfer,…]
+//   node scripts/bench.mjs --out bench-out [--suites java-inventory,cpp-telemetry] [--tasks K1-warehouse-transfer,…]
 //                          [--config k.json] [--solo-config k-solo.json] [--qwen "qwen"] [--minutes 30] [--name v0.10.0]
 //
 // Per task up to three agents run, in an order rotated per task: Kurultay with all models,
@@ -174,7 +174,7 @@ async function main() {
   const out = resolve(f.out ?? 'bench-out');
   mkdirSync(out, { recursive: true });
   const evalMod = await import(pathToFileURL(join(root, 'dist', 'src', 'eval', 'eval.js')).href);
-  const suites = String(f.suites ?? 'java-envanter,cpp-telemetri').split(',').map((s) => s.trim()).filter(Boolean);
+  const suites = String(f.suites ?? 'java-inventory,cpp-telemetry').split(',').map((s) => s.trim()).filter(Boolean);
   const wanted = f.tasks ? new Set(String(f.tasks).split(',').map((s) => s.trim())) : undefined;
   const minutes = Number(f.minutes ?? 30);
   const bench = { name: String(f.name ?? 'bench'), models: String(f.models ?? process.env.BENCH_MODELS ?? '?'), at: new Date().toISOString(), tasks: [] };

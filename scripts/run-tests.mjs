@@ -31,7 +31,7 @@ function find(dir) {
 
 const files = suites.flatMap((s) => find(join(root, 'dist', 'test', s)));
 if (!files.length) {
-  console.error(`Test dosyası bulunamadı (${suites.join(', ')}). Önce "npm run build" çalıştırın.`);
+  console.error(`No test files found (${suites.join(', ')}). Run "npm run build" first.`);
   process.exit(1);
 }
 
@@ -46,9 +46,9 @@ if (flags.coverage) {
     nodeArgs.push('--test-coverage-include=dist/src/**', '--test-coverage-exclude=dist/src/mock/**');
     for (const k of ['lines', 'branches', 'functions']) if (flags[`min-${k}`]) nodeArgs.push(`--test-coverage-${k}=${flags[`min-${k}`]}`);
   } else if (flags['min-lines'] || flags['min-branches'] || flags['min-functions']) {
-    console.warn(`Uyarı: kapsam eşikleri Node ${process.versions.node} sürümünde desteklenmiyor, atlanıyor.`);
+    console.warn(`Warning: coverage thresholds are not supported on Node ${process.versions.node} – skipped.`);
   }
 }
-console.error(`Çalıştırılıyor: ${suites.join(', ')} – ${files.length} dosya`);
+console.error(`Running: ${suites.join(', ')} – ${files.length} files`);
 const r = spawnSync(process.execPath, [...nodeArgs, ...files.map((f) => relative(root, f))], { cwd: root, stdio: 'inherit', env: { ...process.env, KURULTAY_TEST: '1', KURULTAY_ASCII: process.env.KURULTAY_ASCII ?? '0' } });
 process.exit(r.status ?? 1);

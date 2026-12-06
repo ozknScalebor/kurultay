@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: 'parts to run (comma separated: c,cpp,java,other)'
+        description: 'parts to run (comma separated: c-systems,cpp-libraries,java-libraries,go-python)'
         required: false
-        default: 'c,cpp,java,other'
+        default: 'c-systems,cpp-libraries,java-libraries,go-python'
       only:
         description: 'problem ids (comma separated, empty = every problem of the part)'
         required: false
@@ -46,7 +46,7 @@ jobs:
       # one GLM key: one part at a time (a validation needs no key, but stays in line)
       max-parallel: 1
       matrix:
-        part: [c, cpp, java, other]
+        part: [c-systems, cpp-libraries, java-libraries, go-python]
     runs-on: ubuntu-latest
     timeout-minutes: 345
     env:
@@ -59,25 +59,25 @@ jobs:
       - name: Selected
         id: sel
         run: |
-          case ",${{ inputs.parts || 'c,cpp,java,other' }}," in *",${{ matrix.part }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::part ${{ matrix.part }} not selected";; esac
+          case ",${{ inputs.parts || 'c-systems,cpp-libraries,java-libraries,go-python' }}," in *",${{ matrix.part }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::part ${{ matrix.part }} not selected";; esac
       - uses: actions/checkout@v5
         if: steps.sel.outputs.run == '1'
       - uses: actions/setup-node@v5
         if: steps.sel.outputs.run == '1'
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v5
-        if: steps.sel.outputs.run == '1' && matrix.part == 'java'
+        if: steps.sel.outputs.run == '1' && matrix.part == 'java-libraries'
         with: { distribution: temurin, java-version: '21', cache: maven }
       - uses: actions/setup-go@v5
-        if: steps.sel.outputs.run == '1' && matrix.part == 'other'
+        if: steps.sel.outputs.run == '1' && matrix.part == 'go-python'
         with: { go-version: stable }
       - uses: actions/setup-python@v6
-        if: steps.sel.outputs.run == '1' && matrix.part == 'other'
+        if: steps.sel.outputs.run == '1' && matrix.part == 'go-python'
         with: { python-version: '3.12' }
       - name: Tools
         if: steps.sel.outputs.run == '1'
         run: |
-          [ "${{ matrix.part }}" != cpp ] && [ "${{ matrix.part }}" != c ] || { sudo apt-get install -y -qq libgtest-dev >/dev/null || true; }
+          [ "${{ matrix.part }}" != cpp-libraries ] && [ "${{ matrix.part }}" != c-systems ] || { sudo apt-get install -y -qq libgtest-dev >/dev/null || true; }
           cmake --version | head -1; g++ --version | head -1; java -version 2>&1 | head -1; mvn -v 2>/dev/null | head -1; go version 2>/dev/null; python3 --version
       - uses: ./.github/actions/real-model-run
         if: steps.sel.outputs.run == '1'

@@ -4,8 +4,8 @@
  "at": "2026-11-24T07:40:29.671Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "B3-son-stok",
+   "suite": "java-inventory",
+   "id": "B3-last-stock",
    "kurultay": {
     "passed": true,
     "seconds": 71.17,
@@ -67,7 +67,7 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
+   "suite": "cpp-telemetry",
    "id": "C2-crc",
    "solo": {
     "passed": true,

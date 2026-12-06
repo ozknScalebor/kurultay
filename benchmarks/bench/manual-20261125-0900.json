@@ -4,8 +4,8 @@
  "at": "2026-11-25T09:00:49.350Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #1",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #1",
    "kurultay": {
     "passed": true,
     "seconds": 489.348,
@@ -67,8 +67,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #2",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #2",
    "solo": {
     "passed": true,
     "seconds": 386.129,
@@ -130,8 +130,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #1",
+   "suite": "java-inventory",
+   "id": "K2-order-update #1",
    "qwen": {
     "passed": true,
     "seconds": 445.27,
@@ -193,8 +193,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #2",
+   "suite": "java-inventory",
+   "id": "K2-order-update #2",
    "kurultay": {
     "passed": false,
     "seconds": 1200.002,
@@ -256,8 +256,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K3-iade #1",
+   "suite": "java-inventory",
+   "id": "K3-returns #1",
    "solo": {
     "passed": true,
     "seconds": 453.606,
@@ -319,8 +319,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K3-iade #2",
+   "suite": "java-inventory",
+   "id": "K3-returns #2",
    "qwen": {
     "passed": true,
     "seconds": 552.255,
@@ -382,8 +382,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #1",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #1",
    "kurultay": {
     "passed": false,
     "seconds": 1200.004,
@@ -445,8 +445,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #2",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #2",
    "solo": {
     "passed": true,
     "seconds": 405.251,
@@ -508,8 +508,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K2-zaman-penceresi #1",
+   "suite": "cpp-telemetry",
+   "id": "K2-time-window #1",
    "qwen": {
     "passed": true,
     "seconds": 282.512,
@@ -571,8 +571,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K2-zaman-penceresi #2",
+   "suite": "cpp-telemetry",
+   "id": "K2-time-window #2",
    "kurultay": {
     "passed": true,
     "seconds": 185.1,

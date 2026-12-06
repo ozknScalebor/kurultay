@@ -692,7 +692,7 @@ Patches never contain agent state folders (`.kurultay` and those of other agents
 
 ## Bench
 
-The `bench` workflow (Actions → bench, and automatically after every release) runs the K tasks of `samples/evals/java-envanter` and `cpp-telemetri` and scores them with the same hidden tests; it can run a second, reference agent on the same tasks for comparison. Secrets: `ZAI_API_KEY` (Z.AI GLM, the main model) and `NVIDIA_API_KEY` (free key from build.nvidia.com, the second model family). The repository variable `ZAI_BASE_URL` selects the Z.AI endpoint (default `https://api.z.ai/api/paas/v4`; the GLM Coding Plan uses `https://api.z.ai/api/coding/paas/v4`). Without `ZAI_API_KEY` a NIM model is the main model. Kurultay works with GLM; a NIM model of another family and a small helper are its backup.
+The `bench` workflow (Actions → bench, and automatically after every release) runs the K tasks of `samples/evals/java-inventory` and `cpp-telemetry` and scores them with the same hidden tests; it can run a second, reference agent on the same tasks for comparison. Secrets: `ZAI_API_KEY` (Z.AI GLM, the main model) and `NVIDIA_API_KEY` (free key from build.nvidia.com, the second model family). The repository variable `ZAI_BASE_URL` selects the Z.AI endpoint (default `https://api.z.ai/api/paas/v4`; the GLM Coding Plan uses `https://api.z.ai/api/coding/paas/v4`). Without `ZAI_API_KEY` a NIM model is the main model. Kurultay works with GLM; a NIM model of another family and a small helper are its backup.
 
 Workflow inputs:
 
@@ -700,7 +700,7 @@ Workflow inputs:
 |---|---|
 | `quick` | One small C++ and one small Java task, 5 minutes per agent – checks the setup before a full run |
 | `fault` = `hang` / `error`, `fault_after` | Fault test: a proxy makes the main model stop answering (or answer 503) after N requests in every run; Kurultay has to finish on its backup models |
-| `repeat` | Runs every task N times (rows `K3-iade #1`, `#2` …) to tell flaky results from real ones |
+| `repeat` | Runs every task N times (rows `K3-returns #1`, `#2` …) to tell flaky results from real ones |
 | `agents` | Which agents run (comma separated); `solo` is Kurultay with the main model alone and no backup models |
 | `minutes`, `tasks`, `model`, `second` | Wall-clock budget per agent and task (default 20), task subset, model overrides |
 
@@ -786,11 +786,11 @@ const report = await new Orchestrator(app.root, app.config, app.router, app.mate
 
 [`samples/`](samples/) contains two medium-sized, deliberately buggy projects for trying Kurultay with your own models:
 a **Java 8 inventory/order** system (dependency-free `Build.java`, a JDK is enough) and a **C++17 telemetry** library (CMake + CTest, ASan/UBSan).
-Each has 8 bug and 2 feature tasks ([java](samples/java-envanter/GOREVLER.md), [c++](samples/cpp-telemetri/GOREVLER.md), written in Turkish as user reports), hidden acceptance tests and reference solutions:
+Each has 8 bug and 2 feature tasks ([java](samples/java-inventory/TASKS.md), [c++](samples/cpp-telemetry/TASKS.md), written in Turkish as user reports), hidden acceptance tests and reference solutions:
 
 ```bash
-kurultay eval samples/evals/java-envanter --modes single,race,council
-kurultay eval samples/evals/cpp-telemetri --validate
+kurultay eval samples/evals/java-inventory --modes single,race,council
+kurultay eval samples/evals/cpp-telemetry --validate
 ```
 
 ## Limitations and roadmap
@@ -858,6 +858,6 @@ static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Wi
 - *swebench* – grading of SWE-bench predictions with the official harness (also runs by itself when a predictions file is pushed).
 - *inspect* – prints files of a comparison run to the log.
 
-**Real-world problems** (`.github/workflows/real-world.yml`, by hand): real bugs from public repositories (`samples/real-world/problems.json`) – memory safety in C, a UDP batch send that skips datagrams, a forked child crashing on its parent's threads, float formatting, log rotation, locale-dependent parsing, a quadratic slowdown under ABI constraints, incremental JSON parsing, shared mutable state, slice aliasing in Go, order of initialisation in Python – and a few looks into a problem where only the root cause is asked (Plan, no change; graded by the answer naming what the upstream fix changed). Each project is checked out at the parent of its upstream fix; Kurultay works on it like a user asks it (a Task through the desktop app's service). Its change is graded on a clean copy with the upstream fix's own tests, which the agent never sees, and its log is audited – the logs (branch `real-world-logs`) show how it worked and what to improve. The problems run in parts (`c`, `cpp`, `java`, `other`) one after another, every week by themselves, and each part is compared with its last full run (`TREND.md`, the job summary); *validate* checks the catalog itself (the tests fail without a change and pass with the upstream fix). Locally: `node scripts/scenarios.mjs --catalog samples/real-world/problems.json --group cpp [--validate]`.
+**Real-world problems** (`.github/workflows/real-world.yml`, by hand): real bugs from public repositories (`samples/real-world/problems.json`) – memory safety in C, a UDP batch send that skips datagrams, a forked child crashing on its parent's threads, float formatting, log rotation, locale-dependent parsing, a quadratic slowdown under ABI constraints, incremental JSON parsing, shared mutable state, slice aliasing in Go, order of initialisation in Python – and a few looks into a problem where only the root cause is asked (Plan, no change; graded by the answer naming what the upstream fix changed). Each project is checked out at the parent of its upstream fix; Kurultay works on it like a user asks it (a Task through the desktop app's service). Its change is graded on a clean copy with the upstream fix's own tests, which the agent never sees, and its log is audited – the logs (branch `real-world-logs`) show how it worked and what to improve. The problems run in parts (`c-systems` – C libraries close to embedded and systems work, `cpp-libraries`, `java-libraries`, `go-python`) one after another, every week by themselves, and each part is compared with its last full run (`TREND.md`, the job summary); *validate* checks the catalog itself (the tests fail without a change and pass with the upstream fix). Locally: `node scripts/scenarios.mjs --catalog samples/real-world/problems.json --group cpp-libraries [--validate]`.
 
 Licence: MIT

@@ -181,10 +181,10 @@ jobs:
         with: { distribution: zulu, java-version: '8' }
       - run: npm ci
       - run: npm run build
-      - name: java-envanter sample (JDK 8, --validate)
-        run: node bin/kurultay.js eval samples/evals/java-envanter --validate
-      - name: cpp-telemetri sample (--validate)
-        run: node bin/kurultay.js eval samples/evals/cpp-telemetri --validate
+      - name: java-inventory sample (JDK 8, --validate)
+        run: node bin/kurultay.js eval samples/evals/java-inventory --validate
+      - name: cpp-telemetry sample (--validate)
+        run: node bin/kurultay.js eval samples/evals/cpp-telemetry --validate
 
   # 6) offline distributables per platform (tarball + portable bundle with its own Node)
   package:

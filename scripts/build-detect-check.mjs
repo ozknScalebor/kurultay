@@ -25,7 +25,7 @@ const only = process.argv[2] ? new RegExp(process.argv[2], 'i') : undefined;
 const cases = [
   {
     name: 'C++ / CMake, nothing configured',
-    from: 'samples/cpp-telemetri',
+    from: 'samples/cpp-telemetry',
     drop: ['kurultay.config.json'],
     source: 'CMakeLists.txt',
     build: /^cmake -S \. -B build .*cmake --build build/,
@@ -33,7 +33,7 @@ const cases = [
   },
   {
     name: 'C++ / CMake presets, a pipeline with --preset $PRESET',
-    from: 'samples/cpp-telemetri',
+    from: 'samples/cpp-telemetry',
     drop: ['kurultay.config.json'],
     files: {
       'CMakePresets.json': JSON.stringify({
@@ -56,7 +56,7 @@ const cases = [
   },
   {
     name: 'C++ / CMake presets, nothing configured: the preset for this OS',
-    from: 'samples/cpp-telemetri',
+    from: 'samples/cpp-telemetry',
     drop: ['kurultay.config.json'],
     files: {
       'CMakePresets.json': JSON.stringify({

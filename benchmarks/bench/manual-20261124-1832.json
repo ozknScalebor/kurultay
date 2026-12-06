@@ -4,8 +4,8 @@
  "at": "2026-11-24T18:32:43.070Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "K3-iade",
+   "suite": "java-inventory",
+   "id": "K3-returns",
    "kurultay": {
     "passed": true,
     "seconds": 378.847,

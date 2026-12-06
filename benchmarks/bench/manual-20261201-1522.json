@@ -4,8 +4,8 @@
  "at": "2026-12-01T15:22:01.896Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #1",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #1",
    "kurultay": {
     "passed": true,
     "seconds": 166.627,
@@ -34,8 +34,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #2",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #2",
    "kurultay": {
     "passed": true,
     "seconds": 156.598,
@@ -64,8 +64,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #1",
+   "suite": "java-inventory",
+   "id": "K2-order-update #1",
    "kurultay": {
     "passed": true,
     "seconds": 303.73,
@@ -94,8 +94,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #2",
+   "suite": "java-inventory",
+   "id": "K2-order-update #2",
    "kurultay": {
     "passed": true,
     "seconds": 250.601,
@@ -124,8 +124,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K3-iade #1",
+   "suite": "java-inventory",
+   "id": "K3-returns #1",
    "kurultay": {
     "passed": true,
     "seconds": 623.838,
@@ -154,8 +154,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K3-iade #2",
+   "suite": "java-inventory",
+   "id": "K3-returns #2",
    "kurultay": {
     "passed": true,
     "seconds": 363.366,
@@ -184,8 +184,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #1",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #1",
    "kurultay": {
     "passed": true,
     "seconds": 536.089,
@@ -214,8 +214,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #2",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #2",
    "kurultay": {
     "passed": true,
     "seconds": 364.072,
@@ -244,8 +244,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K2-zaman-penceresi #1",
+   "suite": "cpp-telemetry",
+   "id": "K2-time-window #1",
    "kurultay": {
     "passed": true,
     "seconds": 240.137,
@@ -274,8 +274,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K2-zaman-penceresi #2",
+   "suite": "cpp-telemetry",
+   "id": "K2-time-window #2",
    "kurultay": {
     "passed": true,
     "seconds": 264.627,
@@ -304,8 +304,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K3-alarm-hatti #1",
+   "suite": "cpp-telemetry",
+   "id": "K3-alarm-pipeline #1",
    "kurultay": {
     "passed": true,
     "seconds": 1029.097,
@@ -334,8 +334,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K3-alarm-hatti #2",
+   "suite": "cpp-telemetry",
+   "id": "K3-alarm-pipeline #2",
    "kurultay": {
     "passed": true,
     "seconds": 581.786,

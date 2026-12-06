@@ -46,8 +46,8 @@ if (r.status !== 0 && !failures.length) {
 const summaryFile = process.env.GITHUB_STEP_SUMMARY;
 if (summaryFile) {
   const icon = r.status === 0 ? '✅' : '❌';
-  let md = `### ${icon} Testler: ${suites} (Node ${process.versions.node}, ${process.platform})\n\n| toplam | geçti | kaldı | iptal | atlandı |\n|---|---|---|---|---|\n| ${stats.tests} | ${stats.pass} | ${stats.fail} | ${stats.cancelled} | ${stats.skipped} |\n\n`;
-  if (failures.length) md += `**Başarısız testler**\n\n${failures.map((f) => `- ${f.title}`).join('\n')}\n\n`;
+  let md = `### ${icon} Tests: ${suites} (Node ${process.versions.node}, ${process.platform})\n\n| total | passed | failed | cancelled | skipped |\n|---|---|---|---|---|\n| ${stats.tests} | ${stats.pass} | ${stats.fail} | ${stats.cancelled} | ${stats.skipped} |\n\n`;
+  if (failures.length) md += `**Failed tests**\n\n${failures.map((f) => `- ${f.title}`).join('\n')}\n\n`;
   const covStart = lines.findIndex((l) => /^# start of coverage report/.test(l));
   const covEnd = lines.findIndex((l) => /^# end of coverage report/.test(l));
   if (covStart >= 0 && covEnd > covStart) {
@@ -55,7 +55,7 @@ if (summaryFile) {
     const all = rows.find((l) => /^all files/.test(l.trim()));
     if (all) {
       const [, line, branch, funcs] = all.split('|').map((x) => x.trim());
-      md += `**Kapsam:** satır ${line}% · dal ${branch}% · fonksiyon ${funcs}%\n\n<details><summary>Dosya bazında</summary>\n\n\`\`\`\n${rows.join('\n')}\n\`\`\`\n</details>\n\n`;
+      md += `**Coverage:** lines ${line}% · branches ${branch}% · functions ${funcs}%\n\n<details><summary>Per file</summary>\n\n\`\`\`\n${rows.join('\n')}\n\`\`\`\n</details>\n\n`;
     }
   }
   appendFileSync(summaryFile, md);

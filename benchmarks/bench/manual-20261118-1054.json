@@ -4,8 +4,8 @@
  "at": "2026-11-18T10:54:28.727Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer",
    "kurultay": {
     "passed": false,
     "seconds": 1200.001,

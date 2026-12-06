@@ -384,7 +384,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'Language of the file summaries, the architecture document and the notes the analysis writes.',
     options: [
       { value: 'en', label: 'English', help: 'English.' },
-      { value: 'tr', label: 'Türkçe', help: 'Turkish.' },
+      { value: 'tr', label: 'Turkish', help: 'Turkish.' },
     ] },
   { path: 'index.include', tab: 'general', section: 'Index and search', label: 'Index only', type: 'list', default: [],
     help: 'Glob patterns of the files to index. Empty: every tracked file except build folders.', values: 'One pattern per line, e.g. src/**.' },

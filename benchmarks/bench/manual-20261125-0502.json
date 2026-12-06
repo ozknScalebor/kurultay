@@ -4,8 +4,8 @@
  "at": "2026-11-25T05:02:49.012Z",
  "tasks": [
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #1",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #1",
    "kurultay": {
     "passed": true,
     "seconds": 527.832,
@@ -67,8 +67,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #2",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #2",
    "solo": {
     "passed": true,
     "seconds": 325.437,
@@ -130,8 +130,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #3",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #3",
    "qwen": {
     "passed": true,
     "seconds": 315.122,
@@ -193,8 +193,8 @@
    }
   },
   {
-   "suite": "cpp-telemetri",
-   "id": "K1-cerceve-cozucu #4",
+   "suite": "cpp-telemetry",
+   "id": "K1-frame-decoder #4",
    "kurultay": {
     "passed": true,
     "seconds": 296.026,

@@ -81,7 +81,7 @@
  "scenarios": [
   {
    "id": "R1-cjson-merge-patch-uaf",
-   "group": "c",
+   "group": "c-systems",
    "project": "cjson-uaf",
    "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
    "category": "memory safety",
@@ -108,7 +108,7 @@
   },
   {
    "id": "R14-libuv-udp-batch-send",
-   "group": "c",
+   "group": "c-systems",
    "project": "libuv-udp",
    "title": "UDP batch send skips datagrams (C, networking)",
    "category": "networking",
@@ -136,7 +136,7 @@
   },
   {
    "id": "R15-libuv-fork-threadpool",
-   "group": "c",
+   "group": "c-systems",
    "project": "libuv-fork",
    "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
    "category": "concurrency",
@@ -164,7 +164,7 @@
   },
   {
    "id": "R2-fmt-long-double-precision",
-   "group": "cpp",
+   "group": "cpp-libraries",
    "project": "fmt-precision",
    "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
    "category": "numerics",
@@ -191,7 +191,7 @@
   },
   {
    "id": "I1-fmt-precision-cause",
-   "group": "cpp",
+   "group": "cpp-libraries",
    "project": "fmt-precision",
    "title": "Look into: why are these long double digits wrong? (no change)",
    "category": "investigation",
@@ -217,7 +217,7 @@
   },
   {
    "id": "R3-spdlog-hourly-rotation",
-   "group": "cpp",
+   "group": "cpp-libraries",
    "project": "spdlog-hourly",
    "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
    "category": "time and state",
@@ -244,7 +244,7 @@
   },
   {
    "id": "R4-cli11-locale",
-   "group": "cpp",
+   "group": "cpp-libraries",
    "project": "cli11-locale",
    "title": "Option values depend on the global C++ locale (decimal comma)",
    "category": "locale",
@@ -271,7 +271,7 @@
   },
   {
    "id": "R6-yaml-cpp-large-map",
-   "group": "cpp",
+   "group": "cpp-libraries",
    "project": "yaml-cpp-perf",
    "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
    "category": "performance",
@@ -304,7 +304,7 @@
   },
   {
    "id": "R7-jackson-async-keyword",
-   "group": "java",
+   "group": "java-libraries",
    "project": "jackson-1849",
    "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
    "category": "parser state machine",
@@ -332,7 +332,7 @@
   },
   {
    "id": "R8-jackson-feed-boundary",
-   "group": "java",
+   "group": "java-libraries",
    "project": "jackson-1831",
    "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
    "category": "parser state machine",
@@ -359,7 +359,7 @@
   },
   {
    "id": "R9-gson-uri-null",
-   "group": "java",
+   "group": "java-libraries",
    "project": "gson-uri",
    "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
    "category": "correctness",
@@ -386,7 +386,7 @@
   },
   {
    "id": "R10-jsoup-shared-empty-list",
-   "group": "java",
+   "group": "java-libraries",
    "project": "jsoup-empty",
    "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
    "category": "shared mutable state",
@@ -413,7 +413,7 @@
   },
   {
    "id": "I2-jsoup-shared-list-cause",
-   "group": "java",
+   "group": "java-libraries",
    "project": "jsoup-empty",
    "title": "Look into: why does empty() change an empty element? (no change)",
    "category": "investigation",
@@ -439,7 +439,7 @@
   },
   {
    "id": "R11-commons-lang-null-map-entries",
-   "group": "java",
+   "group": "java-libraries",
    "project": "commons-lang-1840",
    "title": "NPE in multiline recursive toString for null map entries (Java)",
    "category": "null handling",
@@ -466,7 +466,7 @@
   },
   {
    "id": "R12-cobra-os-args",
-   "group": "other",
+   "group": "go-python",
    "project": "cobra-args",
    "title": "Shell completion corrupts os.Args (Go, slice aliasing)",
    "category": "aliasing",
@@ -493,7 +493,7 @@
   },
   {
    "id": "I3-cobra-os-args-cause",
-   "group": "other",
+   "group": "go-python",
    "project": "cobra-args",
    "title": "Look into: who changes os.Args? (no change)",
    "category": "investigation",
@@ -520,7 +520,7 @@
   },
   {
    "id": "R13-click-parameter-source",
-   "group": "other",
+   "group": "go-python",
    "project": "click-source",
    "title": "get_parameter_source() is None during type conversion (Python)",
    "category": "order of operations",

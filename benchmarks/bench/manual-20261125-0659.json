@@ -4,8 +4,8 @@
  "at": "2026-11-25T06:59:31.238Z",
  "tasks": [
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #1",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #1",
    "kurultay": {
     "passed": true,
     "seconds": 256.228,
@@ -67,8 +67,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K1-depo-transfer #2",
+   "suite": "java-inventory",
+   "id": "K1-warehouse-transfer #2",
    "solo": {
     "passed": true,
     "seconds": 187.001,
@@ -130,8 +130,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #1",
+   "suite": "java-inventory",
+   "id": "K2-order-update #1",
    "qwen": {
     "passed": true,
     "seconds": 335.497,
@@ -193,8 +193,8 @@
    }
   },
   {
-   "suite": "java-envanter",
-   "id": "K2-siparis-guncelleme #2",
+   "suite": "java-inventory",
+   "id": "K2-order-update #2",
    "kurultay": {
     "passed": true,
     "seconds": 790.847,
