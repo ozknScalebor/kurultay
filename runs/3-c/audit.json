@@ -1,0 +1,149 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail · solved (hidden tests): 2/3",
+  "results": [
+    {
+      "id": "R1-cjson-merge-patch-uaf",
+      "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+      "platform": "linux",
+      "seconds": 686.031,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (9 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "cJSON_Utils.c",
+            "tests/misc_utils_tests.c"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 676.108
+        }
+      ]
+    },
+    {
+      "id": "R14-libuv-udp-batch-send",
+      "title": "UDP batch send skips datagrams (C, networking)",
+      "platform": "linux",
+      "seconds": 1525.583,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the agent's change does not apply to a clean checkout: error: patch failed: test/test-udp-try-send.c:133 error: test/test-udp-try-send.c: patch does not apply"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "docs/src/udp.rst",
+            "src/unix/udp.c",
+            "test/test-list.h",
+            "test/test-udp-try-send.c"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1524.257
+        }
+      ]
+    },
+    {
+      "id": "R15-libuv-fork-threadpool",
+      "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+      "platform": "linux",
+      "seconds": 1958.94,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "1 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (10 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "src/threadpool.c",
+            "test/test-fork.c",
+            "test/test-list.h"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1948.38
+        }
+      ]
+    }
+  ]
+}

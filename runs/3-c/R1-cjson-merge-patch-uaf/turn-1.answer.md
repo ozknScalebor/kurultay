@@ -1,0 +1,3 @@
+Sorun: `merge_patch` (cJSON_Utils.c) skaler/dizi dalında önce `cJSON_Delete(target)` çağırıyordu. Patch hedef nesnenin kendi alt düğümü olduğundan (ör. target = {"a":[1,2,3]}, patch = target'ın "a" dizisi) bu silme patch düğümünü de serbest bırakıyor, ardından `cJSON_Duplicate(patch)` serbest belleği okuyordu → AddressSanitizer heap-use-after-free (read, cJSON.c:2808 cJSON_Duplicate_rec, tetikleyici cJSON_Utils.c:1329).
+
+Düzeltme (cJSON_Utils.c, tek davranış değişikliği): kopyalama silmeden önce

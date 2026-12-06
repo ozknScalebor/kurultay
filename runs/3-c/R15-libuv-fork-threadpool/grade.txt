@@ -1,0 +1,67 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 10
+}
+
+[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-try-write.c.o
+[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-in-a-row.c.o
+[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-try-write-error.c.o
+[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-unexpected-read.c.o
+[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-after-connect.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-fail.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-write-cancel.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-in-read-cb-backend-timeout.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-queue-order.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-to-half-open-connection.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-writealot.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-test-macros.c.o
+[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-affinity.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-equal.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-name.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-priority.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-threadpool-cancel.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-threadpool.c.o
+[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer-again.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer-from-check.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tmpdir.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty-duplicate-key.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty-escape-sequence-processing.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty.c.o
+[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-alloc-cb-fail.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-bind.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-connect.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-connect6.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-create-socket-early.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-dgram-too-big.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-ipv6.c.o
+[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-mmsg.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-interface.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-interface6.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-join.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-join6.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-ttl.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-open.c.o
+[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-options.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-and-recv.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-fail.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-hang-loop.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-immediate.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-sendmmsg-error.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-unreachable.c.o
+[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recv-cb-close-pollerr.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recvmsg-unreachable-error.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-try-send.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recv-in-a-row.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-reuseport.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-uname.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-walk-handles.c.o
+[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-watcher-cross-stop.c.o
+[100%] Linking C executable uv_run_tests_a
+[100%] Built target uv_run_tests_a
+ok 1 - fork_threadpool_unused_in_child
+ok 1 - fork_threadpool_queue_work_simple

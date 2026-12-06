@@ -1,0 +1,9 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": false,
+  "passed": false,
+  "seconds": 1,
+  "reason": "error: patch failed: test/test-udp-try-send.c:133 error: test/test-udp-try-send.c: patch does not apply"
+}
+

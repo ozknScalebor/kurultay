@@ -1,0 +1,3 @@
+Sorun bulundu, düzeltildi ve testlendi.
+
+**Kök neden (src/unix/udp.c, uv__udp_sendmsgv):** `sendmmsg` ile 20'lik batch'ler halinde gönderim yapan döngüde, hazırlık (prep) alt döngüsü `i`'yi batch'in tamamı kadar ilerletiyor; ardından kısmi gönderimde (`r < n`) `i += r` yapılması, kernel'in kabul etmediği `n - r` datagramı girdiden atlıyor. Bu datagramlar ne gönderiliyor ne de sayıma giriyor; `count > 20` olduğunda (ör. 100 datagram) 2. batch'in başı hep atlanıyor. Linux'ta yüzlerce datagramın te

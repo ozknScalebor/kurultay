@@ -1,0 +1,269 @@
+--- a/docs/src/udp.rst
++++ b/docs/src/udp.rst
+@@ -458,7 +458,9 @@
+     :returns: >= 0: number of datagrams sent. Zero only if `count` was zero.
+         < 0: negative error code. Only if sending the first datagram fails,
+         otherwise returns a positive send count. ``UV_EAGAIN`` when datagrams
+-        cannot be sent right now; fall back to :c:func:`uv_udp_send`.
++        cannot be sent right now; fall back to :c:func:`uv_udp_send`. On a
++        partial send, the count is the number of datagrams sent from the
++        start of the input.
+ 
+     .. versionadded:: 1.50.0
+ 
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -1446,7 +1446,10 @@
+         goto exit;
+ 
+       nsent += r;
+-      i += r;
++      /* Retry the first unsent datagram so the returned count is the
++       * sent prefix of the input.
++       */
++      i -= n - r;
+     }
+ 
+     goto exit;
+--- a/test/test-list.h
++++ b/test/test-list.h
+@@ -225,6 +225,8 @@
+ TEST_DECLARE   (udp_send_fail_nbufs)
+ TEST_DECLARE   (udp_sendmmsg_error)
+ TEST_DECLARE   (udp_try_send)
++TEST_DECLARE   (udp_try_send2_many)
++TEST_DECLARE   (udp_try_send2_partial_send)
+ TEST_DECLARE   (pipe_bind_error_addrinuse)
+ TEST_DECLARE   (pipe_bind_error_addrinuse_pending_instances)
+ TEST_DECLARE   (pipe_bind_error_addrnotavail)
+@@ -910,6 +912,8 @@
+   TEST_ENTRY  (udp_send_fail_nbufs)
+   TEST_ENTRY  (udp_sendmmsg_error)
+   TEST_ENTRY  (udp_try_send)
++  TEST_ENTRY  (udp_try_send2_many)
++  TEST_ENTRY  (udp_try_send2_partial_send)
+   TEST_ENTRY  (udp_recv_in_a_row)
+   TEST_ENTRY  (udp_reuseport)
+ 
+--- a/test/test-udp-try-send.c
++++ b/test/test-udp-try-send.c
+@@ -133,3 +133,219 @@
+   return 0;
+ }
+ 
++
++#define PARTIAL_SENDS 24  /* More than one sendmmsg batch (20 datagrams). */
++#define PARTIAL_PAYLOAD 2048
++#define PARTIAL_TIMEOUT_MS 5000
++
++static uv_timer_t partial_timeout;
++static int partial_recv_cb_called;
++static int partial_send_count;
++static int partial_timed_out;
++
++
++static void partial_timeout_cb(uv_timer_t* handle) {
++  partial_timed_out = 1;
++  uv_close((uv_handle_t*) &server, close_cb);
++  uv_close((uv_handle_t*) &client, close_cb);
++  uv_close((uv_handle_t*) handle, NULL);
++}
++
++
++static void partial_alloc_cb(uv_handle_t* handle,
++                             size_t suggested_size,
++                             uv_buf_t* buf) {
++  static char slab[65536];
++  CHECK_HANDLE(handle);
++  buf->base = slab;
++  buf->len = sizeof(slab);
++}
++
++
++static void partial_recv_cb(uv_udp_t* handle,
++                            ssize_t nread,
++                            const uv_buf_t* rcvbuf,
++                            const struct sockaddr* addr,
++                            unsigned flags) {
++  int seq;
++
++  if (nread == 0) {
++    ASSERT_NULL(addr);
++    return;
++  }
++
++  ASSERT_EQ(PARTIAL_PAYLOAD, nread);
++  ASSERT_NOT_NULL(addr);
++
++  /* Exactly the first partial_send_count datagrams may have been sent,
++   * in send order, without any gaps.
++   */
++  memcpy(&seq, rcvbuf->base, sizeof(seq));
++  ASSERT_EQ(partial_recv_cb_called, seq);
++
++  partial_recv_cb_called++;
++
++  if (partial_recv_cb_called == partial_send_count) {
++    uv_close((uv_handle_t*) handle, close_cb);
++    uv_close((uv_handle_t*) &client, close_cb);
++    uv_close((uv_handle_t*) &partial_timeout, NULL);
++  }
++}
++
++
++TEST_IMPL(udp_try_send2_partial_send) {
++  static char payloads[PARTIAL_SENDS][PARTIAL_PAYLOAD];
++  static uv_buf_t bufs[PARTIAL_SENDS];
++  static uv_buf_t* bufp[PARTIAL_SENDS];
++  static unsigned int nbufs[PARTIAL_SENDS];
++  static struct sockaddr* addrs[PARTIAL_SENDS];
++  struct sockaddr_in addr;
++  int sndbuf;
++  int r;
++  int i;
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &server));
++  ASSERT_OK(uv_udp_bind(&server, (const struct sockaddr*) &addr, 0));
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", 0, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &client));
++  ASSERT_OK(uv_udp_bind(&client, (const struct sockaddr*) &addr, 0));
++
++  /* A minimal send buffer makes the kernel run out of room mid-batch,
++   * so only part of the input gets accepted for transmission.
++   */
++  sndbuf = 4096;
++  ASSERT_OK(uv_send_buffer_size((uv_handle_t*) &client, &sndbuf));
++
++  for (i = 0; i < PARTIAL_SENDS; i++) {
++    memcpy(payloads[i], &i, sizeof(i));
++    bufs[i] = uv_buf_init(payloads[i], sizeof(payloads[i]));
++    bufp[i] = &bufs[i];
++    nbufs[i] = 1;
++    addrs[i] = (struct sockaddr*) &addr;
++  }
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++
++  r = uv_udp_try_send2(&client, PARTIAL_SENDS, bufp, nbufs, addrs, 0);
++  if (r < 0) {
++    /* The socket was already saturated: nothing went out at all. */
++    ASSERT_EQ(UV_EAGAIN, r);
++    r = 0;
++  }
++
++  partial_send_count = r;
++
++  if (r == 0) {
++    uv_close((uv_handle_t*) &server, close_cb);
++    uv_close((uv_handle_t*) &client, close_cb);
++    ASSERT_OK(uv_run(uv_default_loop(), UV_RUN_DEFAULT));
++    ASSERT_EQ(2, close_cb_called);
++  } else {
++    ASSERT_OK(uv_udp_recv_start(&server, partial_alloc_cb, partial_recv_cb));
++    ASSERT_OK(uv_timer_init(uv_default_loop(), &partial_timeout));
++    ASSERT_OK(uv_timer_start(&partial_timeout,
++                             partial_timeout_cb,
++                             PARTIAL_TIMEOUT_MS,
++                             0));
++    ASSERT_OK(uv_run(uv_default_loop(), UV_RUN_DEFAULT));
++    ASSERT(!partial_timed_out);
++    ASSERT_EQ(2, close_cb_called);
++    ASSERT_EQ(r, partial_recv_cb_called);
++  }
++
++  ASSERT_OK(client.send_queue_size);
++  ASSERT_OK(server.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
++
++#define MANY_SENDS 100  /* More than one sendmmsg batch (20 datagrams). */
++
++static int many_recv_cb_called;
++
++
++static void many_alloc_cb(uv_handle_t* handle,
++                          size_t suggested_size,
++                          uv_buf_t* buf) {
++  static char slab[65536];
++  CHECK_HANDLE(handle);
++  ASSERT_LE(suggested_size, sizeof(slab));
++  buf->base = slab;
++  buf->len = sizeof(slab);
++}
++
++
++static void many_recv_cb(uv_udp_t* handle,
++                         ssize_t nread,
++                         const uv_buf_t* rcvbuf,
++                         const struct sockaddr* addr,
++                         unsigned flags) {
++  int seq;
++
++  if (nread == 0) {
++    ASSERT_NULL(addr);
++    return;
++  }
++
++  ASSERT_EQ(4, nread);
++  ASSERT_NOT_NULL(addr);
++
++  /* The datagrams should arrive in send order, without any gaps. */
++  memcpy(&seq, rcvbuf->base, sizeof(seq));
++  ASSERT_EQ(many_recv_cb_called, seq);
++
++  many_recv_cb_called++;
++
++  if (many_recv_cb_called == MANY_SENDS) {
++    uv_close((uv_handle_t*) handle, close_cb);
++    uv_close((uv_handle_t*) &client, close_cb);
++  }
++}
++
++
++TEST_IMPL(udp_try_send2_many) {
++  static char payloads[MANY_SENDS][4];
++  static uv_buf_t bufs[MANY_SENDS];
++  static uv_buf_t* bufp[MANY_SENDS];
++  static unsigned int nbufs[MANY_SENDS];
++  static struct sockaddr* addrs[MANY_SENDS];
++  struct sockaddr_in addr;
++  int i;
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &server));
++  ASSERT_OK(uv_udp_bind(&server, (const struct sockaddr*) &addr, 0));
++  ASSERT_OK(uv_udp_recv_start(&server, many_alloc_cb, many_recv_cb));
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", 0, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &client));
++  ASSERT_OK(uv_udp_bind(&client, (const struct sockaddr*) &addr, 0));
++
++  for (i = 0; i < MANY_SENDS; i++) {
++    memcpy(payloads[i], &i, sizeof(payloads[i]));
++    bufs[i] = uv_buf_init(payloads[i], sizeof(payloads[i]));
++    bufp[i] = &bufs[i];
++    nbufs[i] = 1;
++    addrs[i] = (struct sockaddr*) &addr;
++  }
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++
++  ASSERT_EQ(MANY_SENDS,
++            uv_udp_try_send2(&client, MANY_SENDS, bufp, nbufs, addrs, 0));
++
++  ASSERT_OK(uv_run(uv_default_loop(), UV_RUN_DEFAULT));
++
++  ASSERT_EQ(MANY_SENDS, many_recv_cb_called);
++  ASSERT_EQ(2, close_cb_called);
++
++  ASSERT_OK(client.send_queue_size);
++  ASSERT_OK(server.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
++

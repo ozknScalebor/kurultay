@@ -1,0 +1,75 @@
+{
+  "id": "R14-libuv-udp-batch-send",
+  "group": "c",
+  "title": "UDP batch send skips datagrams (C, networking)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T18:03:58.190Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-06T18-03-58-1",
+      "text": "uv_udp_try_send2 ile çok sayıda datagram (ör. birkaç yüz, tek çağrıda) gönderildiğinde Linux'ta bazı datagramlar hiç gönderilmiyor; fonksiyonun döndürdüğü 'gönderilen' sayısı da gerçekte gönderilen mesajlarla uyuşmuyor. Kısmi gönderimde dönen sayı, girdinin baştan itibaren gerçekten gönderilen kısmını göstermeli. Sorunu bul, düzelt ve test ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "docs/src/udp.rst",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "src/unix/udp.c",
+            "added": 4,
+            "removed": 1
+          },
+          {
+            "path": "test/test-list.h",
+            "added": 4,
+            "removed": 0
+          },
+          {
+            "path": "test/test-udp-try-send.c",
+            "added": 216,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/libuv-udp/libuv-udp/.kurultay/sessions/desktop-2026-12-06T18-03-58-1/changes.diff",
+        "tokens": 2598960,
+        "requests": 41,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1950,
+      "seconds": 1524.257
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1522907,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/libuv-udp/libuv-udp",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": false,
+    "passed": false,
+    "seconds": 1,
+    "reason": "error: patch failed: test/test-udp-try-send.c:133 error: test/test-udp-try-send.c: patch does not apply",
+    "tail": ""
+  },
+  "seconds": 1525.583
+}

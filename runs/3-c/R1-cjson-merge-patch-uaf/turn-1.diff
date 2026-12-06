@@ -1,0 +1,77 @@
+--- a/cJSON_Utils.c
++++ b/cJSON_Utils.c
+@@ -1325,8 +1325,11 @@
+     if (!cJSON_IsObject(patch))
+     {
+         /* scalar value, array or NULL, just duplicate */
++        cJSON *replacement = cJSON_Duplicate(patch, true);
++
+         cJSON_Delete(target);
+-        return cJSON_Duplicate(patch, 1);
++
++        return replacement;
+     }
+ 
+     if (!cJSON_IsObject(target))
+--- a/tests/misc_utils_tests.c
++++ b/tests/misc_utils_tests.c
+@@ -70,11 +70,59 @@
+     cJSON_Delete(item);
+ }
+ 
++static void cjson_utils_merge_patch_should_handle_patch_which_is_child_of_target(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = NULL;
++    cJSON *result = NULL;
++    char *printed = NULL;
++
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++
++    /* the patch is a child of the target and gets freed with it */
++    result = cJSONUtils_MergePatch(target, patch);
++    TEST_ASSERT_NOT_NULL(result);
++    TEST_ASSERT_TRUE(cJSON_IsArray(result));
++
++    printed = cJSON_PrintUnformatted(result);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++
++    free(printed);
++    cJSON_Delete(result);
++}
++
++static void cjson_utils_merge_patch_case_sensitive_should_handle_patch_which_is_child_of_target(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = NULL;
++    cJSON *result = NULL;
++    char *printed = NULL;
++
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++
++    /* the patch is a child of the target and gets freed with it */
++    result = cJSONUtils_MergePatchCaseSensitive(target, patch);
++    TEST_ASSERT_NOT_NULL(result);
++    TEST_ASSERT_TRUE(cJSON_IsArray(result));
++
++    printed = cJSON_PrintUnformatted(result);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++
++    free(printed);
++    cJSON_Delete(result);
++}
++
+ int main(void)
+ {
+     UNITY_BEGIN();
+ 
+     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
++    RUN_TEST(cjson_utils_merge_patch_should_handle_patch_which_is_child_of_target);
++    RUN_TEST(cjson_utils_merge_patch_case_sensitive_should_handle_patch_which_is_child_of_target);
+ 
+     return UNITY_END();
+ }

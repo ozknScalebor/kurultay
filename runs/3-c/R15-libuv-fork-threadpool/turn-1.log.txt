@@ -1,0 +1,946 @@
+## Project – 456 files · 0 skills · build/test (7:55) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/libuv-fork/libuv-fork
+0:00 RUN build/test commands from .github/workflows/CI-freertos.yml
+    build: cmake --build build && cmake -B build-host -DBUILD_TESTING=OFF -DLIBUV_BUILD_SHARED=OFF && cmake --build build-host
+    test: cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm…
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:02 ANALYSIS index: 456 files (456 new)
+0:03 ANALYSIS 439/439 files summarised
+    module cmake-toolchains
+    module .github
+    module docs/code
+    module src/rtos
+    module include
+    module docs
+    module src/unix
+    module tools
+    module test/fixtures
+    module src/win
+    module (root)
+    module test/freertos
+    module src
+    module docs/src
+    module test
+    done
+0:35 WAIT still working · waiting for glm-5.3-flash for 1 s
+0:38 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+1:10 WAIT still working
+7:55 ANALYSIS architecture analysis: 439 files summarised, 15 modules
+    /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/.kurultay/ARCHITECTURE.md
+7:55 SKILL no skills
+
+## Agent – 38 steps · 51 tool calls · 4 files (24:31) [done]
+7:55 PLAN single · 1 subtask
+    1. After fork(), a child process that never uses the libuv thread pool crashes when it exits:
+    ✓ After fork(), a child process that never uses the libuv thread pool crashes when it exits: it segfaults in pthread_join() (glibc 2.39), or aborts on macOS.
+    ✓ The parent had used the thread pool (for example uv_queue_work or an fs request) before forking, and the child calls uv_loop_fork() on its loop.
+    ✓ A child that does not use the thread pool must be able to exit cleanly, and one that does use it must get a working pool.
+    ✓ Please fix it and add a test.
+7:55 INFO subtask T1: After fork(), a child process that never uses the libuv thread pool crashes when it exits:
+    models: glm-5.3-flash
+8:26 WAIT still working · waiting for glm-5.3-flash for 5m 56s
+19:36 MODEL the agent starts on glm-5.3-flash
+19:49 TODO 4 items
+    [>] Reproduce: child after fork (parent used threadpool) that never uses the pool crashes at exit (pthread_join segfault / macOS abort)
+    [ ] Locate root cause in threadpool teardown/init state after fork and fix it at the source
+    [ ] Child that does not use the pool exits cleanly; child that uses the pool gets a working pool
+    [ ] Add test next to existing fork tests, register in test-list.h/CMake, run suites
+19:49 READ reading threadpool.c
+    src/threadpool.c (437 lines)
+      1│ /* Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+      2│  *
+      3│  * Permission is hereby granted, free of charge, to any person obtaining a copy
+      4│  * of this software and associated documentation files (the "Software"), to
+      5│  * deal in the Software without restriction, including without limitation the
+      6│  * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+      7│  * sell copies of the Software, and to permit persons to whom the Software is
+      8│  * furnished to do so, subject to the following conditions:
+      9│  *
+     10│  * The above copyright notice and this permission notice shall be included in
+     11│  * all copies or substantial portions of the Software.
+     12│  *
+     13│  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     14│  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     15│  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     16│  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     17│  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+     18│  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+     19│  * IN THE SOFTWARE.
+     20│  */
+     21│ 
+     22│ #include "uv-common.h"
+     23│ 
+     24│ #if !defined(_WIN32)
+     25│ # include "unix/internal.h"
+     26│ #endif
+     27│ 
+     28│ #include <stdlib.h>
+     29│ 
+    … 415 more lines
+20:05 SEARCH searching "uv__threadpool_cleanup|uv_lib…"
+    docs/src/misc.rst:276: .. c:function:: void uv_library_shutdown(void);
+    docs/src/misc.rst:284: .. warning:: Only call :c:func:`uv_library_shutdown` once.
+    docs/src/misc.rst:286: .. warning:: Don't call :c:func:`uv_library_shutdown` when there are
+    docs/src/misc.rst:290: :c:func:`uv_library_shutdown`.
+    include/uv.h:312: UV_EXTERN void uv_library_shutdown(void);
+    src/rtos/freertos.c:323: void uv__threadpool_cleanup(void) {
+    src/threadpool.c:167: void uv__threadpool_cleanup(void) {
+    src/uv-common.c:573: void uv_library_shutdown(void) {
+    src/uv-common.c:585: uv__threadpool_cleanup();
+    src/uv-common.h:258: void uv__threadpool_cleanup(void);
+    test/task.h:275: uv_library_shutdown();                          \
+    test/test-fs-event.c:1449: uv_library_shutdown();
+    test/test-pipe-write.c:149: uv_library_shutdown();
+20:05 SEARCH searching "uv_loop_fork|uv__loop_fork"
+    docs/src/loop.rst:199: .. c:function:: int uv_loop_fork(uv_loop_t* loop)
+    include/uv.h:337: UV_EXTERN int uv_loop_fork(uv_loop_t* loop);
+    src/rtos/freertos.c:351: int uv_loop_fork(uv_loop_t* loop) {
+    src/unix/loop.c:135: int uv_loop_fork(uv_loop_t* loop) {
+    src/win/core.c:394: int uv_loop_fork(uv_loop_t* loop) {
+    test/test-fork.c:119: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:156: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:224: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:296: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:364: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:416: uv_loop_fork(&loop);
+    test/test-fork.c:577: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    test/test-fork.c:675: ASSERT_OK(uv_loop_fork(loop));
+    test/test-fork.c:772: ASSERT_OK(uv_loop_fork(uv_default_loop()));
+20:08 READ reading uv-common.c
+    src/uv-common.c (664 lines)
+    550│   for (i = 0; i < count; i++)
+    551│     uv__free((char*) cpu_infos[i].model);
+    552│ 
+    553│   uv__free(cpu_infos);
+    554│ #endif  /* __linux__ */
+    555│ }
+    556│ 
+    557│ #ifdef _MSC_VER
+    558│ #define uv__exchange_int_relaxed(p, v)                                        \
+    559│   InterlockedExchangeNoFence((LONG volatile*)(p), v)
+    560│ #else
+    561│ #define uv__exchange_int_relaxed(p, v)                                        \
+    562│   atomic_exchange_explicit((_Atomic int*)(p), v, memory_order_relaxed)
+    563│ #endif
+    564│ 
+    565│ 
+    566│ /* Also covers __clang__ and __INTEL_COMPILER. Disabled on Windows because
+    567│  * threads have already been forcibly terminated by the operating system
+    568│  * by the time destructors run, ergo, it's not safe to try to clean them up.
+    569│  */
+    570│ #if defined(__GNUC__) && !defined(_WIN32)
+    571│ __attribute__((destructor))
+    572│ #endif
+    573│ void uv_library_shutdown(void) {
+    574│   static int was_shutdown;
+    575│ 
+    576│   if (uv__exchange_int_relaxed(&was_shutdown, 1))
+    577│     return;
+    578│ 
+    … 32 more lines
+20:08 READ reading task.h
+    test/task.h (437 lines)
+    255│ #define ASSERT_PTR_EQ(a, b) \
+    256│   ASSERT_BASE(a, ==, b, const void*, "p")
+    257│ 
+    258│ #define ASSERT_PTR_NE(a, b) \
+    259│   ASSERT_BASE(a, !=, b, const void*, "p")
+    260│ 
+    261│ #define ASSERT_PTR_LT(a, b) \
+    262│   ASSERT_BASE(a, <, b, const void*, "p")
+    263│ #define ASSERT_PTR_LE(a, b) \
+    264│   ASSERT_BASE(a, <=, b, const void*, "p")
+    265│ #define ASSERT_PTR_GE(a, b) \
+    266│   ASSERT_BASE(a, >=, b, const void*, "p")
+    267│ 
+    268│ /* This macro cleans up the event loop. This is used to avoid valgrind
+    269│  * warnings about memory being "leaked" by the event loop.
+    270│  */
+    271│ #define MAKE_VALGRIND_HAPPY(loop)                   \
+    272│   do {                                              \
+    273│     close_loop(loop);                               \
+    274│     ASSERT_EQ(0, uv_loop_close(loop));              \
+    275│     uv_library_shutdown();                          \
+    276│   } while (0)
+    277│ 
+    278│ /* Just sugar for wrapping the main() for a task or helper. */
+    279│ #define TEST_IMPL(name)                                                       \
+    280│   int run_test_##name(void);                                                  \
+    281│   int run_test_##name(void)
+    282│ 
+    283│ #define BENCHMARK_IMPL(name)                                                  \
+    … 27 more lines
+20:13 READ reading test-fork.c
+    test/test-fork.c (788 lines)
+      1│ /* Copyright libuv project contributors. All rights reserved.
+      2│  *
+      3│  * Permission is hereby granted, free of charge, to any person obtaining a copy
+      4│  * of this software and associated documentation files (the "Software"), to
+      5│  * deal in the Software without restriction, including without limitation the
+      6│  * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+      7│  * sell copies of the Software, and to permit persons to whom the Software is
+      8│  * furnished to do so, subject to the following conditions:
+      9│  *
+     10│  * The above copyright notice and this permission notice shall be included in
+     11│  * all copies or substantial portions of the Software.
+     12│  *
+     13│  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     14│  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     15│  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     16│  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     17│  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+     18│  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+     19│  * IN THE SOFTWARE.
+     20│  */
+     21│ 
+     22│ /* These tests are Unix only. */
+     23│ #ifndef _WIN32
+     24│ 
+     25│ #include <unistd.h>
+     26│ #include <sys/wait.h>
+     27│ #include <sys/socket.h>
+     28│ #include <string.h>
+     29│ 
+    … 764 more lines
+20:46 WAIT still working · waiting for glm-5.3-flash for 1m 03s
+21:17 RUN running `ldd --version | head -1; uname -sr; ls …`
+    $ ldd --version | head -1; uname -sr; ls build 2>/dev/null | head; ls .kurultay-sc…
+    ! $ ldd --version | head -1; uname -sr; ls build 2>/dev/null | head; ls .kurultay-scratch 2>/dev/null
+    ! [exit code 2]
+    ! ldd (Ubuntu GLIBC 2.43-2ubuntu2.7) 2.43
+    ! Linux 7.0.0-1018-aws
+21:17 SEARCH searching "fork_threadpool|TEST_ENTRY\(f…"
+    test/test-fork.c:739: TEST_IMPL(fork_threadpool_queue_work_simple) {
+    test/test-list.h:635: TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    test/test-list.h:1358: TEST_ENTRY  (fork_threadpool_queue_work_simple)
+21:20 RUN running `grep -n "fork" test/test-list.h; grep -…`
+    $ grep -n "fork" test/test-list.h; grep -n "test-fork" CMakeLists.txt
+    $ grep -n "fork" test/test-list.h; grep -n "test-fork" CMakeLists.txt
+    [exit code 0]
+    621:TEST_DECLARE  (fork_timer)
+    622:TEST_DECLARE  (fork_socketpair)
+    623:TEST_DECLARE  (fork_socketpair_started)
+    624:TEST_DECLARE  (fork_signal_to_child)
+    625:TEST_DECLARE  (fork_signal_to_child_closed)
+    626:TEST_DECLARE  (fork_close_signal_in_child)
+    627:#ifndef __APPLE__ /* This is forbidden in a fork child: The process has forked
+    630:TEST_DECLARE  (fork_fs_events_child)
+    631:TEST_DECLARE  (fork_fs_events_child_dir)
+    632:TEST_DECLARE  (fork_fs_events_file_parent_child)
+    635:TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    1346:  TEST_ENTRY  (fork_timer)
+    1347:  TEST_ENTRY  (fork_socketpair)
+    1348:  TEST_ENTRY  (fork_socketpair_started)
+    1349:  TEST_ENTRY  (fork_signal_to_child)
+    1350:  TEST_ENTRY  (fork_signal_to_child_closed)
+    1351:  TEST_ENTRY  (fork_close_signal_in_child)
+    1353:  TEST_ENTRY  (fork_fs_events_child)
+    1354:  TEST_ENTRY  (fork_fs_events_child_dir)
+    1355:  TEST_ENTRY  (fork_fs_events_file_parent_child)
+    1358:  TEST_ENTRY  (fork_threadpool_queue_work_simple)
+    591:       test/test-fork.c
+21:20 RUN running `mkdir -p .kurultay-scratch && (cmake -B…`
+    $ mkdir -p .kurultay-scratch && (cmake -B build -DBUILD_TESTING=ON > .kurultay-scr…
+    $ mkdir -p .kurultay-scratch && (cmake -B build -DBUILD_TESTING=ON > .kurultay-scratch/configure.log 2>&1 && cmake --build build -j$(nproc) > .kurultay-scratch/build.log 2>&1; echo "BUILD_EXIT=$?" >> .kurultay-scratch/build.log) & echo started
+    [exit code 0]
+    started
+21:51 WAIT still working · waiting for glm-5.3-flash for 1m 00s
+22:35 READ reading loop.c
+    src/unix/loop.c (240 lines)
+    120│   }
+    121│ 
+    122│ fail_platform_init:
+    123│   uv_mutex_destroy(&lfields->loop_metrics.lock);
+    124│ 
+    125│ fail_metrics_mutex_init:
+    126│   uv__free(lfields);
+    127│   loop->internal_fields = NULL;
+    128│ 
+    129│   uv__free(loop->watchers);
+    130│   loop->nwatchers = 0;
+    131│   return err;
+    132│ }
+    133│ 
+    134│ 
+    135│ int uv_loop_fork(uv_loop_t* loop) {
+    136│   int err;
+    137│   unsigned int i;
+    138│   uv__io_t* w;
+    139│ 
+    140│   err = uv__io_fork(loop);
+    141│   if (err)
+    142│     return err;
+    143│ 
+    144│   err = uv__async_fork(loop);
+    145│   if (err)
+    146│     return err;
+    147│ 
+    148│   err = uv__signal_loop_fork(loop);
+    … 23 more lines
+22:35 SEARCH searching "threadpool\.c|freertos"
+    CMakeLists.txt:32: if(TARGET freertos_kernel)
+    CMakeLists.txt:33: set(uv__freertos_default ON)
+    CMakeLists.txt:35: set(uv__freertos_default OFF)
+    CMakeLists.txt:38: option(LIBUV_BUILD_FOR_FREERTOS "Build for FreeRTOS" ${uv__freertos_default})
+    CMakeLists.txt:200: src/threadpool.c
+    CMakeLists.txt:478: src/rtos/freertos.c
+    CMakeLists.txt:479: src/rtos/freertos-stubs.c
+    CMakeLists.txt:486: set(uv_libraries freertos_kernel)
+    CMakeLists.txt:720: test/test-threadpool.c
+    CMakeLists.txt:831: # freertos_kernel is not ours to export, and -lfreertos_kernel in a .pc
+    test/freertos/CMakeLists.txt:3: #   cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=/path/to/kernel
+    test/freertos/CMakeLists.txt:6: # test/freertos/mps2/arm-none-eabi.cmake> to build for the MPS2 AN385 board.
+    test/freertos/CMakeLists.txt:8: project(uv_freertos_smoke C)
+    test/freertos/CMakeLists.txt:24: add_library(freertos_config INTERFACE)
+    test/freertos/CMakeLists.txt:25: target_include_directories(freertos_config INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+    test/freertos/CMakeLists.txt:33: target_link_libraries(app PRIVATE freertos_kernel uv_a)
+22:37 READ reading CMakeLists.txt
+    CMakeLists.txt (962 lines)
+    190│     src/alloc.c
+    191│     src/fs-common.c
+    192│     src/fs-poll.c
+    193│     src/idna.c
+    194│     src/inet.c
+    195│     src/net-common.c
+    196│     src/random.c
+    197│     src/strscpy.c
+    198│     src/strtok.c
+    199│     src/thread-common.c
+    200│     src/threadpool.c
+    201│     src/timer.c
+    202│     src/uv-common.c
+    203│     src/uv-data-getter-setters.c
+    204│     src/version.c)
+    205│ 
+    206│ if(WIN32)
+    207│   list(APPEND uv_defines WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 _CRT_DECLARE_NONSTDC_NAMES=0)
+    208│   list(APPEND uv_libraries
+    209│        psapi
+    210│        user32
+    211│        advapi32
+    212│        iphlpapi
+    213│        userenv
+    214│        ws2_32
+    215│        dbghelp
+    216│        ole32
+    217│        shell32
+    218│        synchronization)
+    … 17 more lines
+22:37 READ reading CMakeLists.txt
+    CMakeLists.txt (962 lines)
+    440│ 	  src/unix/posix-hrtime.c
+    441│ 	  src/unix/posix-poll.c)
+    442│   list(APPEND uv_test_libraries bsd)
+    443│ endif()
+    444│ 
+    445│ if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+    446│   list(APPEND uv_sources
+    447│     src/unix/posix-hrtime.c
+    448│     src/unix/posix-poll.c
+    449│     src/unix/qnx.c
+    450│     src/unix/bsd-ifaddrs.c
+    451│     src/unix/no-proctitle.c
+    452│     src/unix/no-fsevents.c)
+    453│   list(APPEND uv_libraries socket)
+    454│ endif()
+    455│ 
+    456│ if(APPLE OR CMAKE_SYSTEM_NAME MATCHES "DragonFly|FreeBSD|Linux|NetBSD|OpenBSD")
+    457│   list(APPEND uv_test_libraries m util)
+    458│ endif()
+    459│ 
+    460│ if(CYGWIN OR MSYS)
+    461│   list(APPEND uv_defines _GNU_SOURCE)
+    462│   list(APPEND uv_sources
+    463│        src/unix/cygwin.c
+    464│        src/unix/bsd-ifaddrs.c
+    465│        src/unix/no-fsevents.c
+    466│        src/unix/no-proctitle.c
+    467│        src/unix/posix-hrtime.c
+    468│        src/unix/posix-poll.c
+    … 33 more lines
+22:40 RUN running `sleep 45; tail -3 .kurultay-scratch/bui…`
+    $ sleep 45; tail -3 .kurultay-scratch/build.log; ls -la build/uv_run_tests build/u…
+    ! $ sleep 45; tail -3 .kurultay-scratch/build.log; ls -la build/uv_run_tests build/uv_a.a 2>/dev/null
+    ! [exit code 2]
+    ! [100%] Linking C executable uv_run_tests_a
+    ! [100%] Built target uv_run_tests_a
+    ! BUILD_EXIT=0
+    ! -rwxr-xr-x 1 runner runner 1561528 Dec  6 18:50 build/uv_run_tests
+23:11 WAIT still working · waiting for glm-5.3-flash for 15 s
+23:43 EDIT editing test-fork.c
+    @@ -735,6 +735,41 @@
+     }
+     
+     
+    +TEST_IMPL(fork_threadpool_unused_in_child) {
+    +  /* The child does not use the threadpool: it must still exit cleanly,
+    +   * without trying to join the workers of the parent process. */
+    +
+    +  pid_t child_pid;
+    +
+    +#ifdef __TSAN__
+    +  RETURN_SKIP("ThreadSanitizer doesn't support multi-threaded fork");
+    +#endif
+    +
+    +  /* Use the threadpool in the parent. */
+    +  assert_run_work(uv_default_loop());
+    +
+    +#if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
+    +  child_pid = -1;
+    +#else
+    +  child_pid = fork();
+    +#endif
+    +  ASSERT_NE(child_pid, -1);
+    +
+    +  if (child_pid != 0) {
+    +    /* Parent. The child must not have died on a signal, and the
+    +       threadpool still works here. */
+    +    assert_wait_child(child_pid);
+    +    assert_run_work(uv_default_loop());
+    +  } else {
+    +    /* Child. uv_loop_fork() but never touch the threadpool. */
+    +    ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    +  }
+    +
+    +  MAKE_VALGRIND_HAPPY(uv_default_loop());
+    +  return 0;
+    +}
+    +
+    +
+     #ifndef __MVS__
+     TEST_IMPL(fork_threadpool_queue_work_simple) {
+       /* The threadpool works in a child process. */
+23:46 READ reading test-list.h
+    test/test-list.h (1394 lines)
+    618│ TEST_DECLARE   (readable_on_eof)
+    619│ 
+    620│ #ifndef _WIN32
+    621│ TEST_DECLARE  (fork_timer)
+    622│ TEST_DECLARE  (fork_socketpair)
+    623│ TEST_DECLARE  (fork_socketpair_started)
+    624│ TEST_DECLARE  (fork_signal_to_child)
+    625│ TEST_DECLARE  (fork_signal_to_child_closed)
+    626│ TEST_DECLARE  (fork_close_signal_in_child)
+    627│ #ifndef __APPLE__ /* This is forbidden in a fork child: The process has forked
+    628│                      and you cannot use this CoreFoundation functionality
+    629│                      safely. You MUST exec(). */
+    630│ TEST_DECLARE  (fork_fs_events_child)
+    631│ TEST_DECLARE  (fork_fs_events_child_dir)
+    632│ TEST_DECLARE  (fork_fs_events_file_parent_child)
+    633│ #endif
+    634│ #ifndef __MVS__
+    635│ TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    636│ #endif
+    637│ #endif
+    638│ 
+    639│ TEST_DECLARE  (iouring_pollhup)
+    640│ 
+    … (showing lines 618-640 of 1394; continue with start_line=641)
+    
+    Used here, defined elsewhere in the project:
+    - #define TEST_DECLARE(name) \  (test/runner.h:62)
+23:47 EDIT editing test-list.h
+    @@ -631,6 +631,7 @@
+     TEST_DECLARE  (fork_fs_events_child_dir)
+     TEST_DECLARE  (fork_fs_events_file_parent_child)
+     #endif
+    +TEST_DECLARE  (fork_threadpool_unused_in_child)
+     #ifndef __MVS__
+     TEST_DECLARE  (fork_threadpool_queue_work_simple)
+     #endif
+23:48 READ reading test-list.h
+    test/test-list.h (1395 lines)
+    1345│ 
+    1346│ #ifndef _WIN32
+    1347│   TEST_ENTRY  (fork_timer)
+    1348│   TEST_ENTRY  (fork_socketpair)
+    1349│   TEST_ENTRY  (fork_socketpair_started)
+    1350│   TEST_ENTRY  (fork_signal_to_child)
+    1351│   TEST_ENTRY  (fork_signal_to_child_closed)
+    1352│   TEST_ENTRY  (fork_close_signal_in_child)
+    1353│ #ifndef __APPLE__
+    1354│   TEST_ENTRY  (fork_fs_events_child)
+    1355│   TEST_ENTRY  (fork_fs_events_child_dir)
+    1356│   TEST_ENTRY  (fork_fs_events_file_parent_child)
+    1357│ #endif
+    1358│ #ifndef __MVS__
+    1359│   TEST_ENTRY  (fork_threadpool_queue_work_simple)
+    1360│ #endif
+    1361│ #endif
+    1362│ 
+    1363│   TEST_ENTRY  (iouring_pollhup)
+    1364│ 
+    1365│   TEST_ENTRY  (wtf8)
+    … (showing lines 1345-1365 of 1395; continue with start_line=1366)
+    
+    Used here, defined elsewhere in the project:
+    - #define TEST_ENTRY(name) \  (test/runner.h:65)
+23:50 EDIT editing test-list.h
+    @@ -1355,6 +1355,7 @@
+       TEST_ENTRY  (fork_fs_events_child_dir)
+       TEST_ENTRY  (fork_fs_events_file_parent_child)
+     #endif
+    +  TEST_ENTRY  (fork_threadpool_unused_in_child)
+     #ifndef __MVS__
+       TEST_ENTRY  (fork_threadpool_queue_work_simple)
+     #endif
+23:50 RUN running `cmake --build build -j$(nproc) 2>&1 | t…`
+    $ cmake --build build -j$(nproc) 2>&1 | tail -3
+    $ cmake --build build -j$(nproc) 2>&1 | tail -3
+    [exit code 0]
+    [ 22%] Linking C executable uv_run_tests
+    [ 61%] Built target uv_run_tests
+    [100%] Built target uv_run_tests_a
+23:54 RUN running `cd build && timeout 60 ./uv_run_tests f…`
+    $ cd build && timeout 60 ./uv_run_tests fork_threadpool_unused_in_child; echo "RUN…
+    $ cd build && timeout 60 ./uv_run_tests fork_threadpool_unused_in_child; echo "RUNNER_EXIT=$?"; echo "---- child status via runner output above ----"
+    [exit code 0]
+    not ok 1 - fork_threadpool_unused_in_child
+    # timeout
+    # Output from process `fork_threadpool_unused_in_child`:
+    # Queue in 30666
+    # Running in 30666
+    RUNNER_EXIT=255
+    ---- child status via runner output above ----
+24:07 SEARCH searching "timeout"
+    test/runner.c:167: int timeout_multiplier;
+    test/runner.c:252: timeout_multiplier = 1;
+    test/runner.c:261: timeout_multiplier = atoi(var);
+    test/runner.c:262: if (timeout_multiplier <= 0)
+    test/runner.c:263: timeout_multiplier = 1;
+    test/runner.c:267: result = process_wait(main_proc, 1, task->timeout * timeout_multiplier);
+    test/runner.c:274: "timeout");
+24:07 WRITE writing repro.c
+    @@ -0,0 +1,45 @@
+    +/* Minimal reproduction: parent uses the threadpool, forks; the child
+    + * calls uv_loop_fork() and exits without ever touching the threadpool. */
+    +#include <stdio.h>
+    +#include <stdlib.h>
+    +#include <unistd.h>
+    +#include <sys/wait.h>
+    +#include "uv.h"
+    +
+    +static void work_cb(uv_work_t* req) { (void) req; }
+    +static void after_work_cb(uv_work_t* req, int status) {
+    +  (void) req; (void) status;
+    +}
+    +
+    +int main(void) {
+    +  uv_loop_t loop;
+    +  uv_work_t req;
+    +  pid_t pid;
+    +  int stat = 0;
+    +
+    +  ASSERT_OK_(uv_loop_init(&loop));
+    +  ASSERT_OK_(uv_queue_work(&loop, &req, work_cb, after_work_cb));
+    +  ASSERT_OK_(uv_run(&loop, UV_RUN_DEFAULT));
+    +  ASSERT_OK_(uv_loop_close(&loop));
+    +  printf("parent: threadpool primed, forking\n");
+    +
+    +  pid = fork();
+    +  if (pid == -1) abort();
+    +  if (pid == 0) {
+    +    /* child */
+    +    if (uv_loop_fork(uv_default_loop()) != 0) abort();
+    +    printf("child %d: loop forked, exiting without using threadpool\n",
+    +           getpid());
+    +    fflush(stdout);
+    +    exit(42);  /* normal exit; destructors run */
+    +  }
+    +
+    +  waitpid(pid, &stat, 0);
+    +  if (WIFSIGNALED(stat)) {
+    +    printf("parent: child KILLED by signal %d\n", WTERMSIG(stat));
+    +    return 1;
+    +  }
+    +  printf("parent: child exited normally with %d\n", WEXITSTATUS(stat));
+    +  return WEXITSTATUS(stat) == 42 ? 0 : 1;
+    +}
+    +
+24:14 WRITE writing repro.c
+    @@ -17,11 +17,12 @@
+       pid_t pid;
+       int stat = 0;
+     
+    -  ASSERT_OK_(uv_loop_init(&loop));
+    -  ASSERT_OK_(uv_queue_work(&loop, &req, work_cb, after_work_cb));
+    -  ASSERT_OK_(uv_run(&loop, UV_RUN_DEFAULT));
+    -  ASSERT_OK_(uv_loop_close(&loop));
+    +  if (uv_loop_init(&loop) != 0) abort();
+    +  if (uv_queue_work(&loop, &req, work_cb, after_work_cb) != 0) abort();
+    +  if (uv_run(&loop, UV_RUN_DEFAULT) != 0) abort();
+    +  if (uv_loop_close(&loop) != 0) abort();
+       printf("parent: threadpool primed, forking\n");
+    +  fflush(stdout);
+     
+       pid = fork();
+       if (pid == -1) abort();
+24:17 RUN running `cc -I include -I build/src -o .kurultay…`
+    $ cc -I include -I build/src -o .kurultay-scratch/repro .kurultay-scratch/repro.c …
+    $ cc -I include -I build/src -o .kurultay-scratch/repro .kurultay-scratch/repro.c build/libuv.a -lpthread -ldl -lm 2>&1 | head -5 && timeout 15 .kurultay-scratch/repro; echo "REPRO_EXIT=$? (124=hang)"; echo ---; timeout 15 gdb -batch -ex run -ex "info threads" -ex "thread apply all bt 5" --args .kurultay-scratch/repro 2>/dev/null | grep -A25 "Thread .* fork_threadpool\|exiting without" | head -30…
+    [exit code 0]
+    parent: threadpool primed, forking
+    child 31271: loop forked, exiting without using threadpool
+    REPRO_EXIT=124 (124=hang)
+    ---
+24:41 RUN running `which gdb || echo "gdb not installed"; …`
+    $ which gdb || echo "gdb not installed"; timeout 8 .kurultay-scratch/repro & P=$!;…
+    $ which gdb || echo "gdb not installed"; timeout 8 .kurultay-scratch/repro & P=$!; sleep 3; CHILD=$(pgrep -P $P repro | head -1); echo "child=$CHILD"; cat /proc/$CHILD/task/*/stack 2>/dev/null | head -5; timeout -s QUIT 5 strace -f -o /dev/null .kurultay-scratch/repro 2>/dev/null | tail -2; for t in /proc/$CHILD/task/$CHILD; do cat $t/syscall 2>/dev/null; done; kill -0 $CHILD 2>/dev/null && cat /…
+    [exit code 0]
+    gdb not installed
+    parent: threadpool primed, forking
+    child 31479: loop forked, exiting without using threadpool
+    child=31474
+    parent: threadpool primed, forking
+    child 31494: loop forked, exiting without using threadpool
+25:07 TODO 4 items
+    [x] Reproduce: child after fork (parent used threadpool) never using the pool fails at exit (hang in pthread_join here; segfault glibc 2.39 / abort macOS)
+    [>] Locate root cause in threadpool teardown/init state after fork and fix it at the source
+    [ ] Child that does not use the pool exits cleanly; child that uses the pool gets a working pool
+    [ ] Add test next to existing fork tests, register in test-list.h, run suites (host + static + FreeRTOS)
+25:07 EDIT editing threadpool.c
+    @@ -255,6 +255,12 @@
+     static void reset_once(void) {
+       uv_once_t child_once = UV_ONCE_INIT;
+       memcpy(&once, &child_once, sizeof(child_once));
+    +  /* The workers of the parent process do not exist in the child, so the
+    +   * inherited pool must look uninitialized: exiting without using it
+    +   * should not try to join the (stale) workers, and using it makes
+    +   * init_threads() create fresh ones via the reset uv_once guard. */
+    +  nthreads = 0;
+    +  threads = NULL;
+     }
+     #endif
+25:11 RUN running `cmake --build build -j$(nproc) 2>&1 | t…`
+    $ cmake --build build -j$(nproc) 2>&1 | tail -2 && cc -I include -I build/src -o .…
+    $ cmake --build build -j$(nproc) 2>&1 | tail -2 && cc -I include -I build/src -o .kurultay-scratch/repro .kurultay-scratch/repro.c build/libuv.a -lpthread -ldl -lm && timeout 15 .kurultay-scratch/repro; echo "REPRO_EXIT=$? (0=child exited cleanly)"
+    [exit code 0]
+    [ 61%] Built target uv_run_tests
+    [100%] Built target uv_run_tests_a
+    parent: threadpool primed, forking
+    child 32025: loop forked, exiting without using threadpool
+    parent: child exited normally with 42
+    REPRO_EXIT=0 (0=child exited cleanly)
+25:15 RUN running `cd build && for t in fork_threadpool_un…`
+    $ cd build && for t in fork_threadpool_unused_in_child fork_threadpool_queue_work_…
+    $ cd build && for t in fork_threadpool_unused_in_child fork_threadpool_queue_work_simple fork_timer fork_socketpair_started; do timeout 120 ./uv_run_tests $t >/tmp/out.$t 2>&1; echo "$t -> exit $?"; tail -1 /tmp/out.$t; done
+    [exit code 0]
+    fork_threadpool_unused_in_child -> exit 0
+    ok 1 - fork_threadpool_unused_in_child
+    fork_threadpool_queue_work_simple -> exit 0
+    ok 1 - fork_threadpool_queue_work_simple
+    fork_timer -> exit 0
+    ok 1 - fork_timer
+    fork_socketpair_started -> exit 0
+    ok 1 - fork_socketpair_started
+25:30 TODO 4 items
+    [x] Reproduce: child after fork (parent used threadpool) never using the pool fails at exit (hang in pthread_join here; segfault glibc 2.39 / abort macOS)
+    [x] Fix at the source: pthread_atfork child handler discards inherited pool state (nthreads=0, threads=NULL) in src/threadpool.c
+    [>] Verify: unused-pool child exits cleanly; child that uses the pool gets a working pool (fork_threadpool_queue_work_simple)
+    [>] Run suites: host test suite, static/no-test build, FreeRTOS smoke-test configures
+25:30 RUN running `ls freertos-kernel 2>/dev/null | head -…`
+    $ ls freertos-kernel 2>/dev/null | head -3; echo "---"; cd build && (timeout 2400 …
+    $ ls freertos-kernel 2>/dev/null | head -3; echo "---"; cd build && (timeout 2400 ./uv_run_tests > /tmp/fullsuite.log 2>&1; echo "FULLSUITE_EXIT=$?" >> /tmp/fullsuite.log) >/dev/null 2>&1 & echo "suite started"
+    [TIMED OUT]
+    ---
+    suite started
+26:01 WAIT still working · waiting for glm-5.3-flash for 0 s
+26:19 RUN running `cmake -B build-host -DBUILD_TESTING=OFF…`
+    $ cmake -B build-host -DBUILD_TESTING=OFF -DLIBUV_BUILD_SHARED=OFF > .kurultay-scr…
+    $ cmake -B build-host -DBUILD_TESTING=OFF -DLIBUV_BUILD_SHARED=OFF > .kurultay-scratch/configure-host.log 2>&1 && cmake --build build-host -j$(nproc) > .kurultay-scratch/build-host.log 2>&1; echo "STATIC_BUILD_EXIT=$?"; tail -2 .kurultay-scratch/build-host.log
+    [exit code 0]
+    STATIC_BUILD_EXIT=0
+    [100%] Linking C static library libuv.a
+    [100%] Built target uv_a
+26:21 RUN running `find / -maxdepth 4 -name "freertos-kern…`
+    $ find / -maxdepth 4 -name "freertos-kernel" -type d 2>/dev/null | head -3; echo "…
+    $ find / -maxdepth 4 -name "freertos-kernel" -type d 2>/dev/null | head -3; echo "search done"; git status --short
+    [exit code 0]
+    search done
+    ?? ../../
+26:25 RUN running `pwd; git diff --stat; git diff src/thre…`
+    $ pwd; git diff --stat; git diff src/threadpool.c test/test-list.h | head -60
+    $ pwd; git diff --stat; git diff src/threadpool.c test/test-list.h | head -60
+    [exit code 0]
+    /home/runner/work/_temp/run-work/libuv-fork/libuv-fork
+26:28 RUN running `git rev-parse --show-toplevel 2>&1 | he…`
+    $ git rev-parse --show-toplevel 2>&1 | head -2; git -C . diff 2>&1 | head -5; ls -…
+    $ git rev-parse --show-toplevel 2>&1 | head -2; git -C . diff 2>&1 | head -5; ls -a | head
+    [exit code 0]
+    /home/runner/work/_temp/run-work/libuv-fork/libuv-fork
+    .
+    ..
+    .clang-tidy
+    .gitattributes
+    .github
+    .gitignore
+    .kurultay-sandbox-overlay.json
+    .kurultay-sandbox.json
+    .kurultay-scratch
+    .mailmap
+26:30 RUN running `git status --porcelain | head; echo ---…`
+    $ git status --porcelain | head; echo ---; git diff HEAD --stat | tail -5
+    $ git status --porcelain | head; echo ---; git diff HEAD --stat | tail -5
+    [exit code 0]
+    ?? .kurultay/
+    ---
+26:34 RUN running `git ls-files -v src/threadpool.c test/t…`
+    $ git ls-files -v src/threadpool.c test/test-fork.c test/test-list.h; git check-ig…
+    $ git ls-files -v src/threadpool.c test/test-fork.c test/test-list.h; git check-ignore -v src/threadpool.c 2>&1; grep -n "reset_once" -A12 src/threadpool.c | head -20
+    [exit code 0]
+    255:static void reset_once(void) {
+    256-  uv_once_t child_once = UV_ONCE_INIT;
+    257-  memcpy(&once, &child_once, sizeof(child_once));
+    258-  /* The workers of the parent process do not exist in the child, so the
+    259-   * inherited pool must look uninitialized: exiting without using it
+    260-   * should not try to join the (stale) workers, and using it makes
+    261-   * init_threads() create fresh ones via the reset uv_once guard. */
+    262-  nthreads = 0;
+    263-  threads = NULL;
+    264-}
+    265-#endif
+    266-
+    267-
+    --
+    274:  if (pthread_atfork(NULL, NULL, &reset_once))
+    275-    abort();
+    276-#endif
+    277-  init_threads();
+    278-}
+    279-
+26:39 READ reading test-fork.c
+    test/test-fork.c (823 lines)
+    736│ 
+    737│ 
+    738│ TEST_IMPL(fork_threadpool_unused_in_child) {
+    739│   /* The child does not use the threadpool: it must still exit cleanly,
+    740│    * without trying to join the workers of the parent process. */
+    741│ 
+    742│   pid_t child_pid;
+    743│ 
+    744│ #ifdef __TSAN__
+    745│   RETURN_SKIP("ThreadSanitizer doesn't support multi-threaded fork");
+    746│ #endif
+    747│ 
+    748│   /* Use the threadpool in the parent. */
+    749│   assert_run_work(uv_default_loop());
+    750│ 
+    751│ #if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
+    752│   child_pid = -1;
+    753│ #else
+    754│   child_pid = fork();
+    755│ #endif
+    756│   ASSERT_NE(child_pid, -1);
+    757│ 
+    758│   if (child_pid != 0) {
+    759│     /* Parent. The child must not have died on a signal, and the
+    760│        threadpool still works here. */
+    761│     assert_wait_child(child_pid);
+    762│     assert_run_work(uv_default_loop());
+    763│   } else {
+    764│     /* Child. uv_loop_fork() but never touch the threadpool. */
+    … 37 more lines
+26:46 RUN running `sleep 240; grep -c "^ok\|^not ok" /tmp/…`
+    $ sleep 240; grep -c "^ok\|^not ok" /tmp/fullsuite.log; grep "^not ok" /tmp/fullsu…
+    $ sleep 240; grep -c "^ok\|^not ok" /tmp/fullsuite.log; grep "^not ok" /tmp/fullsuite.log | head; tail -2 /tmp/fullsuite.log
+    [exit code 0]
+    546
+    not ok 57 - fs_copyfile
+    not ok 58 - fs_copyfile_iouring
+    not ok 77 - fs_event_watch_file_twice
+    not ok 131 - fs_read_bufs
+    not ok 132 - fs_read_bufs_iouring
+    not ok 141 - fs_readdir_file
+    not ok 142 - fs_readdir_file_iouring
+    not ok 153 - fs_scandir_early_exit
+    not ok 154 - fs_scandir_early_exit_iouring
+    not ok 157 - fs_scandir_file
+    ok 546 - wtf8
+    FULLSUITE_EXIT=12
+27:21 WAIT still working · waiting for glm-5.3-flash for 4 s
+30:52 RUN running `grep -B2 -A12 "not ok 57 - fs_copyfile"…`
+    $ grep -B2 -A12 "not ok 57 - fs_copyfile" /tmp/fullsuite.log | head -25; echo ====…
+    $ grep -B2 -A12 "not ok 57 - fs_copyfile" /tmp/fullsuite.log | head -25; echo ====; grep -A12 "not ok 157 - fs_scandir_file" /tmp/fullsuite.log | head -16
+    [exit code 0]
+    ok 55 - fs_chown
+    ok 56 - fs_chown_iouring
+    not ok 57 - fs_copyfile
+    # exit code 134
+    # Output from process `fs_copyfile`:
+    # Assertion failed in /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/test/test-fs-copyfile.c on line 145: `r` okay (error: -2)
+    not ok 58 - fs_copyfile_iouring
+    # exit code 134
+    # Output from process `fs_copyfile_iouring`:
+    # Assertion failed in /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/test/test-fs-copyfile.c on line 145: `r` okay (error: -2)
+    ok 59 - fs_event_close_in_callback
+    ok 60 - fs_event_close_with_pending_delete_event
+    ok 61 - fs_event_close_with_pending_event
+    ok 62 - fs_event_getpath
+    ok 63 - fs_event_immediate_close
+    ====
+    not ok 157 - fs_scandir_file
+    # exit code 134
+    # Output from process `fs_scandir_file`:
+    # Assertion failed in /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/test/test-fs.c on line 3357: `r == UV_ENOTDIR` (-2 == -20)
+    not ok 158 - fs_scandir_file_iouring
+    # exit code 134
+    # Output from process `fs_scandir_file_iouring`:
+    # Assertion failed in /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/test/test-fs.c on line 3357: `r == UV_ENOTDIR` (-2 == -20)
+    ok 159 - fs_scandir_non_existent_dir
+    ok 160 - fs_scandir_non_existent_dir_iouring
+    ok 161 - fs_stat_batch_multiple
+    ok 162 - fs_stat_batch_multiple_iouring
+    … 2 more lines
+30:56 RUN running `grep "^not ok" /tmp/fullsuite.log | sed…`
+    $ grep "^not ok" /tmp/fullsuite.log | sed 's/_iouring$//' | awk '{print $4}' | sor…
+    $ grep "^not ok" /tmp/fullsuite.log | sed 's/_iouring$//' | awk '{print $4}' | sort -u | tr '\n' ' '; echo; grep "^not ok" /tmp/fullsuite.log | wc -l
+    [exit code 0]
+    - 
+    12
+30:56 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+31:07 RUN running `cp src/threadpool.c .kurultay-scratch/t…`
+    $ cp src/threadpool.c .kurultay-scratch/threadpool-fixed.c && sed -i '/The workers…
+    $ cp src/threadpool.c .kurultay-scratch/threadpool-fixed.c && sed -i '/The workers of the parent process do not exist in the child/,+3d' src/threadpool.c && grep -A4 "^static void reset_once" src/threadpool.c && cmake --build build -j$(nproc) > /dev/null 2>&1 && cd build && for t in $(grep '^not ok' /tmp/fullsuite.log | sed 's/^not ok [0-9]* - //' | sort -u); do timeout 120 ./uv_run_tests $t > /d…
+    [exit code 0]
+    static void reset_once(void) {
+      uv_once_t child_once = UV_ONCE_INIT;
+      memcpy(&once, &child_once, sizeof(child_once));
+      nthreads = 0;
+      threads = NULL;
+    BASELINE-FAIL fs_copyfile
+    BASELINE-FAIL fs_copyfile_iouring
+    BASELINE-FAIL fs_event_watch_file_twice
+    BASELINE-FAIL fs_read_bufs
+    BASELINE-FAIL fs_read_bufs_iouring
+    BASELINE-FAIL fs_readdir_file
+    BASELINE-FAIL fs_readdir_file_iouring
+    BASELINE-FAIL fs_scandir_early_exit
+    BASELINE-FAIL fs_scandir_early_exit_iouring
+    BASELINE-FAIL fs_scandir_file
+    BASELINE-FAIL fs_scandir_file_iouring
+    BASELINE-FAIL pipe_connect_to_file
+31:23 RUN running `sed -i '/^static void reset_once(void) …`
+    $ sed -i '/^static void reset_once(void) {/,/^}/ { /  nthreads = 0;/d; /  threads …
+    $ sed -i '/^static void reset_once(void) {/,/^}/ { /  nthreads = 0;/d; /  threads = NULL;/d; }' src/threadpool.c && echo "== TRUE BASELINE reset_once:" && grep -A3 "^static void reset_once" src/threadpool.c && cmake --build build -j$(nproc) > /dev/null 2>&1 && cd build && for t in fs_copyfile fs_copyfile_iouring fs_event_watch_file_twice fs_read_bufs fs_read_bufs_iouring fs_readdir_file fs_readdi…
+    [exit code 0]
+    == TRUE BASELINE reset_once:
+    static void reset_once(void) {
+      uv_once_t child_once = UV_ONCE_INIT;
+      memcpy(&once, &child_once, sizeof(child_once));
+      /* The workers of the parent process do not exist in the child, so the
+    BASELINE-FAIL fs_copyfile
+    BASELINE-FAIL fs_copyfile_iouring
+    BASELINE-FAIL fs_event_watch_file_twice
+    BASELINE-FAIL fs_read_bufs
+    BASELINE-FAIL fs_read_bufs_iouring
+    BASELINE-FAIL fs_readdir_file
+    BASELINE-FAIL fs_readdir_file_iouring
+    BASELINE-FAIL fs_scandir_early_exit
+    BASELINE-FAIL fs_scandir_early_exit_iouring
+    BASELINE-FAIL fs_scandir_file
+    BASELINE-FAIL fs_scandir_file_iouring
+    BASELINE-FAIL pipe_connect_to_file
+    BASELINE-FAIL fork_threadpool_unused_in_child
+    BASELINE-PASS fork_threadpool_queue_work_simple
+31:56 WAIT still working · waiting for glm-5.3-flash for 26 s
+31:59 READ reading threadpool.c
+    src/threadpool.c (443 lines)
+    252│ 
+    253│ 
+    254│ #ifndef _WIN32
+    255│ static void reset_once(void) {
+    256│   uv_once_t child_once = UV_ONCE_INIT;
+    257│   memcpy(&once, &child_once, sizeof(child_once));
+    258│   /* The workers of the parent process do not exist in the child, so the
+    259│    * inherited pool must look uninitialized: exiting without using it
+    260│    * should not try to join the (stale) workers, and using it makes
+    261│    * init_threads() create fresh ones via the reset uv_once guard. */
+    262│   nthreads = 0;
+    263│   threads = NULL;
+    264│ }
+    265│ #endif
+    266│ 
+    267│ 
+    268│ static void init_once(void) {
+    … (showing lines 252-268 of 443; continue with start_line=269)
+    
+    Used here, defined elsewhere in the project:
+    - void uv_once(uv_once_t* once, void (*callback)(void))  (src/rtos/freertos.c:499)
+    - typedef struct uv_once_s uv_once_t;  (include/uv/freertos.h:49)
+32:05 RUN running `cmake --build build -j$(nproc) >/dev/nu…`
+    $ cmake --build build -j$(nproc) >/dev/null 2>&1 && cmake --build build-host -j$(n…
+    $ cmake --build build -j$(nproc) >/dev/null 2>&1 && cmake --build build-host -j$(nproc) >/dev/null 2>&1; echo "REBUILDS=$?"; cd build && for t in fork_threadpool_unused_in_child fork_threadpool_queue_work_simple fork_timer fork_socketpair fork_signal_to_child test_threadpool; do timeout 120 ./uv_run_tests $t >/dev/null 2>&1 && echo "FIXED-PASS $t" || echo "FIXED-FAIL $t"; done; cd .. && for port …
+    [exit code 0]
+    REBUILDS=0
+    FIXED-PASS fork_threadpool_unused_in_child
+    FIXED-PASS fork_threadpool_queue_work_simple
+    FIXED-PASS fork_timer
+    FIXED-PASS fork_socketpair
+    FIXED-PASS fork_signal_to_child
+    FIXED-FAIL test_threadpool
+    == freertos configure (kernel missing?)
+    
+    -- Configuring incomplete, errors occurred!
+    == freertos configure (kernel missing?)
+    
+    -- Configuring incomplete, errors occurred!
+32:07 WARN `cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none…
+32:11 RUN running `grep -n "threadpool" test/test-list.h |…`
+    $ grep -n "threadpool" test/test-list.h | head -12; cd build && for t in $(grep -o…
+    $ grep -n "threadpool" test/test-list.h | head -12; cd build && for t in $(grep -o "TEST_ENTRY  (threadpool[a-z_]*)" ../test/test-list.h | sed 's/.*(\(.*\))/\1/'); do timeout 180 ./uv_run_tests $t >/dev/null 2>&1 && echo "FIXED-PASS $t" || echo "FIXED-FAIL $t"; done
+    [exit code 0]
+    517:TEST_DECLARE   (threadpool_queue_work_simple)
+    518:TEST_DECLARE   (threadpool_queue_work_einval)
+    519:TEST_DECLARE   (threadpool_multiple_event_loops)
+    520:TEST_DECLARE   (threadpool_cancel_getaddrinfo)
+    521:TEST_DECLARE   (threadpool_cancel_getnameinfo)
+    522:TEST_DECLARE   (threadpool_cancel_random)
+    523:TEST_DECLARE   (threadpool_cancel_work)
+    524:TEST_FS_DECLARE   (threadpool_cancel_fs)
+    525:TEST_DECLARE   (threadpool_cancel_fs_closedir)
+    526:TEST_DECLARE   (threadpool_cancel_fs_iouring_sync_cancel)
+    527:TEST_DECLARE   (threadpool_cancel_single)
+    528:TEST_DECLARE   (threadpool_cancel_when_busy)
+    FIXED-PASS threadpool_queue_work_simple
+    FIXED-PASS threadpool_queue_work_einval
+    FIXED-PASS threadpool_cancel_getaddrinfo
+    FIXED-PASS threadpool_cancel_getnameinfo
+    FIXED-PASS threadpool_cancel_random
+    FIXED-PASS threadpool_cancel_work
+    FIXED-PASS threadpool_cancel_fs_closedir
+    FIXED-PASS threadpool_cancel_fs_iouring_sync_cancel
+    FIXED-PASS threadpool_cancel_single
+    FIXED-PASS threadpool_cancel_when_busy
+32:17 TODO 4 items
+    [x] Reproduce: child after fork (parent used threadpool) never using the pool fails at exit (hang in pthread_join here; segfault glibc 2.39 / abort macOS)
+    [x] Fix at the source: pthread_atfork child handler discards inherited pool state (nthreads=0, threads=NULL) in src/threadpool.c
+    [x] Child that does not use the pool exits cleanly; child that uses the pool gets a working pool
+    [x] Run suites: host build+tests, static/no-test build; FreeRTOS configures fail pre-existing (missing freertos-kernel, stale cache) - not fixable here
+32:23 OK finishing up
+32:23 OK the agent is done – 4 files changed
+32:25 WARN `cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+32:25 RUN build: cmake --build build && cmake -B build-host -DBUILD_TESTING=OFF -DLIBUV_BUILD_SHARED=OFF && cmake --build build-host – passed in 0.5 s
+    $ cmake --build build && cmake -B build-host -DBUILD_TESTING=OFF -DLIBUV_BUILD_SHARED=OFF && cmake --build build-host
+    -- summary of build options:
+        Install prefix:  /usr/local
+        Target system:   Linux
+        Compiler:
+          C compiler:    /usr/bin/cc (GNU)
+          CFLAGS:         
+    
+    -- clang-tidy found: /usr/bin/clang-tidy
+    -- Configuring done (0.0s)
+    -- Generating done (0.0s)
+    -- Build files have been written to: /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build-host
+    [100%] Built target uv_a
+32:25 FAIL test: cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm…
+    $ cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-non…
+    CMake Error: The source "/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/test/freertos/CMakeLists.txt" does not match the source "/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/CMakeLists.txt" used to generate cache.  Re-run cmake with a different source directory.
+32:25 WARN skipped – `cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps2/arm-none-eabi.cmake && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel && cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=$PWD/freertos-kernel -DFREERTOS_PORT=${{ matrix.config.port }} -DCMAKE_TOOLCHAIN_FILE=$PWD/test/freertos/mps…
+
+## Apply – discarded (0:01) [done]
+32:25 WAIT 3 files, +43/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+32:26 WARN discarded – your folder is unchanged
