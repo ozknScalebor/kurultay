@@ -151,7 +151,8 @@ async function main() {
   const groups = f.group ? String(f.group).split(',') : undefined;
   const skip = f.skip ? String(f.skip).split(',') : [];
   const validate = !!f.validate;
-  const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id));
+  // a catalog check covers the problems graded by tests (a look into a problem has none)
+  const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id) && (!validate || s.grade?.run));
   mkdirSync(out, { recursive: true });
   const home = process.env.KURULTAY_HOME;
   if (!home) throw new Error('KURULTAY_HOME is not set');
@@ -252,7 +253,13 @@ async function main() {
         await drive(svc, id, step, rec, dirOut, project, t0);
       }
       // a problem with upstream tests: the agent's last change, graded on a clean copy
-      if (sc.grade && !validate) {
+      if (sc.grade?.answer && !validate) {
+        // a look into a problem (no change asked): the answer must name the cause the upstream fix removed
+        const ans = readdirSync(dirOut).filter((n) => /^turn-\d+\.answer\.md$/.test(n)).map((n) => readFileSync(join(dirOut, n), 'utf8')).join('\n');
+        const missing = sc.grade.answer.filter((p) => !new RegExp(p, 'i').test(ans));
+        rec.grade = { mode: 'answer', changed: true, applied: true, passed: !!ans && !missing.length, seconds: 0, reason: !ans ? 'no answer' : missing.length ? `the answer does not name: ${missing.join(' · ')}` : undefined };
+        log(`  ${rec.grade.passed ? '✔ the cause was found' : `✖ ${rec.grade.reason}`}`);
+      } else if (sc.grade && !validate) {
         const diffs = readdirSync(dirOut).filter((n) => /^turn-\d+\.diff$/.test(n)).sort((a, b) => Number(b.match(/\d+/)[0]) - Number(a.match(/\d+/)[0]));
         const diff = diffs.map((n) => readFileSync(join(dirOut, n), 'utf8')).find((d) => d.trim()) ?? '';
         log(`  grading ${sc.id} with the upstream tests`);

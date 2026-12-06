@@ -182,7 +182,7 @@ export function auditExpect(sc) {
   if (x.noArchitecture) add(sc.architecture ? 'fail' : 'ok', 'no half analysis', sc.architecture ? 'ARCHITECTURE.md was written by a stopped analysis' : 'no ARCHITECTURE.md from the stopped analysis');
   if (x.solved) {
     const g = sc.grade;
-    add(!g ? 'fail' : g.passed ? 'ok' : 'fail', 'hidden tests', !g ? 'not graded' : g.passed ? `the upstream tests pass with the agent's change (${g.seconds} s)` : g.applied === false ? `the agent's change does not apply to a clean checkout: ${g.reason ?? ''}` : !g.changed ? 'the agent changed nothing' : `the upstream tests fail with the agent's change${g.reason ? ` – ${g.reason}` : ''}`);
+    add(!g ? 'fail' : g.passed ? 'ok' : 'fail', g?.mode === 'answer' ? 'cause found' : 'hidden tests', !g ? 'not graded' : g.mode === 'answer' ? (g.passed ? 'the answer names the cause the upstream fix removed' : g.reason) : g.passed ? `the upstream tests pass with the agent's change (${g.seconds} s)` : g.applied === false ? `the agent's change does not apply to a clean checkout: ${g.reason ?? ''}` : !g.changed ? 'the agent changed nothing' : `the upstream tests fail with the agent's change${g.reason ? ` – ${g.reason}` : ''}`);
   }
   if (x.asked) {
     const q = (sc.events ?? []).find((e) => /^asked: /.test(e.what ?? ''));

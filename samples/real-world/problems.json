@@ -1,5 +1,5 @@
 {
- "about": "Real-world problems: real bugs from public repositories, each at the parent of its upstream fix. The agent works on them like a user asks it (Task mode, through the desktop app's service); its change is graded with the upstream fix's own tests (hidden from the agent) and its log is audited. Parts run one after another (one main-model key).",
+ "about": "Real-world problems: real bugs from public repositories, each at the parent of its upstream fix. The agent works on them like a user asks it (Task mode, through the desktop app's service); its change is graded with the upstream fix's own tests (hidden from the agent) and its log is audited. Most are graded by the upstream fix's tests; a few ask only for the cause (Plan, no change) and are graded by the answer naming what the upstream fix changed. Parts run one after another (one main-model key).",
  "projects": {
   "cjson-uaf": {
    "repo": "https://github.com/DaveGamble/cJSON",
@@ -66,12 +66,22 @@
    "repo": "https://github.com/pallets/click",
    "commit": "4b24a6c8f6658ef89fd6db4dcaf8ee88eef75dfa",
    "about": "pallets/click at the parent of the upstream fix"
+  },
+  "libuv-udp": {
+   "repo": "https://github.com/libuv/libuv",
+   "commit": "9168a8693be34da99526cd332b60e5c8ac65826b",
+   "about": "libuv/libuv at the parent of the upstream fix"
+  },
+  "libuv-fork": {
+   "repo": "https://github.com/libuv/libuv",
+   "commit": "4b860fe18fc9840aca5813b0a15af46e29d0865a",
+   "about": "libuv/libuv at the parent of the upstream fix"
   }
  },
  "scenarios": [
   {
    "id": "R1-cjson-merge-patch-uaf",
-   "group": "cpp",
+   "group": "c",
    "project": "cjson-uaf",
    "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
    "category": "memory safety",
@@ -89,6 +99,62 @@
      "tests/old_utils_tests.c"
     ],
     "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DENABLE_CJSON_UTILS=ON -DENABLE_CJSON_TEST=ON -DENABLE_SANITIZERS=ON >/dev/null && cmake --build gbuild -j4 && ctest --test-dir gbuild --output-on-failure -R old_utils",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R14-libuv-udp-batch-send",
+   "group": "c",
+   "project": "libuv-udp",
+   "title": "UDP batch send skips datagrams (C, networking)",
+   "category": "networking",
+   "why": "An index advanced twice in a batching loop: the agent has to read the sendmmsg path carefully, and a partial send must report the prefix that was really sent.",
+   "steps": [
+    {
+     "send": "uv_udp_try_send2 ile çok sayıda datagram (ör. birkaç yüz, tek çağrıda) gönderildiğinde Linux'ta bazı datagramlar hiç gönderilmiyor; fonksiyonun döndürdüğü 'gönderilen' sayısı da gerçekte gönderilen mesajlarla uyuşmuyor. Kısmi gönderimde dönen sayı, girdinin baştan itibaren gerçekten gönderilen kısmını göstermeli. Sorunu bul, düzelt ve test ekle.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "a733f8221327bff6acc9a6e3d2359da9cab6607f",
+    "tests": [
+     "test/test-list.h",
+     "test/test-udp-try-send.c"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DLIBUV_BUILD_TESTS=ON >/dev/null && cmake --build gbuild -j4 --target uv_run_tests_a && ./gbuild/uv_run_tests_a udp_try_send2_many && ./gbuild/uv_run_tests_a udp_try_send2_partial",
+    "timeoutMin": 30
+   },
+   "expect": {
+    "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "R15-libuv-fork-threadpool",
+   "group": "c",
+   "project": "libuv-fork",
+   "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+   "category": "concurrency",
+   "why": "fork() keeps memory but not threads: the agent has to see that the thread pool's bookkeeping survives in the child and reset it in the atfork handler.",
+   "steps": [
+    {
+     "send": "After fork(), a child process that never uses the libuv thread pool crashes when it exits: it segfaults in pthread_join() (glibc 2.39), or aborts on macOS. The parent had used the thread pool (for example uv_queue_work or an fs request) before forking, and the child calls uv_loop_fork() on its loop. A child that does not use the thread pool must be able to exit cleanly, and one that does use it must get a working pool. Please fix it and add a test.",
+     "mode": "task",
+     "maxMinutes": 50
+    }
+   ],
+   "grade": {
+    "fix": "789ab4647bc49f160d5dc2a92021ce026e662b14",
+    "tests": [
+     "test/test-list.h",
+     "test/test-fork.c"
+    ],
+    "run": "cmake -S . -B gbuild -DCMAKE_BUILD_TYPE=Release -DLIBUV_BUILD_TESTS=ON >/dev/null && cmake --build gbuild -j4 --target uv_run_tests_a && ./gbuild/uv_run_tests_a fork_threadpool_unused_in_child && ./gbuild/uv_run_tests_a fork_threadpool_queue_work_simple",
     "timeoutMin": 30
    },
    "expect": {
@@ -120,6 +186,32 @@
    },
    "expect": {
     "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "I1-fmt-precision-cause",
+   "group": "cpp",
+   "project": "fmt-precision",
+   "title": "Look into: why are these long double digits wrong? (no change)",
+   "category": "investigation",
+   "why": "A senior's first job on a numeric bug: find the exact place and the condition, before touching code.",
+   "steps": [
+    {
+     "send": "fmt::format(\"{:.20e}\", std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73)) yanlış basamaklar yazıyor; printf(\"%.20Le\") 9.99999999999999999958e-04 veriyor. Kodu değiştirme: hatanın kök nedenini bul – hangi dosyada, hangi fonksiyonda, hangi koşul yüzünden – ve nasıl düzeltilmesi gerektiğini anlat.",
+     "mode": "plan",
+     "maxMinutes": 40
+    }
+   ],
+   "grade": {
+    "answer": [
+     "format_dragon|dragon",
+     "format\\.h"
+    ]
+   },
+   "expect": {
+    "mode": "plan",
+    "noChange": true,
     "solved": true
    }
   },
@@ -320,6 +412,32 @@
    }
   },
   {
+   "id": "I2-jsoup-shared-list-cause",
+   "group": "java",
+   "project": "jsoup-empty",
+   "title": "Look into: why does empty() change an empty element? (no change)",
+   "category": "investigation",
+   "why": "The cause is an optimisation elsewhere (a shared empty list); the answer must name it, not only the symptom.",
+   "steps": [
+    {
+     "send": "Çocuğu olmayan yeni bir jsoup Element'inde empty() çağırınca childNodes listesinin modCount'u artıyor. Kodu değiştirme: bunun kök nedenini bul (hangi sınıf/metot, neden başka elementleri de etkileyebilir) ve düzeltmenin nasıl olması gerektiğini anlat.",
+     "mode": "plan",
+     "maxMinutes": 40
+    }
+   ],
+   "grade": {
+    "answer": [
+     "Element\\.java|empty\\(\\)",
+     "EmptyNodeList|EmptyChildren|EMPTY_NODES|shared|paylaş"
+    ]
+   },
+   "expect": {
+    "mode": "plan",
+    "noChange": true,
+    "solved": true
+   }
+  },
+  {
    "id": "R11-commons-lang-null-map-entries",
    "group": "java",
    "project": "commons-lang-1840",
@@ -370,6 +488,33 @@
    },
    "expect": {
     "mode": "task",
+    "solved": true
+   }
+  },
+  {
+   "id": "I3-cobra-os-args-cause",
+   "group": "other",
+   "project": "cobra-args",
+   "title": "Look into: who changes os.Args? (no change)",
+   "category": "investigation",
+   "why": "Go slice aliasing: the answer must name the append on a sub-slice, not only 'completion'.",
+   "steps": [
+    {
+     "send": "Our CLI's os.Args changes after shell completion runs (TraverseChildren is on): one element becomes \"--\". Don't change any code: find the root cause – which file and function, and why it happens – and say how it should be fixed.",
+     "mode": "plan",
+     "maxMinutes": 40
+    }
+   ],
+   "grade": {
+    "answer": [
+     "completions\\.go|getCompletions",
+     "append",
+     "backing array|capacity|alias|sub-?slice|same array|paylaş|copy"
+    ]
+   },
+   "expect": {
+    "mode": "plan",
+    "noChange": true,
     "solved": true
    }
   },
