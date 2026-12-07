@@ -1,0 +1,67 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 108
+}
+
+[ 69%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_test_registry.cpp.o
+[ 69%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_test_spec_parser.cpp.o
+[ 70%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_textflow.cpp.o
+[ 71%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_uncaught_exceptions.cpp.o
+[ 71%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_wildcard_pattern.cpp.o
+[ 72%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/internal/catch_xmlwriter.cpp.o
+[ 73%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers.cpp.o
+[ 73%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_container_properties.cpp.o
+[ 74%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_exception.cpp.o
+[ 75%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_floating_point.cpp.o
+[ 75%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_predicate.cpp.o
+[ 76%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_quantifiers.cpp.o
+[ 77%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_string.cpp.o
+[ 77%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/catch_matchers_templated.cpp.o
+[ 78%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/internal/catch_matchers_impl.cpp.o
+[ 79%] Linking CXX static library libCatch2.a
+[ 79%] Built target Catch2
+[ 79%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2WithMain.dir/catch2/internal/catch_main.cpp.o
+[ 80%] Linking CXX static library libCatch2Main.a
+[ 80%] Built target Catch2WithMain
+[ 81%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_file_helper.cpp.o
+[ 81%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_file_logging.cpp.o
+[ 83%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_hourly_logger.cpp.o
+[ 83%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_daily_logger.cpp.o
+[ 83%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_misc.cpp.o
+[ 84%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_eventlog.cpp.o
+[ 85%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_pattern_formatter.cpp.o
+[ 85%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_async.cpp.o
+[ 86%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_registry.cpp.o
+[ 87%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_macros.cpp.o
+[ 87%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/utils.cpp.o
+[ 88%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/main.cpp.o
+[ 89%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_mpmc_q.cpp.o
+[ 89%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_dup_filter.cpp.o
+[ 90%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_fmt_helper.cpp.o
+[ 91%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_stdout_api.cpp.o
+[ 91%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_backtrace.cpp.o
+[ 92%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_create_dir.cpp.o
+[ 93%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_custom_callbacks.cpp.o
+[ 93%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_cfg.cpp.o
+[ 94%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_time_point.cpp.o
+[ 95%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_tcp_client.cpp.o
+[ 95%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_stopwatch.cpp.o
+[ 96%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_circular_q.cpp.o
+[ 97%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_bin_to_hex.cpp.o
+[ 97%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_ringbuffer.cpp.o
+[ 98%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_timezone.cpp.o
+[ 99%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_errors.cpp.o
+[100%] Linking CXX executable spdlog-utests
+[100%] Built target spdlog-utests
+Test project /home/runner/work/_temp/run-work/grade-R3-spdlog-hourly-rotation-agent/gbuild
+    Start 1: spdlog-utests
+1/2 Test #1: spdlog-utests ....................   Passed    5.41 sec
+    Start 2: spdlog-cmake-tweakme
+2/2 Test #2: spdlog-cmake-tweakme .............   Passed   64.00 sec
+
+100% tests passed out of 2
+
+Total Test time (real) =  69.41 sec

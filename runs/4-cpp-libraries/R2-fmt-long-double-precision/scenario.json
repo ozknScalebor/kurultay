@@ -1,0 +1,60 @@
+{
+  "id": "R2-fmt-long-double-precision",
+  "group": "cpp-libraries",
+  "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T01:46:35.885Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T01-46-36-1",
+      "text": "fmt::format prints wrong digits for some long double values that are just below a power of 10 when a precision is given. Example (x86-64 Linux, 80-bit long double):\n\n  long double ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);\n  fmt::format(\"{:.20e}\", ld)   // expected \"9.99999999999999999958e-04\", like printf(\"%.20Le\")\n\nThe same happens with {:.0f}, {:.19e} and {:.21g} for ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79). Formatting without a precision ({}) is correct and must stay correct. Please fix it and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "include/fmt/format.h",
+            "added": 10,
+            "removed": 2
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/fmt-precision/fmt-precision/.kurultay/sessions/desktop-2026-12-07T01-46-36-1/changes.diff",
+        "tokens": 4949259,
+        "requests": 68,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 2305,
+      "seconds": 2892.95
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2891439,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/fmt-precision/fmt-precision",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": false,
+    "seconds": 27,
+    "reason": "exit 1",
+    "tail": "[ RUN      ] format_test.format_string_from_speed_test\n[       OK ] format_test.format_string_from_speed_test (0 ms)\n[ RUN      ] format_test.format_examples\n[       OK ] format_test.format_examples (0 ms)\n[ RUN      ] format_test.print\n[       OK ] format_test.print (0 ms)\n[ RUN      ] format_test.big_print\n[       OK ] format_test.big_print (0 ms)\n[ RUN      ] format_test.locking_formatter\n[       OK ] format_test.locking_formatter (0 ms)\n[ RUN      ] format_test.variadic\n[       OK ] format_test.variadic (0 ms)\n[ RUN      ] format_test.bytes\n[       OK ] format_test.bytes (0 ms)\n[ RUN      ] format_test.group_digits_view\n[       OK ] format_test.group_digits_view (0 ms)\n[ RUN      ] format_test.nested_formatter\n[       OK ] format_test.nested_formatter (0 ms)\n[ RUN      ] format_test.format_message_example\n[       OK ] format_test.format_message_example (0 ms)\n[ RUN      ] format_test.unpacked_args\n[       OK ] format_test.unpacked_args (0 ms)\n[ RUN      ] format_test.compile_time_string\n[       OK ] format_test.compile_time_string (0 ms)\n[ RUN      ] format_test.custom_format_compile_time_string\n[       OK ] format_test.custom_format_compile_time_string (0 ms)\n[ RUN      ] format_test.named_arg_udl\n[       OK ] format_test.named_arg_udl (0 ms)\n[ RUN      ] format_test.enum\n[       OK ] format_test.enum (0 ms)\n[ RUN      ] format_test.formatter_not_specialized\n[       OK ] format_test.formatter_not_specialized (0 ms)\n[ RUN      ] format_test.strong_enum\n[       OK ] format_test.strong_enum (0 ms)\n[ RUN      ] format_test.non_null_terminated_format_string\n[       OK ] format_test.non_null_terminated_format_string (0 ms)\n[ RUN      ] format_test.to_string\n[       OK ] format_test.to_string (0 ms)\n[ RUN      ] format_test.output_iterators\n[       OK ] format_test.output_iterators (0 ms)\n[ RUN      ] format_test.fill_via_appender\n[       OK ] format_test.fill_via_appender (0 ms)\n[ RUN      ] format_test.formatted_size\n[       OK ] format_test.formatted_size (0 ms)\n[ RUN      ] format_test.format_to_no_args\n[       OK ] format_test.format_to_no_args (0 ms)\n[ RUN      ] format_test.format_to\n[       OK ] format_test.format_to (0 ms)\n[ RUN      ] format_test.format_to_memory_buffer\n[       OK ] format_test.format_to_memory_buffer (0 ms)\n[ RUN      ] format_test.format_to_vector\n[       OK ] format_test.format_to_vector (0 ms)\n[ RUN      ] format_test.format_to_propagates_exceptions\n[       OK ] format_test.format_to_propagates_exceptions (0 ms)\n[ RUN      ] format_test.format_to_n\n[       OK ] format_test.format_to_n (0 ms)\n[ RUN      ] format_test.format_to_n_output_iterator\n[       OK ] format_test.format_to_n_output_iterator (0 ms)\n[ RUN      ] format_test.vformat_to\n[       OK ] format_test.vformat_to (0 ms)\n[ RUN      ] format_test.char_traits_not_ambiguous\n[       OK ] format_test.char_traits_not_ambiguous (0 ms)\n[ RUN      ] format_test.back_insert_slicing\n[       OK ] format_test.back_insert_slicing (0 ms)\n[ RUN      ] format_test.format_as\n[       OK ] format_test.format_as (0 ms)\n[ RUN      ] format_test.format_as_to_string\n[       OK ] format_test.format_as_to_string (0 ms)\n[ RUN      ] format_test.test_formatters_enabled\n[       OK ] format_test.test_formatters_enabled (0 ms)\n[ RUN      ] format_test.format_facet\n[       OK ] format_test.format_facet (0 ms)\n[ RUN      ] format_test.format_facet_separator\n[       OK ] format_test.format_facet_separator (0 ms)\n[ RUN      ] format_test.format_facet_grouping\n[       OK ] format_test.format_facet_grouping (0 ms)\n[ RUN      ] format_test.format_named_arg_with_locale\n[       OK ] format_test.format_named_arg_with_locale (0 ms)\n[ RUN      ] format_test.format_locale\n[       OK ] format_test.format_locale (0 ms)\n[ RUN      ] format_test.format_int_locale_zero_padding\n[       OK ] format_test.format_int_locale_zero_padding (0 ms)\n[ RUN      ] format_test.formatter_nonconst_char\n[       OK ] format_test.formatter_nonconst_char (0 ms)\n[ RUN      ] format_test.adl\n[       OK ] format_test.adl (0 ms)\n[ RUN      ] format_test.formatter_overrides_implicit_conversion\n[       OK ] format_test.formatter_overrides_implicit_conversion (0 ms)\n[ RUN      ] format_test.ustring\n[       OK ] format_test.ustring (0 ms)\n[ RUN      ] format_test.writer\n[       OK ] format_test.writer (0 ms)\n[ RUN      ] format_test.invalid_glibc_buffer\n[       OK ] format_test.invalid_glibc_buffer (0 ms)\n[ RUN      ] format_test.print_to_broken_pipe\n[       OK ] format_test.print_to_broken_pipe (0 ms)\n[----------] 118 tests from format_test (5 ms total)\n\n[----------] 2 tests from format_int_test\n[ RUN      ] format_int_test.data\n[       OK ] format_int_test.data (0 ms)\n[ RUN      ] format_int_test.format_int\n[       OK ] format_int_test.format_int (0 ms)\n[----------] 2 tests from format_int_test (0 ms total)\n\n[----------] 1 test from incomplete_type_test\n[ RUN      ] incomplete_type_test.format\n[       OK ] incomplete_type_test.format (0 ms)\n[----------] 1 test from incomplete_type_test (0 ms total)\n\n[----------] Global test environment tear-down\n[==========] 153 tests from 7 test suites ran. (5 ms total)\n[  PASSED  ] 152 tests.\n[  FAILED  ] 1 test, listed below:\n[  FAILED  ] format_test.precision\n\n 1 FAILED TEST\n\ncannot close file: Broken pipe\n"
+  },
+  "seconds": 2920.195
+}

@@ -1,0 +1,262 @@
+--- a/include/CLI/TypeTools.hpp
++++ b/include/CLI/TypeTools.hpp
+@@ -9,16 +9,13 @@
+ // IWYU pragma: private, include "CLI/CLI.hpp"
+ 
+ // [CLI11:public_includes:set]
+-#include <algorithm>
+ #include <cctype>
+ #include <cerrno>
+-#include <cstddef>
++#include <clocale>
+ #include <cstdint>
+ #include <cstdlib>
+-#include <exception>
+-#include <iomanip>
+ #include <limits>
+-#include <memory>
++#include <locale>
+ #include <sstream>
+ #include <string>
+ #include <type_traits>
+@@ -33,6 +30,11 @@
+ namespace CLI {
+ // [CLI11:type_tools_hpp:verbatim]
+ 
++namespace detail {
++
++/// The decimal separator used by C numeric conversions in the current locale
++CLI11_INLINE char locale_decimal_point() noexcept;
++
+ // Type tools
+ 
+ // Utilities for type enabling
+@@ -248,10 +250,14 @@
+     static constexpr bool value = decltype(test<T>(0))::value;
+ };
+ 
++/// Construct a stream that always formats numbers the same way regardless of the global locale
++CLI11_INLINE std::stringstream numeric_stream() noexcept;
++
+ /// Templated operation to get a value from a stream
+ template <typename T, enable_if_t<is_istreamable<T>::value, detail::enabler> = detail::dummy>
+ bool from_stream(const std::string &istring, T &obj) {
+     std::istringstream is;
++    is.imbue(std::locale::classic());
+     is.str(istring);
+     is >> obj;
+     return !is.fail() && !is.rdbuf()->in_avail();
+@@ -357,7 +363,7 @@
+                           is_ostreamable<T>::value && std::is_floating_point<typename std::decay<T>::type>::value,
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+-    std::ostringstream stream;
++    std::ostringstream stream = detail::numeric_stream();
+     stream << std::setprecision(std::numeric_limits<typename std::decay<T>::type>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -368,7 +374,7 @@
+                           is_ostreamable<T>::value && !std::is_floating_point<typename std::decay<T>::type>::value,
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+-    std::stringstream stream;
++    std::stringstream stream = detail::numeric_stream();
+     stream << value;
+     return stream.str();
+ }
+@@ -489,7 +495,7 @@
+ /// get a string as a convertible value for floating-point types
+ template <typename T, enable_if_t<std::is_floating_point<T>::value, detail::enabler> = detail::dummy>
+ std::string value_string(const T &value) {
+-    std::ostringstream stream;
++    std::ostringstream stream = detail::numeric_stream();
+     stream << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -1173,20 +1179,30 @@
+     if(input.empty()) {
+         return false;
+     }
++    const char locale_point = locale_decimal_point();
++    const char *string_data = input.c_str();
++    std::string converted_input;
++    if(locale_point != '.') {
++        // C numeric conversions use the decimal separator of the current locale,
++        // while command lines and configuration files always use '.'
++        converted_input = input;
++        std::replace(converted_input.begin(), converted_input.end(), '.', locale_point);
++        string_data = converted_input.c_str();
++    }
+     char *val = nullptr;
+-    auto output_ld = std::strtold(input.c_str(), &val);
++    auto output_ld = std::strtold(string_data, &val);
+     // strtold performs no conversion (and leaves val == start) for inputs like whitespace-only strings;
+     // treat that as a failure rather than reporting a successful conversion to 0
+-    if(val == input.c_str()) {
++    if(val == string_data) {
+         return false;
+     }
+     output = static_cast<T>(output_ld);
+-    if(val == (input.c_str() + input.size())) {
++    if(val == (string_data + input.size())) {
+         return true;
+     }
+     while(std::isspace(static_cast<unsigned char>(*val))) {
+         ++val;
+-        if(val == (input.c_str() + input.size())) {
++        if(val == (string_data + input.size())) {
+             return true;
+         }
+     }
+--- a/include/CLI/impl/StringTools_inl.hpp
++++ b/include/CLI/impl/StringTools_inl.hpp
+@@ -32,6 +32,12 @@
+ 
+ namespace detail {
+ 
++CLI11_INLINE std::stringstream numeric_stream() noexcept {
++    std::stringstream stream;
++    stream.imbue(std::locale::classic());
++    return stream;
++}
++
+ CLI11_INLINE bool isalpha(const std::string &str) {
+     return std::all_of(str.begin(), str.end(), [](char c) { return std::isalpha(c, std::locale()); });
+ }
+--- a/include/CLI/impl/TypeTools_inl.hpp
++++ b/include/CLI/impl/TypeTools_inl.hpp
+@@ -15,9 +15,11 @@
+ 
+ // [CLI11:public_includes:set]
+ #include <cerrno>
++#include <clocale>
+ #include <cstdint>
+ #include <cstdlib>
+ #include <limits>
++#include <locale>
+ #include <sstream>
+ #include <string>
+ #include <utility>
+@@ -29,6 +31,13 @@
+ 
+ namespace detail {
+ 
++CLI11_INLINE char locale_decimal_point() noexcept {
++    const std::lconv *const conv = std::localeconv();
++    return (conv != nullptr && conv->decimal_point != nullptr && conv->decimal_point[0] != '\0')
++               ? conv->decimal_point[0]
++               : '.';
++}
++
+ CLI11_INLINE std::int64_t to_flag_value(std::string val) noexcept {
+     static const std::string trueString("true");
+     static const std::string falseString("false");
+@@ -121,7 +130,7 @@
+             output.append(arg);
+         }
+     } else {
+-        std::ostringstream out;
++        std::ostringstream out = numeric_stream();
+         out.precision(16);
+         out << val;
+         output = out.str();
+--- a/tests/localeTest.cpp
++++ b/tests/localeTest.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "app_helper.hpp"
+ 
++#include <clocale>
+ #include <complex>
+ #include <cstdint>
+ #include <iomanip>
+@@ -23,6 +24,12 @@
+     std::string do_grouping() const override { return "\2"; }  // Group digits in sets of 2
+ };
+ 
++// Custom facet that uses a comma as the decimal point, like the tr_TR and de_DE locales
++class CommaDecimalSeparator : public std::numpunct<char> {
++  protected:
++    char do_decimal_point() const override { return ','; }
++};
++
+ #if CLI11_HAS_RTTI != 0
+ // derived from https://github.com/CLIUtils/CLI11/pull/1160
+ TEST_CASE_METHOD(TApp, "locale", "[separators]") {
+@@ -45,3 +52,76 @@
+     CHECK_THAT(qux, Catch::Matchers::WithinAbs(3456.78, 0.01));
+ }
+ #endif
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalParse", "[separators]") {
++    std::locale previous_locale = std::locale();
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    double val{0.0};
++    app.add_option("--val", val, "val option")->multi_option_policy(CLI::MultiOptionPolicy::Sum);
++
++    args = {"--val=1.25", "--val=2.5"};
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, Catch::Matchers::WithinAbs(3.75, 0.000001));
++
++    double single{0.0};
++    app.clear();
++    app.add_option("--val", single, "single option");
++    args = {"--val=1234.5"};
++    CHECK_NOTHROW(run());
++    CHECK_THAT(single, Catch::Matchers::WithinAbs(1234.5, 0.000001));
++
++    std::locale::global(previous_locale);
++}
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalDefaultCapture", "[separators]") {
++    std::locale previous_locale = std::locale();
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    double val{0.0};
++    app.add_option("--val", val, "val option")->default_val(1234.5);
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, Catch::Matchers::WithinAbs(1234.5, 0.000001));
++
++    std::locale::global(previous_locale);
++}
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalConfigOutput", "[separators]") {
++    std::locale previous_locale = std::locale();
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    double val{0.0};
++    app.add_option("--val", val, "val option")->default_val(1234.5);
++
++    CHECK_NOTHROW(run());
++    auto config_string = app.config_to_str(true, true);
++    CHECK_THAT(config_string, Catch::Matchers::ContainsSubstring("val=1234.5"));
++    CHECK_FALSE(config_string.find(',') != std::string::npos);
++
++    std::locale::global(previous_locale);
++}
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalCLocale", "[separators]") {
++    const std::string previous_locale = std::setlocale(LC_NUMERIC, nullptr);
++    // only run when the system provides a locale whose decimal point is a comma
++    static const char *const candidates[] = {
++        "de_DE.UTF-8", "de_DE.utf8", "de_DE", "tr_TR.UTF-8", "tr_TR", "fr_FR.UTF-8", "fr_FR", nullptr};
++    const char *comma_locale = nullptr;
++    for(const char *const *candidate = candidates; *candidate != nullptr; ++candidate) {
++        if(std::setlocale(LC_NUMERIC, *candidate) != nullptr) {
++            comma_locale = *candidate;
++            break;
++        }
++    }
++    if(comma_locale == nullptr) {
++        std::setlocale(LC_NUMERIC, previous_locale.c_str());
++        return;
++    }
++
++    double val{0.0};
++    app.add_option("--val", val, "val option")->multi_option_policy(CLI::MultiOptionPolicy::Sum);
++
++    args = {"--val=1.25", "--val=2.5"};
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, Catch::Matchers::WithinAbs(3.75, 0.000001));
++
++    std::setlocale(LC_NUMERIC, previous_locale.c_str());
++}

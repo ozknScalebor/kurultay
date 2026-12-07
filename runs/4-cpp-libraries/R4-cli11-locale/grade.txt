@@ -1,0 +1,128 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": false,
+  "seconds": 14,
+  "reason": "exit 2"
+}
+
+      |             ^~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:680:13: note: template argument deduction/substitution failed:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:12:17: note:   couldn’t deduce template parameter ‘<anonymous>’
+   12 |     app.add_flag("--flag", flag);
+      |     ~~~~~~~~~~~~^~~~~~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:696:13: note: candidate 3: ‘template<class T, <typeprefixerror><anonymous> > CLI::CLI::Option* CLI::CLI::App::add_flag(int, int)’
+  696 |     Option *add_flag(std::string flag_name,
+      |             ^~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:696:13: note: template argument deduction/substitution failed:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:12:17: note:   couldn’t deduce template parameter ‘T’
+   12 |     app.add_flag("--flag", flag);
+      |     ~~~~~~~~~~~~^~~~~~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:660:13: note: candidate 4: ‘CLI::CLI::Option* CLI::CLI::App::add_flag(int)’
+  660 |     Option *add_flag(std::string flag_name);
+      |             ^~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:660:13: note: candidate expects 1 argument, 2 provided
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:13:14: error: no matching function for call to ‘parse(const char [7])’
+   13 |     app.parse("--flag");
+      |     ~~~~~~~~~^~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:13:14: note: there are 4 candidates
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:899:10: note: candidate 1: ‘void CLI::CLI::App::parse(int, bool)’ (near match)
+  899 |     void parse(std::string commandline, bool program_name_included = false);
+      |          ^~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:899:10: note: conversion of argument 1 would be ill-formed:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:13:15: error: invalid conversion from ‘const char*’ to ‘int’ [-fpermissive]
+   13 |     app.parse("--flag");
+      |               ^~~~~~~~
+      |               |
+      |               const char*
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:904:10: note: candidate 2: ‘void CLI::CLI::App::parse(int)’ (near match)
+  904 |     void parse(std::vector<std::string> &args);
+      |          ^~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/App.hpp:904:10: note: conversion of argument 1 would be ill-formed:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:13:15: error: invalid conversion from ‘const char*’ to ‘int’ [-fpermissive]
+   13 |     app.parse("--flag");
+      |               ^~~~~~~~
+      |               |
+      |               const char*
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:662:19: note: candidate 3: ‘void CLI::CLI::App::parse(int, const char* const*)’
+  662 | CLI11_INLINE void App::parse(int argc, const char *const *argv) { parse_char_t(argc, argv); }
+      |                   ^~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:662:19: note: candidate expects 2 arguments, 1 provided
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:663:19: note: candidate 4: ‘void CLI::CLI::App::parse(int, const wchar_t* const*)’
+  663 | CLI11_INLINE void App::parse(int argc, const wchar_t *const *argv) { parse_char_t(argc, argv); }
+      |                   ^~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:663:19: note: candidate expects 2 arguments, 1 provided
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp: At global scope:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/header_include_test.cpp:15:2: error: expected ‘}’ at end of input
+   15 | }
+      |  ^
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/TypeTools.hpp:30:15: note: to match this ‘{’
+   30 | namespace CLI {
+      |               ^
+gmake[2]: *** [tests/CMakeFiles/ensure_utf8_twice.dir/build.make:79: tests/CMakeFiles/ensure_utf8_twice.dir/applications/ensure_utf8_twice.cpp.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:1338: tests/CMakeFiles/ensure_utf8_twice.dir/all] Error 2
+gmake[1]: *** Waiting for unfinished jobs....
+gmake[2]: *** [tests/CMakeFiles/ensure_utf8.dir/build.make:79: tests/CMakeFiles/ensure_utf8.dir/applications/ensure_utf8.cpp.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:1306: tests/CMakeFiles/ensure_utf8.dir/all] Error 2
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp: In instantiation of ‘void CLI::CLI::App::parse_char_t(int, const CharT* const*) [with CharT = wchar_t]’:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:663:82:   required from here
+  663 | CLI11_INLINE void App::parse(int argc, const wchar_t *const *argv) { parse_char_t(argc, argv); }
+      |                                                                      ~~~~~~~~~~~~^~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:683:42: error: cannot convert ‘const wchar_t* const’ to ‘const char*’
+  683 |         name_ = detail::maybe_narrow(argv[0]);
+      |                                      ~~~~^
+      |                                          |
+      |                                          const wchar_t* const
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/impl/App_inl.hpp:668:51: note: initializing argument 1 of ‘const char* CLI::CLI::detail::maybe_narrow(const char*)’
+  668 | CLI11_INLINE const char *maybe_narrow(const char *str) { return str; }
+      |                                       ~~~~~~~~~~~~^~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp: In instantiation of ‘CLI::CLI::TypeValidator<DesiredType>::TypeValidator(const int&) [with DesiredType = double]’:
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp:65:64:   required from here
+   65 | CLI11_MODULE_INLINE const TypeValidator<double> Number("NUMBER");
+      |                                                                ^
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp:56:31: error: ‘lexical_cast’ was not declared in this scope; did you mean ‘CLI::detail::detail::lexical_cast’?
+   56 |               if(!lexical_cast(input_string, val)) {
+      |                   ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+      |                   CLI::detail::detail::lexical_cast
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/TypeTools.hpp:1418:6: note: ‘CLI::detail::detail::lexical_cast’ declared here
+ 1418 | bool lexical_cast(const std::string & /*input*/, T & /*output*/) {
+      |      ^~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp:53:37: error: invalid user-defined conversion from ‘CLI::CLI::TypeValidator<double>::TypeValidator(const int&)::<lambda(int&)>’ to ‘int’ [-fpermissive]
+   53 |         : Validator(validator_name, [](std::string &input_string) {
+      |                                     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   54 |               using CLI::detail::lexical_cast;
+      |               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   55 |               auto val = DesiredType();
+      |               ~~~~~~~~~~~~~~~~~~~~~~~~~
+   56 |               if(!lexical_cast(input_string, val)) {
+      |               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   57 |                   return std::string("Failed parsing ") + input_string + " as a " + detail::type_name<DesiredType>();
+      |                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   58 |               }
+      |               ~                      
+   59 |               return std::string{};
+      |               ~~~~~~~~~~~~~~~~~~~~~  
+   60 |           }) {}
+      |           ~                          
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp:53:37: note: candidate is: ‘CLI::CLI::TypeValidator<double>::TypeValidator(const int&)::<lambda(int&)>::operator void (*)(int&)() const’ (near match)
+   53 |         : Validator(validator_name, [](std::string &input_string) {
+      |                                     ^
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/ExtraValidators.hpp:53:37: note: no known conversion from ‘void (*)(int&)’ to ‘int’
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/Validators.hpp:80:27: note: initializing argument 2 of ‘CLI::CLI::Validator::Validator(int, int, int)’
+   80 |               std::string validator_desc,
+      |               ~~~~~~~~~~~~^~~~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/Validators.hpp:81:44: error: invalid conversion from ‘const char*’ to ‘int’ [-fpermissive]
+   81 |               std::string validator_name = "");
+      |                                            ^~
+      |                                            |
+      |                                            const char*
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/Validators.hpp:273:11: warning: ‘CLI::CLI::PositiveNumber’ defined but not used [-Wunused-variable]
+  273 |     Range PositiveNumber((std::numeric_limits<double>::denorm_min)(), (std::numeric_limits<double>::max)(), "POSITIVE");
+      |           ^~~~~~~~~~~~~~
+/home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/tests/../include/CLI/Validators.hpp:269:33: warning: ‘CLI::CLI::NonNegativeNumber’ defined but not used [-Wunused-variable]
+  269 | CLI11_MODULE_INLINE const Range NonNegativeNumber((std::numeric_limits<double>::max)(), "NONNEGATIVE");
+      |                                 ^~~~~~~~~~~~~~~~~
+gmake[2]: *** [tests/CMakeFiles/header_include_test.dir/build.make:79: tests/CMakeFiles/header_include_test.dir/header_include_test.cpp.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:2152: tests/CMakeFiles/header_include_test.dir/all] Error 2
+gmake: *** [Makefile:166: all] Error 2

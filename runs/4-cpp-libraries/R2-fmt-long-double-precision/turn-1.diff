@@ -1,0 +1,24 @@
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -3250,11 +3250,19 @@
+       upper = &upper_store;
+     }
+   }
+-  int even = static_cast<int>((value.f & 1) == 0);
+   if (!upper) upper = &lower;
++  int even = static_cast<int>((value.f & 1) == 0);
+   bool shortest = num_digits < 0;
+   if ((flags & dragon::fixup) != 0) {
+-    if (add_compare(numerator, *upper, denominator) + even <= 0) {
++    // exp10 may be one too big if the value is just below pow(10, exp10).
++    if (num_digits > 0) {
++      // With a given number of digits the rounding is done by the digit
++      // generation below, so just make sure the digits don't start with zero.
++      if (compare(numerator, denominator) < 0) {
++        --exp10;
++        numerator *= 10;
++      }
++    } else if (add_compare(numerator, *upper, denominator) + even <= 0) {
+       --exp10;
+       numerator *= 10;
+       if (num_digits < 0) {

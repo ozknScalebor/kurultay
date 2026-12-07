@@ -1,0 +1,1321 @@
+## Project – 367 files · 0 skills · build/test (7:43) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: bazel build :all
+    test: bazel test test
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:01 ANALYSIS index: 367 files (367 new)
+0:06 ANALYSIS 356/356 files summarised
+    module .github
+    module test/googletest-1.16.0/googletest
+    module test/googletest-1.16.0/ci
+    module docs
+    module test
+    module test/node
+    module cmake
+    module test/googletest-1.16.0/googletest/src
+    module test/googletest-1.16.0/googletest/include
+    module test/integration
+    module util
+    module test/cmake
+    module (root)
+    module test/googletest-1.16.0/googletest/cmake
+    module test/googletest-1.16.0/googletest/docs
+    module test/googletest-1.16.0/googletest/test
+    module test/googletest-1.16.0
+    module src
+    module test/googletest-1.16.0/googletest/samples
+    module test/googletest-1.16.0/docs
+    module test/googletest-1.16.0/googlemock
+    module include
+    done
+0:31 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+0:32 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+0:34 WARN minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (30 s)
+1:05 WAIT still working · waiting for glm-5.3-flash for 2 s
+1:26 WARN minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (30 s)
+2:00 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 1m 45s
+7:43 ANALYSIS architecture analysis: 356 files summarised, 22 modules
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay/ARCHITECTURE.md
+7:43 SKILL no skills
+
+## Agent – 40 steps · 65 tool calls · 2 files (29:49) [done]
+7:43 PLAN single · 1 subtask
+    1. 200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 a
+    ✓ 200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor;
+    ✓ 10.000 anahtarda bile belirgin yavaş.
+    ✓ Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor.
+    ✓ Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli.
+    ✓ Testlerini de ekle.
+7:43 INFO subtask T1: 200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 a
+    models: glm-5.3-flash
+8:15 WAIT still working · waiting for glm-5.3-flash for 4m 51s
+12:55 MODEL the agent starts on glm-5.3-flash
+13:25 WAIT still working · waiting for glm-5.3-flash for 1m 15s
+14:12 SEARCH browsing .
+    .github/
+    cmake/
+    docs/
+    include/
+    src/
+    test/
+    util/
+    .bazelignore
+    .clang-format
+    .codedocs
+    .editorconfig
+    .gitignore
+    BUILD.bazel
+    cmake_uninstall.cmake.in
+    CMakeLists.txt
+    CONTRIBUTING.md
+    install.txt
+    LICENSE
+    MODULE.bazel
+    MODULE.bazel.lock
+    README.md
+    SECURITY.md
+    yaml-cpp-config.cmake.in
+    yaml-cpp.pc.in
+14:12 READ reading node_data.h
+    include/yaml-cpp/node/detail/node_data.h (137 lines)
+      1│ #ifndef VALUE_DETAIL_NODE_DATA_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      2│ #define VALUE_DETAIL_NODE_DATA_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      3│ 
+      4│ 
+      5│ 
+      6│ 
+      7│ #if defined(_MSC_VER) ||                                            \
+      8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+      9│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+     10│ #pragma once
+     11│ 
+     12│ 
+     13│ #endif
+     14│ 
+     15│ // IWYU pragma: private, include "yaml-cpp/yaml.h"
+     16│ // IWYU pragma: friend "yaml-cpp/.*"
+     17│ 
+     18│ 
+     19│ #include <list>
+     20│ #include <map>
+     21│ #include <string>
+     22│ #include <utility>
+     23│ #include <vector>
+     24│ 
+     25│ #include "yaml-cpp/dll.h"
+     26│ #include "yaml-cpp/node/detail/node_iterator.h"
+     27│ #include "yaml-cpp/node/iterator.h"
+     28│ #include "yaml-cpp/node/ptr.h"
+     29│ #include "yaml-cpp/node/type.h"
+    … 118 more lines
+14:12 READ reading node_data.cpp
+    src/node_data.cpp (335 lines)
+      1│ #include <algorithm>
+      2│ #include <cassert>
+      3│ #include <iterator>
+      4│ #include <new>
+      5│ #include <sstream>
+      6│ 
+      7│ #include "yaml-cpp/exceptions.h"
+      8│ #include "yaml-cpp/node/detail/memory.h"
+      9│ #include "yaml-cpp/node/detail/node.h"  // IWYU pragma: keep
+     10│ #include "yaml-cpp/node/detail/node_data.h"
+     11│ #include "yaml-cpp/node/detail/node_iterator.h"
+     12│ #include "yaml-cpp/node/ptr.h"
+     13│ #include "yaml-cpp/node/type.h"
+     14│ 
+     15│ namespace YAML {
+     16│ namespace detail {
+     17│ YAML_CPP_API std::atomic<size_t> node::m_amount{0};
+     18│ 
+     19│ const std::string& node_data::empty_scalar() {
+     20│   // We want the return value to be lazy-initialized static storage, but without
+     21│   // a spurious atexit handler that destroys it at program shutdown.
+     22│   alignas(std::string) static unsigned char storage[sizeof(std::string)];
+     23│   static const std::string* result = new (storage) std::string();
+     24│   return *result;
+     25│ }
+     26│ 
+     27│ node_data::node_data()
+     28│     : m_isDefined(false),
+     29│       m_mark(Mark::null_mark()),
+    … 316 more lines
+14:12 SEARCH searching "NonUniqueMapKey"
+    include/yaml-cpp/exceptions.h:325: class YAML_CPP_API NonUniqueMapKey : public RepresentationException {
+    include/yaml-cpp/exceptions.h:328: NonUniqueMapKey(const Mark& mark_, const Key& /*key*/)
+    include/yaml-cpp/exceptions.h:330: NonUniqueMapKey(const NonUniqueMapKey&) = default;
+    include/yaml-cpp/exceptions.h:331: ~NonUniqueMapKey() YAML_CPP_NOEXCEPT override;
+    src/exceptions.cpp:21: NonUniqueMapKey::~NonUniqueMapKey() YAML_CPP_NOEXCEPT = default;
+    src/node_data.cpp:290: throw NonUniqueMapKey(m_mark, key);
+    test/integration/load_node_test.cpp:546: TEST(LoadNodeTest, NonUniqueMapKey) {
+    test/integration/load_node_test.cpp:547: EXPECT_THROW(Load("{a: A, b: B, a: A}"), NonUniqueMapKey);
+14:12 SEARCH searching "insert_map_pair|force"
+    src/contrib/dragonbox.h:182: #define JKJ_FORCEINLINE __forceinline
+    src/emitterstate.cpp:374: // force flow style if we're currently in a flow
+    src/node_data.cpp:210: insert_map_pair(key, value);
+    src/node_data.cpp:247: insert_map_pair(key, value);
+    src/node_data.cpp:286: void node_data::insert_map_pair(node& key, node& value, bool force) {
+    src/node_data.cpp:287: if (!force && !key.scalar().empty())
+    src/node_data.cpp:327: insert_map_pair(key, *m_sequence[i]);
+    src/scanner.cpp:289: // force newline
+    test/googletest-1.16.0/googlemock/src/gmock-spec-builders.cc:297: "an EXPECT_CALL() if you don't mean to enforce the call.  "
+    test/googletest-1.16.0/googletest/src/gtest.cc:5552: // _abort() can show a dialog with a warning message.  This forces the
+    test/googletest-1.16.0/googletest/src/gtest.cc:6072: " will start to enforce the valid usage. "
+14:40 SEARCH searching "force_insert"
+    include/yaml-cpp/node/convert.h:285: node.force_insert(element.first, element.second);
+    include/yaml-cpp/node/convert.h:311: node.force_insert(element.first, element.second);
+    include/yaml-cpp/node/detail/impl.h:214: inline void node_data::force_insert(const Key& key, const Value& value,
+    include/yaml-cpp/node/detail/node_data.h:89: void force_insert(const Key& key, const Value& value,
+    include/yaml-cpp/node/detail/node_ref.h:96: void force_insert(const Key& key, const Value& value,
+    include/yaml-cpp/node/detail/node_ref.h:98: m_pData->force_insert(key, value, pMemory);
+    include/yaml-cpp/node/detail/node.h:171: void force_insert(const Key& key, const Value& value,
+    include/yaml-cpp/node/detail/node.h:173: m_pRef->force_insert(key, value, pMemory);
+    include/yaml-cpp/node/impl.h:417: inline void Node::force_insert(const Key& key, const Value& value) {
+    include/yaml-cpp/node/impl.h:419: m_pNode->force_insert(key, value, m_pMemory);
+    include/yaml-cpp/node/node.h:130: void force_insert(const Key& key, const Value& value);
+    test/integration/load_node_test.cpp:257: node.force_insert("x", "y");
+    test/integration/load_node_test.cpp:258: node.force_insert("a", 5);
+    test/node/node_test.cpp:336: node.force_insert(k2, v2);
+14:40 READ reading impl.h
+    include/yaml-cpp/node/detail/impl.h (245 lines)
+      1│ #ifndef NODE_DETAIL_IMPL_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      2│ #define NODE_DETAIL_IMPL_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      3│ 
+      4│ 
+      5│ 
+      6│ 
+      7│ #if defined(_MSC_VER) ||                                            \
+      8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+      9│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+     10│ #pragma once
+     11│ 
+     12│ 
+     13│ #endif
+     14│ 
+     15│ // IWYU pragma: private, include "yaml-cpp/yaml.h"
+     16│ // IWYU pragma: friend "yaml-cpp/.*"
+     17│ 
+     18│ 
+     19│ #include "yaml-cpp/node/detail/node.h"
+     20│ #include "yaml-cpp/node/detail/node_data.h"
+     21│ 
+     22│ #include <algorithm>
+     23│ #include <type_traits>
+     24│ 
+     25│ namespace YAML {
+     26│ namespace detail {
+     27│ template <typename Key, typename Enable = void>
+     28│ struct get_idx {
+     29│   static node* get(const std::vector<node*>& /* sequence */,
+    … 226 more lines
+14:40 READ reading node.h
+    include/yaml-cpp/node/detail/node.h (187 lines)
+      1│ #ifndef NODE_DETAIL_NODE_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      2│ #define NODE_DETAIL_NODE_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      3│ 
+      4│ 
+      5│ 
+      6│ 
+      7│ #if defined(_MSC_VER) ||                                            \
+      8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+      9│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+     10│ #pragma once
+     11│ 
+     12│ 
+     13│ #endif
+     14│ 
+     15│ // IWYU pragma: private, include "yaml-cpp/yaml.h"
+     16│ // IWYU pragma: friend "yaml-cpp/.*"
+     17│ 
+     18│ 
+     19│ #include "yaml-cpp/dll.h"
+     20│ #include "yaml-cpp/emitterstyle.h"
+     21│ #include "yaml-cpp/node/detail/node_ref.h"
+     22│ #include "yaml-cpp/node/ptr.h"
+     23│ #include "yaml-cpp/node/type.h"
+     24│ #include <set>
+     25│ #include <atomic>
+     26│ 
+     27│ namespace YAML {
+     28│ namespace detail {
+     29│ class node {
+    … 168 more lines
+14:40 READ reading load_node_test.cpp
+    test/integration/load_node_test.cpp (673 lines)
+    500│ 
+    501│ TEST(NodeTest, LoadTagWithParenthesis) {
+    502│     Node node = Load("!Complex(Tag) foo");
+    503│     EXPECT_EQ(node.Tag(), "!Complex(Tag)");
+    504│     EXPECT_EQ(node.as<std::string>(), "foo");
+    505│ }
+    506│ 
+    507│ TEST(NodeTest, LoadTagWithNullScalar) {
+    508│   Node node = Load("!2");
+    509│   EXPECT_TRUE(node.IsNull());
+    510│ }
+    511│ 
+    512│ TEST(LoadNodeTest, BlockCRNLEncoded) {
+    513│   Node node = Load(
+    514│       "blockText: |\r\n"
+    515│       "  some arbitrary text \r\n"
+    516│       "  spanning some \r\n"
+    517│       "  lines, that are split \r\n"
+    518│       "  by CR and NL\r\n"
+    519│       "followup: 1");
+    520│   EXPECT_EQ(
+    521│       "some arbitrary text \nspanning some \nlines, that are split \nby CR and "
+    522│       "NL\n",
+    523│       node["blockText"].as<std::string>());
+    524│   EXPECT_EQ(1, node["followup"].as<int>());
+    525│ }
+    526│ 
+    527│ TEST(LoadNodeTest, BlockCREncoded) {
+    528│   Node node = Load(
+    … 83 more lines
+14:40 READ reading exceptions.h
+    include/yaml-cpp/exceptions.h (352 lines)
+    300│ 
+    301│ class YAML_CPP_API EmitterException : public Exception {
+    302│  public:
+    303│   EmitterException(const std::string& msg_)
+    304│       : Exception(Mark::null_mark(), msg_) {}
+    305│   EmitterException(const EmitterException&) = default;
+    306│   ~EmitterException() YAML_CPP_NOEXCEPT override;
+    307│ };
+    308│ 
+    309│ class YAML_CPP_API BadStream : public Exception {
+    310│  public:
+    311│   BadStream() : Exception(Mark::null_mark(), ErrorMsg::BAD_STREAM) {}
+    312│   BadStream(const BadStream&) = default;
+    313│   ~BadStream() YAML_CPP_NOEXCEPT override;
+    314│ };
+    315│ 
+    316│ class YAML_CPP_API BadFile : public Exception {
+    317│  public:
+    318│   explicit BadFile(const std::string& filename)
+    319│       : Exception(Mark::null_mark(),
+    320│                   std::string(ErrorMsg::BAD_FILE) + ": " + filename) {}
+    321│   BadFile(const BadFile&) = default;
+    322│   ~BadFile() YAML_CPP_NOEXCEPT override;
+    323│ };
+    324│ 
+    325│ class YAML_CPP_API NonUniqueMapKey : public RepresentationException {
+    326│  public:
+    327│   template <typename Key>
+    328│   NonUniqueMapKey(const Mark& mark_, const Key& /*key*/)
+    … 18 more lines
+15:10 WAIT still working · waiting for glm-5.3-flash for 2m 15s
+16:59 READ reading nodebuilder.cpp
+    src/nodebuilder.cpp (135 lines)
+      1│ #include <cassert>
+      2│ 
+      3│ #include "nodebuilder.h"
+      4│ #include "yaml-cpp/node/detail/node.h"
+      5│ #include "yaml-cpp/node/impl.h"
+      6│ #include "yaml-cpp/node/node.h"
+      7│ #include "yaml-cpp/node/type.h"
+      8│ 
+      9│ namespace YAML {
+     10│ struct Mark;
+     11│ 
+     12│ NodeBuilder::NodeBuilder()
+     13│     : m_pMemory(std::make_shared<detail::memory_holder>()),
+     14│       m_pRoot(nullptr),
+     15│       m_stack{},
+     16│       m_anchors{},
+     17│       m_keys{},
+     18│       m_mapDepth(0) {
+     19│   m_anchors.push_back(nullptr);  // since the anchors start at 1
+     20│ }
+     21│ 
+     22│ NodeBuilder::~NodeBuilder() = default;
+     23│ 
+     24│ Node NodeBuilder::Root() {
+     25│   if (!m_pRoot)
+     26│     return Node();
+     27│ 
+     28│   return Node(*m_pRoot, m_pMemory);
+     29│ }
+    … 116 more lines
+16:59 READ reading nodebuilder.h
+    src/nodebuilder.h (75 lines)
+     1│ #ifndef NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+     2│ #define NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+     3│ 
+     4│ #if defined(_MSC_VER) ||                                            \
+     5│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+     6│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+     7│ #pragma once
+     8│ #endif
+     9│ 
+    10│ #include <vector>
+    11│ 
+    12│ #include "yaml-cpp/anchor.h"
+    13│ #include "yaml-cpp/emitterstyle.h"
+    14│ #include "yaml-cpp/eventhandler.h"
+    15│ #include "yaml-cpp/node/ptr.h"
+    16│ 
+    17│ namespace YAML {
+    18│ namespace detail {
+    19│ class node;
+    20│ }  // namespace detail
+    21│ struct Mark;
+    22│ }  // namespace YAML
+    23│ 
+    24│ namespace YAML {
+    25│ class Node;
+    26│ 
+    27│ class NodeBuilder : public EventHandler {
+    28│  public:
+    29│   NodeBuilder();
+    … 56 more lines
+16:59 READ reading node_ref.h
+    include/yaml-cpp/node/detail/node_ref.h (108 lines)
+      1│ #ifndef VALUE_DETAIL_NODE_REF_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      2│ #define VALUE_DETAIL_NODE_REF_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+      3│ 
+      4│ 
+      5│ 
+      6│ 
+      7│ #if defined(_MSC_VER) ||                                            \
+      8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+      9│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+     10│ #pragma once
+     11│ 
+     12│ 
+     13│ #endif
+     14│ 
+     15│ // IWYU pragma: private, include "yaml-cpp/yaml.h"
+     16│ // IWYU pragma: friend "yaml-cpp/.*"
+     17│ 
+     18│ 
+     19│ #include "yaml-cpp/dll.h"
+     20│ #include "yaml-cpp/node/type.h"
+     21│ #include "yaml-cpp/node/ptr.h"
+     22│ #include "yaml-cpp/node/detail/node_data.h"
+     23│ 
+     24│ namespace YAML {
+     25│ namespace detail {
+     26│ class node_ref {
+     27│  public:
+     28│   node_ref() : m_pData(std::make_shared<node_data>()) {}
+     29│   node_ref(const node_ref&) = delete;
+    … 87 more lines
+16:59 SEARCH searching "node::insert|->insert\(|\.ins…"
+    No matches.
+16:59 READ reading node_test.cpp
+    test/node/node_test.cpp (1072 lines)
+    315│ TEST(NodeTest, RemoveUnassignedNodeFromMap) {
+    316│   Node node(NodeType::Map);
+    317│   Node n;
+    318│   node[n];
+    319│   node.remove(n);
+    320│   EXPECT_EQ(0, node.size());
+    321│ }
+    322│ 
+    323│ TEST(NodeTest, MapForceInsert) {
+    324│   Node node;
+    325│   Node k1("k1");
+    326│   Node k2("k2");
+    327│   Node v1("v1");
+    328│   Node v2("v2");
+    329│   node[k1] = v1;
+    330│   node[k2] = v1;
+    331│   EXPECT_TRUE(node.IsMap());
+    332│   EXPECT_EQ("v1", node["k1"].as<std::string>());
+    333│   EXPECT_EQ("v1", node["k2"].as<std::string>());
+    334│   EXPECT_EQ(2, node.size());
+    335│ 
+    336│   node.force_insert(k2, v2);
+    337│   EXPECT_EQ("v1", node["k1"].as<std::string>());
+    338│   EXPECT_EQ("v1", node["k2"].as<std::string>());
+    339│   EXPECT_EQ(3, node.size());
+    340│ }
+    341│ 
+    342│ TEST(NodeTest, UndefinedConstNodeWithFallback) {
+    343│   Node node;
+    … 28 more lines
+16:59 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+17:30 WAIT still working · waiting for glm-5.3-flash for 2m 06s
+19:06 TODO 5 items
+    [>] Yavaşlığı yeniden üret: eski kodla 200k/20k anahtar benchmark'ı (.kurultay-scratch) ve süreleri ölç
+    [ ] 10k anahtarda da yavaşlama doğrulandı (ölçüm)
+    [ ] Profil: sürenin yinelenen anahtar kontrolünde (insert_map_pair taraması) harcandığını doğrula
+    [ ] Düzeltme: yinelenen anahtar kontrolünü NodeBuilder'da hash-set ile O(1)'e indir; NonUniqueMapKey + aynı mark korunacak, sıra korunacak, public header ABI'si değişmeyecek
+    [ ] Testler ekle: perf testi, dup konum/mark, iç içe map, anahtar sırası, null-anahtar muafiyeti; tüm suite'i çalıştır (bazel test test)
+19:06 READ reading BUILD.bazel
+    BUILD.bazel (35 lines)
+     1│ load("@rules_cc//cc:defs.bzl", "cc_library")
+     2│ 
+     3│ exports_files(["LICENSE"])
+     4│ 
+     5│ yaml_cpp_defines = select({
+     6│     # On Windows, ensure static linking is used.
+     7│     "@platforms//os:windows": ["YAML_CPP_STATIC_DEFINE", "YAML_CPP_NO_CONTRIB"],
+     8│     "//conditions:default": [],
+     9│ })
+    10│ 
+    11│ yaml_copts = select({
+    12│     "@platforms//os:windows": [],
+    13│     "//conditions:default": [
+    14│         "-fexceptions",
+    15│     ],
+    16│ })
+    17│ 
+    18│ cc_library(
+    19│     name = "yaml-cpp_internal",
+    20│     visibility = ["//:__subpackages__"],
+    21│     strip_include_prefix = "src",
+    22│     hdrs = glob(["src/**/*.h"]),
+    23│     copts = yaml_copts,
+    24│ )
+    25│ 
+    26│ cc_library(
+    27│     name = "yaml-cpp",
+    28│     visibility = ["//visibility:public"],
+    29│     includes = ["include"],
+    … 9 more lines
+19:06 SEARCH searching "NON_UNIQUE_MAP_KEY"
+    include/yaml-cpp/exceptions.h:103: const char* const NON_UNIQUE_MAP_KEY = "map keys must be unique";
+    include/yaml-cpp/exceptions.h:329: : RepresentationException(mark_, ErrorMsg::NON_UNIQUE_MAP_KEY) {}
+19:40 WAIT still working · waiting for glm-5.3-flash for 2m 19s
+21:25 RUN running `mkdir -p .kurultay-scratch && cat > .ku…`
+    $ mkdir -p .kurultay-scratch && cat > .kurultay-scratch/bench.cpp <<'EOF'
+    #include…
+    $ mkdir -p .kurultay-scratch && cat > .kurultay-scratch/bench.cpp <<'EOF'
+    #include "yaml-cpp/yaml.h"
+    
+    #include <chrono>
+    #include <cstdio>
+    #include <string>
+    
+    static std::string MakeMap(std::size_t n) {
+      std::string s;
+      s.reserve(n * 16);
+      for (std::size_t i = 0; i < n; ++i) {
+        s += "key_";
+        s += std::to_string(i);
+        s += ": v\n";
+      }
+      return s;
+    }
+    
+    static void TimeLoad(std::size_t n) {
+      std::string input = MakeMap(n);
+      auto t0 = std::chrono::steady_clock::now();
+      YAML::Node node = YAML::Load(input);
+      auto t1 = std::chrono::steady_clock::now();
+      double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+      std::printf("Load %8zu keys: %10.1f ms (size=%zu, input=%zu bytes)\n", n, ms,
+                  node.size(), input.size());
+    }
+    
+    template <typename F>
+    static void Report(const char* name, F&& f) {
+    … 41 more lines
+21:28 RUN running `cd .kurultay-scratch && cmake -S .. -B …`
+    $ cd .kurultay-scratch && cmake -S .. -B build-old -DCMAKE_BUILD_TYPE=Release -DYA…
+    $ cd .kurultay-scratch && cmake -S .. -B build-old -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=ON > cmake-old.log 2>&1 && cmake --build build-old -j"$(nproc)" --target yaml-cpp > build-old.log 2>&1 && ls -la build-old/*.a && g++ -O2 -std=c++11 -I../include bench.cpp build-old/libyaml-cpp.a -o bench-old && echo BENCH-BUILT
+    [exit code 0]
+    -rw-r--r-- 1 runner runner 924564 Dec  7 04:32 build-old/libyaml-cpp.a
+    BENCH-BUILT
+21:36 RUN running `cd .kurultay-scratch && time ./bench-old`
+    $ cd .kurultay-scratch && time ./bench-old
+    $ cd .kurultay-scratch && time ./bench-old
+    [exit code 0]
+    Load    10000 keys:      310.6 ms (size=10000, input=118890 bytes)
+    Load    20000 keys:     1744.6 ms (size=20000, input=248890 bytes)
+    Load    50000 keys:    13788.0 ms (size=50000, input=638890 bytes)
+    dup flow {a,b,a}            : throws yaml-cpp: error at line 1, column 1: map keys must be unique | mark pos=0 line=0 column=0
+    dup nested block            : throws yaml-cpp: error at line 2, column 3: map keys must be unique | mark pos=7 line=1 column=2
+    dup top block               : throws yaml-cpp: error at line 1, column 1: map keys must be unique | mark pos=0 line=0 column=0
+    null keys repeated          : no throw
+    alias-as-key dup            : throws yaml-cpp: error at line 2, column 1: the referenced anchor is not defined: k: | mark pos=10 line=1 column=0
+    node api same-text key      : throws map keys must be unique | mark pos=-1 line=-1 column=-1
+    node api operator[] twice   : no throw
+    
+    real	0m15.859s
+    user	0m15.831s
+    sys	0m0.026s
+22:10 WAIT still working · waiting for glm-5.3-flash for 58 s
+22:54 RUN running `cd .kurultay-scratch && mkdir -p nochec…`
+    $ cd .kurultay-scratch && mkdir -p nocheck && sed 's/if (!force \&\& !key.scalar()…
+    $ cd .kurultay-scratch && mkdir -p nocheck && sed 's/if (!force \&\& !key.scalar().empty())/if (false)/' ../src/node_data.cpp > nocheck/node_data.cpp && cp ../src/node_data.cpp nocheck/node_data_orig.cpp && grep -n "if (false)" nocheck/node_data.cpp && rm -f build-old-nocheck/CMakeCache.txt 2>/dev/null; cmake -S .. -B build-old-nocheck -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=OFF -DYAML_…
+    [exit code 0]
+    287:  if (false)
+    binary.cpp.o
+    binary.cpp.o.d
+    contrib
+    convert.cpp.o
+    convert.cpp.o.d
+    depthguard.cpp.o
+    depthguard.cpp.o.d
+    directives.cpp.o
+    directives.cpp.o.d
+    emit.cpp.o
+    ----
+    build-old-nocheck/libyaml-cpp.a
+23:09 RUN running `cd .kurultay-scratch && rm -rf tree-noc…`
+    $ cd .kurultay-scratch && rm -rf tree-nocheck build-old-nocheck && mkdir tree-noch…
+    ! $ cd .kurultay-scratch && rm -rf tree-nocheck build-old-nocheck && mkdir tree-nocheck && cp -r ../src ../include ../CMakeLists.txt ../cmake tree-nocheck/ && sed -i 's/if (!force && !key.scalar().empty())/if (false)/' tree-nocheck/src/node_data.cpp && grep -n "if (false)" tree-nocheck/src/node_data.cpp && cmake -S tree-nocheck -B build-nocheck -DCMAKE_BUILD_TYPE=Release > cmake3.log 2>&1 && cmak…
+    ! [exit code 1]
+    ! 287:  if (false)
+23:11 RUN running `cd .kurultay-scratch && tail -20 build-…`
+    $ cd .kurultay-scratch && tail -20 build-nocheck.log cmake3.log 2>/dev/null
+    ! $ cd .kurultay-scratch && tail -20 build-nocheck.log cmake3.log 2>/dev/null
+    ! [exit code 1]
+    ! bash: line 1: cd: .kurultay-scratch: No such file or directory
+23:20 RUN running `[ -d .kurultay-scratch ] || cd ..; pwd;…`
+    $ [ -d .kurultay-scratch ] || cd ..; pwd; tail -12 build-nocheck.log 2>/dev/null; …
+    ! $ [ -d .kurultay-scratch ] || cd ..; pwd; tail -12 build-nocheck.log 2>/dev/null; echo ===CMAKE===; tail -12 cmake3.log 2>/dev/null
+    ! [exit code 1]
+    ! /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay/sandboxes
+    ! ===CMAKE===
+23:20 WARN Your last tool calls failed. Read the error messages carefully; for edit errors read the file again with read_file first.
+23:25 RUN running `pwd; ls; echo ===; ls .. | head; echo =…`
+    $ pwd; ls; echo ===; ls .. | head; echo ===; find / -maxdepth 6 -name ".kurultay-s…
+    ! $ pwd; ls; echo ===; ls .. | head; echo ===; find / -maxdepth 6 -name ".kurultay-scratch" -type d 2>/dev/null
+    ! [exit code 1]
+    ! /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf
+    ! BUILD.bazel
+    ! CMakeLists.txt
+    ! CONTRIBUTING.md
+    ! LICENSE
+    ! MODULE.bazel
+    ! MODULE.bazel.lock
+    ! README.md
+    ! SECURITY.md
+    ! cmake
+    ! cmake_uninstall.cmake.in
+    ! docs
+    ! include
+    ! install.txt
+    ! src
+    ! test
+    ! util
+    ! yaml-cpp-config.cmake.in
+    ! yaml-cpp.pc.in
+    ! ===
+    ! sb-1
+    ! sb-2
+    ! ===
+23:46 WRITE writing bench.cpp
+    @@ -0,0 +1,33 @@
+    +#include "yaml-cpp/yaml.h"
+    +
+    +#include <chrono>
+    +#include <cstdio>
+    +#include <string>
+    +
+    +static std::string MakeMap(std::size_t n) {
+    +  std::string s;
+    +  s.reserve(n * 16);
+    +  for (std::size_t i = 0; i < n; ++i) {
+    +    s += "key_";
+    +    s += std::to_string(i);
+    +    s += ": v\n";
+    +  }
+    +  return s;
+    +}
+    +
+    +static void TimeLoad(std::size_t n) {
+    +  std::string input = MakeMap(n);
+    +  auto t0 = std::chrono::steady_clock::now();
+    +  YAML::Node node = YAML::Load(input);
+    +  auto t1 = std::chrono::steady_clock::now();
+    +  double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    +  std::printf("Load %8zu keys: %10.1f ms (size=%zu)\n", n, ms, node.size());
+    +}
+    +
+    +int main() {
+    +  TimeLoad(10000);
+    +  TimeLoad(20000);
+    +  TimeLoad(50000);
+    +  TimeLoad(200000);
+    +  return 0;
+    +}
+23:52 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurul…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurultay-scratch/tree-nocheck .kurultay-scratch/build-nocheck && mkdir -p .kurultay-scratch/tree-nocheck && cp -r src include CMakeLists.txt cmake .kurultay-scratch/tree-nocheck/ && sed -i 's/if (!force \&\& !key.scalar().empty())/if (false)/' .kurultay-scratch/tree-nocheck/src/node_data.cpp && grep -n "if (false)" .ku…
+    ! [exit code 1]
+    ! 287:  if (false)
+23:56 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratc…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratch && echo ==CM==; tail -5 cm-nocheck.log; echo ==BUILD==; tail -30 build-nocheck.log
+    ! [exit code 1]
+    ! ==CM==
+    ! CMake Error at CMakeLists.txt:191 (configure_file):
+    !   configure_file Problem configuring file
+    ! 
+    ! 
+    ! -- Configuring incomplete, errors occurred!
+    ! ==BUILD==
+    ! tail: cannot open 'build-nocheck.log' for reading: No such file or directory
+24:02 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cp yaml-cpp.p…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cp yaml-cpp.pc.in yaml-cpp-config.cmake.in cmake_uninstall.cmake.in .kurultay-scratch/tree-nocheck/ && rm -rf .kurultay-scratch/build-nocheck && cmake -S .kurultay-scratch/tree-nocheck -B .kurultay-scratch/build-nocheck -DCMAKE_BUILD_TYPE=Release > .kurultay-scratch/cm-nocheck.log 2>&1 && cmake --build .kurultay-scratch/build-…
+    ! [exit code 1]
+    ! (no output)
+24:02 WARN Your last tool calls failed. Read the error messages carefully; for edit errors read the file again with read_file first.
+24:04 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratc…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratch && echo ==CM==; tail -8 cm-nocheck.log; echo ==BUILD==; tail -30 build-nocheck.log 2>&1
+    ! [exit code 1]
+    ! ==CM==
+    ! -- Check for working CXX compiler: /usr/bin/c++ - skipped
+    ! -- Detecting CXX compile features
+    ! -- Detecting CXX compile features - done
+    ! CMake Error at CMakeLists.txt:177 (add_subdirectory):
+    !   add_subdirectory given source "util" which is not an existing directory.
+    ! 
+    ! 
+    ! -- Configuring incomplete, errors occurred!
+    ! ==BUILD==
+    ! tail: cannot open 'build-nocheck.log' for reading: No such file or directory
+24:07 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurul…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurultay-scratch/build-nocheck && cmake -S .kurultay-scratch/tree-nocheck -B .kurultay-scratch/build-nocheck -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF > .kurultay-scratch/cm-nocheck.log 2>&1 && cmake --build .kurultay-scratch/build-nocheck -j"$(nproc)" --target yaml-cpp > .kurulta…
+    ! [exit code 1]
+    ! cc1plus: fatal error: .kurultay-scratch/bench.cpp: No such file or directory
+    ! compilation terminated.
+24:16 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && ls -a .kurult…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && ls -a .kurultay-scratch/ && find / -name "bench.cpp" -path "*kurultay*" 2>/dev/null; ls .kurultay-scratch/tree-nocheck 2>/dev/null
+    [exit code 0]
+    .
+    ..
+    build-nocheck
+    build-nocheck.log
+    cm-nocheck.log
+    tree-nocheck
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratch/bench.cpp
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay-scratch/bench.cpp
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/.kurultay/sandboxes/sb-1/bench/bench.cpp
+    CMakeLists.txt
+    cmake
+    cmake_uninstall.cmake.in
+    include
+    src
+    yaml-cpp-config.cmake.in
+    yaml-cpp.pc.in
+24:50 WAIT still working · waiting for glm-5.3-flash for 47 s
+26:26 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && pwd -P && ls …
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && pwd -P && ls -la .. && stat -c '%i %n' . ../sb-1 ../sb-2 2>/dev/null && ls -a .kurultay-scratch | cat && stat -c '%i %n' .kurultay-scratch/bench.cpp
+    ! [exit code 1]
+    ! /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf
+    ! total 12
+    ! drwxr-xr-x  3 runner runner 4096 Dec  7 04:10 .
+    ! drwxr-xr-x  6 runner runner 4096 Dec  7 04:10 ..
+    ! drwxr-xr-x 12 runner runner 4096 Dec  7 04:34 yaml-cpp-perf
+    ! 8291486 .
+26:33 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf; ls -a .kurultay…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf; ls -a .kurultay-scratch | cat; stat -c '%i %n' .kurultay-scratch/bench.cpp .kurultay-scratch/tree-nocheck/src/node_data.cpp; grep -n "if (false)" .kurultay-scratch/tree-nocheck/src/node_data.cpp; ls .kurultay-scratch/build-nocheck/libyaml-cpp.a
+    [exit code 0]
+    .
+    ..
+    build-nocheck
+    build-nocheck.log
+    cm-nocheck.log
+    tree-nocheck
+    stat: cannot statx '.kurultay-scratch/bench.cpp': No such file or directory
+    8304225 .kurultay-scratch/tree-nocheck/src/node_data.cpp
+    287:  if (false)
+    .kurultay-scratch/build-nocheck/libyaml-cpp.a
+26:43 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cat > .kurult…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cat > .kurultay-scratch/bench.cpp <<'EOF'
+    #include "yaml-cpp/yaml.h"
+    #include <chrono>
+    #include <cstdio>
+    #include <string>
+    
+    static std::string MakeMap(std::size_t n) {
+      std::string s;
+      s.reserve(n * 16);
+      for (std::size_t i = 0; i < n; ++i) {
+        s += "key_";
+        s += std::to_string(i);
+        s += ": v\n";
+      }
+      return s;
+    }
+    
+    int main() {
+      for (std::size_t n : {std::size_t(10000), std::size_t(20000),
+                            std::size_t(50000), std::size_t(200000)}) {
+        std::string input = MakeMap(n);
+        auto t0 = std::chrono::steady_clock::now();
+        YAML::Node node = YAML::Load(input);
+        auto t1 = std::chrono::steady_clock::now();
+        std::printf("Load %8zu keys: %10.1f ms (size=%zu)\n", n,
+                    std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                    node.size());
+      }
+      return 0;
+    }
+    … 9 more lines
+27:15 WAIT still working · waiting for glm-5.3-flash for 36 s
+27:23 SEARCH searching "convert<Node|convert<node|str…"
+    include/yaml-cpp/node/convert.h:69: struct convert<Node> {
+27:23 READ reading convert.h
+    include/yaml-cpp/node/convert.h (527 lines)
+     1│ #ifndef NODE_CONVERT_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+     2│ #define NODE_CONVERT_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+     3│ 
+     4│ 
+     5│ 
+     6│ 
+     7│ #if defined(_MSC_VER) ||                                            \
+     8│     (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+     9│      (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+    10│ #pragma once
+    11│ 
+    12│ 
+    13│ #endif
+    14│ 
+    15│ // IWYU pragma: private, include "yaml-cpp/yaml.h"
+    16│ // IWYU pragma: friend "yaml-cpp/.*"
+    17│ 
+    18│ 
+    19│ #include <array>
+    20│ #include <cmath>
+    21│ #include <limits>
+    22│ #include <list>
+    23│ #include <map>
+    24│ #include <unordered_map>
+    25│ #include <unordered_set>
+    26│ #include <sstream>
+    27│ #include <type_traits>
+    28│ #include <valarray>
+    29│ #include <vector>
+    … 60 more lines
+27:23 SEARCH searching "add_dependency|mark_defined"
+    No matches.
+27:55 WAIT still working · waiting for glm-5.3-flash for 1m 02s
+28:28 EDIT editing nodebuilder.h
+    @@ -7,6 +7,8 @@
+     #pragma once
+     #endif
+     
+    +#include <string>
+    +#include <unordered_set>
+     #include <vector>
+     
+     #include "yaml-cpp/anchor.h"
+28:28 EDIT editing nodebuilder.h
+    @@ -70,6 +70,12 @@
+       using PushedKey = std::pair<detail::node*, bool>;
+       std::vector<PushedKey> m_keys;
+       std::size_t m_mapDepth;
+    +
+    +  // Per-map set of the key scalars seen so far, indexed by the number of open
+    +  // maps; makes duplicate-key detection O(1) per entry instead of rescanning
+    +  // the whole map on every insertion.
+    +  using KeyScalars = std::unordered_set<std::string>;
+    +  std::vector<KeyScalars> m_mapKeySets;
+     };
+     }  // namespace YAML
+28:34 EDIT editing nodebuilder.cpp
+    @@ -15,7 +15,8 @@
+           m_stack{},
+           m_anchors{},
+           m_keys{},
+    -      m_mapDepth(0) {
+    +      m_mapDepth(0),
+    +      m_mapKeySets{} {
+       m_anchors.push_back(nullptr);  // since the anchors start at 1
+     }
+28:35 EDIT editing nodebuilder.cpp
+    @@ -70,11 +70,13 @@
+       node.set_tag(tag);
+       node.set_style(style);
+       m_mapDepth++;
+    +  m_mapKeySets.emplace_back();
+     }
+     
+     void NodeBuilder::OnMapEnd() {
+       assert(m_mapDepth > 0);
+       m_mapDepth--;
+    +  m_mapKeySets.pop_back();
+       Pop();
+     }
+28:35 EDIT editing nodebuilder.cpp
+    @@ -117,7 +117,10 @@
+         assert(!m_keys.empty());
+         PushedKey& key = m_keys.back();
+         if (key.second) {
+    -      collection.insert(*key.first, node, m_pMemory);
+    +      const std::string& scalar = key.first->scalar();
+    +      if (!scalar.empty() && !m_mapKeySets.back().insert(scalar).second)
+    +        throw NonUniqueMapKey(collection.mark(), *key.first);
+    +      collection.force_insert(*key.first, node, m_pMemory);
+           m_keys.pop_back();
+         } else {
+           key.second = true;
+28:36 EDIT editing nodebuilder.cpp
+    @@ -1,6 +1,8 @@
+     #include <cassert>
+     
+     #include "nodebuilder.h"
+    +#include "yaml-cpp/exceptions.h"
+    +#include "yaml-cpp/node/convert.h"
+     #include "yaml-cpp/node/detail/node.h"
+     #include "yaml-cpp/node/impl.h"
+     #include "yaml-cpp/node/node.h"
+28:44 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurul…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurultay-scratch/build-new && cmake -S . -B .kurultay-scratch/build-new -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=ON > .kurultay-scratch/cm-new.log 2>&1 && cmake --build .kurultay-scratch/build-new -j"$(nproc)" --target yaml-cpp > .kurultay-scratch/build-new.log 2>&1 && echo LIB-BUILT && cat > .kurultay-scratch/b…
+    #include "yaml-cpp/yaml.h"
+    #include <chrono>
+    #include <cstdio>
+    #include <string>
+    
+    static std::string MakeMap(std::size_t n) {
+      std::string s;
+      s.reserve(n * 16);
+      for (std::size_t i = 0; i < n; ++i) {
+        s += "key_";
+        s += std::to_string(i);
+        s += ": v\n";
+      }
+      return s;
+    }
+    
+    static void TimeLoad(std::size_t n) {
+      std::string input = MakeMap(n);
+      auto t0 = std::chrono::steady_clock::now();
+      YAML::Node node = YAML::Load(input);
+      auto t1 = std::chrono::steady_clock::now();
+      std::printf("Load %8zu keys: %10.1f ms (size=%zu, first=%s last=%s)\n", n,
+                  std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                  node.size(),
+                  node.begin()->first.as<std::string>().c_str(),
+                  std::prev(node.end())->first.as<std::string>().c_str());
+    }
+    
+    template <typename F>
+    … 49 more lines
+29:15 WAIT still working · waiting for glm-5.3-flash for 5 s
+32:33 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && grep -n "m_ma…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && grep -n "m_mapKeySets\|force_insert\|NonUniqueMapKey\|unordered_set" src/nodebuilder.cpp src/nodebuilder.h
+    ! [exit code 1]
+    ! (no output)
+32:44 READ reading nodebuilder.cpp
+    src/nodebuilder.cpp (143 lines)
+      1│ #include <cassert>
+      2│ 
+      3│ #include "nodebuilder.h"
+      4│ #include "yaml-cpp/exceptions.h"
+      5│ #include "yaml-cpp/node/convert.h"
+      6│ #include "yaml-cpp/node/detail/node.h"
+      7│ #include "yaml-cpp/node/impl.h"
+      8│ #include "yaml-cpp/node/node.h"
+      9│ #include "yaml-cpp/node/type.h"
+     10│ 
+     11│ namespace YAML {
+     12│ struct Mark;
+     13│ 
+     14│ NodeBuilder::NodeBuilder()
+     15│     : m_pMemory(std::make_shared<detail::memory_holder>()),
+     16│       m_pRoot(nullptr),
+     17│       m_stack{},
+     18│       m_anchors{},
+     19│       m_keys{},
+     20│       m_mapDepth(0),
+     21│       m_mapKeySets{} {
+     22│   m_anchors.push_back(nullptr);  // since the anchors start at 1
+     23│ }
+     24│ 
+     25│ NodeBuilder::~NodeBuilder() = default;
+     26│ 
+     27│ Node NodeBuilder::Root() {
+     28│   if (!m_pRoot)
+     29│     return Node();
+    … 124 more lines
+32:44 READ reading nodebuilder.h
+    src/nodebuilder.h (83 lines)
+    54│   void OnMapEnd() override;
+    55│ 
+    56│  private:
+    57│   detail::node& Push(const Mark& mark, anchor_t anchor);
+    58│   void Push(detail::node& node);
+    59│   void Pop();
+    60│   void RegisterAnchor(anchor_t anchor, detail::node& node);
+    61│ 
+    62│  private:
+    63│   detail::shared_memory_holder m_pMemory;
+    64│   detail::node* m_pRoot;
+    65│ 
+    66│   using Nodes = std::vector<detail::node *>;
+    67│   Nodes m_stack;
+    68│   Nodes m_anchors;
+    69│ 
+    70│   using PushedKey = std::pair<detail::node*, bool>;
+    71│   std::vector<PushedKey> m_keys;
+    72│   std::size_t m_mapDepth;
+    73│ 
+    74│   // Per-map set of the key scalars seen so far, indexed by the number of open
+    75│   // maps; makes duplicate-key detection O(1) per entry instead of rescanning
+    76│   // the whole map on every insertion.
+    77│   using KeyScalars = std::unordered_set<std::string>;
+    78│   std::vector<KeyScalars> m_mapKeySets;
+    79│ };
+    80│ }  // namespace YAML
+    81│ 
+    82│ #endif  // NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+    … 9 more lines
+32:56 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cat > src/nod…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cat > src/nodebuilder.h <<'EOF'
+    #ifndef NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+    
+    #define NODE_NODEBUILDER_H_62B23520_7C8E_11DE_8A39_0800200C9A66
+    
+    #if defined(_MSC_VER) ||                                            \
+        (defined(__GNUC__) && (__GNUC__ == 3 && __GNUC_MINOR__ >= 4) || \
+         (__GNUC__ >= 4))  // GCC supports "pragma once" correctly since 3.4
+    #pragma once
+    #endif
+    
+    #include <string>
+    #include <unordered_set>
+    #include <vector>
+    
+    #include "yaml-cpp/anchor.h"
+    #include "yaml-cpp/emitterstyle.h"
+    #include "yaml-cpp/eventhandler.h"
+    #include "yaml-cpp/node/ptr.h"
+    
+    namespace YAML {
+    namespace detail {
+    class node;
+    }  // namespace detail
+    struct Mark;
+    }  // namespace YAML
+    
+    namespace YAML {
+    class Node;
+    
+    … 208 more lines
+33:01 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurul…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && rm -rf .kurultay-scratch/build-new && cmake -S . -B .kurultay-scratch/build-new -DCMAKE_BUILD_TYPE=Release -DYAML_CPP_BUILD_TESTS=ON > .kurultay-scratch/cm-new.log 2>&1 && cmake --build .kurultay-scratch/build-new -j"$(nproc)" --target yaml-cpp > .kurultay-scratch/build-new.log 2>&1 && g++ -O2 -std=c++11 -I include .kurultay-s…
+    ! [exit code 1]
+    ! /usr/bin/x86_64-linux-gnu-ld.bfd: .kurultay-scratch/build-new/libyaml-cpp.a(nodebuilder.cpp.o): in function `YAML::NodeBuilder::Pop()':
+    ! nodebuilder.cpp:(.text+0xee5): undefined reference to `void YAML::detail::node_data::force_insert<YAML::detail::node, YAML::detail::node>(YAML::detail::node const&, YAML::detail::node const&, std::shared_ptr<YAML::detail::memory_holder>)'
+    ! collect2: error: ld returned 1 exit status
+33:22 EDIT editing nodebuilder.cpp
+    @@ -3,6 +3,7 @@
+     #include "nodebuilder.h"
+     #include "yaml-cpp/exceptions.h"
+     #include "yaml-cpp/node/convert.h"
+    +#include "yaml-cpp/node/detail/impl.h"
+     #include "yaml-cpp/node/detail/node.h"
+     #include "yaml-cpp/node/impl.h"
+     #include "yaml-cpp/node/node.h"
+33:23 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+33:55 WAIT still working · waiting for glm-5.3-flash for 42 s
+34:06 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && sed -i 's|#in…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && sed -i 's|#include "yaml-cpp/node/convert.h"|#include "yaml-cpp/node/convert.h"\n#include "yaml-cpp/node/detail/impl.h"|' src/nodebuilder.cpp && sed -n '1,10p' src/nodebuilder.cpp && python3 - <<'PYEOF'
+    import io
+    
+    path = "test/integration/load_node_test.cpp"
+    src = io.open(path, encoding="utf-8").read()
+    
+    old_inc = '#include "yaml-cpp/yaml.h"  // IWYU pragma: keep\n\n#include <sstream>\n#include <string>'
+    new_inc = '#include "yaml-cpp/yaml.h"  // IWYU pragma: keep\n\n#include <chrono>\n#include <sstream>\n#include <string>'
+    assert src.count(old_inc) == 1
+    src = src.replace(old_inc, new_inc)
+    
+    anchor = 'TEST(LoadNodeTest, NonUniqueMapKey) {\n  EXPECT_THROW(Load("{a: A, b: B, a: A}"), NonUniqueMapKey);\n}\n'
+    assert src.count(anchor) == 1
+    
+    tests = r'''
+    TEST(LoadNodeTest, NonUniqueMapKeyMark) {
+      try {
+        Load("foo:\n  k: 1\n  k: 2");
+        FAIL() << "expected NonUniqueMapKey";
+      } catch (const NonUniqueMapKey& e) {
+        EXPECT_EQ(7, e.mark.pos);
+        EXPECT_EQ(1, e.mark.line);
+        EXPECT_EQ(2, e.mark.column);
+      }
+    }
+    
+    TEST(LoadNodeTest, NonUniqueMapKeyInNestedMap) {
+      EXPECT_THROW(Load("outer:\n  inner:\n    k: 1\n    k: 2"), NonUniqueMapKey);
+      Node node = Load("outer:\n  inner:\n    k: 1\n    other: 2");
+      EXPECT_EQ(2, node["outer"]["inner"].size());
+    … 73 more lines
+34:06 EDIT editing load_node_test.cpp
+    ! test/integration/load_node_test.cpp: the search text was not found in the file. Read the file again and copy the lines exactly.
+    ! Closest match (line 1, 92% similar):
+    ! #include "yaml-cpp/yaml.h"  // IWYU pragma: keep
+    ! 
+    ! #include <chrono>
+    ! #include <sstream>
+    ! Read the file again with read_file first; your assumption does not match its real content.
+34:06 EDIT editing load_node_test.cpp
+    ! The last edit of test/integration/load_node_test.cpp did not match; read the file again with read_file before editing it.
+34:18 READ reading load_node_test.cpp
+    test/integration/load_node_test.cpp (738 lines)
+    540│   EXPECT_EQ(1, node["followup"].as<int>());
+    541│ }
+    542│ 
+    543│ TEST(LoadNodeTest, IncorrectSeqEnd) {
+    544│   EXPECT_THROW(Load("[foo]_bar"), ParserException);
+    545│ }
+    546│ 
+    547│ TEST(LoadNodeTest, NonUniqueMapKey) {
+    548│   EXPECT_THROW(Load("{a: A, b: B, a: A}"), NonUniqueMapKey);
+    549│ }
+    550│ 
+    551│ TEST(LoadNodeTest, NonUniqueMapKeyMark) {
+    552│   try {
+    553│     Load("foo:\n  k: 1\n  k: 2");
+    554│     FAIL() << "expected NonUniqueMapKey";
+    555│   } catch (const NonUniqueMapKey& e) {
+    556│     EXPECT_EQ(7, e.mark.pos);
+    557│     EXPECT_EQ(1, e.mark.line);
+    558│     EXPECT_EQ(2, e.mark.column);
+    559│   }
+    560│ }
+    561│ 
+    562│ TEST(LoadNodeTest, NonUniqueMapKeyInNestedMap) {
+    563│   EXPECT_THROW(Load("outer:\n  inner:\n    k: 1\n    k: 2"), NonUniqueMapKey);
+    564│   Node node = Load("outer:\n  inner:\n    k: 1\n    other: 2");
+    565│   EXPECT_EQ(2, node["outer"]["inner"].size());
+    566│ }
+    567│ 
+    568│ TEST(LoadNodeTest, NullKeysAreNotRequiredToBeUnique) {
+    … 68 more lines
+34:24 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cmake --build…
+    ! $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cmake --build .kurultay-scratch/build-new -j"$(nproc)" > .kurultay-scratch/build-all.log 2>&1 && echo BUILD-OK && find .kurultay-scratch/build-new/test -maxdepth 1 -type f -executable | head && .kurultay-scratch/build-new/test/yaml-cpp-tests 2>&1 | tail -15
+    ! [exit code 2]
+    ! (no output)
+34:33 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && tail -30 .kur…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && tail -30 .kurultay-scratch/build-all.log
+    [exit code 0]
+    [  1%] Building CXX object test/prefix/googletest/CMakeFiles/gtest.dir/src/gtest-all.cc.o
+    [  3%] Building CXX object CMakeFiles/yaml-cpp.dir/src/nodebuilder.cpp.o
+    In file included from /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/src/nodebuilder.cpp:6:
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/include/yaml-cpp/node/detail/impl.h: In instantiation of ‘static YAML::detail::node& YAML::detail::node_data::convert_to_node(const T&, YAML::detail::shared_memory_holder) [with T = YAML::detail::node; YAML::detail::shared_memory_holder = std::shared_ptr<YAML::detail::memory_holder>]’:
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/include/yaml-cpp/node/detail/impl.h:228:28:   required from ‘void YAML::detail::node_data::force_insert(const Key&, const Value&, YAML::detail::shared_memory_holder) [with Key = YAML::detail::node; Value = YAML::detail::node; YAML::detail::shared_memory_holder = std::shared_ptr<YAML::detail::memory_holder>]’
+      228 |   node& k = convert_to_node(key, pMemory);
+          |             ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/include/yaml-cpp/node/detail/node_ref.h:98:26:   required from ‘void YAML::detail::node_ref::force_insert(const Key&, const Value&, YAML::detail::shared_memory_holder) [with Key = YAML::detail::node; Value = YAML::detail::node; YAML::detail::shared_memory_holder = std::shared_ptr<YAML::detail::memory_holder>]’
+       98 |     m_pData->force_insert(key, value, pMemory);
+          |     ~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/include/yaml-cpp/node/detail/node.h:173:25:   required from ‘void YAML::detail::node::force_insert(const Key&, const Value&, YAML::detail::shared_memory_holder) [with Key = YAML::detail::node; Value = YAML::detail::node; YAML::detail::shared_memory_holder = std::shared_ptr<YAML::detail::memory_holder>]’
+      173 |     m_pRef->force_insert(key, value, pMemory);
+          |     ~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/src/nodebuilder.cpp:126:30:   required from here
+      126 |       collection.force_insert(*key.first, node, m_pMemory);
+          |       ~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/include/yaml-cpp/node/detail/impl.h:236:34: error: incomplete type ‘YAML::convert<YAML::detail::node, void>’ used in nested name specifier
+      236 |   Node value = convert<T>::encode(rhs);
+          |                ~~~~~~~~~~~~~~~~~~^~~~~
+    gmake[2]: *** [CMakeFiles/yaml-cpp.dir/build.make:317: CMakeFiles/yaml-cpp.dir/src/nodebuilder.cpp.o] Error 1
+    gmake[1]: *** [CMakeFiles/Makefile2:1136: CMakeFiles/yaml-cpp.dir/all] Error 2
+    gmake[1]: *** Waiting for unfinished jobs....
+    [  4%] Linking CXX static library ../../../lib/libgte
+    …
+34:44 SEARCH searching "friend|Node\(detail::node"
+    include/yaml-cpp/node/node.h:16: // IWYU pragma: friend "yaml-cpp/.*"
+    include/yaml-cpp/node/node.h:40: friend class NodeBuilder;
+    include/yaml-cpp/node/node.h:41: friend class NodeEvents;
+    include/yaml-cpp/node/node.h:42: friend struct detail::iterator_value;
+    include/yaml-cpp/node/node.h:43: friend class detail::node;
+    include/yaml-cpp/node/node.h:44: friend class detail::node_data;
+    include/yaml-cpp/node/node.h:46: friend class detail::iterator_base;
+    include/yaml-cpp/node/node.h:48: friend struct as_if;
+    include/yaml-cpp/node/node.h:139: explicit Node(detail::node& node, detail::shared_memory_holder pMemory);
+34:44 READ reading impl.h
+    include/yaml-cpp/node/impl.h (435 lines)
+    410│   EnsureNodeExists();
+    411│   key.EnsureNodeExists();
+    412│   return m_pNode->remove(*key.m_pNode, m_pMemory);
+    413│ }
+    414│ 
+    415│ // map
+    416│ template <typename Key, typename Value>
+    417│ inline void Node::force_insert(const Key& key, const Value& value) {
+    418│   EnsureNodeExists();
+    419│   m_pNode->force_insert(key, value, m_pMemory);
+    420│ }
+    421│ 
+    422│ template <typename Key>
+    423│ inline bool Node::contains(const Key& key) const {
+    424│   if (!m_isValid)
+    425│     throw InvalidNode(m_invalidKey);
+    … (showing lines 410-425 of 435; continue with start_line=426)
+    
+    Used here, defined elsewhere in the project:
+    - const char* key() const { return key_.c_str(); }  (test/googletest-1.16.0/googletest/include/gtest/gtest.h:378)
+    - class YAML_CPP_API InvalidNode : public RepresentationException  (include/yaml-cpp/exceptions.h:245)
+34:57 EDIT editing nodebuilder.cpp
+    @@ -123,7 +123,8 @@
+           const std::string& scalar = key.first->scalar();
+           if (!scalar.empty() && !m_mapKeySets.back().insert(scalar).second)
+             throw NonUniqueMapKey(collection.mark(), *key.first);
+    -      collection.force_insert(*key.first, node, m_pMemory);
+    +      collection.force_insert(Node(*key.first, m_pMemory),
+    +                              Node(node, m_pMemory), m_pMemory);
+           m_keys.pop_back();
+         } else {
+           key.second = true;
+34:58 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && python3 - <<'…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && python3 - <<'PYEOF'
+    import io
+    path = "src/nodebuilder.cpp"
+    src = io.open(path, encoding="utf-8").read()
+    old = """      collection.force_insert(*key.first, node, m_pMemory);
+    """
+    new = """      collection.force_insert(Node(*key.first, m_pMemory),
+                                  Node(node, m_pMemory), m_pMemory);
+    """
+    assert src.count(old) == 1
+    io.open(path, "w", encoding="utf-8").write(src.replace(old, new))
+    print("patched")
+    PYEOF
+    sed -n '118,130p' src/nodebuilder.cpp
+    [exit code 0]
+    patched
+        collection.push_back(node, m_pMemory);
+      } else if (collection.type() == NodeType::Map) {
+        assert(!m_keys.empty());
+        PushedKey& key = m_keys.back();
+        if (key.second) {
+          const std::string& scalar = key.first->scalar();
+          if (!scalar.empty() && !m_mapKeySets.back().insert(scalar).second)
+            throw NonUniqueMapKey(collection.mark(), *key.first);
+          collection.force_insert(Node(*key.first, m_pMemory),
+                                  Node(node, m_pMemory), m_pMemory);
+          m_keys.pop_back();
+        } else {
+          key.second = true;
+35:01 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cmake --build…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && cmake --build .kurultay-scratch/build-new -j"$(nproc)" > .kurultay-scratch/build-all.log 2>&1 && echo BUILD-OK && .kurultay-scratch/build-new/test/yaml-cpp-tests 2>&1 | tail -12
+    [exit code 0]
+    BUILD-OK
+    [ RUN      ] RegExTest.NegatedPatternsPreserveEmptySourceBoundary
+    [       OK ] RegExTest.NegatedPatternsPreserveEmptySourceBoundary (0 ms)
+    [ RUN      ] RegExTest.EmptyPatternMatchesStringEnd
+    [       OK ] RegExTest.EmptyPatternMatchesStringEnd (0 ms)
+    [----------] 13 tests from RegExTest (0 ms total)
+    
+    [----------] Global test environment tear-down
+    [==========] 1083 tests from 19 test suites ran. (250 ms total)
+    [  PASSED  ] 1083 tests.
+    
+      YOU HAVE 8 DISABLED TESTS
+35:35 WAIT still working · waiting for glm-5.3-flash for 3 s
+35:55 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && .kurultay-scr…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && .kurultay-scratch/build-new/test/yaml-cpp-tests --gtest_filter='LoadNodeTest.NonUnique*:LoadNodeTest.Null*:LoadNodeTest.Duplicate*:LoadNodeTest.LargeMap*' 2>&1 | grep -E "\[  OK  \]|\[ RUN|PASSED|FAILED" && g++ -O2 -std=c++11 -I include .kurultay-scratch/bench2.cpp .kurultay-scratch/build-new/libyaml-cpp.a -o .kurultay-scratch/b…
+    [exit code 0]
+    [ RUN      ] LoadNodeTest.NonUniqueMapKey
+    [ RUN      ] LoadNodeTest.NonUniqueMapKeyMark
+    [ RUN      ] LoadNodeTest.NonUniqueMapKeyInNestedMap
+    [ RUN      ] LoadNodeTest.NullKeysAreNotRequiredToBeUnique
+    [ RUN      ] LoadNodeTest.DuplicateKeyThrowsAfterManyUniqueKeys
+    [ RUN      ] LoadNodeTest.NonUniqueMapKeyOnDirectNodeInsert
+    [ RUN      ] LoadNodeTest.LargeMapLoadsQuicklyAndKeepsOrder
+    [  PASSED  ] 7 tests.
+    ==FIXED-BENCH==
+    Load    10000 keys:       14.3 ms (size=10000, first=key_0 last=key_9999)
+    Load    20000 keys:       28.1 ms (size=20000, first=key_0 last=key_19999)
+    Load    50000 keys:       80.9 ms (size=50000, first=key_0 last=key_49999)
+    Load   200000 keys:      406.6 ms (size=200000, first=key_0 last=key_199999)
+    dup flow {a,b,a}            : throws yaml-cpp: error at line 1, column 1: map keys must be unique | mark pos=0 line=0 column=0
+    dup nested block            : throws yaml-cpp: error at line 2, column 3: map keys must be unique | mark pos=7 line=1 column=2
+    dup top block               : throws yaml-cpp: error at line 1, column 1: map keys must be unique | mark pos=0 line=0 column=0
+    null keys repeated          : no throw
+    alias-as-key dup            : throws yaml-cpp: error at line 2, column 1: the referenced anchor is not defined: k: | mark pos=10 line=1 column=0
+    node api same-text key      : throws map keys must be unique | mark pos=-1 line=-1 column=-1
+    node api operator[] twice   : no throw
+    ==O0-PERF==
+    
+    [----------] Global test environment tear-down
+    [==========] 1 test from 1 test suite ran. (2138 ms total)
+    [  PASSED  ] 1 test.
+36:25 WAIT still working · waiting for glm-5.3-flash for 8 s
+36:28 RUN running `cd /home/runner/work/_temp/run-work/yam…`
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && echo ==CTEST=…
+    $ cd /home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf && echo ==CTEST== && (cd .kurultay-scratch/build-new && ctest --output-on-failure 2>&1 | tail -8); echo ==BAZEL== && (which bazel && bazel --version) 2>&1 | tail -2; echo ==BAZEL-BUILD== && timeout 240 bazel build :all 2>&1 | tail -5; echo ==BAZEL-TEST== && timeout 240 bazel test test 2>&1 | tail -5; echo ==FORMAT== && (which clang…
+    [exit code 0]
+    ==CTEST==
+        Start 2: yaml-cpp::source-list
+    2/3 Test #2: yaml-cpp::source-list ............   Passed    0.00 sec
+        Start 3: yaml-cpp::pkg-config
+    3/3 Test #3: yaml-cpp::pkg-config .............   Passed    0.00 sec
+    
+    100% tests passed out of 3
+    
+    Total Test time (real) =   0.27 sec
+    ==BAZEL==
+    /usr/local/bin/bazel
+    bazel 9.3.3
+    ==BAZEL-BUILD==
+      bazel-bin/libyaml-cpp.a
+      bazel-bin/libyaml-cpp.so
+    INFO: Elapsed time: 8.738s, Critical Path: 1.19s
+    INFO: 34 processes: 1 internal, 33 processwrapper-sandbox.
+    INFO: Build completed successfully, 34 total actions
+    ==BAZEL-TEST==
+    INFO: Build completed successfully, 59 total actions
+    //test:test                                                              PASSED in 0.1s
+    
+    Executed 1 out of 1 test: 1 test passes.
+    There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+    ==FORMAT==
+    test/integration/load_node_test.cpp:611:26: error: code should be clang-formatted [-Wclang-format-violations]
+                    .count(),
+                             ^
+    … 1 more lines
+37:00 WAIT still working · waiting for glm-5.3-flash for 24 s
+37:11 INFO the step limit is reached – its report: Tüm doğrulamalar tamamlandı; tek kalan, test dosyasında bir clang-format satır kayması (mekanik düzeltme). Raporu yazıp bitiriyorum.
+37:11 WARN the agent stopped (max_steps) – 2 files changed
+37:29 WARN merge conflict: .kurultay-scratch/bench.cpp (conflict markers added)
+
+## Build & tests – bazel build :all · bazel test test (0:00) [done]
+37:32 RUN build: bazel build :all – passed in 1.6 s
+    $ bazel build :all
+    Loading: 0 packages loaded
+    Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+    Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+    
+    INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+    INFO: Found 2 targets...
+    Target //:yaml-cpp up-to-date:
+      bazel-bin/libyaml-cpp.a
+      bazel-bin/libyaml-cpp.so
+    INFO: Elapsed time: 1.155s, Critical Path: 0.94s
+    INFO: 6 processes: 28 action cache hit, 1 internal, 5 processwrapper-sandbox.
+    INFO: Build completed successfully, 6 total actions
+37:32 RUN test: bazel test test – passed in 1.1 s
+    $ bazel test test
+    
+    INFO: Analyzed target //test:test (5 packages loaded, 497 targets configured).
+    INFO: Found 1 test target...
+    Target //test:test up-to-date:
+      bazel-bin/test/test
+    INFO: Elapsed time: 0.582s, Critical Path: 0.29s
+    INFO: 6 processes: 53 action cache hit, 4 internal, 2 processwrapper-sandbox.
+    INFO: Build completed successfully, 6 total actions
+    //test:test                                                              PASSED in 0.1s
+    
+    Executed 1 out of 1 test: 1 test passes.
+    There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+
+## Apply – nothing to apply · the report is the result (0:00) [done]
+37:32 INFO nothing changed – the agent's report is under the work log
