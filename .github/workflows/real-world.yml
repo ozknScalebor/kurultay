@@ -6,8 +6,8 @@ name: Real-world problems
 # an older GLM model on the user's Z.AI key; second and helper on NVIDIA NIM). Its change is then graded on a clean copy with
 # the upstream fix's own tests, which the agent never sees, and its log is audited.
 #
-# The problems are split in parts; two parts run at a time (one main-model key, whose "too many
-# requests" answers the router absorbs), so a full run takes about five hours. Logs: branch real-world-logs, runs/<run>-<part>/. Every week
+# The problems are split in parts that run one after another (one main-model key; a part stays
+# well under the 6-hour job limit). Logs: branch real-world-logs, runs/<run>-<part>/. Every week
 # all parts run by themselves; each part is compared with its last full run (TREND.md, job summary).
 # "validate" checks the catalog itself: without a change the tests must fail, with the upstream
 # fix they must pass (no models needed).
@@ -43,10 +43,10 @@ jobs:
     name: Part ${{ matrix.part }}
     strategy:
       fail-fast: false
-      # one GLM key: two parts at a time, the largest first so both lanes end close together
-      max-parallel: 2
+      # one GLM key: one part at a time (a validation needs no key, but stays in line)
+      max-parallel: 1
       matrix:
-        part: [java-libraries, cpp-libraries, c-systems, go-python]
+        part: [c-systems, cpp-libraries, java-libraries, go-python]
     runs-on: ubuntu-latest
     timeout-minutes: 345
     env:
