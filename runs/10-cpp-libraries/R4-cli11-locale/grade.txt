@@ -1,0 +1,67 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 169
+}
+
+[ 54%] Linking CXX executable CreationTest
+[ 54%] Built target TransformTest
+[ 56%] Building CXX object tests/CMakeFiles/FormatterTest.dir/FormatterTest.cpp.o
+[ 56%] Built target CreationTest
+[ 58%] Building CXX object tests/CMakeFiles/NewParseTest.dir/NewParseTest.cpp.o
+[ 59%] Linking CXX executable FormatterTest
+[ 59%] Built target FormatterTest
+[ 61%] Building CXX object tests/CMakeFiles/OptionalTest.dir/OptionalTest.cpp.o
+[ 62%] Linking CXX executable NewParseTest
+[ 62%] Built target NewParseTest
+[ 64%] Building CXX object tests/CMakeFiles/DeprecatedTest.dir/DeprecatedTest.cpp.o
+[ 66%] Linking CXX executable OptionalTest
+[ 66%] Built target OptionalTest
+[ 67%] Building CXX object tests/CMakeFiles/StringParseTest.dir/StringParseTest.cpp.o
+[ 69%] Linking CXX executable HelpTest
+[ 69%] Built target HelpTest
+[ 70%] Building CXX object tests/CMakeFiles/ComplexTypeTest.dir/ComplexTypeTest.cpp.o
+[ 72%] Linking CXX executable DeprecatedTest
+[ 72%] Built target DeprecatedTest
+[ 74%] Building CXX object tests/CMakeFiles/TrueFalseTest.dir/TrueFalseTest.cpp.o
+[ 75%] Linking CXX executable SubcommandTest
+[ 75%] Built target SubcommandTest
+[ 77%] Building CXX object tests/CMakeFiles/localeTest.dir/localeTest.cpp.o
+[ 79%] Linking CXX executable StringParseTest
+[ 79%] Built target StringParseTest
+[ 80%] Building CXX object tests/CMakeFiles/OptionGroupTest.dir/OptionGroupTest.cpp.o
+[ 82%] Linking CXX executable TrueFalseTest
+[ 82%] Built target TrueFalseTest
+[ 83%] Building CXX object tests/CMakeFiles/ExtraValidatorsTest.dir/ExtraValidatorsTest.cpp.o
+[ 85%] Linking CXX executable localeTest
+[ 85%] Built target localeTest
+[ 87%] Building CXX object tests/CMakeFiles/EncodingTest.dir/EncodingTest.cpp.o
+[ 88%] Linking CXX executable ComplexTypeTest
+[ 88%] Built target ComplexTypeTest
+[ 90%] Building CXX object tests/CMakeFiles/TimerTest.dir/TimerTest.cpp.o
+[ 91%] Linking CXX executable TimerTest
+[ 91%] Built target TimerTest
+[ 93%] Building CXX object tests/CMakeFiles/link_test_2.dir/link_test_2.cpp.o
+[ 95%] Linking CXX executable EncodingTest
+[ 95%] Built target EncodingTest
+[ 96%] Linking CXX executable link_test_2
+[ 96%] Built target link_test_2
+[ 98%] Linking CXX executable OptionGroupTest
+[ 98%] Built target OptionGroupTest
+[100%] Linking CXX executable ExtraValidatorsTest
+[100%] Built target ExtraValidatorsTest
+Test project /home/runner/work/_temp/run-work/grade-R4-cli11-locale-agent/gbuild
+
+CLI11 information:
+  C++ standard: 11
+  __has_include: yes
+  No optional library found
+
+    Start 19: localeTest
+1/1 Test #19: localeTest .......................   Passed    0.00 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   0.00 sec

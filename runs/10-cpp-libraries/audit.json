@@ -1,0 +1,188 @@
+{
+  "summary": "4 scenarios: 3 pass, 1 warn, 0 fail · solved (hidden tests): 4/4",
+  "results": [
+    {
+      "id": "R2-fmt-long-double-precision",
+      "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+      "platform": "linux",
+      "seconds": 2319.946,
+      "solved": true,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "todo list",
+          "detail": "none of 5 items done at the end"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (36 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/fmt/format.h"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 2283.456
+        }
+      ]
+    },
+    {
+      "id": "R3-spdlog-hourly-rotation",
+      "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
+      "platform": "linux",
+      "seconds": 1719.005,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (150 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/spdlog/sinks/hourly_file_sink.h",
+            "tests/includes.h",
+            "tests/test_daily_logger.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1568.273
+        }
+      ]
+    },
+    {
+      "id": "R4-cli11-locale",
+      "title": "Option values depend on the global C++ locale (decimal comma)",
+      "platform": "linux",
+      "seconds": 1739.491,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (169 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/CLI/TypeTools.hpp",
+            "include/CLI/impl/TypeTools_inl.hpp",
+            "tests/localeTest.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1570.306
+        }
+      ]
+    },
+    {
+      "id": "R6-yaml-cpp-large-map",
+      "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+      "platform": "linux",
+      "seconds": 1505.486,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (82 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/yaml-cpp/node/detail/impl.h",
+            "include/yaml-cpp/node/detail/node_data.h",
+            "src/node_data.cpp",
+            "src/nodebuilder.cpp",
+            "src/nodebuilder.h",
+            "test/integration/load_node_test.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1423.184
+        }
+      ]
+    }
+  ]
+}

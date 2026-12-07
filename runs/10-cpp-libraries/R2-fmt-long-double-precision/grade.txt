@@ -1,0 +1,67 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 36
+}
+
+[ RUN      ] format_test.format_to_n
+[       OK ] format_test.format_to_n (0 ms)
+[ RUN      ] format_test.format_to_n_output_iterator
+[       OK ] format_test.format_to_n_output_iterator (0 ms)
+[ RUN      ] format_test.vformat_to
+[       OK ] format_test.vformat_to (0 ms)
+[ RUN      ] format_test.char_traits_not_ambiguous
+[       OK ] format_test.char_traits_not_ambiguous (0 ms)
+[ RUN      ] format_test.back_insert_slicing
+[       OK ] format_test.back_insert_slicing (0 ms)
+[ RUN      ] format_test.format_as
+[       OK ] format_test.format_as (0 ms)
+[ RUN      ] format_test.format_as_to_string
+[       OK ] format_test.format_as_to_string (0 ms)
+[ RUN      ] format_test.test_formatters_enabled
+[       OK ] format_test.test_formatters_enabled (0 ms)
+[ RUN      ] format_test.format_facet
+[       OK ] format_test.format_facet (0 ms)
+[ RUN      ] format_test.format_facet_separator
+[       OK ] format_test.format_facet_separator (0 ms)
+[ RUN      ] format_test.format_facet_grouping
+[       OK ] format_test.format_facet_grouping (0 ms)
+[ RUN      ] format_test.format_named_arg_with_locale
+[       OK ] format_test.format_named_arg_with_locale (0 ms)
+[ RUN      ] format_test.format_locale
+[       OK ] format_test.format_locale (0 ms)
+[ RUN      ] format_test.format_int_locale_zero_padding
+[       OK ] format_test.format_int_locale_zero_padding (0 ms)
+[ RUN      ] format_test.formatter_nonconst_char
+[       OK ] format_test.formatter_nonconst_char (0 ms)
+[ RUN      ] format_test.adl
+[       OK ] format_test.adl (0 ms)
+[ RUN      ] format_test.formatter_overrides_implicit_conversion
+[       OK ] format_test.formatter_overrides_implicit_conversion (0 ms)
+[ RUN      ] format_test.ustring
+[       OK ] format_test.ustring (0 ms)
+[ RUN      ] format_test.writer
+[       OK ] format_test.writer (0 ms)
+[ RUN      ] format_test.invalid_glibc_buffer
+[       OK ] format_test.invalid_glibc_buffer (0 ms)
+[ RUN      ] format_test.print_to_broken_pipe
+[       OK ] format_test.print_to_broken_pipe (0 ms)
+[----------] 118 tests from format_test (8 ms total)
+
+[----------] 2 tests from format_int_test
+[ RUN      ] format_int_test.data
+[       OK ] format_int_test.data (0 ms)
+[ RUN      ] format_int_test.format_int
+[       OK ] format_int_test.format_int (0 ms)
+[----------] 2 tests from format_int_test (0 ms total)
+
+[----------] 1 test from incomplete_type_test
+[ RUN      ] incomplete_type_test.format
+[       OK ] incomplete_type_test.format (0 ms)
+[----------] 1 test from incomplete_type_test (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 153 tests from 7 test suites ran. (9 ms total)
+[  PASSED  ] 153 tests.

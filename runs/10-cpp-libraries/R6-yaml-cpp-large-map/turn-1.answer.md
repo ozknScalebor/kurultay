@@ -1,0 +1,3 @@
+Sorun: yinelenen anahtar kontrolü `src/node_data.cpp` içindeki `node_data::insert_map_pair`'de her eklemede `m_map` üzerinde O(n) scalar taraması yapıyordu; düz bir map'in yüklenmesi O(n²) oluyordu. Ölçümler: 10k anahtar 0.30s (O2) / 3.9s (O0), 50k anahtar 6.6s (O2) / 90.1s (O0) — 200k'da dakikalar.
+
+Düzeltme: kontrolü, yükleme sırasında anahtar-değer çiftlerini gerçekten ekleyen tek yer olan `NodeBuilder`'a taşıdım (src/nodebuilder.h/.cpp). `OnMapStart`'ta map başına bir `std::unordered_set<std

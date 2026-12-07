@@ -1,0 +1,84 @@
+{
+  "id": "R6-yaml-cpp-large-map",
+  "group": "cpp-libraries",
+  "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T23:04:26.891Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T23-04-27-1",
+      "text": "200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor. Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli. Testlerini de ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "include/yaml-cpp/node/detail/impl.h",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "include/yaml-cpp/node/detail/node_data.h",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "src/node_data.cpp",
+            "added": 1,
+            "removed": 6
+          },
+          {
+            "path": "src/nodebuilder.cpp",
+            "added": 16,
+            "removed": 0
+          },
+          {
+            "path": "src/nodebuilder.h",
+            "added": 3,
+            "removed": 0
+          },
+          {
+            "path": "test/integration/load_node_test.cpp",
+            "added": 49,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf/.kurultay/sessions/desktop-2026-12-07T23-04-27-1/changes.diff",
+        "tokens": 1230109,
+        "requests": 21,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 2498,
+      "seconds": 1423.184
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1421634,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 82,
+    "tail": "[       OK ] LoadNodeTest.NumericConversion (0 ms)\n[ RUN      ] LoadNodeTest.Binary\n[       OK ] LoadNodeTest.Binary (0 ms)\n[ RUN      ] LoadNodeTest.BinaryWithWhitespaces\n[       OK ] LoadNodeTest.BinaryWithWhitespaces (0 ms)\n[ RUN      ] LoadNodeTest.IterateSequence\n[       OK ] LoadNodeTest.IterateSequence (0 ms)\n[ RUN      ] LoadNodeTest.IterateMap\n[       OK ] LoadNodeTest.IterateMap (0 ms)\n[ RUN      ] LoadNodeTest.CloneScalar\n[       OK ] LoadNodeTest.CloneScalar (0 ms)\n[ RUN      ] LoadNodeTest.CloneSeq\n[       OK ] LoadNodeTest.CloneSeq (0 ms)\n[ RUN      ] LoadNodeTest.CloneMap\n[       OK ] LoadNodeTest.CloneMap (0 ms)\n[ RUN      ] LoadNodeTest.CloneAlias\n[       OK ] LoadNodeTest.CloneAlias (0 ms)\n[ RUN      ] LoadNodeTest.ForceInsertIntoMap\n[       OK ] LoadNodeTest.ForceInsertIntoMap (0 ms)\n[ RUN      ] LoadNodeTest.ResetNode\n[       OK ] LoadNodeTest.ResetNode (0 ms)\n[ RUN      ] LoadNodeTest.EmptyString\n[       OK ] LoadNodeTest.EmptyString (0 ms)\n[ RUN      ] LoadNodeTest.DereferenceIteratorError\n[       OK ] LoadNodeTest.DereferenceIteratorError (0 ms)\n[ RUN      ] LoadNodeTest.BlockCRNLEncoded\n[       OK ] LoadNodeTest.BlockCRNLEncoded (0 ms)\n[ RUN      ] LoadNodeTest.BlockCREncoded\n[       OK ] LoadNodeTest.BlockCREncoded (0 ms)\n[ RUN      ] LoadNodeTest.IncorrectSeqEnd\n[       OK ] LoadNodeTest.IncorrectSeqEnd (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKey\n[       OK ] LoadNodeTest.NonUniqueMapKey (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyInLargeMap\n[       OK ] LoadNodeTest.NonUniqueMapKeyInLargeMap (8 ms)\n[ RUN      ] LoadNodeTest.LargeMapKeepsKeyOrder\n[       OK ] LoadNodeTest.LargeMapKeepsKeyOrder (2 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap\n[       OK ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyThroughAlias\n[       OK ] LoadNodeTest.NonUniqueMapKeyThroughAlias (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyReportsMapMark\n[       OK ] LoadNodeTest.NonUniqueMapKeyReportsMapMark (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZero\n[       OK ] LoadNodeTest.RootBlockScalarColumnZero (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace\n[       OK ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers\n[       OK ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected\n[       OK ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected (0 ms)\n[ RUN      ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars\n[       OK ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars (0 ms)\n[----------] 36 tests from LoadNodeTest (12 ms total)\n\n[----------] Global test environment tear-down\n[==========] 36 tests from 1 test suite ran. (12 ms total)\n[  PASSED  ] 36 tests.\n200000 keys loaded in 0.56 s, size 200000\n"
+  },
+  "seconds": 1505.486
+}

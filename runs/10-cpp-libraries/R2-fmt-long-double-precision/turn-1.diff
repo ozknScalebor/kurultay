@@ -1,0 +1,17 @@
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -3254,7 +3254,13 @@
+   if (!upper) upper = &lower;
+   bool shortest = num_digits < 0;
+   if ((flags & dragon::fixup) != 0) {
+-    if (add_compare(numerator, *upper, denominator) + even <= 0) {
++    if (add_compare(numerator, *upper, denominator) + even <= 0 ||
++        // exp10 can be one too high even if the value doesn't round up to
++        // pow(10, exp10), e.g. 9.9999999999999999996e-4 estimated as 1e-3.
++        // The shortest representation handles that by rounding up the leading
++        // zero, but a fixed number of digits requires exp10 to be the exponent
++        // of the leading digit.
++        (!shortest && compare(numerator, denominator) < 0)) {
+       --exp10;
+       numerator *= 10;
+       if (num_digits < 0) {

@@ -1,0 +1,186 @@
+--- a/include/yaml-cpp/node/detail/impl.h
++++ b/include/yaml-cpp/node/detail/impl.h
+@@ -227,7 +227,7 @@
+ 
+   node& k = convert_to_node(key, pMemory);
+   node& v = convert_to_node(value, pMemory);
+-  insert_map_pair(k, v, true);
++  insert_map_pair(k, v);
+ }
+ 
+ template <typename T>
+--- a/include/yaml-cpp/node/detail/node_data.h
++++ b/include/yaml-cpp/node/detail/node_data.h
+@@ -99,7 +99,7 @@
+   void reset_sequence();
+   void reset_map();
+ 
+-  void insert_map_pair(node& key, node& value, bool force = false);
++  void insert_map_pair(node& key, node& value);
+   void convert_to_map(const shared_memory_holder& pMemory);
+   void convert_sequence_to_map(const shared_memory_holder& pMemory);
+ 
+--- a/src/node_data.cpp
++++ b/src/node_data.cpp
+@@ -283,12 +283,7 @@
+   m_undefinedPairs.clear();
+ }
+ 
+-void node_data::insert_map_pair(node& key, node& value, bool force) {
+-  if (!force && !key.scalar().empty())
+-    for (const auto& mapEntry : m_map)
+-      if (mapEntry.first->scalar() == key.scalar())
+-        throw NonUniqueMapKey(m_mark, key);
+-
++void node_data::insert_map_pair(node& key, node& value) {
+   m_map.emplace_back(&key, &value);
+ 
+   if (!key.is_defined() || !value.is_defined())
+--- a/src/nodebuilder.cpp
++++ b/src/nodebuilder.cpp
+@@ -1,6 +1,7 @@
+ #include <cassert>
+ 
+ #include "nodebuilder.h"
++#include "yaml-cpp/exceptions.h"
+ #include "yaml-cpp/node/detail/node.h"
+ #include "yaml-cpp/node/impl.h"
+ #include "yaml-cpp/node/node.h"
+@@ -15,6 +16,7 @@
+       m_stack{},
+       m_anchors{},
+       m_keys{},
++      m_keyScalars{},
+       m_mapDepth(0) {
+   m_anchors.push_back(nullptr);  // since the anchors start at 1
+ }
+@@ -69,11 +71,14 @@
+   node.set_tag(tag);
+   node.set_style(style);
+   m_mapDepth++;
++  m_keyScalars.emplace_back();
+ }
+ 
+ void NodeBuilder::OnMapEnd() {
+   assert(m_mapDepth > 0);
+   m_mapDepth--;
++  assert(!m_keyScalars.empty());
++  m_keyScalars.pop_back();
+   Pop();
+ }
+ 
+@@ -114,6 +119,7 @@
+     assert(!m_keys.empty());
+     PushedKey& key = m_keys.back();
+     if (key.second) {
++      CheckDuplicateKey(collection, *key.first);
+       collection.insert(*key.first, node, m_pMemory);
+       m_keys.pop_back();
+     } else {
+@@ -123,6 +129,16 @@
+     assert(false);
+     m_stack.clear();
+   }
++}
++
++void NodeBuilder::CheckDuplicateKey(detail::node& collection,
++                                    detail::node& key) {
++  const std::string& scalar = key.scalar();
++  if (scalar.empty())
++    return;
++
++  if (!m_keyScalars.back().insert(scalar).second)
++    throw NonUniqueMapKey(collection.mark(), key);
+ }
+ 
+ void NodeBuilder::RegisterAnchor(anchor_t anchor, detail::node& node) {
+--- a/src/nodebuilder.h
++++ b/src/nodebuilder.h
+@@ -7,6 +7,7 @@
+ #pragma once
+ #endif
+ 
++#include <unordered_set>
+ #include <vector>
+ 
+ #include "yaml-cpp/anchor.h"
+@@ -55,6 +56,7 @@
+   detail::node& Push(const Mark& mark, anchor_t anchor);
+   void Push(detail::node& node);
+   void Pop();
++  void CheckDuplicateKey(detail::node& collection, detail::node& key);
+   void RegisterAnchor(anchor_t anchor, detail::node& node);
+ 
+  private:
+@@ -67,6 +69,7 @@
+ 
+   using PushedKey = std::pair<detail::node*, bool>;
+   std::vector<PushedKey> m_keys;
++  std::vector<std::unordered_set<std::string>> m_keyScalars;
+   std::size_t m_mapDepth;
+ };
+ }  // namespace YAML
+--- a/test/integration/load_node_test.cpp
++++ b/test/integration/load_node_test.cpp
+@@ -1,5 +1,6 @@
+ #include "yaml-cpp/yaml.h"  // IWYU pragma: keep
+ 
++#include <chrono>
+ #include <sstream>
+ #include <string>
+ 
+@@ -545,6 +546,54 @@
+ 
+ TEST(LoadNodeTest, NonUniqueMapKey) {
+   EXPECT_THROW(Load("{a: A, b: B, a: A}"), NonUniqueMapKey);
++}
++
++TEST(LoadNodeTest, NonUniqueMapKeyMarkPointsAtMapStart) {
++  try {
++    Load("first: 1\nnested:\n  a: 1\n  a: 2\nlast: 3\n");
++    FAIL() << "expected NonUniqueMapKey";
++  } catch (const NonUniqueMapKey& e) {
++    EXPECT_EQ(2, e.mark.line);
++    EXPECT_EQ(2, e.mark.column);
++  }
++}
++
++TEST(LoadNodeTest, NonUniqueMapKeySameKeyInDifferentMaps) {
++  Node node = Load("a:\n  k: 1\nb:\n  k: 2\n");
++  EXPECT_EQ(2, node.size());
++  EXPECT_EQ(1, node["a"]["k"].as<int>());
++  EXPECT_EQ(2, node["b"]["k"].as<int>());
++}
++
++TEST(LoadNodeTest, LargeFlatMapKeepsKeyOrderAndLoadsLinearly) {
++  const int keyCount = 50000;
++  std::string input;
++  for (int i = 0; i < keyCount; ++i) {
++    input += "key" + std::to_string(i) + ": " + std::to_string(i) + "\n";
++  }
++
++  auto start = std::chrono::steady_clock::now();
++  Node node = Load(input);
++  auto elapsed =
++      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
++          .count();
++
++  ASSERT_EQ(static_cast<std::size_t>(keyCount), node.size());
++  EXPECT_EQ(0, node["key0"].as<int>());
++  EXPECT_EQ(keyCount - 1,
++            node["key" + std::to_string(keyCount - 1)].as<int>());
++
++  int expected = 0;
++  for (const auto& entry : node) {
++    EXPECT_EQ("key" + std::to_string(expected), entry.first.as<std::string>());
++    EXPECT_EQ(expected, entry.second.as<int>());
++    ++expected;
++  }
++  EXPECT_EQ(keyCount, expected);
++
++  // The duplicate-key check used to scan every existing pair per key, making
++  // this load quadratic (about 90s here at -O0); it must stay far below that.
++  EXPECT_LT(elapsed, 15.0);
+ }
+ 
+ TEST(LoadNodeTest, RootBlockScalarColumnZero) {

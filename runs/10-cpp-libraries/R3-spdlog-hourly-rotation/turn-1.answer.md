@@ -1,0 +1,3 @@
+Fixed hourly_file_sink to rotate on message timestamps instead of the wall clock, and added tests.
+
+Root cause: hourly_file_sink already named rotation files from msg.time and compared msg.time >= rotation_tp_, but next_rotation_tp_() computed the next deadline from log_clock::now(). For replayed/custom log_msg.time this meant: messages in the same hour as the already-open file re-opened that same file (truncating it when truncate=true, losing messages), and a past-timestamped message never rota
