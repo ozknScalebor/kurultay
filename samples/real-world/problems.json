@@ -90,7 +90,7 @@
     {
      "send": "cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü verildiğinde (örnek: target = {\"a\":[1,2,3]}, patch = target içindeki \"a\" dizisi) AddressSanitizer heap-use-after-free raporluyor. Beklenen sonuç [1,2,3] dizisi ve hiçbir bellek hatası olmaması. Sorunu düzelt, sızıntı bırakma ve bir regresyon testi ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -117,7 +117,7 @@
     {
      "send": "uv_udp_try_send2 ile çok sayıda datagram (ör. birkaç yüz, tek çağrıda) gönderildiğinde Linux'ta bazı datagramlar hiç gönderilmiyor; fonksiyonun döndürdüğü 'gönderilen' sayısı da gerçekte gönderilen mesajlarla uyuşmuyor. Kısmi gönderimde dönen sayı, girdinin baştan itibaren gerçekten gönderilen kısmını göstermeli. Sorunu bul, düzelt ve test ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -145,7 +145,7 @@
     {
      "send": "After fork(), a child process that never uses the libuv thread pool crashes when it exits: it segfaults in pthread_join() (glibc 2.39), or aborts on macOS. The parent had used the thread pool (for example uv_queue_work or an fs request) before forking, and the child calls uv_loop_fork() on its loop. A child that does not use the thread pool must be able to exit cleanly, and one that does use it must get a working pool. Please fix it and add a test.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -173,7 +173,7 @@
     {
      "send": "fmt::format prints wrong digits for some long double values that are just below a power of 10 when a precision is given. Example (x86-64 Linux, 80-bit long double):\n\n  long double ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);\n  fmt::format(\"{:.20e}\", ld)   // expected \"9.99999999999999999958e-04\", like printf(\"%.20Le\")\n\nThe same happens with {:.0f}, {:.19e} and {:.21g} for ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79). Formatting without a precision ({}) is correct and must stay correct. Please fix it and add tests.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -226,7 +226,7 @@
     {
      "send": "hourly_file_sink rotates by the wall clock instead of by the message timestamps. When log messages carry their own time (replayed logs, a custom log_msg.time), every message goes into the file of the current hour, and the next rotation deadline is computed from now(). The hourly sink should rotate on the timestamps of the messages, like daily_file_sink does: messages in the same hour go to one file, the next hour opens a new file, and truncate / max_files retention keep working. Please fix it and add a test.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -253,7 +253,7 @@
     {
      "send": "Uygulamanın global C++ locale'i ondalık ayırıcı olarak virgül kullanan bir locale'e ayarlandığında (std::locale::global ile, örneğin Türkçe/Almanca ya da özel bir numpunct ile) CLI11'in sayısal seçenekleri bozuluyor. Örnek: double bir seçenek, MultiOptionPolicy::Sum ile --val=1.25 --val=2.5 verildiğinde 3.75 olmalı, olmuyor. Ondalık değerlerin metne çevrildiği yerler (config çıktısı, toplamlar, varsayılan değerler) de virgüllü yazılıyor. Komut satırı ve config dosyaları her zaman '.' kullanır; seçenek değerleri locale'den bağımsız olmalı. Düzelt ve test ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -280,7 +280,7 @@
     {
      "send": "200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor. Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli. Testlerini de ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -313,7 +313,7 @@
     {
      "send": "The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'. For \"true[1]\", \"null[]\" or \"false{}\" at the root, the blocking parser returns VALUE_TRUE / VALUE_NULL / VALUE_FALSE and then the structure, while the async parser fails on the whole token as unrecognized. Inside a container (\"[true[1]]\") the blocking parser reports \"was expecting comma to separate Array entries\"; the async parser reports something else. The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS. A multi-byte UTF-8 character right after a keyword must not end it (the error stays \"Unrecognized token 'true'\"). Make the async parser behave like the blocking one, whatever the feed chunk size, and add tests.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -341,7 +341,7 @@
     {
      "send": "Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul ediyor: {\"a\":} ya da {\"a\":1,} tek seferde verilince hata veriyor ama besleme ':' veya ',' karakterinden hemen sonra bitip '}' bir sonraki parçada gelirse (ya da araya boşluk/yorum girerse) parser nesneyi sorunsuz kapatıyor. '}' bir ':' ya da nesne içindeki ','dan hemen sonra, parçaların nereden bölündüğünden bağımsız olarak reddedilmeli; ALLOW_TRAILING_COMMA açıkken ',' sonrası '}' ise kabul edilmeye devam etmeli. Düzelt ve test ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -368,7 +368,7 @@
     {
      "send": "Gson turns the JSON string \"null\" into a Java null when it deserializes a java.net.URI or java.net.URL. \"null\" is a valid relative URI reference, so a URI with the value \"null\" does not survive a round trip (toJson gives \"\\\"null\\\"\", fromJson gives null). For URL, \"null\" is not a valid URL and should fail like any other malformed URL (JsonSyntaxException with the MalformedURLException as cause), not silently become null. A real JSON null must still give null. Please fix it and add tests.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -395,7 +395,7 @@
     {
      "send": "Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor. Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor. Zaten boş olan bir liste empty() ile değişmemeli. Düzelt ve test ekle.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -448,7 +448,7 @@
     {
      "send": "ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerException when an object has a Map field that contains a null key or a null value (LANG-1840). RecursiveToStringStyle handles the same object fine. Expected: the map is printed like other values, with null shown as \"null\" (for example {null=b} or {a=null, c=d} in the multi-line layout). Please fix it and add tests.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -475,7 +475,7 @@
     {
      "send": "Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden completion command (e.g. `root __completeNoDesc x`) changes the program's os.Args in place: after completion, an element of os.Args has become \"--\". Completion must not modify the caller's arguments. Please fix it and add a test.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -529,7 +529,7 @@
     {
      "send": "ctx.get_parameter_source(name) returns None while a parameter's value is being converted (inside a custom ParamType.convert) and inside eager callbacks, even though the source (DEFAULT, COMMANDLINE, ENVIRONMENT, ...) is already known at that point. Example: an option --default with a custom type whose convert() returns ctx.get_parameter_source(param.name) – invoked without arguments it should report ParameterSource.DEFAULT, not None. Please make the source available during conversion and callbacks, and add tests.",
      "mode": "task",
-     "maxMinutes": 50
+     "maxMinutes": 40
     }
    ],
    "grade": {
