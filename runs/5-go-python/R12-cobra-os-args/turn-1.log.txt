@@ -1,0 +1,875 @@
+## Project – 60 files · 0 skills · build/test (13:27) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/cobra-args/cobra-args
+0:00 RUN build/test commands from .github/workflows/test.yml
+    build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, glm-4.5-air, glm-5.3-flash
+    glm-5.3-flash: connect
+    glm-4.5-air: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: speed
+    glm-4.5-air: speed
+    glm-5.3-flash: speed
+    glm-4.5-air: tool calling
+    glm-5.3-flash: tool calling
+    glm-5.3-flash: tool calling
+    glm-4.5-air: JSON
+    glm-5.3-flash: JSON
+    glm-5.3-flash: JSON
+    glm-5.3-flash: instructions
+    glm-4.5-air: instructions
+    glm-5.3-flash: context window
+    glm-5.3-flash: instructions
+    glm-4.5-air: context window
+    glm-5.3-flash: context window
+    glm-5.3-flash: coding
+    glm-4.5-air: coding
+    glm-5.3-flash: coding
+    glm-4.5-air: editing
+    glm-5.3-flash: editing
+    glm-5.3-flash: editing
+0:30 WAIT still working
+1:39 RUN build/test commands from .github/workflows/test.yml
+    build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest
+1:39 MODEL works on glm-5.3-flash (the best free model)
+1:39 ANALYSIS index: 60 files (60 new)
+1:41 ANALYSIS 54/54 files summarised
+    module .github
+    module site
+    module doc
+    module (root)
+    done
+1:47 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:47 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:52 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:57 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:00 WARN All models are unreachable; retrying in 5 s
+2:02 WARN All models are unreachable; retrying in 5 s
+2:02 WARN All models are unreachable; retrying in 5 s
+2:04 WARN All models are unreachable; retrying in 5 s
+2:35 WAIT still working · waiting for glm-5.3-flash for 33 s
+3:56 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+4:01 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+4:01 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+4:01 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+4:06 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+4:06 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:07 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:11 WARN All models are unreachable; retrying in 5 s
+4:11 WARN All models are unreachable; retrying in 5 s
+4:11 WARN All models are unreachable; retrying in 5 s
+4:11 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+4:11 WARN All models are unreachable; retrying in 5 s
+4:16 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+4:17 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+4:17 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+4:17 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:17 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+4:17 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:17 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+4:21 WARN All models are unreachable; retrying in 10 s
+4:22 WARN All models are unreachable; retrying in 10 s
+4:22 WARN All models are unreachable; retrying in 10 s
+4:22 WARN All models are unreachable; retrying in 10 s
+4:22 WARN All models are unreachable; retrying in 5 s
+4:27 WARN All models are unreachable; retrying in 5 s
+4:32 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:32 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+4:32 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+4:37 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+4:37 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+4:37 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+4:42 WARN All models are unreachable; retrying in 20 s
+4:42 WARN All models are unreachable; retrying in 20 s
+4:43 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+4:43 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+4:47 WARN All models are unreachable; retrying in 20 s
+4:48 WARN All models are unreachable; retrying in 10 s
+4:53 WARN All models are unreachable; retrying in 20 s
+5:03 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+5:08 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+5:08 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+5:13 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+5:14 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+5:18 WARN All models are unreachable; retrying in 40 s
+5:18 WARN All models are unreachable; retrying in 40 s
+5:18 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+5:19 WARN All models are unreachable; retrying in 40 s
+5:28 WARN All models are unreachable; retrying in 40 s
+5:59 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:09 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:14 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:19 WARN All models are unreachable; retrying in 60 s
+6:19 WARN All models are unreachable; retrying in 60 s
+6:46 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+6:51 WARN All models are unreachable; retrying in 5 s
+7:12 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+7:12 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+7:17 WARN All models are unreachable; retrying in 10 s
+7:20 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+7:28 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+7:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+7:38 WARN All models are unreachable; retrying in 20 s
+7:41 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+7:41 WARN All models are unreachable; retrying in 60 s
+8:15 WAIT still working · waiting for glm-5.3-flash for 42 s
+8:41 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:03 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+9:04 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+9:09 WARN All models are unreachable; retrying in 60 s
+9:40 WAIT still working · waiting for glm-5.3-flash for 3m 16s
+13:27 ANALYSIS architecture analysis: 54 files summarised, 4 modules
+    /home/runner/work/_temp/run-work/cobra-args/cobra-args/.kurultay/ARCHITECTURE.md
+13:27 SKILL no skills
+
+## Agent – 28 steps · 39 tool calls · 2 files (16:33) [done]
+13:27 PLAN single · 1 subtask
+    1. Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden compl
+    ✓ Shell completion corrupts os.Args.
+    ✓ With TraverseChildren enabled, running the hidden completion command (e.g.
+    ✓ `root __completeNoDesc x`) changes the program's os.Args in place: after completion, an element of os.Args has become "--".
+    ✓ Completion must not modify the caller's arguments.
+    ✓ Please fix it and add a test.
+13:27 INFO subtask T1: Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden compl
+    models: glm-5.3-flash
+14:00 WAIT still working · waiting for glm-5.3-flash for 6m 58s
+21:55 MODEL the agent starts on glm-5.3-flash
+22:07 TODO 5 items
+    [>] Reproduce: write failing test showing completion command mutates os.Args under TraverseChildren
+    [ ] Locate root cause of args mutation in completion path
+    [ ] Fix code so completion does not modify caller's args
+    [ ] Add permanent test to completions_test.go
+    [ ] Run project verification (make richtest / go test) and confirm green
+22:07 SEARCH searching "Args"
+    bash_completions.go:617: sort.Strings(cmd.ValidArgs)
+    bash_completions.go:618: for _, value := range cmd.ValidArgs {
+    bash_completions.go:624: if cmd.ValidArgsFunction != nil {
+    completions.go:150: // It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
+    completions.go:159: // It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
+    completions.go:238: Args:                  MinimumNArgs(1),
+    completions.go:320: trimmedArgs := args[:len(args)-1]
+    completions.go:323: var finalArgs []string
+    completions.go:328: finalCmd, finalArgs, err = c.Root().Traverse(trimmedArgs)
+    completions.go:330: // For Root commands that don't specify any value for their Args fields, when we call
+    completions.go:333: // call to Find() -> legacyArgs() will return an error if there are any arguments.
+    completions.go:340: finalCmd, finalArgs, err = rootCmd.Find(trimmedArgs)
+    completions.go:344: return c, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("unable to find a command for arguments: %v", trimmedArgs)
+    completions.go:360: // remove the flag name argument from the list of finalArgs or else the parsing
+    completions.go:362: flag, finalArgs, toComplete, flagErr := checkIfFlagCompletion(finalCmd, finalArgs, toComplete)
+    completions.go:369: _ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    completions.go:373: if err = finalCmd.ParseFlags(finalArgs); err != nil {
+    completions.go:374: return finalCmd, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
+    completions.go:399: finalArgs = finalCmd.Flags().Args()
+    completions.go:485: // let the logic continue to see if ValidArgsFunction needs to be called.
+    completions.go:513: if len(finalArgs) == 0 && !foundLocalNonPersistentFlag {
+    completions.go:530: // Always complete ValidArgs, even if we are completing a subcommand name.
+    completions.go:531: // This is for commands that have both subcommands and ValidArgs.
+    completions.go:532: if len(finalCmd.ValidArgs) > 0 {
+    completions.go:533: if len(finalArgs) == 0 {
+    completions.go:534: // ValidArgs are only for the first argument
+    completions.go:535: for _, validArg := range finalCmd.ValidArgs {
+    completions.go:542: // If no completions were found within commands or ValidArgs,
+    completions.go:553: // If there are ValidArgs specified (even if they don't match), we stop completion.
+    completions.go:554: // Only one of ValidArgs or ValidArgsFunction can be used for a single command.
+    … 24 more lines
+22:07 READ reading completions.go
+    completions.go (1022 lines)
+     80│ 	ShellCompDirectiveFilterDirs
+     81│ 
+     82│ 	// ShellCompDirectiveKeepOrder indicates that the shell should preserve the order
+     83│ 	// in which the completions are provided
+     84│ 	ShellCompDirectiveKeepOrder
+     85│ 
+     86│ 	// ===========================================================================
+     87│ 
+     88│ 	// All directives using iota should be above this one.
+     89│ 	// For internal use.
+     90│ 	shellCompDirectiveMaxValue
+     91│ 
+     92│ 	// ShellCompDirectiveDefault indicates to let the shell perform its default
+     93│ 	// behavior after completions have been provided.
+     94│ 	// This one must be last to avoid messing up the iota count.
+     95│ 	ShellCompDirectiveDefault ShellCompDirective = 0
+     96│ )
+     97│ 
+     98│ const (
+     99│ 	// Constants for the completion command
+    100│ 	compCmdName              = "completion"
+    101│ 	compCmdNoDescFlagName    = "no-descriptions"
+    102│ 	compCmdNoDescFlagDesc    = "disable completion descriptions"
+    103│ 	compCmdNoDescFlagDefault = false
+    104│ )
+    105│ 
+    106│ // CompletionOptions are the options to control shell completion
+    107│ type CompletionOptions struct {
+    108│ 	// DisableDefaultCmd prevents Cobra from creating a default 'completion' command
+    … 53 more lines
+22:30 READ reading completions.go
+    completions.go (1022 lines)
+    300│ 		// This reduces possible side-effects of creating such a command;
+    301│ 		// for example, having this command would cause problems to a
+    302│ 		// cobra program that only consists of the root command, since this
+    303│ 		// command would cause the root command to suddenly have a subcommand.
+    304│ 		c.RemoveCommand(completeCmd)
+    305│ 	}
+    306│ }
+    307│ 
+    308│ // SliceValue is a reduced version of [pflag.SliceValue]. It is used to detect
+    309│ // flags that accept multiple values and therefore can provide completion
+    310│ // multiple times.
+    311│ type SliceValue interface {
+    312│ 	// GetSlice returns the flag value list as an array of strings.
+    313│ 	GetSlice() []string
+    314│ }
+    315│ 
+    316│ func (c *Command) getCompletions(args []string) (*Command, []Completion, ShellCompDirective, error) {
+    317│ 	// The last argument, which is not completely typed by the user,
+    318│ 	// should not be part of the list of arguments
+    319│ 	toComplete := args[len(args)-1]
+    320│ 	trimmedArgs := args[:len(args)-1]
+    321│ 
+    322│ 	var finalCmd *Command
+    323│ 	var finalArgs []string
+    324│ 	var err error
+    325│ 	// Find the real command for which completion must be performed
+    326│ 	// check if we need to traverse here to parse local flags on parent commands
+    327│ 	if c.Root().TraverseChildren {
+    328│ 		finalCmd, finalArgs, err = c.Root().Traverse(trimmedArgs)
+    … 99 more lines
+22:30 SEARCH searching "func (c \*Command) (Traverse|…"
+    No matches.
+22:35 SEARCH searching "func (c \*Command)( Traverse|…"
+    No matches.
+22:35 SEARCH searching "os.Args"
+    command_test.go:71: pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)
+    command_test.go:1650: postArgs     string
+    command_test.go:1651: persPostArgs string
+    command_test.go:1666: postArgs = strings.Join(args, " ")
+    command_test.go:1669: persPostArgs = strings.Join(args, " ")
+    command_test.go:1688: {"postArgs", postArgs},
+    command_test.go:1689: {"persPostArgs", persPostArgs},
+    command.go:279: // SetArgs sets arguments for the command. It is set to os.Args[1:] by default, if desired, can be overridden
+    command.go:1067: // Execute uses the args (os.Args[1:] by default)
+    command.go:1105: if c.args == nil && filepath.Base(os.Args[0]) != "cobra.test" {
+    command.go:1106: args = os.Args[1:]
+22:38 SEARCH searching "Traverse|ParseFlags|func (c \…"
+    command.go:229: // TraverseChildren parses flags on all parents before executing child command.
+    command.go:230: TraverseChildren bool
+    command.go:758: var innerfind func(*Command, []string) (*Command, []string)
+    command.go:760: innerfind = func(c *Command, innerArgs []string) (*Command, []string) {
+    command.go:769: return innerfind(cmd, c.argsMinusFirstX(innerArgs, nextSubCmd))
+    command.go:774: commandFound, a := innerfind(c, args)
+    command.go:819: // Traverse the command tree to find the command, and parse args for
+    command.go:821: func (c *Command) Traverse(args []string) (*Command, []string, error) {
+    command.go:854: if err := c.ParseFlags(flags); err != nil {
+    command.go:857: return cmd.Traverse(args[i+1:])
+    command.go:919: err = c.ParseFlags(a)
+    command.go:974: if EnableTraverseRunHooks {
+    command.go:975: // When EnableTraverseRunHooks is set:
+    command.go:989: if !EnableTraverseRunHooks {
+    command.go:994: if !EnableTraverseRunHooks {
+    command.go:1033: if !EnableTraverseRunHooks {
+    command.go:1038: if !EnableTraverseRunHooks {
+    command.go:1120: if c.TraverseChildren {
+    command.go:1121: cmd, flags, err = c.Traverse(args)
+    command.go:1867: // ParseFlags parses persistent flag tree and local flags.
+    command.go:1868: func (c *Command) ParseFlags(args []string) error {
+22:40 READ reading command.go
+    command.go (2073 lines)
+    750│ func isFlagArg(arg string) bool {
+    751│ 	return ((len(arg) >= 3 && arg[0:2] == "--") ||
+    752│ 		(len(arg) >= 2 && arg[0] == '-' && arg[1] != '-'))
+    753│ }
+    754│ 
+    755│ // Find the target command given the args and command tree
+    756│ // Meant to be run on the highest node. Only searches down.
+    757│ func (c *Command) Find(args []string) (*Command, []string, error) {
+    758│ 	var innerfind func(*Command, []string) (*Command, []string)
+    759│ 
+    760│ 	innerfind = func(c *Command, innerArgs []string) (*Command, []string) {
+    761│ 		argsWOflags := stripFlags(innerArgs, c)
+    762│ 		if len(argsWOflags) == 0 {
+    763│ 			return c, innerArgs
+    764│ 		}
+    765│ 		nextSubCmd := argsWOflags[0]
+    766│ 
+    767│ 		cmd := c.findNext(nextSubCmd)
+    768│ 		if cmd != nil {
+    769│ 			return innerfind(cmd, c.argsMinusFirstX(innerArgs, nextSubCmd))
+    770│ 		}
+    771│ 		return c, innerArgs
+    772│ 	}
+    773│ 
+    774│ 	commandFound, a := innerfind(c, args)
+    775│ 	if commandFound.Args == nil {
+    776│ 		return commandFound, a, legacyArgs(commandFound, stripFlags(a, commandFound))
+    777│ 	}
+    778│ 	return commandFound, a, nil
+    … 106 more lines
+22:40 READ reading command.go
+    command.go (2073 lines)
+    1060│ // Retrieve ctx by calling cmd.Context() inside your *Run lifecycle or ValidArgs
+    1061│ // functions.
+    1062│ func (c *Command) ExecuteContext(ctx context.Context) error {
+    1063│ 	c.ctx = ctx
+    1064│ 	return c.Execute()
+    1065│ }
+    1066│ 
+    1067│ // Execute uses the args (os.Args[1:] by default)
+    1068│ // and run through the command tree finding appropriate matches
+    1069│ // for commands and then corresponding flags.
+    1070│ func (c *Command) Execute() error {
+    1071│ 	_, err := c.ExecuteC()
+    1072│ 	return err
+    1073│ }
+    1074│ 
+    1075│ // ExecuteContextC is the same as ExecuteC(), but sets the ctx on the command.
+    1076│ // Retrieve ctx by calling cmd.Context() inside your *Run lifecycle or ValidArgs
+    1077│ // functions.
+    1078│ func (c *Command) ExecuteContextC(ctx context.Context) (*Command, error) {
+    1079│ 	c.ctx = ctx
+    1080│ 	return c.ExecuteC()
+    1081│ }
+    1082│ 
+    1083│ // ExecuteC executes the command.
+    1084│ func (c *Command) ExecuteC() (cmd *Command, err error) {
+    1085│ 	if c.ctx == nil {
+    1086│ 		c.ctx = context.Background()
+    1087│ 	}
+    1088│ 
+    … 58 more lines
+23:10 WAIT still working · waiting for glm-5.3-flash for 1m 25s
+24:09 READ reading completions.go
+    completions.go (1022 lines)
+    225│ 		return fmt.Sprintf("ERROR: unexpected ShellCompDirective value: %d", d)
+    226│ 	}
+    227│ 	return strings.Join(directives, ", ")
+    228│ }
+    229│ 
+    230│ // initCompleteCmd adds a special hidden command that can be used to request custom completions.
+    231│ func (c *Command) initCompleteCmd(args []string) {
+    232│ 	completeCmd := &Command{
+    233│ 		Use:                   fmt.Sprintf("%s [command-line]", ShellCompRequestCmd),
+    234│ 		Aliases:               []string{ShellCompNoDescRequestCmd},
+    235│ 		DisableFlagsInUseLine: true,
+    236│ 		Hidden:                true,
+    237│ 		DisableFlagParsing:    true,
+    238│ 		Args:                  MinimumNArgs(1),
+    239│ 		Short:                 "Request shell completion choices for the specified command-line",
+    240│ 		Long: fmt.Sprintf("%[2]s is a special command that is used by the shell completion logic\n%[1]s",
+    241│ 			"to request completion choices for the specified command-line.", ShellCompRequestCmd),
+    242│ 		Run: func(cmd *Command, args []string) {
+    243│ 			finalCmd, completions, directive, err := cmd.getCompletions(args)
+    244│ 			if err != nil {
+    245│ 				CompErrorln(err.Error())
+    246│ 				// Keep going for multiple reasons:
+    247│ 				// 1- There could be some valid completions even though there was an error
+    248│ 				// 2- Even without completions, we need to print the directive
+    249│ 			}
+    250│ 
+    251│ 			noDescriptions := cmd.CalledAs() == ShellCompNoDescRequestCmd
+    252│ 			if !noDescriptions {
+    253│ 				if doDescriptions, err := strconv.ParseBool(getEnvConfig(cmd, configEnvVarSuffixDescriptions)); err == nil {
+    … 53 more lines
+24:09 READ reading completions.go
+    completions.go (1022 lines)
+    630│ 	var completions []Completion
+    631│ 
+    632│ 	doCompleteRequiredFlags := func(flag *pflag.Flag) {
+    633│ 		if _, present := flag.Annotations[BashCompOneRequiredFlag]; present {
+    634│ 			if !flag.Changed {
+    635│ 				// If the flag is not already present, we suggest it as a completion
+    636│ 				completions = append(completions, getFlagNameCompletions(flag, toComplete)...)
+    637│ 			}
+    638│ 		}
+    639│ 	}
+    640│ 
+    641│ 	// We cannot use finalCmd.Flags() because we may not have called ParsedFlags() for commands
+    642│ 	// that have set DisableFlagParsing; it is ParseFlags() that merges the inherited and
+    643│ 	// non-inherited flags.
+    644│ 	finalCmd.InheritedFlags().VisitAll(func(flag *pflag.Flag) {
+    645│ 		doCompleteRequiredFlags(flag)
+    646│ 	})
+    647│ 	finalCmd.NonInheritedFlags().VisitAll(func(flag *pflag.Flag) {
+    648│ 		doCompleteRequiredFlags(flag)
+    649│ 	})
+    650│ 
+    651│ 	return completions
+    652│ }
+    653│ 
+    654│ func checkIfFlagCompletion(finalCmd *Command, args []string, lastArg string) (*pflag.Flag, []string, string, error) {
+    655│ 	if finalCmd.DisableFlagParsing {
+    656│ 		// We only do flag completion if we are allowed to parse flags
+    657│ 		// This is important for commands which have requested to do their own flag completion.
+    658│ 		return nil, args, lastArg, nil
+    … 96 more lines
+24:17 READ reading command.go
+    command.go (2073 lines)
+     881│ }
+     882│ 
+     883│ // VisitParents visits all parents of the command and invokes fn on each parent.
+     884│ func (c *Command) VisitParents(fn func(*Command)) {
+     885│ 	if c.HasParent() {
+     886│ 		fn(c.Parent())
+     887│ 		c.Parent().VisitParents(fn)
+     888│ 	}
+     889│ }
+     890│ 
+     891│ // Root finds root command.
+     892│ func (c *Command) Root() *Command {
+     893│ 	if c.HasParent() {
+     894│ 		return c.Parent().Root()
+     895│ 	}
+     896│ 	return c
+     897│ }
+     898│ 
+     899│ // ArgsLenAtDash will return the length of c.Flags().Args at the moment
+     900│ // when a -- was found during args parsing.
+     901│ func (c *Command) ArgsLenAtDash() int {
+     902│ 	return c.Flags().ArgsLenAtDash()
+     903│ }
+     904│ 
+     905│ func (c *Command) execute(a []string) (err error) {
+     906│ 	if c == nil {
+     907│ 		return fmt.Errorf("called Execute() on a nil Command")
+     908│ 	}
+     909│ 
+    … 92 more lines
+24:17 SEARCH searching "func argsMinusFirstX"
+    No matches.
+24:19 SEARCH searching "argsMinusFirstX"
+    command.go:712: // argsMinusFirstX removes only the first x from args.  Otherwise, commands that look like
+    command.go:715: func (c *Command) argsMinusFirstX(args []string, x string) []string {
+    command.go:769: return innerfind(cmd, c.argsMinusFirstX(innerArgs, nextSubCmd))
+24:22 READ reading command.go
+    command.go (2073 lines)
+    700│ 			} else {
+    701│ 				args = args[1:]
+    702│ 				continue
+    703│ 			}
+    704│ 		case s != "" && !strings.HasPrefix(s, "-"):
+    705│ 			commands = append(commands, s)
+    706│ 		}
+    707│ 	}
+    708│ 
+    709│ 	return commands
+    710│ }
+    711│ 
+    712│ // argsMinusFirstX removes only the first x from args.  Otherwise, commands that look like
+    713│ // openshift admin policy add-role-to-user admin my-user, lose the admin argument (arg[4]).
+    714│ // Special care needs to be taken not to remove a flag value.
+    715│ func (c *Command) argsMinusFirstX(args []string, x string) []string {
+    716│ 	if len(args) == 0 {
+    717│ 		return args
+    718│ 	}
+    719│ 	c.mergePersistentFlags()
+    720│ 	flags := c.Flags()
+    721│ 
+    722│ Loop:
+    723│ 	for pos := 0; pos < len(args); pos++ {
+    724│ 		s := args[pos]
+    725│ 		switch {
+    726│ 		case s == "--":
+    727│ 			// -- means we have reached the end of the parseable args. Break out of the loop now.
+    728│ 			break Loop
+    … 23 more lines
+24:22 WARN You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.
+24:55 WAIT still working · waiting for glm-5.3-flash for 38 s
+25:04 READ reading completions.go
+    completions.go (1022 lines)
+    420│ 			}
+    421│ 			// Directory completion
+    422│ 			return finalCmd, []Completion{}, ShellCompDirectiveFilterDirs, nil
+    423│ 		}
+    424│ 	}
+    425│ 
+    426│ 	var completions []Completion
+    427│ 	var directive ShellCompDirective
+    428│ 
+    429│ 	// Enforce flag groups before doing flag completions
+    430│ 	finalCmd.enforceFlagGroupsForCompletion()
+    431│ 
+    432│ 	// Note that we want to perform flagname completion even if finalCmd.DisableFlagParsing==true;
+    433│ 	// doing this allows for completion of persistent flag names even for commands that disable flag parsing.
+    434│ 	//
+    435│ 	// When doing completion of a flag name, as soon as an argument starts with
+    436│ 	// a '-' we know it is a flag.  We cannot use isFlagArg() here as it requires
+    437│ 	// the flag name to be complete
+    438│ 	if flag == nil && len(toComplete) > 0 && toComplete[0] == '-' && !strings.Contains(toComplete, "=") && flagCompletion {
+    439│ 		// First check for required flags
+    440│ 		completions = completeRequireFlags(finalCmd, toComplete)
+    441│ 
+    442│ 		// If we have not found any required flags, only then can we show regular flags
+    443│ 		if len(completions) == 0 {
+    444│ 			doCompleteFlags := func(flag *pflag.Flag) {
+    445│ 				_, acceptsMultiple := flag.Value.(SliceValue)
+    446│ 				acceptsMultiple = acceptsMultiple ||
+    447│ 					strings.Contains(flag.Value.Type(), "Slice") ||
+    448│ 					strings.Contains(flag.Value.Type(), "Array") ||
+    … 189 more lines
+25:35 WAIT still working · waiting for glm-5.3-flash for 1m 41s
+26:48 RUN running `wc -l completions_test.go && tail -n 60…`
+    $ wc -l completions_test.go && tail -n 60 completions_test.go && grep -n "t.Parall…
+    $ wc -l completions_test.go && tail -n 60 completions_test.go && grep -n "t.Parallel" *.go | head
+    [exit code 0]
+    4074 completions_test.go
+    		})
+    	}
+    }
+    
+    func TestCustomDefaultShellCompDirective(t *testing.T) {
+    	rootCmd := &Command{Use: "root", Run: emptyRun}
+    	rootCmd.PersistentFlags().String("string", "", "test string flag")
+    	// use ShellCompDirectiveNoFileComp instead of the default, which is ShellCompDirectiveDefault.
+    	rootCmd.CompletionOptions.SetDefaultShellCompDirective(ShellCompDirectiveNoFileComp)
+    
+    	// child1 inherits the custom DefaultShellCompDirective.
+    	childCmd1 := &Command{Use: "child1", Run: emptyRun}
+    	// child2 resets the custom DefaultShellCompDirective to the default value.
+    	childCmd2 := &Command{Use: "child2", Run: emptyRun}
+    	childCmd2.CompletionOptions.SetDefaultShellCompDirective(ShellCompDirectiveDefault)
+    
+    	rootCmd.AddCommand(childCmd1, childCmd2)
+    
+    	testCases := []struct {
+    		desc              string
+    		args              []string
+    		expectedDirective string
+    	}{
+    		{
+    			"flag completion on root command with custom DefaultShellCompDirective",
+    			[]string{"--string", ""},
+    			"ShellCompDirectiveNoFileComp",
+    … 34 more lines
+27:20 WAIT still working · waiting for glm-5.3-flash for 36 s
+27:27 SEARCH searching "reflect"
+    No matches.
+27:27 SEARCH searching "func executeCommand\("
+    command_test.go:32: func executeCommand(root *Command, args ...string) (output string, err error) {
+27:29 READ reading command_test.go
+    command_test.go (2955 lines)
+    25│ 	"testing"
+    26│ 
+    27│ 	"github.com/spf13/pflag"
+    28│ )
+    29│ 
+    30│ func emptyRun(*Command, []string) {}
+    31│ 
+    32│ func executeCommand(root *Command, args ...string) (output string, err error) {
+    33│ 	_, output, err = executeCommandC(root, args...)
+    34│ 	return output, err
+    35│ }
+    36│ 
+    37│ func executeCommandWithContext(ctx context.Context, root *Command, args ...string) (output string, err error) {
+    38│ 	buf := new(bytes.Buffer)
+    39│ 	root.SetOut(buf)
+    40│ 	root.SetErr(buf)
+    41│ 	root.SetArgs(args)
+    42│ 
+    43│ 	err = root.ExecuteContext(ctx)
+    44│ 
+    45│ 	return buf.String(), err
+    46│ }
+    47│ 
+    48│ func executeCommandC(root *Command, args ...string) (c *Command, output string, err error) {
+    49│ 	buf := new(bytes.Buffer)
+    50│ 	root.SetOut(buf)
+    51│ 	root.SetErr(buf)
+    52│ 	root.SetArgs(args)
+    53│ 
+    … 15 more lines
+28:00 EDIT editing completions.go
+    @@ -366,7 +366,7 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    -	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    +			_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+     	newArgCount := finalCmd.Flags().NArg()
+     
+     	// Parse the flags early so we can check if required flags are set
+28:00 EDIT editing completions_test.go
+    @@ -4016,6 +4016,45 @@
+     	}
+     }
+     
+    +	for _, tc := range []struct {
+    +		name             string
+    +		traverseChildren bool
+    +	}{
+    +		{"root command with TraverseChildren", true},
+    +		{"root command", false},
+    +	} {
+    +		t.Run(tc.name, func(t *testing.T) {
+    +			// The program's arguments are os.Args[1:], a slice sharing its
+    +			// backing array with os.Args; completion must not modify them.
+    +			osArgs := []string{"root", ShellCompNoDescRequestCmd, "x"}
+    +			rootCmd := &Command{
+    +				Use:              "root",
+    +				TraverseChildren: tc.traverseChildren,
+    +				Run:              emptyRun,
+    +			}
+    +			rootCmd.AddCommand(&Command{Use: "child", Run: emptyRun})
+    +
+    +			// Mirror Execute(): args = os.Args[1:], keeping the shared backing array.
+    +			args := osArgs[1:]
+    +			buf := new(bytes.Buffer)
+    +			rootCmd.SetOut(buf)
+    +			rootCmd.SetErr(buf)
+    +			rootCmd.SetArgs(args)
+    +
+    +			if _, err := rootCmd.ExecuteC(); err != nil {
+    +				t.Fatalf("Unexpected error: %v", err)
+    +			}
+    +
+    +			want := []string{"root", ShellCompNoDescRequestCmd, "x"}
+    +			for i := range want {
+    +				if osArgs[i] != want[i] {
+    +					t.Errorf("os.Args[%d] was modified by completion: got %q, want %q", i+1, osArgs[i], want[i])
+    +				}
+    +			}
+    +		})
+    +	}
+    +}
+    +
+     func TestCustomDefaultShellCompDirective(t *testing.T) {
+     	rootCmd := &Command{Use: "root", Run: emptyRun}
+     	rootCmd.PersistentFlags().String("string", "", "test string flag")
+28:06 EDIT editing completions.go
+    @@ -366,7 +366,7 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    -			_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+    +		_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+     	newArgCount := finalCmd.Flags().NArg()
+     
+     	// Parse the flags early so we can check if required flags are set
+28:06 READ reading completions_test.go
+    completions_test.go (4114 lines)
+    3990│ 				expectedNumSubCommands++
+    3991│ 			}
+    3992│ 
+    3993│ 			if tc.expectCompCmd {
+    3994│ 				expectedNumSubCommands++
+    3995│ 			}
+    3996│ 
+    3997│ 			if len(tc.args) > 0 && tc.args[0] == "__complete" {
+    3998│ 				expectedNumSubCommands++
+    3999│ 			}
+    4000│ 
+    4001│ 			// Setup the __complete command to mimic real world scenarios
+    4002│ 			rootCmd.initCompleteCmd(tc.args)
+    4003│ 
+    4004│ 			// Call the InitDefaultCompletionCmd function directly
+    4005│ 			if tc.args == nil {
+    4006│ 				rootCmd.InitDefaultCompletionCmd()
+    4007│ 			} else {
+    4008│ 				rootCmd.InitDefaultCompletionCmd(tc.args...)
+    4009│ 			}
+    4010│ 
+    4011│ 			// Check if the completion command was added
+    4012│ 			if len(rootCmd.Commands()) != expectedNumSubCommands {
+    4013│ 				t.Errorf("Expected %d subcommands, got %d", expectedNumSubCommands, len(rootCmd.Commands()))
+    4014│ 			}
+    4015│ 		})
+    4016│ 	}
+    4017│ }
+    4018│ 
+    … 48 more lines
+28:13 READ reading completions_test.go
+    completions_test.go (4114 lines)
+    4056│ }
+    4057│ 
+    4058│ func TestCustomDefaultShellCompDirective(t *testing.T) {
+    4059│ 	rootCmd := &Command{Use: "root", Run: emptyRun}
+    4060│ 	rootCmd.PersistentFlags().String("string", "", "test string flag")
+    4061│ 	// use ShellCompDirectiveNoFileComp instead of the default, which is ShellCompDirectiveDefault.
+    4062│ 	rootCmd.CompletionOptions.SetDefaultShellCompDirective(ShellCompDirectiveNoFileComp)
+    4063│ 
+    4064│ 	// child1 inherits the custom DefaultShellCompDirective.
+    4065│ 	childCmd1 := &Command{Use: "child1", Run: emptyRun}
+    4066│ 	// child2 resets the custom DefaultShellCompDirective to the default value.
+    4067│ 	childCmd2 := &Command{Use: "child2", Run: emptyRun}
+    4068│ 	childCmd2.CompletionOptions.SetDefaultShellCompDirective(ShellCompDirectiveDefault)
+    4069│ 
+    4070│ 	rootCmd.AddCommand(childCmd1, childCmd2)
+    4071│ 
+    4072│ 	testCases := []struct {
+    4073│ 		desc              string
+    4074│ 		args              []string
+    4075│ 		expectedDirective string
+    4076│ 	}{
+    4077│ 		{
+    4078│ 			"flag completion on root command with custom DefaultShellCompDirective",
+    4079│ 			[]string{"--string", ""},
+    4080│ 			"ShellCompDirectiveNoFileComp",
+    4081│ 		},
+    4082│ 		{
+    4083│ 			"flag completion on subcommand with inherited custom DefaultShellCompDirective",
+    4084│ 			[]string{"child1", "--string", ""},
+    … 38 more lines
+28:18 EDIT editing completions_test.go
+    @@ -4016,6 +4016,7 @@
+     	}
+     }
+     
+    +func TestCompletionDoesNotModifyArgs(t *testing.T) {
+     	for _, tc := range []struct {
+     		name             string
+     		traverseChildren bool
+28:31 RUN running `gofmt -l . ; go version && go vet ./ 2>…`
+    $ gofmt -l . ; go version && go vet ./ 2>&1 | head -5 ; go test -run 'TestCompleti…
+    $ gofmt -l . ; go version && go vet ./ 2>&1 | head -5 ; go test -run 'TestCompletionDoesNotModifyArgs' -v . 2>&1 | tail -30
+    [exit code 0]
+    completions.go
+    go version go1.27.4 linux/amd64
+    === RUN   TestCompletionDoesNotModifyArgs
+    === RUN   TestCompletionDoesNotModifyArgs/root_command_with_TraverseChildren
+        completions_test.go:4052: os.Args[3] was modified by completion: got "--", want "x"
+    === RUN   TestCompletionDoesNotModifyArgs/root_command
+    --- FAIL: TestCompletionDoesNotModifyArgs (0.00s)
+        --- FAIL: TestCompletionDoesNotModifyArgs/root_command_with_TraverseChildren (0.00s)
+        --- PASS: TestCompletionDoesNotModifyArgs/root_command (0.00s)
+    FAIL
+    FAIL	github.com/spf13/cobra	0.003s
+    FAIL
+28:55 RUN running `gofmt -d completions.go | head -20`
+    $ gofmt -d completions.go | head -20
+    $ gofmt -d completions.go | head -20
+    [exit code 0]
+    diff completions.go.orig completions.go
+    --- completions.go.orig
+    +++ completions.go
+    @@ -366,7 +366,7 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    -		_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    +	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+     	newArgCount := finalCmd.Flags().NArg()
+     
+     	// Parse the flags early so we can check if required flags are set
+28:59 EDIT editing completions.go
+    @@ -366,7 +366,7 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    -		_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    +	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+     	newArgCount := finalCmd.Flags().NArg()
+     
+     	// Parse the flags early so we can check if required flags are set
+29:02 RUN running `gofmt -l . ; go test -run 'TestCompleti…`
+    $ gofmt -l . ; go test -run 'TestCompletionDoesNotModifyArgs' -v . 2>&1 | tail -10
+    $ gofmt -l . ; go test -run 'TestCompletionDoesNotModifyArgs' -v . 2>&1 | tail -10
+    [exit code 0]
+    === RUN   TestCompletionDoesNotModifyArgs
+    === RUN   TestCompletionDoesNotModifyArgs/root_command_with_TraverseChildren
+    === RUN   TestCompletionDoesNotModifyArgs/root_command
+    --- PASS: TestCompletionDoesNotModifyArgs (0.00s)
+        --- PASS: TestCompletionDoesNotModifyArgs/root_command_with_TraverseChildren (0.00s)
+        --- PASS: TestCompletionDoesNotModifyArgs/root_command (0.00s)
+    PASS
+    ok  	github.com/spf13/cobra	0.003s
+29:09 TODO 5 items
+    [x] Reproduce: write failing test showing completion command mutates os.Args under TraverseChildren
+    [x] Locate root cause of args mutation in completion path
+    [x] Fix code so completion does not modify caller's args
+    [x] Add permanent test to completions_test.go
+    [>] Run project verification (make richtest / go test) and confirm green
+29:09 RUN running `go test ./... 2>&1 | tail -15`
+    $ go test ./... 2>&1 | tail -15
+    $ go test ./... 2>&1 | tail -15
+    [exit code 0]
+    ok  	github.com/spf13/cobra	2.333s
+    ok  	github.com/spf13/cobra/doc	0.006s
+29:16 RUN running `go install github.com/kyoh86/richgo@lat…`
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/go…
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest 2>&1 | tail -25
+    [exit code 0]
+    go: downloading github.com/kyoh86/richgo v0.3.12
+    go: downloading github.com/kyoh86/xdg v1.2.0
+    go: downloading github.com/morikuni/aec v1.0.0
+    go: downloading github.com/wacul/ptr v1.0.0
+    go: downloading gopkg.in/yaml.v2 v2.4.0
+    go: downloading github.com/mattn/go-isatty v0.0.17
+    go: downloading golang.org/x/sys v0.5.0
+    go: downloading github.com/mitchellh/gox v1.0.1
+    go: downloading github.com/hashicorp/go-version v1.0.0
+    go: downloading github.com/mitchellh/iochan v1.0.0
+    [90mSTART| GenMdDocWithNoLongOrSynopsis[0m
+    [32mPASS | GenMdDocWithNoLongOrSynopsis (0.00s)[0m
+    [90mSTART| GenMdNoHiddenParents[0m
+    [32mPASS | GenMdNoHiddenParents (0.00s)[0m
+    [90mSTART| GenMdNoTag[0m
+    [32mPASS | GenMdNoTag (0.00s)[0m
+    [90mSTART| GenMdTree[0m
+    [32mPASS | GenMdTree (0.00s)[0m
+    [90mSTART| GenRSTDoc[0m
+    [32mPASS | GenRSTDoc (0.00s)[0m
+    [90mSTART| GenRSTNoHiddenParents[0m
+    [32mPASS | GenRSTNoHiddenParents (0.00s)[0m
+    [90mSTART| GenRSTNoTag[0m
+    [32mPASS | GenRSTNoTag (0.00s)[0m
+    [90mSTART| GenRSTTree[0m
+    [32mPASS | GenRSTTree (0.00s)[0m
+    [90mSTART| GenYamlDoc[0m
+    [32mPASS | GenYamlDoc (0.00s)[0m
+    … 8 more lines
+29:27 RUN running `RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/…`
+    $ RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH richgo test -run 'TestCompletionDo…
+    $ RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH richgo test -run 'TestCompletionDoesNotModifyArgs' -v . 2>&1 | tail -8 ; gofmt -l . ; grep -n "append(finalArgs" completions.go ; grep -rn "finalArgs\[" completions.go
+    [exit code 0]
+    [90mSTART| CompletionDoesNotModifyArgs[0m
+    [90mSTART|   CompletionDoesNotModifyArgs/root_command_with_TraverseChildren[0m
+    [90mSTART|   CompletionDoesNotModifyArgs/root_command[0m
+    [32mPASS | CompletionDoesNotModifyArgs (0.00s)[0m
+    [32mPASS |   CompletionDoesNotModifyArgs/root_command_with_TraverseChildren (0.00s)[0m
+    [32mPASS |   CompletionDoesNotModifyArgs/root_command (0.00s)[0m
+    [32mPASS | github.com/spf13/cobra [0m
+    369:	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+    369:	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+29:37 EDIT editing completions.go
+    @@ -366,6 +366,8 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    +	// Restricting the capacity prevents append from writing "--" into the caller's
+    +	// arguments (os.Args) when finalArgs is a subslice of them.
+     	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+     	newArgCount := finalCmd.Flags().NArg()
+29:40 RUN running `gofmt -l . ; go test -run 'TestCompleti…`
+    $ gofmt -l . ; go test -run 'TestCompletionDoesNotModifyArgs' . && echo FINAL_OK
+    $ gofmt -l . ; go test -run 'TestCompletionDoesNotModifyArgs' . && echo FINAL_OK
+    [exit code 0]
+    ok  	github.com/spf13/cobra	0.003s
+    FINAL_OK
+29:46 TODO 5 items
+    [x] Reproduce: write failing test showing completion command mutates os.Args under TraverseChildren
+    [x] Locate root cause of args mutation in completion path
+    [x] Fix code so completion does not modify caller's args
+    [x] Add permanent test to completions_test.go
+    [x] Run project verification (make richtest / go test) and confirm green
+29:58 OK finishing up
+29:58 OK the agent is done – 2 files changed
+
+## Build & tests – go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest (0:00) [done]
+30:00 RUN build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest – passed in 0.6 s
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest
+    [32mPASS | GenRSTNoTag (0.00s)[0m
+    [90mSTART| GenRSTTree[0m
+    [32mPASS | GenRSTTree (0.00s)[0m
+    [90mSTART| GenYamlDoc[0m
+    [32mPASS | GenYamlDoc (0.00s)[0m
+    [90mSTART| GenYamlNoTag[0m
+    [32mPASS | GenYamlNoTag (0.00s)[0m
+    [90mSTART| GenYamlTree[0m
+    [32mPASS | GenYamlTree (0.00s)[0m
+    [90mSTART| GenYamlDocRunnable[0m
+    [32mPASS | GenYamlDocRunnable (0.00s)[0m
+    [32mPASS | github.com/spf13/cobra/doc [0m
+
+## Apply – discarded (0:00) [done]
+30:00 WAIT 2 files, +43/-1 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+30:00 WARN discarded – your folder is unchanged

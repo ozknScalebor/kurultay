@@ -1,0 +1,3 @@
+Fixed: shell completion no longer corrupts the caller's arguments (os.Args).
+
+Root cause: ExecuteC passes os.Args[1:] to Traverse without a copy (command.go:1106). With TraverseChildren set, Traverse() returns subslices (args[i+1:]) of that array, and since the hidden __complete command has DisableFlagParsing, execute() forwards those raw args to the Run. In getCompletions, finalArgs is therefore a subslice sharing os.Args' backing array, and `append(finalArgs, "--")` (completions.go:369) had sp

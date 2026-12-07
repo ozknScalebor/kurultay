@@ -1,0 +1,64 @@
+{
+  "id": "R12-cobra-os-args",
+  "group": "go-python",
+  "title": "Shell completion corrupts os.Args (Go, slice aliasing)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T16:49:20.682Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T16-49-21-1",
+      "text": "Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden completion command (e.g. `root __completeNoDesc x`) changes the program's os.Args in place: after completion, an element of os.Args has become \"--\". Completion must not modify the caller's arguments. Please fix it and add a test.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "completions.go",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "completions_test.go",
+            "added": 40,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/cobra-args/cobra-args/.kurultay/sessions/desktop-2026-12-07T16-49-21-1/changes.diff",
+        "tokens": 1191672,
+        "requests": 30,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1508,
+      "seconds": 1802.335
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1801285,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/cobra-args/cobra-args",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 3,
+    "tail": "ok  \tgithub.com/spf13/cobra\t0.614s\nok  \tgithub.com/spf13/cobra/doc\t0.007s\n"
+  },
+  "seconds": 1805.832
+}

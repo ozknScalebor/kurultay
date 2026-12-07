@@ -1,0 +1,62 @@
+--- a/completions.go
++++ b/completions.go
+@@ -366,7 +366,9 @@
+ 	// if -- was already set or interspersed is false and there is already one arg then
+ 	// the extra added -- is counted as arg.
+ 	flagCompletion := true
+-	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
++	// Restricting the capacity prevents append from writing "--" into the caller's
++	// arguments (os.Args) when finalArgs is a subslice of them.
++	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+ 	newArgCount := finalCmd.Flags().NArg()
+ 
+ 	// Parse the flags early so we can check if required flags are set
+--- a/completions_test.go
++++ b/completions_test.go
+@@ -4016,6 +4016,46 @@
+ 	}
+ }
+ 
++func TestCompletionDoesNotModifyArgs(t *testing.T) {
++	for _, tc := range []struct {
++		name             string
++		traverseChildren bool
++	}{
++		{"root command with TraverseChildren", true},
++		{"root command", false},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			// The program's arguments are os.Args[1:], a slice sharing its
++			// backing array with os.Args; completion must not modify them.
++			osArgs := []string{"root", ShellCompNoDescRequestCmd, "x"}
++			rootCmd := &Command{
++				Use:              "root",
++				TraverseChildren: tc.traverseChildren,
++				Run:              emptyRun,
++			}
++			rootCmd.AddCommand(&Command{Use: "child", Run: emptyRun})
++
++			// Mirror Execute(): args = os.Args[1:], keeping the shared backing array.
++			args := osArgs[1:]
++			buf := new(bytes.Buffer)
++			rootCmd.SetOut(buf)
++			rootCmd.SetErr(buf)
++			rootCmd.SetArgs(args)
++
++			if _, err := rootCmd.ExecuteC(); err != nil {
++				t.Fatalf("Unexpected error: %v", err)
++			}
++
++			want := []string{"root", ShellCompNoDescRequestCmd, "x"}
++			for i := range want {
++				if osArgs[i] != want[i] {
++					t.Errorf("os.Args[%d] was modified by completion: got %q, want %q", i+1, osArgs[i], want[i])
++				}
++			}
++		})
++	}
++}
++
+ func TestCustomDefaultShellCompDirective(t *testing.T) {
+ 	rootCmd := &Command{Use: "root", Run: emptyRun}
+ 	rootCmd.PersistentFlags().String("string", "", "test string flag")
