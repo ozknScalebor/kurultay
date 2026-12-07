@@ -209,6 +209,40 @@ describe('Router – resilience', () => {
     assert.equal(r.slotsFor('e').inUse, 0);
   });
 
+  it('sends fewer parallel requests to a server that answers "too many requests", and comes back up after answers', async () => {
+    // a key that allows two requests at a time, behind an endpoint the probe measured at six
+    let inFlight = 0;
+    let refused = 0;
+    const s = await mock([
+      {
+        id: 'm',
+        quality: 'good',
+        tools: true,
+        ctx: 32768,
+        handler: () => {
+          if (inFlight >= 2) {
+            refused++;
+            return { status: 429, error: 'Rate limit reached for requests' };
+          }
+          inFlight++;
+          setTimeout(() => inFlight--, 30);
+          return { content: 'PONG', delayMs: 30 };
+        },
+      },
+    ]);
+    const bus = recordingBus();
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url, maxConcurrency: 6 }] }), [caps('m', 'e')], bus);
+    await Promise.all(Array.from({ length: 6 }, () => r.chat(PING, { retryBaseMs: 5 })));
+    assert.ok(r.slotsFor('e').limit < 6, 'a 429 halves the parallel requests');
+    assert.ok(bus.history.some((e) => /e answers "too many requests": 3 parallel requests/.test(e.message ?? '')));
+    const before = refused;
+    await Promise.all(Array.from({ length: 12 }, () => r.chat(PING, { retryBaseMs: 5 })));
+    assert.ok(refused - before < 12, `fewer refusals once it slowed down (${refused - before})`);
+    // answers one at a time bring it back to what it was set to
+    for (let i = 0; i < 40; i++) await r.chat(PING);
+    assert.equal(r.slotsFor('e').limit, 6);
+  });
+
   it('discovers models from GET /models and skips unreachable endpoints', async () => {
     const s = await mock([{ id: 'one', quality: 'good', tools: true, ctx: 8192 }, { id: 'two', quality: 'good', tools: true, ctx: 65536 }]);
     const bus = recordingBus();

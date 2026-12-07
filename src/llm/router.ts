@@ -94,6 +94,8 @@ export class Router {
   private readonly endpointSlots = new Map<string, Semaphore>();
   /** requests-per-minute limiters by endpoint name (endpoints behind one key share one) */
   private readonly rpm = new Map<string, RateLimiter>();
+  /** endpoints that answered "too many requests": the parallel requests they were set to, and how far back they came */
+  private readonly eased = new Map<string, { ceiling: number; at: number; ok: number }>();
 
   constructor(
     readonly config: KurultayConfig,
@@ -415,7 +417,35 @@ export class Router {
     };
   }
 
+  /**
+   * The server said "too many requests": fewer parallel requests to it, not the same number again
+   * after a pause. Several endpoints often share one key, and what the probe measured for each
+   * alone is more than the key allows for all of them together. One burst of 429s halves it once.
+   */
+  private fewerSlots(endpoint: string): void {
+    const s = this.slotsFor(endpoint);
+    const now = Date.now();
+    const e = this.eased.get(endpoint) ?? { ceiling: s.limit, at: 0, ok: 0 };
+    e.ok = 0;
+    this.eased.set(endpoint, e);
+    if (s.limit <= 1 || now - e.at < 5000) return;
+    e.at = now;
+    s.setLimit(Math.max(1, Math.floor(s.limit / 2)));
+    this.bus?.info('router', `${endpoint} answers "too many requests": ${s.limit} parallel request${s.limit === 1 ? '' : 's'} to it for now`);
+  }
+
+  /** answers in a row bring an endpoint that was told to slow down back up, one request at a time */
+  private moreSlots(endpoint: string): void {
+    const e = this.eased.get(endpoint);
+    const s = this.slotsFor(endpoint);
+    if (!e || s.limit >= e.ceiling) return;
+    if (++e.ok < 2 * s.limit) return;
+    e.ok = 0;
+    s.setLimit(s.limit + 1);
+  }
+
   private onSuccess(h: ModelHandle, r: ChatResult): void {
+    this.moreSlots(h.caps.endpoint);
     h.health.consecutiveFailures = 0;
     h.health.consecutiveTimeouts = 0;
     h.health.successes++;
@@ -603,6 +633,7 @@ export class Router {
           continue;
         }
         lastErr = err;
+        if (err.kind === 'rate_limit') this.fewerSlots(h.caps.endpoint);
         this.onFailure(h, err);
         const final = !err.retryable || attempt === attempts || (err.kind === 'timeout' && timeouts + 1 > this.llm.timeoutRetries);
         this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, attempt, purpose: req.purpose, retry: !final } });
