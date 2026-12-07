@@ -1,0 +1,64 @@
+{
+  "id": "R9-gson-uri-null",
+  "group": "java-libraries",
+  "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T14:49:43.508Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T14-51-12-1",
+      "text": "Gson turns the JSON string \"null\" into a Java null when it deserializes a java.net.URI or java.net.URL. \"null\" is a valid relative URI reference, so a URI with the value \"null\" does not survive a round trip (toJson gives \"\\\"null\\\"\", fromJson gives null). For URL, \"null\" is not a valid URL and should fail like any other malformed URL (JsonSyntaxException with the MalformedURLException as cause), not silently become null. A real JSON null must still give null. Please fix it and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java",
+            "added": 0,
+            "removed": 6
+          },
+          {
+            "path": "gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java",
+            "added": 24,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/gson-uri/gson-uri/.kurultay/sessions/desktop-2026-12-07T14-51-12-1/changes.diff",
+        "tokens": 525642,
+        "requests": 16,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1770,
+      "seconds": 1572.707
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1660037,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/gson-uri/gson-uri",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 29,
+    "tail": " [proguard] ProGuard, version 7.10.0\njava.time fields are accessible: true\n"
+  },
+  "seconds": 1691.052
+}

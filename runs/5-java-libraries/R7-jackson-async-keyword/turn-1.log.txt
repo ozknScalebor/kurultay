@@ -1,0 +1,1261 @@
+## Project – 495 files · 0 skills · build/test (29:19) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/jackson-1849/jackson-1849
+0:00 RUN build/test commands from pom.xml
+    build: ./mvnw -B -q -DskipTests package
+    test: ./mvnw -B -q test
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, glm-4.5-air, glm-5.3-flash
+    glm-4.5-air: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: speed
+    glm-5.3-flash: speed
+    glm-4.5-air: speed
+    glm-4.5-air: tool calling
+    glm-5.3-flash: tool calling
+    glm-5.3-flash: tool calling
+    glm-4.5-air: JSON
+    glm-5.3-flash: JSON
+    glm-4.5-air: instructions
+    glm-5.3-flash: JSON
+    glm-5.3-flash: instructions
+    glm-4.5-air: context window
+    glm-5.3-flash: context window
+    glm-5.3-flash: instructions
+    glm-4.5-air: coding
+    glm-5.3-flash: context window
+    glm-5.3-flash: coding
+    glm-5.3-flash: coding
+    glm-4.5-air: editing
+    glm-5.3-flash: editing
+    glm-5.3-flash: editing
+0:30 WAIT still working
+1:36 RUN build/test commands from pom.xml
+    build: ./mvnw -B -q -DskipTests package
+    test: ./mvnw -B -q test
+1:36 MODEL works on glm-5.3-flash (the best free model)
+1:37 ANALYSIS index: 495 files (495 new)
+1:40 ANALYSIS 483/483 files summarised
+    module docs
+    module src/test/java
+    module src/test/resources
+    module jmh
+    module .github
+    module src/test/java/perf
+    module src/main/java
+    module src/test/java/tools
+    module (root)
+    module src/main/java/tools
+    done
+1:40 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:40 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:46 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:46 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+1:46 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:51 WARN All models are unreachable; retrying in 5 s
+1:51 WARN All models are unreachable; retrying in 5 s
+1:51 WARN All models are unreachable; retrying in 5 s
+1:51 WARN All models are unreachable; retrying in 5 s
+1:51 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+1:51 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+1:51 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+1:51 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:53 WARN All models are unreachable; retrying in 5 s
+1:56 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:56 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:57 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:59 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+2:02 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:02 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:02 WARN All models are unreachable; retrying in 5 s
+2:02 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:04 WARN All models are unreachable; retrying in 10 s
+2:05 WARN All models are unreachable; retrying in 5 s
+2:06 WARN All models are unreachable; retrying in 5 s
+2:07 WARN All models are unreachable; retrying in 10 s
+2:07 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:07 WARN All models are unreachable; retrying in 5 s
+2:07 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:11 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:12 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+2:12 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+2:13 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:13 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+2:14 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+2:15 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+2:16 WARN All models are unreachable; retrying in 5 s
+2:17 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+2:17 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:20 WARN All models are unreachable; retrying in 10 s
+2:22 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+2:23 WARN All models are unreachable; retrying in 5 s
+2:28 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:28 WARN All models are unreachable; retrying in 5 s
+2:28 WARN All models are unreachable; retrying in 5 s
+2:28 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+2:28 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+2:31 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+2:33 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+2:33 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:33 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+2:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:33 WARN All models are unreachable; retrying in 10 s
+2:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:33 WARN All models are unreachable; retrying in 10 s
+2:36 WARN All models are unreachable; retrying in 20 s
+2:38 WARN All models are unreachable; retrying in 10 s
+2:38 WARN All models are unreachable; retrying in 10 s
+2:38 WARN All models are unreachable; retrying in 10 s
+2:38 WARN All models are unreachable; retrying in 20 s
+2:39 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:40 WARN All models are unreachable; retrying in 5 s
+2:43 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:44 WARN All models are unreachable; retrying in 10 s
+2:45 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:48 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:49 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:49 WARN All models are unreachable; retrying in 5 s
+2:49 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:51 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:53 WARN All models are unreachable; retrying in 20 s
+2:53 WARN All models are unreachable; retrying in 20 s
+2:53 WARN All models are unreachable; retrying in 20 s
+2:54 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:56 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:00 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+3:00 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:01 WARN All models are unreachable; retrying in 40 s
+3:04 WARN All models are unreachable; retrying in 40 s
+3:04 WARN All models are unreachable; retrying in 20 s
+3:04 WARN All models are unreachable; retrying in 5 s
+3:05 WARN All models are unreachable; retrying in 20 s
+3:06 WARN All models are unreachable; retrying in 10 s
+3:14 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:14 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+3:16 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+3:24 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+3:25 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+3:47 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+4:20 WAIT still working · waiting for glm-5.3-flash for 1 s
+4:22 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+4:55 WAIT still working · waiting for glm-5.3-flash for 12 s
+5:45 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+5:50 WARN All models are unreachable; retrying in 5 s
+5:50 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+6:01 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+6:05 WARN All models are unreachable; retrying in 5 s
+6:06 WARN All models are unreachable; retrying in 5 s
+6:10 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:10 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+6:10 WARN All models are unreachable; retrying in 60 s
+6:10 WARN All models are unreachable; retrying in 10 s
+6:11 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+6:11 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+6:11 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+6:13 WARN All models are unreachable; retrying in 5 s
+6:15 WARN All models are unreachable; retrying in 10 s
+6:16 WARN All models are unreachable; retrying in 10 s
+6:18 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+6:18 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+6:18 WARN All models are unreachable; retrying in 5 s
+6:21 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+6:26 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:31 WARN All models are unreachable; retrying in 5 s
+6:37 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+7:03 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+7:14 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+7:18 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+7:23 WARN All models are unreachable; retrying in 5 s
+7:24 WARN All models are unreachable; retrying in 5 s
+7:26 WARN All models are unreachable; retrying in 60 s
+7:29 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+7:29 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+8:00 WAIT still working · waiting for glm-5.3-flash for 8 s
+8:26 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:37 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+9:10 WAIT still working · waiting for glm-5.3-flash for 16 s
+9:14 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+9:30 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+9:35 WARN All models are unreachable; retrying in 5 s
+9:35 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+9:37 WARN All models are unreachable; retrying in 5 s
+9:40 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+9:43 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+9:46 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+10:02 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+10:06 WARN All models are unreachable; retrying in 5 s
+10:06 WARN All models are unreachable; retrying in 5 s
+10:07 WARN All models are unreachable; retrying in 5 s
+10:11 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+10:11 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+10:17 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+10:50 WAIT still working · waiting for glm-4.5-air for 0 s
+10:50 WARN All models are unreachable; retrying in 60 s
+11:06 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+11:07 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+11:11 WARN All models are unreachable; retrying in 5 s
+11:12 WARN All models are unreachable; retrying in 5 s
+11:12 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+11:15 WARN All models are unreachable; retrying in 5 s
+11:15 WARN All models are unreachable; retrying in 5 s
+11:23 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+11:26 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+11:36 WARN All models are unreachable; retrying in 10 s
+11:36 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+11:41 WARN All models are unreachable; retrying in 5 s
+11:42 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+11:43 WARN All models are unreachable; retrying in 10 s
+11:43 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+11:45 WARN All models are unreachable; retrying in 5 s
+11:46 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+11:47 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+11:47 WARN All models are unreachable; retrying in 10 s
+11:47 WARN All models are unreachable; retrying in 10 s
+11:47 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+11:48 WARN All models are unreachable; retrying in 10 s
+11:48 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+11:53 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+12:02 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+12:02 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+12:04 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+12:07 WARN All models are unreachable; retrying in 5 s
+12:07 WARN All models are unreachable; retrying in 20 s
+12:08 WARN All models are unreachable; retrying in 10 s
+12:09 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+12:09 WARN All models are unreachable; retrying in 5 s
+12:09 WARN All models are unreachable; retrying in 20 s
+12:14 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+12:14 WARN All models are unreachable; retrying in 10 s
+12:14 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+12:18 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+12:18 WARN All models are unreachable; retrying in 5 s
+12:19 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+12:28 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+12:30 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+12:30 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+12:33 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+12:35 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+12:36 WARN All models are unreachable; retrying in 5 s
+12:36 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+12:37 WARN All models are unreachable; retrying in 5 s
+12:42 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+12:47 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+12:47 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+12:51 WARN All models are unreachable; retrying in 20 s
+12:51 WARN All models are unreachable; retrying in 20 s
+12:51 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+12:52 WARN All models are unreachable; retrying in 10 s
+12:52 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+12:56 WARN All models are unreachable; retrying in 40 s
+12:57 WARN All models are unreachable; retrying in 10 s
+13:08 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+13:11 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+13:45 WAIT still working · waiting for glm-5.3-flash for 5 s
+13:53 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+14:25 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+14:35 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+14:46 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+14:46 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+14:51 WARN All models are unreachable; retrying in 5 s
+14:56 WARN All models are unreachable; retrying in 5 s
+15:30 WAIT still working · waiting for glm-5.3-flash for 12 s
+16:39 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+16:56 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+17:12 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+17:12 WARN All models are unreachable; retrying in 5 s
+17:17 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+17:22 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+17:28 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+17:33 WARN All models are unreachable; retrying in 10 s
+18:05 WAIT still working · waiting for glm-4.5-air for 3m 17s
+21:02 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+21:07 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+21:13 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+21:17 WARN All models are unreachable; retrying in 5 s
+21:18 WARN All models are unreachable; retrying in 5 s
+21:22 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+21:23 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+21:28 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+21:28 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+21:33 WARN All models are unreachable; retrying in 10 s
+21:38 WARN All models are unreachable; retrying in 10 s
+21:44 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+21:48 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+21:49 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+21:54 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+21:59 WARN All models are unreachable; retrying in 20 s
+21:59 WARN All models are unreachable; retrying in 20 s
+22:19 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+22:19 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+22:24 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+22:25 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+22:29 WARN All models are unreachable; retrying in 40 s
+22:30 WARN All models are unreachable; retrying in 40 s
+22:50 WARN All models are unreachable; retrying in 5 s
+22:56 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+23:10 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+23:16 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+23:18 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+23:18 WARN All models are unreachable; retrying in 10 s
+23:21 WARN All models are unreachable; retrying in 60 s
+23:25 WARN All models are unreachable; retrying in 60 s
+23:28 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+23:33 WARN All models are unreachable; retrying in 20 s
+23:54 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+23:59 WARN All models are unreachable; retrying in 40 s
+24:30 WAIT still working · waiting for glm-5.3-flash for 15 s
+24:39 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+24:41 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+24:44 WARN All models are unreachable; retrying in 60 s
+24:46 WARN All models are unreachable; retrying in 60 s
+25:20 WAIT still working
+28:56 ANALYSIS architecture analysis: 483 files summarised, 10 modules
+    /home/runner/work/_temp/run-work/jackson-1849/jackson-1849/.kurultay/ARCHITECTURE.md
+29:19 ANALYSIS pipeline variables found in the code: 1 variable
+    the build/test commands of .github/workflows/main.yml use $COVERAGE_TABLE, which the pipeline does not set (pipeline inputs) – looking for them in the code
+    $COVERAGE_TABLE = "| Metric | Coverage | Change | (from .github/workflows/main.yml:170)
+29:19 RUN build/test commands from .github/workflows/main.yml
+    build: ./mvnw -B -q -ff -ntp -DskipTests animal-sniffer:check
+    test: ./mvnw -B -ff -ntp verify && ./mvnw -B -q -ff -ntp test jacoco:report
+29:19 SKILL no skills
+
+## Agent – 22 steps · 35 tool calls (20:42) [failed]
+29:19 PLAN single · 1 subtask
+    1. The non-blocking (async) JSON parser rejects a keyword literal that is immediately followe
+    ✓ The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'.
+    ✓ For "true[1]", "null[]" or "false{}" at the root, the blocking parser returns VALUE_TRUE / VALUE_NULL / VALUE_FALSE and then the structure, while the async parser fails on the whole token as unrecognized.
+    ✓ Inside a container ("[true[1]]") the blocking parser reports "was expecting comma to separate Array entries"; the async parser reports something else.
+    ✓ The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS.
+    ✓ A multi-byte UTF-8 character right after a keyword must not end it (the error stays "Unrecognized token 'true'").
+    ✓ Make the async parser behave like the blocking one, whatever the feed chunk size, and add tests.
+29:19 INFO subtask T1: The non-blocking (async) JSON parser rejects a keyword literal that is immediately followe
+    models: glm-5.3-flash
+29:50 WAIT still working · waiting for glm-5.3-flash for 9m 51s
+43:41 MODEL the agent starts on glm-5.3-flash
+43:53 TODO 6 items
+    [>] Locate async keyword-matching code and blocking parser's equivalent; understand difference
+    [ ] Fix async parser so '[' / '{' after keyword ends the token like blocking parser
+    [ ] Handle NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS the same way
+    [ ] Ensure multi-byte UTF-8 char after keyword does not end token (error stays "Unrecognized token 'true'")
+    [ ] Add tests covering root "true[1]"/"null[]"/"false{}", container "[true[1]]", NaN/Infinity, chunk-size independence
+    [ ] Run ./mvnw -B -ff -ntp verify && ./mvnw -B -q -ff -ntp test jacoco:report; make pass
+43:53 SEARCH searching "_matchToken|matchToken"
+    No matches.
+43:53 SEARCH searching "_matchToken|matchToken"
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1080: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1084: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1088: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1201: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1204: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1207: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1875: _matchToken(match, 3);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1882: _matchToken(match, 3);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:2205: _matchToken("NaN", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:2212: _matchToken("Infinity", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3000: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3016: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3032: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3036: protected final void _matchToken(String matchStr, int i) throws JacksonException
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3040: _matchToken2(matchStr, i);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3056: private final void _matchToken2(String matchStr, int i) throws JacksonException
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:707: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:711: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:715: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:746: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:749: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:752: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:911: _matchToken("false", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:915: _matchToken("null", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:919: _matchToken("true", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:2272: _matchToken("NaN", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:2279: _matchToken("Infinity", 1);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:2409: _matchToken(match, 3);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:2425: protected final void _matchToken(String matchStr, int i) throws IOException
+    src/main/java/tools/jackson/core/json/UTF8StreamJso
+    …
+43:58 SEARCH searching "Unrecognized token|_handleNon…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1434: final String fullMsg = String.format("Unrecognized token '%s': was expecting %s",
+43:58 SEARCH searching "NaN|Infinity|_finishKeyword|M…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:247: return _finishKeywordToken("null", _pending32, JsonToken.VALUE_NULL);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:249: return _finishKeywordToken("true", _pending32, JsonToken.VALUE_TRUE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:251: return _finishKeywordToken("false", _pending32, JsonToken.VALUE_FALSE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:390: return _finishKeywordTokenWithEOF("null", _pending32, JsonToken.VALUE_NULL);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:392: return _finishKeywordTokenWithEOF("true", _pending32, JsonToken.VALUE_TRUE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:394: return _finishKeywordTokenWithEOF("false", _pending32, JsonToken.VALUE_FALSE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1285: return _finishKeywordToken("false", 1, JsonToken.VALUE_FALSE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1303: return _finishKeywordToken("true", 1, JsonToken.VALUE_TRUE);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1321: return _finishKeywordToken("null", 1, JsonToken.VALUE_NULL);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1324: protected JsonToken _finishKeywordToken(String expToken, int matched,
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1352: protected JsonToken _finishKeywordTokenWithEOF(String expToken, int matched,
+44:02 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3553 lines)
+    200│      * @return byte from the buffer at the given pointer
+    201│      * @since v2.14
+    202│      */
+    203│     protected abstract byte getByteFromBuffer(final int ptr);
+    204│ 
+    205│     /**
+    206│      * Method called when decoding of a token has been started, but not yet completed due
+    207│      * to missing input; method is to continue decoding due to at least one more byte
+    208│      * being made available to decode.
+    209│      *
+    210│      * @return Token decoded, if complete; {@link JsonToken#NOT_AVAILABLE} if not
+    211│      *
+    212│      * @throws JacksonException (generally {@link tools.jackson.core.exc.StreamReadException}) for decoding problems
+    213│      */
+    214│     protected final JsonToken _finishToken() throws JacksonException
+    215│     {
+    216│         // NOTE: caller ensures there's input available...
+    217│         switch (_minorState) {
+    218│         case MINOR_ROOT_BOM:
+    219│             return _finishBOM(_pending32);
+    220│         case MINOR_PROPERTY_LEADING_WS:
+    221│             return _startName(getNextUnsignedByteFromBuffer());
+    222│         case MINOR_PROPERTY_LEADING_COMMA:
+    223│             return _startNameAfterComma(getNextUnsignedByteFromBuffer());
+    224│ 
+    225│         // Property name states
+    226│         case MINOR_PROPERTY_NAME:
+    227│             return _parseEscapedName(_quadLength,  _pending32, _pendingBytes);
+    228│         case MINOR_PROPERTY_NAME_ESCAPE:
+    … 241 more lines
+44:02 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3553 lines)
+    1260│         return _updateTokenToNA();
+    1261│     }
+    1262│ 
+    1263│     /*
+    1264│     /**********************************************************************
+    1265│     /* Tertiary decoding, simple tokens
+    1266│     /**********************************************************************
+    1267│      */
+    1268│ 
+    1269│     protected JsonToken _startFalseToken() throws JacksonException
+    1270│     {
+    1271│         int ptr = _inputPtr;
+    1272│         if ((ptr + 4) < _inputEnd) { // yes, can determine efficiently
+    1273│             if ((getByteFromBuffer(ptr++) == 'a')
+    1274│                     && (getByteFromBuffer(ptr++) == 'l')
+    1275│                     && (getByteFromBuffer(ptr++) == 's')
+    1276│                     && (getByteFromBuffer(ptr++) == 'e')) {
+    1277│                 int ch = getByteFromBuffer(ptr) & 0xFF;
+    1278│                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+    1279│                     _inputPtr = ptr;
+    1280│                     return _valueComplete(JsonToken.VALUE_FALSE);
+    1281│                 }
+    1282│             }
+    1283│         }
+    1284│         _minorState = MINOR_VALUE_TOKEN_FALSE;
+    1285│         return _finishKeywordToken("false", 1, JsonToken.VALUE_FALSE);
+    1286│     }
+    1287│ 
+    1288│     protected JsonToken _startTrueToken() throws JacksonException
+    … 203 more lines
+44:14 READ reading ReaderBasedJsonParser.java
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java (3388 lines)
+    3030│         }
+    3031│         // buffer boundary, or problem, offline
+    3032│         _matchToken("null", 1);
+    3033│     }
+    3034│ 
+    3035│     // Helper method for checking whether input matches expected token
+    3036│     protected final void _matchToken(String matchStr, int i) throws JacksonException
+    3037│     {
+    3038│         final int len = matchStr.length();
+    3039│         if ((_inputPtr + len) >= _inputEnd) {
+    3040│             _matchToken2(matchStr, i);
+    3041│             return;
+    3042│         }
+    3043│ 
+    3044│         do {
+    3045│             if (_inputBuffer[_inputPtr] != matchStr.charAt(i)) {
+    3046│                 _reportInvalidToken(matchStr.substring(0, i));
+    3047│             }
+    3048│             ++_inputPtr;
+    3049│         } while (++i < len);
+    3050│         int ch = _inputBuffer[_inputPtr];
+    3051│         if (ch >= '0' && ch != ']' && ch != '}') { // expected/allowed chars
+    3052│             _checkMatchEnd(matchStr, i, ch);
+    3053│         }
+    3054│     }
+    3055│ 
+    3056│     private final void _matchToken2(String matchStr, int i) throws JacksonException
+    3057│     {
+    3058│         final int len = matchStr.length();
+    … 83 more lines
+44:14 READ reading UTF8StreamJsonParser.java
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java (4525 lines)
+    3440│                     return;
+    3441│                 }
+    3442│             }
+    3443│         }
+    3444│         _matchToken2("true", 1);
+    3445│     }
+    3446│ 
+    3447│     protected final void _matchFalse() throws JacksonException
+    3448│     {
+    3449│         int ptr = _inputPtr;
+    3450│         if ((ptr + 4) < _inputEnd) {
+    3451│             byte[] buf = _inputBuffer;
+    3452│             if ((buf[ptr++] == 'a')
+    3453│                    && (buf[ptr++] == 'l')
+    3454│                    && (buf[ptr++] == 's')
+    3455│                    && (buf[ptr++] == 'e')) {
+    3456│                 int ch = buf[ptr] & 0xFF;
+    3457│                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+    3458│                     _inputPtr = ptr;
+    3459│                     return;
+    3460│                 }
+    3461│             }
+    3462│         }
+    3463│         _matchToken2("false", 1);
+    3464│     }
+    3465│ 
+    3466│     protected final void _matchNull() throws JacksonException
+    3467│     {
+    3468│         int ptr = _inputPtr;
+    … 101 more lines
+44:45 WAIT still working · waiting for glm-5.3-flash for 1m 17s
+45:31 SEARCH searching "_verifyRootSpace|_reportInval…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1442: private final void _verifyRootSpaceAfterNumber() throws JacksonException
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1464: _reportMissingRootWS(ch);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1523: _verifyRootSpaceAfterNumber();
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1529: _verifyRootSpaceAfterNumber();
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1987: _verifyRootSpaceAfterNumber();
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1441: _verifyRootSpace(ch);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1506: _verifyRootSpace(ch);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1563: _verifyRootSpace(ch);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1734: _verifyRootSpace(c);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1803: _verifyRootSpace(c);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1911: private final void _verifyRootSpace(int ch) throws JacksonException
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:1933: _reportMissingRootWS(ch);
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:2228: _reportInvalidToken(""+((char) i), _validJsonTokenList());
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3046: _reportInvalidToken(matchStr.substring(0, i));
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3062: _reportInvalidToken(matchStr.substring(0, i));
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3081: _reportInvalidToken(matchStr.substring(0, i));
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3310: protected void _reportInvalidToken(String matchedPart) throws JacksonException {
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3311: _reportInvalidToken(matchedPart, _validJsonTokenList());
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:3314: protected void _reportInvalidToken(String matchedPart, String msg) throws JacksonException
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1129: _verifyRootSpace();
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1198: _verifyRootSpace();
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1245: _verifyRootSpace();
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1352: _verifyRootSpace();
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1365: private final void _verifyRootSpace() throws JacksonException
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:1387: _reportMissingRootWS(ch);
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:2293: _reportInvalidToken(_readByteOrEOF(), new String(Character.toChars(c)),
+    src/mai
+    …
+45:31 SEARCH searching "doTestInvalidKeyword1|_report…"
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:59: doTestInvalidKeyword1(mode, "nul");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:60: doTestInvalidKeyword1(mode, "Null");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:61: doTestInvalidKeyword1(mode, "nulla");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:62: doTestInvalidKeyword1(mode, "fal");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:63: doTestInvalidKeyword1(mode, "False");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:64: doTestInvalidKeyword1(mode, "fals0");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:65: doTestInvalidKeyword1(mode, "falsett0");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:66: doTestInvalidKeyword1(mode, "tr");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:67: doTestInvalidKeyword1(mode, "truE");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:68: doTestInvalidKeyword1(mode, "treu");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:69: doTestInvalidKeyword1(mode, "trueenough");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:70: doTestInvalidKeyword1(mode, "C");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:73: doTestInvalidKeyword1(mode, "trueé");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:74: doTestInvalidKeyword1(mode, "nullé");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:75: doTestInvalidKeyword1(mode, "false中x");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:78: doTestInvalidKeyword1(mode, "éabc");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:79: doTestInvalidKeyword1(mode, "中x");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:88: private void doTestInvalidKeyword1(int mode, String value)
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:100: verifyException(jex, "Unrecognized token");
+    src/test/java/tools/jackson/core/unittest/read/ParserErrorHandlingTest.java:113: verifyException(jex, "Unrecognized token");
+45:38 READ reading ReaderBasedJsonParser.java
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java (3388 lines)
+    1160│             break;
+    1161│         case 'f':
+    1162│             _matchFalse();
+    1163│             t = JsonToken.VALUE_FALSE;
+    1164│             break;
+    1165│         case 'n':
+    1166│             _matchNull();
+    1167│             t = JsonToken.VALUE_NULL;
+    1168│             break;
+    1169│         case 't':
+    1170│             _matchTrue();
+    1171│             t = JsonToken.VALUE_TRUE;
+    1172│             break;
+    1173│         case '[':
+    1174│             t = JsonToken.START_ARRAY;
+    1175│             break;
+    1176│         case '{':
+    1177│             t = JsonToken.START_OBJECT;
+    1178│             break;
+    1179│         default:
+    1180│             t = _handleOddValue(i);
+    1181│             break;
+    1182│         }
+    1183│         _nextToken = t;
+    1184│         return nameToMatch.equals(name);
+    1185│     }
+    1186│ 
+    1187│     private final JsonToken _nextTokenNotInObject(int i) throws JacksonException
+    1188│     {
+    … 81 more lines
+45:38 READ reading ReaderBasedJsonParser.java
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java (3388 lines)
+    1900│      * Method called to ensure that a root-value is followed by a space
+    1901│      * token.
+    1902│      *<p>
+    1903│      * NOTE: caller MUST ensure there is at least one character available;
+    1904│      * and that input pointer is AT given char (not past)
+    1905│      *
+    1906│      * @param ch First character of likely white space to skip
+    1907│      *
+    1908│      * @throws JacksonIOException for low-level read issues
+    1909│      * @throws StreamReadException for decoding problems
+    1910│      */
+    1911│     private final void _verifyRootSpace(int ch) throws JacksonException
+    1912│     {
+    1913│         // caller had pushed it back, before calling; reset
+    1914│         ++_inputPtr;
+    1915│         switch (ch) {
+    1916│         case ' ':
+    1917│         case '\t':
+    1918│             return;
+    1919│         case '\r':
+    1920│             // 29-Oct-2022, tatu: [core#834] requires change here, we MUST NOT
+    1921│             //    force a read. As such let's simply push back the \r without
+    1922│             //    further ado; it is enough to know there is valid WS separating
+    1923│             //  NOTE: may need to revisit handling of plain \n to keep Location
+    1924│             //    info more uniform. But has to do for now.
+    1925│             // _skipCR();
+    1926│             --_inputPtr;
+    1927│             return;
+    1928│         case '\n':
+    … 25 more lines
+45:38 SEARCH searching "_startNonStdToken|_valueNonSt…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1377: return _valueNonStdNumberComplete(type);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1396: return _valueNonStdNumberComplete(type);
+45:54 SEARCH searching "_nonStdTokenType = |_startNon…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1369: _nonStdTokenType = type;
+45:54 RUN running `git status --short | head -20; git log …`
+    $ git status --short | head -20; git log --oneline -5; ls target/classes 2>/dev/nu…
+    $ git status --short | head -20; git log --oneline -5; ls target/classes 2>/dev/null | head; java -version 2>&1
+    [exit code 0]
+    ?? ../../
+    67c8f29 Merge branch '3.3' into 3.x
+    openjdk version "21.0.13.1" 2026-11-17 LTS
+    OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+    OpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)
+45:58 RUN running `pwd; ls; ls ../../ | head; git rev-pars…`
+    $ pwd; ls; ls ../../ | head; git rev-parse --show-toplevel
+    $ pwd; ls; ls ../../ | head; git rev-parse --show-toplevel
+    [exit code 0]
+    /home/runner/work/_temp/run-work/jackson-1849/jackson-1849
+    CLAUDE.md
+    LICENSE
+    README.md
+    SECURITY.md
+    create-test-report.sh
+    dependency-reduced-pom.xml
+    docs
+    jmh
+    mvnw
+    mvnw.cmd
+    pom.xml
+    release-notes
+    release.sh
+    src
+    ARCHITECTURE.md
+    INDEX.md
+    PROJECT_NOTES.md
+    flows
+    index
+    modules
+    pipeline-vars.json
+    sandboxes
+    sessions
+    /home/runner/work/_temp/run-work/jackson-1849/jackson-1849
+45:58 SEARCH searching "NonStd"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:253: return _finishNonStdToken(_nonStdTokenType, _pending32);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:396: return _finishNonStdTokenWithEOF(_nonStdTokenType, _pending32);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:999: return _finishNonStdToken(NON_STD_TOKEN_PLUS_INFINITY, 1);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1001: return _finishNonStdToken(NON_STD_TOKEN_NAN, 1);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1003: return _finishNonStdToken(NON_STD_TOKEN_INFINITY, 1);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1362: protected JsonToken _finishNonStdToken(int type, int matched) throws JacksonException
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1377: return _valueNonStdNumberComplete(type);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1392: protected JsonToken _finishNonStdTokenWithEOF(int type, int matched) throws JacksonException
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1396: return _valueNonStdNumberComplete(type);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1606: return _finishNonStdToken(NON_STD_TOKEN_MINUS_INFINITY, 2);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1680: return _finishNonStdToken(NON_STD_TOKEN_PLUS_INFINITY, 2);
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:1788: return _finishNonStdToken(token, 2);
+46:30 WAIT still working · waiting for glm-5.3-flash for 32 s
+46:35 RUN running `head -40 release-notes/VERSION; ls src/…`
+    $ head -40 release-notes/VERSION; ls src/test/java/tools/jackson/core/unittest/jso…
+    $ head -40 release-notes/VERSION; ls src/test/java/tools/jackson/core/unittest/json/async/ | head -60
+    [exit code 0]
+    Project: jackson-core
+    Versions: 3.x (for earlier see VERSION-2.x)
+    
+    Contains core streaming reader (`JsonParser`) and writer (`JsonGenerator`) abstractions,
+    factory for constructing readers/writers (JsonFactory), as well as a minimal set
+    of interfaces needed for streaming level to make callbacks and call-throughs,
+    via `ObjectCodec` and `TreeNode`.
+    
+    Also includes implementation of this API for JSON.
+    Forms the base for other data formats as well, despite naming that suggests
+    JSON-specificity: naming is due to history, as Jackson started out as pure
+    JSON library.
+    
+    ------------------------------------------------------------------------
+    === Releases ===
+    ------------------------------------------------------------------------
+    
+    3.4.0 (not yet released)
+    
+    #1158: Add `StreamReadFeature.INCLUDE_REDACTION_NOTE_IN_LOCATION` to allow
+      omitting the source-redaction note from locations
+     (requested by @jamesagnew)
+     (contributed by @wozhenbang2004)
+    #1761: `UTF8DataInputJsonParser` reports end-of-input as `JacksonIOException`
+      instead of `UnexpectedEndOfInputException`
+     (fix by @cowtowncoder, w/ Claude code)
+    #1817: Non-blocking parser: `isNaN()` always returns `false`
+     (fix by @nvsaigokul-sudo)
+    … 58 more lines
+46:35 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3553 lines)
+     920│         case '-':
+     921│             return _startNegativeNumber();
+     922│         case '.': // [core#611], [core#1746]
+     923│             return _startValueWithPeriod();
+     924│         case '/':
+     925│             return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
+     926│ 
+     927│         // Should we have separate handling for plus? Although
+     928│         // it is not allowed per se, it may be erroneously used,
+     929│         // and could be indicate by a more specific error message.
+     930│         case '0':
+     931│             return _startNumberLeadingZero();
+     932│         case '1':
+     933│         case '2':
+     934│         case '3':
+     935│         case '4':
+     936│         case '5':
+     937│         case '6':
+     938│         case '7':
+     939│         case '8':
+     940│         case '9':
+     941│             return _startPositiveNumber(ch);
+     942│         case 'f':
+     943│             return _startFalseToken();
+     944│         case 'n':
+     945│             return _startNullToken();
+     946│         case 't':
+     947│             return _startTrueToken();
+     948│         case '[':
+    … 121 more lines
+47:05 WAIT still working · waiting for glm-5.3-flash for 30 s
+47:09 WARN glm-5.3-flash stopped answering – continuing on glm-4.5-air
+47:09 READ reading AsyncParserInvalidKeywordsTest.java
+    src/test/java/tools/jackson/core/unittest/json/async/AsyncParserInvalidKeywordsTest.java (72 lines)
+     1│ package tools.jackson.core.unittest.json.async;
+     2│ 
+     3│ import org.junit.jupiter.api.Test;
+     4│ 
+     5│ import tools.jackson.core.JsonToken;
+     6│ import tools.jackson.core.exc.StreamReadException;
+     7│ import tools.jackson.core.json.JsonFactory;
+     8│ import tools.jackson.core.unittest.async.AsyncTestBase;
+     9│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    10│ 
+    11│ import static org.junit.jupiter.api.Assertions.fail;
+    12│ 
+    13│ // Tests for handling token decoding fails for non-Root values
+    14│ // (within Object / Array)
+    15│ class AsyncParserInvalidKeywordsTest extends AsyncTestBase
+    16│ {
+    17│     private final JsonFactory JSON_F = newStreamFactory();
+    18│ 
+    19│     @Test
+    20│     void invalidKeywordsAfterMatching1st() throws Exception
+    21│     {
+    22│         _doTestInvalidKeyword("nul");
+    23│         _doTestInvalidKeyword("nulla");
+    24│         _doTestInvalidKeyword("fal");
+    25│         _doTestInvalidKeyword("fals0");
+    26│         _doTestInvalidKeyword("falsett0");
+    27│         _doTestInvalidKeyword("tr");
+    28│         _doTestInvalidKeyword("truE");
+    29│         _doTestInvalidKeyword("treu");
+    … 53 more lines
+47:09 READ reading AsyncTestBase.java
+    src/test/java/tools/jackson/core/unittest/async/AsyncTestBase.java (53 lines)
+     1│ package tools.jackson.core.unittest.async;
+     2│ 
+     3│ import tools.jackson.core.JacksonException;
+     4│ import tools.jackson.core.JsonToken;
+     5│ import tools.jackson.core.ObjectReadContext;
+     6│ import tools.jackson.core.TokenStreamFactory;
+     7│ import tools.jackson.core.json.JsonFactory;
+     8│ import tools.jackson.core.unittest.*;
+     9│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    10│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray;
+    11│ import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteBuffer;
+    12│ 
+    13│ public abstract class AsyncTestBase extends JacksonCoreTestBase
+    14│ {
+    15│     final static String SPACES = "                ";
+    16│ 
+    17│     protected final static char UNICODE_2BYTES = (char) 167; // law symbol
+    18│     protected final static char UNICODE_3BYTES = (char) 0x4567;
+    19│ 
+    20│     protected final static String UNICODE_SEGMENT = "["+UNICODE_2BYTES+"/"+UNICODE_3BYTES+"]";
+    21│ 
+    22│     public static AsyncReaderWrapper asyncForBytes(TokenStreamFactory f,
+    23│             int bytesPerRead,
+    24│             byte[] bytes, int padding)
+    25│     {
+    26│         return new AsyncReaderWrapperForByteArray(f.createNonBlockingByteArrayParser(ObjectReadContext.empty()),
+    27│                 bytesPerRead, bytes, padding);
+    28│     }
+    29│ 
+    … 34 more lines
+47:32 SEARCH searching "expecting comma to separate|_…"
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:603: _reportUnexpectedChar(ch, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:661: _streamReadContext.expectComma();
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:745: _reportUnexpectedChar(ch, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java:749: _streamReadContext.expectComma();
+    src/main/java/tools/jackson/core/json/JsonReadContext.java:214: public boolean expectComma() {
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:725: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:886: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:959: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/ReaderBasedJsonParser.java:2709: _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:640: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:642: _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:850: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java:852: _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:751: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:753: return _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:951: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:953: return _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:1069: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:1071: return _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:1168: if (_streamReadContext.expectComma()) {
+    src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java:1170: return _reportUnexpectedChar(i, "was expecting comma to separate "+_streamReadContext.typeDesc()+" entries");
+47:32 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3553 lines)
+    760│             if (ch <= 0) {
+    761│                 _minorState = MINOR_VALUE_WS_AFTER_COMMA;
+    762│                 return _currToken;
+    763│             }
+    764│         }
+    765│         _updateTokenLocation();
+    766│         if (ch == INT_QUOTE) {
+    767│             return _startString();
+    768│         }
+    769│         switch (ch) {
+    770│         case '#':
+    771│             return _finishHashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    772│         case '+':
+    773│             return _startPositiveNumber();
+    774│         case '-':
+    775│             return _startNegativeNumber();
+    776│         case '.': // [core#611], [core#1746]
+    777│             return _startValueWithPeriod();
+    778│         case '/':
+    779│             return _startSlashComment(MINOR_VALUE_WS_AFTER_COMMA);
+    780│ 
+    781│         // Should we have separate handling for plus? Although
+    782│         // it is not allowed per se, it may be erroneously used,
+    783│         // and could be indicate by a more specific error message.
+    784│         case '0':
+    785│             return _startNumberLeadingZero();
+    786│ 
+    787│         case '1':
+    788│         case '2': case '3':
+    … 89 more lines
+47:39 READ reading NonBlockingUtf8JsonParserBase.java
+    src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java (3553 lines)
+    560│         _updateTokenLocation();
+    561│         if (ch != INT_QUOTE) {
+    562│             if (ch == INT_RCURLY) {
+    563│                 // 17-Nov-2026, ubeddulla: [core#1831] also resumed here after a comma, if
+    564│                 //   input ended (or white space/comment followed) right after it: then '}'
+    565│                 //   is a trailing comma
+    566│                 if ((_streamReadContext.currentName() == null)
+    567│                         || (_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) != 0) {
+    568│                     return _closeObjectScope();
+    569│                 }
+    570│             }
+    571│             return _handleOddName(ch);
+    572│         }
+    573│         // First: can we optimize out bounds checks?
+    574│         if ((_inputPtr + 13) <= _inputEnd) { // Need up to 12 chars, plus one trailing (quote)
+    575│             String n = _fastParseName();
+    576│             if (n != null) {
+    577│                 return _fieldComplete(n);
+    578│             }
+    579│         }
+    580│         return _parseEscapedName(0, 0, 0);
+    581│     }
+    582│ 
+    583│     private final JsonToken _startNameAfterComma(int ch) throws JacksonException
+    584│     {
+    585│         // First: any leading white space?
+    586│         if (ch <= 0x0020) {
+    587│             ch = _skipWS(ch); // will skip through all available ws (and comments)
+    588│             if (ch <= 0) {
+    … 183 more lines
+47:39 RUN running `./mvnw -B -q -DskipTests compile 2>&1 |…`
+    $ ./mvnw -B -q -DskipTests compile 2>&1 | tail -5; echo "EXIT=$?"
+    $ ./mvnw -B -q -DskipTests compile 2>&1 | tail -5; echo "EXIT=$?"
+    [exit code 0]
+    EXIT=0
+48:01 WRITE writing Probe.java
+    @@ -0,0 +1,94 @@
+    +import tools.jackson.core.JsonParser;
+    +import tools.jackson.core.JsonToken;
+    +import tools.jackson.core.exc.JacksonException;
+    +import tools.jackson.core.json.JsonFactory;
+    +import tools.jackson.core.json.JsonReadFeature;
+    +import tools.jackson.core.async.ByteArrayFeeder;
+    +
+    +import java.nio.charset.StandardCharsets;
+    +
+    +public class Probe {
+    +    static int mode; // 0 = blocking, 1..n = async bytesPerRead
+    +
+    +    public static void main(String[] args) throws Exception {
+    +        String[] docs = {
+    +                "true[1]",
+    +                "null[]",
+    +                "false{}",
+    +                "[true[1]]",
+    +                "[false{}]",
+    +                "[null[]]",
+    +                "trueé",
+    +                "[trueé]",
+    +        };
+    +        for (String doc : docs) {
+    +            run(doc, false);
+    +        }
+    +        String[] nonStd = { "NaN[1]", "[NaN[1]]", "Infinity[1]", "[Infinity[1]]", "[1,true{}]" };
+    +        for (String doc : nonStd) {
+    +            run(doc, true);
+    +        }
+    +    }
+    +
+    +    static void run(String doc, boolean allowNonStd) {
+    +        System.out.println("=== doc: [" + doc + "] nonStd=" + allowNonStd);
+    +        // blocking
+    +        mode = 0;
+    +        JsonFactory f = JsonFactory.builder()
+    +                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS, allowNonStd)
+    +                .build();
+    +        try (JsonParser p = f.createParser(ObjectReadContextEmpty.get(), doc.getBytes(StandardCharsets.UTF_8))) {
+    +            loop(p);
+    +        } catch (JacksonException e) {
+    +            System.out.println("  BLOCKING -> " + trim(e.getMessage()));
+    +        }
+    +        for (int chunk = 1; chunk <= 3; chunk++) {
+    +            mode = chunk;
+    +            try (JsonParser p = f.createNonBlockingByteArrayParser(ObjectReadContextEmpty.get())) {
+    +                FeederDriven.drive(p, doc.getBytes(StandardCharsets.UTF_8), chunk, 1);
+    +                loop(p);
+    +            } catch (JacksonException e) {
+    +                System.out.println("  ASYNC chunk=" + chunk + " -> " + trim(e.getMessage()));
+    +            }
+    +        }
+    +    }
+    +
+    +    static String trim(String msg) {
+    +        if (msg == null) return "null";
+    +        int ix = msg.indexOf('\n');
+    +        return ix < 0 ? msg : msg.substring(0, ix);
+    +    }
+    +
+    +    static void loop(JsonParser p) {
+    +        String kind = (mode == 0) ? "  BLOCKING" : "  ASYNC chunk=" + mode;
+    +        int count = 0;
+    +        JsonToken t;
+    +        while ((t = p.nextToken()) != null) {
+    +            System.out.println(kind + " token: " + t + " text=" + safeText(p));
+    +            if (++count > 20) break;
+    +        }
+    +        System.out.println(kind + " done");
+    +    }
+    +
+    +    static String safeText(JsonParser p) {
+    +        try {
+    +            return String.valueOf(p.getString());
+    +        } catch (JacksonException e) {
+    +            return "<" + e.getClass().getSimpleName() + ">";
+    +        }
+    +    }
+    … 16 more lines
+48:08 READ reading AsyncReaderWrapperForByteArray.java
+    src/test/java/tools/jackson/core/unittest/testutil/AsyncReaderWrapperForByteArray.java (59 lines)
+     1│ package tools.jackson.core.unittest.testutil;
+     2│ 
+     3│ import tools.jackson.core.JsonParser;
+     4│ import tools.jackson.core.JsonToken;
+     5│ import tools.jackson.core.async.ByteArrayFeeder;
+     6│ import tools.jackson.core.exc.StreamReadException;
+     7│ 
+     8│ /**
+     9│  * Helper class used with async parser
+    10│  */
+    11│ public class AsyncReaderWrapperForByteArray extends AsyncReaderWrapper
+    12│ {
+    13│     private final byte[] _doc;
+    14│     private final int _bytesPerFeed;
+    15│     private final int _padding;
+    16│ 
+    17│     private int _offset;
+    18│     private int _end;
+    19│ 
+    20│     public AsyncReaderWrapperForByteArray(JsonParser sr, int bytesPerCall,
+    21│             byte[] doc, int padding)
+    22│     {
+    23│         super(sr);
+    24│         _bytesPerFeed = bytesPerCall;
+    25│         _doc = doc;
+    26│         _offset = 0;
+    27│         _end = doc.length;
+    28│         _padding = padding;
+    29│     }
+    … 40 more lines
+48:21 WRITE writing Probe.java
+    @@ -1,14 +1,15 @@
+     import tools.jackson.core.JsonParser;
+     import tools.jackson.core.JsonToken;
+    +import tools.jackson.core.ObjectReadContext;
+     import tools.jackson.core.exc.JacksonException;
+     import tools.jackson.core.json.JsonFactory;
+     import tools.jackson.core.json.JsonReadFeature;
+    -import tools.jackson.core.async.ByteArrayFeeder;
+    +import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    +import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray;
+     
+     import java.nio.charset.StandardCharsets;
+     
+     public class Probe {
+    -    static int mode; // 0 = blocking, 1..n = async bytesPerRead
+     
+         public static void main(String[] args) throws Exception {
+             String[] docs = {
+    @@ -20,33 +21,49 @@
+                     "[null[]]",
+                     "trueé",
+                     "[trueé]",
+    +                "true",
+    +                "NaN[1]",
+    +                "[NaN[1]]",
+    +                "Infinity[1]",
+    +                "[Infinity[1]]",
+    +                "-Infinity[1]",
+    +                "true{x:1}",
+             };
+    -        for (String doc : docs) {
+    -            run(doc, false);
+    -        }
+    -        String[] nonStd = { "NaN[1]", "[NaN[1]]", "Infinity[1]", "[Infinity[1]]", "[1,true{}]" };
+    -        for (String doc : nonStd) {
+    -            run(doc, true);
+    +        for (boolean nonStd : new boolean[] { false, true }) {
+    +            for (String doc : docs) {
+    +                if (!nonStd && doc.contains("NaN") || doc.contains("Infinity")) {
+    +                    if (!nonStd) continue;
+    +                }
+    +                run(doc, nonStd);
+    +            }
+             }
+         }
+     
+         static void run(String doc, boolean allowNonStd) {
+    -        System.out.println("=== doc: [" + doc + "] nonStd=" + allowNonStd);
+    -        // blocking
+    -        mode = 0;
+    +        System.out.println("=== doc: [" + doc + "] allowNonStd=" + allowNonStd);
+             JsonFactory f = JsonFactory.builder()
+    -                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS, allowNonStd)
+    +                .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+                     .build();
+    -        try (JsonParser p = f.createParser(ObjectReadContextEmpty.get(), doc.getBytes(StandardCharsets.UTF_8))) {
+    -            loop(p);
+    -        } catch (JacksonException e) {
+    -            System.out.println("  BLOCKING -> " + trim(e.getMessage()));
+    +        JsonFactory fPlain = new JsonFactory();
+    +        if (allowNonStd) {
+    +            try {
+    +                runBlocking(f, doc);
+    +            } catch (JacksonException e) {
+    +                System.out.println("  BLOCKING -> " + trim(e.getMessage()));
+    +            }
+    +        } else {
+    +            try {
+    +                runBlocking(fPlain, doc);
+    +            } catch (JacksonException e) {
+    +                System.out.println("  BLOCKING -> " + trim(e.getMessage()));
+    +            }
+             }
+             for (int chunk = 1; chunk <= 3; chunk++) {
+    -            mode = chunk;
+    -            try (JsonParser p = f.createNonBlockingByteArrayParser(ObjectReadContextEmpty.get())) {
+    -                FeederDriven.drive(p, doc.getBytes(StandardCharsets.UTF_8), chunk, 1);
+    -                loop(p);
+    +            try {
+    +                AsyncReaderWrapper w = new AsyncReaderWrapperForByteArray(
+    … 59 more lines
+48:26 RUN running `mkdir -p .kurultay-scratch/classes && j…`
+    $ mkdir -p .kurultay-scratch/classes && javac -cp target/classes:target/test-class…
+    ! $ mkdir -p .kurultay-scratch/classes && javac -cp target/classes:target/test-classes -d .kurultay-scratch/classes .kurultay-scratch/Probe.java 2>&1 | head -20 && java -cp target/classes:target/test-classes:.kurultay-scratch/classes Probe 2>&1
+    ! [exit code 1]
+    ! .kurultay-scratch/Probe.java:4: error: cannot find symbol
+    ! import tools.jackson.core.exc.JacksonException;
+    !                              ^
+    !   symbol:   class JacksonException
+    !   location: package tools.jackson.core.exc
+    ! .kurultay-scratch/Probe.java:7: error: package tools.jackson.core.unittest.testutil does not exist
+    ! import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    !                                            ^
+    ! .kurultay-scratch/Probe.java:8: error: package tools.jackson.core.unittest.testutil does not exist
+    ! import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray;
+    !                                            ^
+    ! .kurultay-scratch/Probe.java:79: error: cannot find symbol
+    !     static void runBlocking(JsonFactory f, String doc) throws JacksonException {
+    !                                                               ^
+    !   symbol:   class JacksonException
+    !   location: class Probe
+    ! .kurultay-scratch/Probe.java:91: error: cannot find symbol
+    !     static void loopAsync(AsyncReaderWrapper w, int chunk) throws JacksonException {
+    !                           ^
+    !   symbol:   class AsyncReaderWrapper
+    ! Error: Could not find or load main class Probe
+    ! Caused by: java.lang.ClassNotFoundException: Probe
+48:33 RUN running `sed -i 's/import tools.jackson.core.exc…`
+    $ sed -i 's/import tools.jackson.core.exc.JacksonException;/import tools.jackson.c…
+    $ sed -i 's/import tools.jackson.core.exc.JacksonException;/import tools.jackson.core.JacksonException;/' .kurultay-scratch/Probe.java && ./mvnw -B -q -DskipTests test-compile 2>&1 | tail -3; ls target/test-classes/tools/jackson/core/unittest/testutil/ | head
+    [exit code 0]
+    AsyncReaderWrapper.class
+    AsyncReaderWrapperForByteArray.class
+    AsyncReaderWrapperForByteBuffer.class
+    ByteOutputStreamForTesting.class
+    JacksonTestUtilBase.class
+    MockDataInput.class
+    StringWriterForTesting.class
+    ThrottledInputStream.class
+    ThrottledReader.class
+    failure
+48:47 RUN running `javac -cp target/classes:target/test-cl…`
+    $ javac -cp target/classes:target/test-classes -d .kurultay-scratch/classes .kurul…
+    ! $ javac -cp target/classes:target/test-classes -d .kurultay-scratch/classes .kurultay-scratch/Probe.java 2>&1 | head -20 && java -cp target/classes:target/test-classes:.kurultay-scratch/classes Probe 2>&1
+    ! [exit code 1]
+    ! .kurultay-scratch/Probe.java:4: error: cannot find symbol
+    ! import tools.jackson.core.exc.JacksonException;
+    !                              ^
+    !   symbol:   class JacksonException
+    !   location: package tools.jackson.core.exc
+    ! .kurultay-scratch/Probe.java:79: error: cannot find symbol
+    !     static void runBlocking(JsonFactory f, String doc) throws JacksonException {
+    !                                                               ^
+    !   symbol:   class JacksonException
+    !   location: class Probe
+    ! .kurultay-scratch/Probe.java:91: error: cannot find symbol
+    !     static void loopAsync(AsyncReaderWrapper w, int chunk) throws JacksonException {
+    !                                                                   ^
+    !   symbol:   class JacksonException
+    !   location: class Probe
+    ! .kurultay-scratch/Probe.java:51: error: cannot find symbol
+    !             } catch (JacksonException e) {
+    !                      ^
+    !   symbol:   class JacksonException
+    !   location: class Probe
+    ! Error: Could not find or load main class Probe
+    ! Caused by: java.lang.ClassNotFoundException: Probe
+48:55 RUN running `head -10 .kurultay-scratch/Probe.java`
+    $ head -10 .kurultay-scratch/Probe.java
+    $ head -10 .kurultay-scratch/Probe.java
+    [exit code 0]
+    import tools.jackson.core.JsonParser;
+    import tools.jackson.core.JsonToken;
+    import tools.jackson.core.ObjectReadContext;
+    import tools.jackson.core.exc.JacksonException;
+    import tools.jackson.core.json.JsonFactory;
+    import tools.jackson.core.json.JsonReadFeature;
+    import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
+    import tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray;
+    
+    import java.nio.charset.StandardCharsets;
+49:00 RUN running `sed -i 's#tools\.jackson\.core\.exc\.Ja…`
+    $ sed -i 's#tools\.jackson\.core\.exc\.JacksonException#tools.jackson.core.Jackson…
+    $ sed -i 's#tools\.jackson\.core\.exc\.JacksonException#tools.jackson.core.JacksonException#' .kurultay-scratch/Probe.java; grep -n JacksonException .kurultay-scratch/Probe.java | head -3; javac -cp target/classes:target/test-classes -d .kurultay-scratch/classes .kurultay-scratch/Probe.java 2>&1 | head -20 && java -cp target/classes:target/test-classes:.kurultay-scratch/classes Probe 2>&1
+    [exit code 0]
+    4:import tools.jackson.core.JacksonException;
+    51:            } catch (JacksonException e) {
+    57:            } catch (JacksonException e) {
+    === doc: [true[1]] allowNonStd=false
+      BLOCKING token: VALUE_TRUE text=true
+      BLOCKING token: START_ARRAY text=[
+      BLOCKING token: VALUE_NUMBER_INT text=1
+      BLOCKING token: END_ARRAY text=]
+      BLOCKING done
+      ASYNC chunk=1 -> Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+      ASYNC chunk=2 -> Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+      ASYNC chunk=3 -> Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+    === doc: [null[]] allowNonStd=false
+      BLOCKING token: VALUE_NULL text=null
+      BLOCKING token: START_ARRAY text=[
+      BLOCKING token: END_ARRAY text=]
+      BLOCKING done
+      ASYNC chunk=1 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+      ASYNC chunk=2 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+      ASYNC chunk=3 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+    === doc: [false{}] allowNonStd=false
+      BLOCKING token: VALUE_FALSE text=false
+      BLOCKING token: START_OBJECT text={
+      BLOCKING token: END_OBJECT text=}
+      BLOCKING done
+      ASYNC chunk=1 -> Unrecognized token 'false': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'fa
+    
+    … [13651 characters not shown] …
+    … 26 more lines
+49:04 READ reading T1-1-1-run_command.txt
+    .kurultay/tool-output/T1-1-1-run_command.txt (235 lines)
+     55│   ASYNC chunk=1 token: START_ARRAY text=[
+     56│   ASYNC chunk=1 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     57│   ASYNC chunk=2 token: START_ARRAY text=[
+     58│   ASYNC chunk=2 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     59│   ASYNC chunk=3 token: START_ARRAY text=[
+     60│   ASYNC chunk=3 -> Unrecognized token 'null': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     61│ === doc: [trueé] allowNonStd=false
+     62│   BLOCKING -> Unrecognized token 'trueé': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     63│   ASYNC chunk=1 token: VALUE_TRUE text=true
+     64│   ASYNC chunk=1 -> Unexpected character ('Ã' (code 195)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     65│   ASYNC chunk=2 token: VALUE_TRUE text=true
+     66│   ASYNC chunk=2 -> Unexpected character ('é' (code 233)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     67│   ASYNC chunk=3 token: VALUE_TRUE text=true
+     68│   ASYNC chunk=3 -> Unexpected character ('é' (code 233)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     69│ === doc: [[trueé]] allowNonStd=false
+     70│   BLOCKING token: START_ARRAY text=[
+     71│   BLOCKING -> Unrecognized token 'trueé': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+     72│   ASYNC chunk=1 token: START_ARRAY text=[
+     73│   ASYNC chunk=1 token: VALUE_TRUE text=true
+     74│   ASYNC chunk=1 -> Unexpected character ('Ã' (code 195)): was expecting comma to separate Array entries
+     75│   ASYNC chunk=2 token: START_ARRAY text=[
+     76│   ASYNC chunk=2 token: VALUE_TRUE text=true
+     77│   ASYNC chunk=2 -> Unexpected character ('Ã' (code 195)): was expecting comma to separate Array entries
+     78│   ASYNC chunk=3 token: START_ARRAY text=[
+     79│   ASYNC chunk=3 token: VALUE_TRUE text=true
+     80│   ASYNC chunk=3 -> Unexpected character ('Ã' (code 195)): was expecting comma to separate Array entries
+     81│ === doc: [true] allowNonStd=false
+     82│   BLOCKING token: VALUE_TRUE text=true
+     83│   BLOCKING done
+    … 156 more lines
+49:35 WAIT still working · waiting for glm-4.5-air for 56 s
+50:01 WARN the agent stopped (failed)
+50:01 WARN stopped by you
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done

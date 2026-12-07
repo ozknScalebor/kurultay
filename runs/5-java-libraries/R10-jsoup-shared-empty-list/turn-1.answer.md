@@ -1,0 +1,3 @@
+Element.empty() artık zaten boş olan çocuk listesini değiştirmiyor.
+
+**Sorun ve okuduğum yer:** `Element.empty()` (src/main/java/org/jsoup/nodes/Element.java:1065) koşulsuz `childNodes.clear()` çağırıyordu. Çocuksuz elementlerde `childNodes`, tüm çocuksuz elementlerin paylaştığı statik `EmptyNodeList`'e (Element.java:52) işaret ediyor; `ArrayList.clear()` boş listede bile `modCount`'u artırdığı için tek bir çocuksuz elementte `empty()` çağrısı paylaşılan listenin modCount'unu değiştiriyor, diğer

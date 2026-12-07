@@ -1,0 +1,42 @@
+{
+  "id": "I2-jsoup-shared-list-cause",
+  "group": "java-libraries",
+  "title": "Look into: why does empty() change an empty element? (no change)",
+  "expect": {
+    "mode": "plan",
+    "noChange": true,
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T15:51:19.584Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T15-51-19-1",
+      "text": "Çocuğu olmayan yeni bir jsoup Element'inde empty() çağırınca childNodes listesinin modCount'u artıyor. Kodu değiştirme: bunun kök nedenini bul (hangi sınıf/metot, neden başka elementleri de etkileyebilir) ve düzeltmenin nasıl olması gerektiğini anlat.",
+      "mode": "plan",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 2001,
+      "seconds": 290.06
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty",
+  "architecture": true,
+  "grade": {
+    "mode": "answer",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 0
+  },
+  "seconds": 290.067
+}

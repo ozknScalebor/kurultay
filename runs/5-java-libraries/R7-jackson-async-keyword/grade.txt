@@ -1,0 +1,81 @@
+{
+  "mode": "agent",
+  "changed": false,
+  "passed": false,
+  "seconds": 14,
+  "reason": "exit 1"
+}
+
+[ERROR] Tests run: 7, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.227 s <<< FAILURE! -- in tools.jackson.core.unittest.json.async.AsyncNaNHandlingTest
+[ERROR] tools.jackson.core.unittest.json.async.AsyncNaNHandlingTest.nonStdNumberFollowedByStructure -- Time elapsed: 0.057 s <<< ERROR!
+tools.jackson.core.exc.StreamReadException: 
+Unrecognized token 'NaN': was expecting (JSON String, Number (or 'NaN'/'+INF'/'-INF'), Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 2]
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.JsonParser._constructReadException(JsonParser.java:1914)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._reportErrorToken(NonBlockingUtf8JsonParserBase.java:1436)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._finishErrorToken(NonBlockingUtf8JsonParserBase.java:1420)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._finishNonStdToken(NonBlockingUtf8JsonParserBase.java:1389)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._startUnexpectedValue(NonBlockingUtf8JsonParserBase.java:1001)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._startValue(NonBlockingUtf8JsonParserBase.java:717)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase.nextToken(NonBlockingUtf8JsonParserBase.java:175)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray.nextToken(AsyncReaderWrapperForByteArray.java:36)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncNaNHandlingTest.nonStdNumberFollowedByStructure(AsyncNaNHandlingTest.java:72)
+
+[ERROR] Tests run: 3, Failures: 2, Errors: 1, Skipped: 0, Time elapsed: 0.023 s <<< FAILURE! -- in tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test
+[ERROR] tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByStructureInContainer -- Time elapsed: 0.006 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+Expected an exception with one of substrings ([was expecting comma to separate Array entries]): got one with message "Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 2]"
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.testutil.JacksonTestUtilBase.verifyException(JacksonTestUtilBase.java:102)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:119)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:104)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:96)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByStructureInContainer(AsyncKeywordTerminator1849Test.java:41)
+
+[ERROR] tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByStructureAtRoot -- Time elapsed: 0.004 s <<< ERROR!
+tools.jackson.core.exc.StreamReadException: 
+Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.JsonParser._constructReadException(JsonParser.java:1914)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._reportErrorToken(NonBlockingUtf8JsonParserBase.java:1436)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._finishErrorToken(NonBlockingUtf8JsonParserBase.java:1420)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._finishKeywordToken(NonBlockingUtf8JsonParserBase.java:1349)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase._finishToken(NonBlockingUtf8JsonParserBase.java:249)
+	at tools.jackson.core@3.4.0-SNAPSHOT/tools.jackson.core.json.async.NonBlockingUtf8JsonParserBase.nextToken(NonBlockingUtf8JsonParserBase.java:148)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.testutil.AsyncReaderWrapperForByteArray.nextToken(AsyncReaderWrapperForByteArray.java:36)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyTokens(AsyncKeywordTerminator1849Test.java:88)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyTokens(AsyncKeywordTerminator1849Test.java:79)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByStructureAtRoot(AsyncKeywordTerminator1849Test.java:28)
+
+[ERROR] tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii -- Time elapsed: 0.004 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Should not pass
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+	at org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:117)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:104)
+	at tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii(AsyncKeywordTerminator1849Test.java:62)
+
+[ERROR] Failures: 
+[ERROR]   AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii:62->_verifyFails:104->_verifyFails:117 Should not pass
+[ERROR]   AsyncKeywordTerminator1849Test.keywordFollowedByStructureInContainer:41->_verifyFails:96->_verifyFails:104->_verifyFails:119->JacksonTestUtilBase.verifyException:102 Expected an exception with one of substrings ([was expecting comma to separate Array entries]): got one with message "Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 2]"
+[ERROR] Errors: 
+[ERROR]   AsyncKeywordTerminator1849Test.keywordFollowedByStructureAtRoot:28->_verifyTokens:79->_verifyTokens:88 » StreamRead Unrecognized token 'true': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]
+[ERROR]   AsyncNaNHandlingTest.nonStdNumberFollowedByStructure:72 » StreamRead Unrecognized token 'NaN': was expecting (JSON String, Number (or 'NaN'/'+INF'/'-INF'), Array, Object or token 'null', 'true' or 'false')
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 2]
+[ERROR] Tests run: 10, Failures: 2, Errors: 2, Skipped: 0
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project jackson-core: There are test failures.
+[ERROR] 
+[ERROR] See /home/runner/work/_temp/run-work/grade-R7-jackson-async-keyword-agent/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+

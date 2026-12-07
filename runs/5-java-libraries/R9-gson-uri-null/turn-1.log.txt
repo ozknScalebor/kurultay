@@ -1,0 +1,577 @@
+## Project – 305 files · 0 skills · build/test (20:12) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/gson-uri/gson-uri
+0:00 RUN build/test commands from .github/workflows/build.yml
+    test: mvn clean test --projects gson --activate-profiles gson-subset
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:00 ANALYSIS index: 305 files (305 new)
+0:03 ANALYSIS 296/296 files summarised
+    module gson/src/main/java-templates
+    module gson
+    module (root)
+    module .github
+    module metrics
+    module test-jpms
+    module gson/src/test
+    module proto
+    module extras
+    module gson/src/main/java
+    module test-shrinker
+    module test-graal-native-image
+    done
+0:04 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+0:14 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+0:42 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+0:58 WARN All models are unreachable; retrying in 5 s
+0:59 WARN All models are unreachable; retrying in 5 s
+1:00 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:05 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:05 WARN All models are unreachable; retrying in 5 s
+1:09 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:09 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:10 WARN All models are unreachable; retrying in 10 s
+1:10 WARN All models are unreachable; retrying in 5 s
+1:10 WARN All models are unreachable; retrying in 5 s
+1:10 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+1:10 WARN All models are unreachable; retrying in 5 s
+1:10 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+1:15 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:15 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:16 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:18 WARN All models are unreachable; retrying in 5 s
+1:19 WARN All models are unreachable; retrying in 10 s
+1:19 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:19 WARN All models are unreachable; retrying in 5 s
+1:19 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:20 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+1:20 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+1:21 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+1:24 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:24 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:26 WARN All models are unreachable; retrying in 5 s
+1:26 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:30 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:30 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+1:36 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+1:36 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:36 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:36 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:36 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:36 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:40 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:41 WARN All models are unreachable; retrying in 5 s
+1:41 WARN All models are unreachable; retrying in 5 s
+1:41 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:41 WARN All models are unreachable; retrying in 10 s
+1:42 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+1:42 WARN All models are unreachable; retrying in 10 s
+1:43 WARN All models are unreachable; retrying in 5 s
+1:45 WARN All models are unreachable; retrying in 10 s
+1:46 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+1:47 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+1:47 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:47 WARN All models are unreachable; retrying in 20 s
+1:47 WARN All models are unreachable; retrying in 5 s
+1:47 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:48 WARN All models are unreachable; retrying in 5 s
+1:52 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:52 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+1:52 WARN All models are unreachable; retrying in 5 s
+1:52 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:52 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+1:52 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:53 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:55 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:57 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:57 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+1:57 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:58 WARN All models are unreachable; retrying in 10 s
+1:59 WARN All models are unreachable; retrying in 5 s
+2:00 WARN All models are unreachable; retrying in 20 s
+2:01 WARN All models are unreachable; retrying in 5 s
+2:02 WARN All models are unreachable; retrying in 10 s
+2:02 WARN All models are unreachable; retrying in 10 s
+2:02 WARN All models are unreachable; retrying in 10 s
+2:02 WARN All models are unreachable; retrying in 10 s
+2:08 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:08 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+2:08 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+2:12 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+2:12 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+2:12 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+2:17 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:17 WARN All models are unreachable; retrying in 20 s
+2:18 WARN All models are unreachable; retrying in 20 s
+2:18 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+2:23 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+2:23 WARN All models are unreachable; retrying in 20 s
+2:23 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+2:23 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:26 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+2:28 WARN All models are unreachable; retrying in 20 s
+2:28 WARN All models are unreachable; retrying in 5 s
+2:28 WARN All models are unreachable; retrying in 40 s
+2:28 WARN All models are unreachable; retrying in 5 s
+2:28 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+2:31 WARN All models are unreachable; retrying in 5 s
+2:33 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+2:36 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+2:38 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:38 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:43 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:43 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:48 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+2:48 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:49 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+2:55 WARN All models are unreachable; retrying in 20 s
+2:55 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:56 WARN All models are unreachable; retrying in 40 s
+2:56 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+2:59 WARN All models are unreachable; retrying in 40 s
+3:01 WARN All models are unreachable; retrying in 5 s
+3:02 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+3:04 WARN All models are unreachable; retrying in 5 s
+3:05 WARN All models are unreachable; retrying in 10 s
+3:05 WARN All models are unreachable; retrying in 5 s
+3:10 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:10 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+3:15 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+3:15 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+3:40 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+4:10 WAIT still working · waiting for glm-5.3-flash for 0 s
+4:24 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+4:55 WAIT still working
+6:10 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+6:10 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+6:16 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+6:16 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:21 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:21 WARN All models are unreachable; retrying in 5 s
+6:22 WARN All models are unreachable; retrying in 5 s
+6:22 WARN All models are unreachable; retrying in 5 s
+6:26 WARN All models are unreachable; retrying in 5 s
+6:26 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+6:26 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:26 WARN All models are unreachable; retrying in 5 s
+6:28 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:28 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:31 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+6:32 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+6:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:33 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:36 WARN All models are unreachable; retrying in 10 s
+6:37 WARN All models are unreachable; retrying in 10 s
+6:38 WARN All models are unreachable; retrying in 10 s
+6:39 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:43 WARN All models are unreachable; retrying in 10 s
+6:53 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+7:04 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+7:05 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+7:05 WARN All models are unreachable; retrying in 10 s
+7:14 WARN All models are unreachable; retrying in 20 s
+7:45 WAIT still working
+10:07 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+10:08 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+10:18 WARN All models are unreachable; retrying in 5 s
+10:18 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+10:23 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+10:23 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+10:23 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+10:28 WARN All models are unreachable; retrying in 10 s
+10:33 WARN All models are unreachable; retrying in 5 s
+10:33 WARN All models are unreachable; retrying in 5 s
+10:39 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+10:39 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+10:39 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+10:44 WARN All models are unreachable; retrying in 10 s
+10:44 WARN All models are unreachable; retrying in 20 s
+10:44 WARN All models are unreachable; retrying in 10 s
+10:54 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+10:54 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+11:04 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+11:05 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+11:05 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+11:09 WARN All models are unreachable; retrying in 40 s
+11:15 WARN All models are unreachable; retrying in 20 s
+11:15 WARN All models are unreachable; retrying in 20 s
+11:35 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+11:35 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+11:40 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+11:41 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+11:46 WARN All models are unreachable; retrying in 40 s
+11:46 WARN All models are unreachable; retrying in 40 s
+11:49 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+11:55 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+12:00 WARN All models are unreachable; retrying in 60 s
+12:12 WARN All models are unreachable; retrying in 5 s
+12:42 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+12:42 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+12:47 WARN All models are unreachable; retrying in 60 s
+13:00 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+13:05 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+13:10 WARN All models are unreachable; retrying in 60 s
+13:40 WAIT still working
+13:48 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+13:53 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+13:58 WARN All models are unreachable; retrying in 60 s
+14:11 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+14:16 WARN All models are unreachable; retrying in 60 s
+14:50 WAIT still working
+20:12 ANALYSIS architecture analysis: 296 files summarised, 12 modules
+    /home/runner/work/_temp/run-work/gson-uri/gson-uri/.kurultay/ARCHITECTURE.md
+20:12 SKILL no skills
+
+## Agent – 14 steps · 19 tool calls · 2 files (5:59) [done]
+20:12 PLAN single · 1 subtask
+    1. Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or 
+    ✓ Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or java.net.URL.
+    ✓ "null" is a valid relative URI reference, so a URI with the value "null" does not survive a round trip (toJson gives "\"null\"", fromJson gives null).
+    ✓ For URL, "null" is not a valid URL and should fail like any other malformed URL (JsonSyntaxException with the MalformedURLException as cause), not silently become null.
+    ✓ A real JSON null must still give null.
+    ✓ Please fix it and add tests.
+20:12 INFO subtask T1: Gson turns the JSON string "null" into a Java null when it deserializes a java.net.URI or 
+    models: glm-5.3-flash
+20:45 WAIT still working · waiting for glm-5.3-flash for 40 s
+21:46 MODEL the agent starts on glm-5.3-flash
+21:56 TODO 5 items
+    [>] Reproduce: JSON string "null" deserialized as URI/URL yields Java null (write failing test)
+    [ ] Fix URL adapter so "null" is parsed as URL (fails as malformed, not null)
+    [ ] Fix URI adapter so "null" is parsed as relative URI reference
+    [ ] Verify real JSON null still gives null; add/extend tests in DefaultTypeAdaptersTest
+    [ ] Run mvn clean test --projects gson --activate-profiles gson-subset
+21:56 SEARCH searching "URL|URI"
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:37: import java.net.MalformedURLException;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:38: import java.net.URI;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:39: import java.net.URISyntaxException;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:40: import java.net.URL;
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:705: public static final TypeAdapter<URL> URL =
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:706: new TypeAdapter<URL>() {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:708: public URL read(JsonReader in) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:718: return new URL(nextString);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:719: } catch (MalformedURLException e) {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:721: "Failed parsing '" + nextString + "' as URL; at path " + in.getPreviousPath(), e);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:726: public void write(JsonWriter out, URL value) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:731: public static final TypeAdapterFactory URL_FACTORY = newFactory(URL.class, URL);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:733: public static final TypeAdapter<URI> URI =
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:734: new TypeAdapter<URI>() {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:736: public URI read(JsonReader in) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:746: return new URI(nextString);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:747: } catch (URISyntaxException e) {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:749: "Failed parsing '" + nextString + "' as URI; at path " + in.getPreviousPath(), e);
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:754: public void write(JsonWriter out, URI value) throws IOException {
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:759: public static final TypeAdapterFactory URI_FACTORY = newFactory(URI.class, URI);
+21:59 READ reading TypeAdapters.java
+    gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java (1116 lines)
+    700│       };
+    701│ 
+    702│   public static final TypeAdapterFactory STRING_BUFFER_FACTORY =
+    703│       newFactory(StringBuffer.class, STRING_BUFFER);
+    704│ 
+    705│   public static final TypeAdapter<URL> URL =
+    706│       new TypeAdapter<URL>() {
+    707│         @Override
+    708│         public URL read(JsonReader in) throws IOException {
+    709│           if (in.peek() == JsonToken.NULL) {
+    710│             in.nextNull();
+    711│             return null;
+    712│           }
+    713│           String nextString = in.nextString();
+    714│           if (nextString.equals("null")) {
+    715│             return null;
+    716│           }
+    717│           try {
+    718│             return new URL(nextString);
+    719│           } catch (MalformedURLException e) {
+    720│             throw new JsonSyntaxException(
+    721│                 "Failed parsing '" + nextString + "' as URL; at path " + in.getPreviousPath(), e);
+    722│           }
+    723│         }
+    724│ 
+    725│         @Override
+    726│         public void write(JsonWriter out, URL value) throws IOException {
+    727│           out.value(value == null ? null : value.toExternalForm());
+    728│         }
+    … 48 more lines
+22:04 READ reading DefaultTypeAdaptersTest.java
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java (881 lines)
+      1│ /*
+      2│  * Copyright (C) 2008 Google Inc.
+      3│  *
+      4│  * Licensed under the Apache License, Version 2.0 (the "License");
+      5│  * you may not use this file except in compliance with the License.
+      6│  * You may obtain a copy of the License at
+      7│  *
+      8│  * http://www.apache.org/licenses/LICENSE-2.0
+      9│  *
+     10│  * Unless required by applicable law or agreed to in writing, software
+     11│  * distributed under the License is distributed on an "AS IS" BASIS,
+     12│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     13│  * See the License for the specific language governing permissions and
+     14│  * limitations under the License.
+     15│  */
+     16│ package com.google.gson.functional;
+     17│ 
+     18│ import static com.google.common.truth.Truth.assertThat;
+     19│ import static com.google.common.truth.Truth.assertWithMessage;
+     20│ import static org.junit.Assert.assertThrows;
+     21│ 
+     22│ import com.google.gson.Gson;
+     23│ import com.google.gson.GsonBuilder;
+     24│ import com.google.gson.JsonArray;
+     25│ import com.google.gson.JsonDeserializer;
+     26│ import com.google.gson.JsonElement;
+     27│ import com.google.gson.JsonNull;
+     28│ import com.google.gson.JsonObject;
+     29│ import com.google.gson.JsonParseException;
+    … 190 more lines
+22:11 SEARCH searching "testIncludes|gson-subset|<inc…"
+    gson/pom.xml:119: <exclude>module-info.java</exclude>
+    gson/pom.xml:132: <exclude>${excludeTestCompilation}</exclude>
+    gson/pom.xml:287: <include>EnumWithObfuscatedTest.class</include>
+    gson/pom.xml:288: <include>EnumWithObfuscatedTest$Gender.class</include>
+    gson/pom.xml:307: <include>EnumWithObfuscatedTest.class</include>
+    gson/pom.xml:308: <include>EnumWithObfuscatedTest$Gender.class</include>
+    gson/pom.xml:419: <!-- Profile for building a subset of Gson; can be executed with `mvn clean test -pl gson -P gson-subset` -->
+    gson/pom.xml:421: <id>gson-subset</id>
+    gson/pom.xml:424: <gsonSubsetSrcDir>${project.build.directory}/gson-subset-src</gsonSubsetSrcDir>
+    gson/pom.xml:433: <id>prepare-gson-subset-src</id>
+    gson/pom.xml:444: <include>com/google/gson/FormattingStyle.java</include>
+    gson/pom.xml:445: <include>com/google/gson/JsonArray.java</include>
+    gson/pom.xml:446: <include>com/google/gson/JsonElement.java</include>
+    gson/pom.xml:447: <include>com/google/gson/JsonIOException.java</include>
+    gson/pom.xml:448: <include>com/google/gson/JsonNull.java</include>
+    gson/pom.xml:449: <include>com/google/gson/JsonObject.java</include>
+    gson/pom.xml:450: <include>com/google/gson/JsonParseException.java</include>
+    gson/pom.xml:451: <include>com/google/gson/JsonParser.java</include>
+    gson/pom.xml:452: <include>com/google/gson/JsonPrimitive.java</include>
+    gson/pom.xml:453: <include>com/google/gson/JsonStreamParser.java</include>
+    gson/pom.xml:454: <include>com/google/gson/JsonSyntaxException.java</include>
+    gson/pom.xml:455: <include>com/google/gson/Strictness.java</include>
+    gson/pom.xml:456: <include>com/google/gson/TypeAdapter.java</include>
+    gson/pom.xml:457: <include>com/google/gson/package-info.java</include>
+    gson/pom.xml:458: <include>com/google/gson/stream/JsonReader.java</include>
+    gson/pom.xml:459: <include>com/google/gson/stream/JsonScope.java</include>
+    gson/pom.xml:460: <include>com/google/gson/stream/JsonToken.java</include>
+    gson/pom.xml:461: <include>com/google/gson/stream/JsonWriter.java</include>
+    gson/pom.xml:462: <include>com/google/gson/stream/MalformedJsonException.java</include>
+    gson/pom.xml:463: <include>com/google/gson/stream/package-info.java</include>
+    … 14 more lines
+22:14 READ reading pom.xml
+    gson/pom.xml (547 lines)
+    419│     <!-- Profile for building a subset of Gson; can be executed with `mvn clean test -pl gson -P gson-subset` -->
+    420│     <profile>
+    421│       <id>gson-subset</id>
+    422│       <properties>
+    423│         <skipJavaTimeTest>true</skipJavaTimeTest>
+    424│         <gsonSubsetSrcDir>${project.build.directory}/gson-subset-src</gsonSubsetSrcDir>
+    425│       </properties>
+    426│       <build>
+    427│         <plugins>
+    428│           <plugin>
+    429│             <groupId>org.apache.maven.plugins</groupId>
+    430│             <artifactId>maven-resources-plugin</artifactId>
+    431│             <executions>
+    432│               <execution>
+    433│                 <id>prepare-gson-subset-src</id>
+    434│                 <phase>process-sources</phase>
+    435│                 <goals>
+    436│                   <goal>copy-resources</goal>
+    437│                 </goals>
+    438│                 <configuration>
+    439│                   <outputDirectory>${gsonSubsetSrcDir}</outputDirectory>
+    440│                   <resources>
+    441│                     <resource>
+    442│                       <directory>${project.build.sourceDirectory}</directory>
+    443│                       <includes>
+    444│                         <include>com/google/gson/FormattingStyle.java</include>
+    445│                         <include>com/google/gson/JsonArray.java</include>
+    446│                         <include>com/google/gson/JsonElement.java</include>
+    447│                         <include>com/google/gson/JsonIOException.java</include>
+    … 110 more lines
+22:29 READ reading DefaultTypeAdaptersTest.java
+    gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java (881 lines)
+    200│   @Test
+    201│   public void testNullSerialization() {
+    202│     testNullSerializationAndDeserialization(Boolean.class);
+    203│     testNullSerializationAndDeserialization(Byte.class);
+    204│     testNullSerializationAndDeserialization(Short.class);
+    205│     testNullSerializationAndDeserialization(Integer.class);
+    206│     testNullSerializationAndDeserialization(Long.class);
+    207│     testNullSerializationAndDeserialization(Double.class);
+    208│     testNullSerializationAndDeserialization(Float.class);
+    209│     testNullSerializationAndDeserialization(Number.class);
+    210│     testNullSerializationAndDeserialization(Character.class);
+    211│     testNullSerializationAndDeserialization(String.class);
+    212│     testNullSerializationAndDeserialization(StringBuilder.class);
+    213│     testNullSerializationAndDeserialization(StringBuffer.class);
+    214│     testNullSerializationAndDeserialization(BigDecimal.class);
+    215│     testNullSerializationAndDeserialization(BigInteger.class);
+    216│     testNullSerializationAndDeserialization(TreeSet.class);
+    217│     testNullSerializationAndDeserialization(ArrayList.class);
+    218│     testNullSerializationAndDeserialization(HashSet.class);
+    219│     testNullSerializationAndDeserialization(Properties.class);
+    220│     testNullSerializationAndDeserialization(URL.class);
+    221│     testNullSerializationAndDeserialization(URI.class);
+    222│     testNullSerializationAndDeserialization(UUID.class);
+    223│     testNullSerializationAndDeserialization(Locale.class);
+    224│     testNullSerializationAndDeserialization(InetAddress.class);
+    225│     testNullSerializationAndDeserialization(BitSet.class);
+    226│     testNullSerializationAndDeserialization(Date.class);
+    227│     testNullSerializationAndDeserialization(GregorianCalendar.class);
+    228│     testNullSerializationAndDeserialization(Calendar.class);
+    … 50 more lines
+22:39 EDIT editing DefaultTypeAdaptersTest.java
+    @@ -149,6 +149,13 @@
+       }
+     
+       @Test
+    +  public void testUrlDeserializationNullString() {
+    +    var e = assertThrows(JsonSyntaxException.class, () -> gson.fromJson("\"null\"", URL.class));
+    +    assertThat(e.getMessage()).isEqualTo("Failed parsing 'null' as URL; at path $");
+    +    assertThat(e).hasCauseThat().isInstanceOf(MalformedURLException.class);
+    +  }
+    +
+    +  @Test
+       public void testUrlNullSerialization() {
+         ClassWithUrlField target = new ClassWithUrlField();
+         assertThat(gson.toJson(target)).isEqualTo("{}");
+22:46 EDIT editing DefaultTypeAdaptersTest.java
+    @@ -196,6 +196,23 @@
+       }
+     
+       @Test
+    +  public void testUriDeserializationNullString() throws Exception {
+    +    URI target = gson.fromJson("\"null\"", URI.class);
+    +    assertThat(target).isEqualTo(new URI("null"));
+    +    assertThat(target.toString()).isEqualTo("null");
+    +  }
+    +
+    +  @Test
+    +  public void testUriRoundTripWithNullString() throws Exception {
+    +    URI uri = new URI("null");
+    +    String json = gson.toJson(uri);
+    +    assertThat(json).isEqualTo("\"null\"");
+    +    URI roundTripUri = gson.fromJson(json, URI.class);
+    +    assertThat(roundTripUri).isEqualTo(uri);
+    +    assertThat(roundTripUri.toString()).isEqualTo(uri.toString());
+    +  }
+    +
+    +  @Test
+       public void testUriRoundTripWithNonAscii() throws Exception {
+         URI uri = new URI("s3://bucket/path/Kankyō.png");
+         String json = gson.toJson(uri);
+23:00 RUN running `mvn test --projects gson -Dtest=Default…`
+    $ mvn test --projects gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false -q…
+    $ mvn test --projects gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false -q 2>&1 | tail -60
+    [exit code 0]
+     [proguard] ProGuard, version 7.10.0
+    OpenJDK 64-Bit Server VM warning: Ignoring option --illegal-access=deny; support was removed in 17.0
+    [ERROR] Tests run: 66, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 0.464 s <<< FAILURE! -- in com.google.gson.functional.DefaultTypeAdaptersTest
+    [ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUriDeserializationNullString -- Time elapsed: 0.049 s <<< FAILURE!
+    value of      : fromJson(...)
+    expected      : null
+    an instance of: java.net.URI
+    but was       : (non-equal value with same string representation)
+    an instance of: (null reference)
+    	at com.google.gson.functional.DefaultTypeAdaptersTest.testUriDeserializationNullString(DefaultTypeAdaptersTest.java:201)
+    
+    [ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationNullString -- Time elapsed: 0.003 s <<< FAILURE!
+    java.lang.AssertionError: expected com.google.gson.JsonSyntaxException to be thrown, but nothing was thrown
+    	at org.junit.Assert.assertThrows(Assert.java:1028)
+    	at org.junit.Assert.assertThrows(Assert.java:981)
+    	at com.google.gson.functional.DefaultTypeAdaptersTest.testUrlDeserializationNullString(DefaultTypeAdaptersTest.java:153)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+    
+    [ERROR] com.google.gson.functional.DefaultTypeAdaptersTest.testUriRoundTripWithNullString -- Time elapsed: 0.003 s <<< FAILURE!
+    value of      : fromJson(...)
+    expected      : null
+    an instance of: java.net.URI
+    but was       : (non-equal value with same string representation)
+    an instance of: (null reference)
+    	at com.google.gson.functional.DefaultTypeAdaptersTest.testUriRoundTripWithNullString(DefaultTypeAdaptersTest.java:211)
+    
+    [ERROR] Failures: 
+    [ERROR]   DefaultTypeAdaptersTest.testUriDeserializationNullString:201 value of      : fromJson(...)
+    … 23 more lines
+23:30 WAIT still working · waiting for glm-5.3-flash for 8 s
+23:37 TODO 5 items
+    [x] Reproduce: JSON string "null" deserialized as URI/URL yields Java null (write failing test)
+    [>] Fix URL adapter so "null" is parsed as URL (fails as malformed, not null)
+    [>] Fix URI adapter so "null" is parsed as relative URI reference
+    [ ] Verify real JSON null still gives null; add/extend tests in DefaultTypeAdaptersTest
+    [ ] Run mvn clean test --projects gson --activate-profiles gson-subset
+23:37 EDIT editing TypeAdapters.java
+    @@ -711,9 +711,6 @@
+                 return null;
+               }
+               String nextString = in.nextString();
+    -          if (nextString.equals("null")) {
+    -            return null;
+    -          }
+               try {
+                 return new URL(nextString);
+               } catch (MalformedURLException e) {
+23:38 EDIT editing TypeAdapters.java
+    @@ -736,9 +736,6 @@
+                 return null;
+               }
+               String nextString = in.nextString();
+    -          if (nextString.equals("null")) {
+    -            return null;
+    -          }
+               try {
+                 return new URI(nextString);
+               } catch (URISyntaxException e) {
+23:44 SEARCH searching "equals\("null"\)|=="null"|'nu…"
+    No matches.
+23:44 RUN running `mvn test --projects gson -Dtest=Default…`
+    $ mvn test --projects gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false -q…
+    $ mvn test --projects gson -Dtest=DefaultTypeAdaptersTest -DfailIfNoTests=false -q 2>&1 | tail -20
+    [exit code 0]
+     [proguard] ProGuard, version 7.10.0
+    OpenJDK 64-Bit Server VM warning: Ignoring option --illegal-access=deny; support was removed in 17.0
+    java.time fields are accessible: true
+24:15 WAIT still working · waiting for glm-5.3-flash for 5 s
+24:21 RUN running `mvn clean test --projects gson -q 2>&1 …`
+    $ mvn clean test --projects gson -q 2>&1 | tail -25
+    $ mvn clean test --projects gson -q 2>&1 | tail -25
+    [exit code 0]
+     [proguard] ProGuard, version 7.10.0
+    OpenJDK 64-Bit Server VM warning: Ignoring option --illegal-access=deny; support was removed in 17.0
+    java.time fields are accessible: false
+    java.time fields are accessible: true
+24:55 WAIT still working
+24:59 RUN running `mvn clean test --projects gson --activa…`
+    $ mvn clean test --projects gson --activate-profiles gson-subset -q 2>&1 | tail -2…
+    $ mvn clean test --projects gson --activate-profiles gson-subset -q 2>&1 | tail -25
+    [exit code 0]
+    OpenJDK 64-Bit Server VM warning: Ignoring option --illegal-access=deny; support was removed in 17.0
+25:30 TODO 5 items
+    [x] Reproduce: JSON string "null" deserialized as URI/URL yields Java null (write failing test)
+    [x] Fix URL adapter so "null" is parsed as URL (fails as malformed, not null)
+    [x] Fix URI adapter so "null" is parsed as relative URI reference
+    [x] Verify real JSON null still gives null; add/extend tests in DefaultTypeAdaptersTest
+    [x] Run mvn clean test --projects gson --activate-profiles gson-subset
+25:30 OK finishing up
+25:30 OK the agent is done – 2 files changed
+26:00 WAIT still working
+
+## Build & tests – mvn clean test --projects gson --activate-profiles gson-subset (0:00) [done]
+26:11 RUN test: mvn clean test --projects gson --activate-profiles gson-subset – passed in 20.3 s
+    $ mvn clean test --projects gson --activate-profiles gson-subset
+    [INFO] 
+    [INFO] Tests run: 3647, Failures: 0, Errors: 0, Skipped: 5
+    [INFO] 
+    [INFO] 
+    [INFO] --- surefire:3.6.1:test (java-time-test) @ gson ---
+    [INFO] Tests are skipped.
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  18.794 s
+    [INFO] Finished at: 2026-12-07T15:17:23Z
+    [INFO] ------------------------------------------------------------------------
+
+## Apply – discarded (0:00) [done]
+26:11 WAIT 2 files, +24/-6 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+26:11 WARN discarded – your folder is unchanged

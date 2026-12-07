@@ -1,0 +1,124 @@
+{
+  "mode": "agent",
+  "changed": false,
+  "passed": false,
+  "seconds": 49,
+  "reason": "exit 1"
+}
+
+[ERROR] Tests run: 17, Failures: 5, Errors: 3, Skipped: 0, Time elapsed: 0.516 s <<< FAILURE! -- in org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullKey -- Time elapsed: 0.026 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle.appendDetail(MultilineRecursiveToStringStyle.java:154)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendInternal(ToStringStyle.java:1867)
+	at org.apache.commons.lang3.builder.RecursiveToStringStyle.appendInternal(RecursiveToStringStyle.java:225)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendDetail(ToStringStyle.java:1638)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendInternal(ToStringStyle.java:1808)
+	at org.apache.commons.lang3.builder.RecursiveToStringStyle.appendInternal(RecursiveToStringStyle.java:225)
+	at org.apache.commons.lang3.builder.ToStringStyle.append(ToStringStyle.java:1266)
+	at org.apache.commons.lang3.builder.ToStringBuilder.lambda$append$41(ToStringBuilder.java:905)
+	at org.apache.commons.lang3.builder.ToStringBuilder.appenTraversal(ToStringBuilder.java:1074)
+	at org.apache.commons.lang3.builder.ToStringBuilder.append(ToStringBuilder.java:905)
+	at org.apache.commons.lang3.builder.ReflectionToStringBuilder.appendFieldsIn(ReflectionToStringBuilder.java:641)
+	at org.apache.commons.lang3.builder.ReflectionToStringBuilder.toString(ReflectionToStringBuilder.java:832)
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.toString(MultilineRecursiveToStringStyleTest.java:342)
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullKey(MultilineRecursiveToStringStyleTest.java:319)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	Suppressed: org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null} ==> expected: <true> but was: <false>
+		at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+		... 3 more
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullValue -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle.appendDetail(MultilineRecursiveToStringStyle.java:154)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendInternal(ToStringStyle.java:1867)
+	at org.apache.commons.lang3.builder.RecursiveToStringStyle.appendInternal(RecursiveToStringStyle.java:225)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendDetail(ToStringStyle.java:1640)
+	at org.apache.commons.lang3.builder.ToStringStyle.appendInternal(ToStringStyle.java:1808)
+	at org.apache.commons.lang3.builder.RecursiveToStringStyle.appendInternal(RecursiveToStringStyle.java:225)
+	at org.apache.commons.lang3.builder.ToStringStyle.append(ToStringStyle.java:1266)
+	at org.apache.commons.lang3.builder.ToStringBuilder.lambda$append$41(ToStringBuilder.java:905)
+	at org.apache.commons.lang3.builder.ToStringBuilder.appenTraversal(ToStringBuilder.java:1074)
+	at org.apache.commons.lang3.builder.ToStringBuilder.append(ToStringBuilder.java:905)
+	at org.apache.commons.lang3.builder.ReflectionToStringBuilder.appendFieldsIn(ReflectionToStringBuilder.java:641)
+	at org.apache.commons.lang3.builder.ReflectionToStringBuilder.toString(ReflectionToStringBuilder.java:832)
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.toString(MultilineRecursiveToStringStyleTest.java:342)
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullValue(MultilineRecursiveToStringStyleTest.java:331)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	Suppressed: org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+		at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+		... 3 more
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840NullDetail -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle.appendDetail(MultilineRecursiveToStringStyle.java:154)
+	at org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.testLANG1840NullDetail(MultilineRecursiveToStringStyleTest.java:337)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	Suppressed: org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+		at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+		... 3 more
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.charArray -- Time elapsed: 0.011 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+	at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.shortArray -- Time elapsed: 0.006 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+	at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.nestedElements -- Time elapsed: 0.007 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+	at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.boolArray -- Time elapsed: 0.006 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+	at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+[ERROR] org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest.noArray -- Time elapsed: 0.018 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+	at org.apache.commons.lang3.AbstractLangTest.after(AbstractLangTest.java:35)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+
+[ERROR] Failures: 
+[ERROR]   MultilineRecursiveToStringStyleTest>AbstractLangTest.after:35 Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+[ERROR]   MultilineRecursiveToStringStyleTest>AbstractLangTest.after:35 Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+[ERROR]   MultilineRecursiveToStringStyleTest>AbstractLangTest.after:35 Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+[ERROR]   MultilineRecursiveToStringStyleTest>AbstractLangTest.after:35 Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+[ERROR]   MultilineRecursiveToStringStyleTest>AbstractLangTest.after:35 Expected null, actual: {org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@33990a0c=null, org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest$WithMap@73e22a3d=null} ==> expected: <true> but was: <false>
+[ERROR] Errors: 
+[ERROR]   MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullKey:319->toString:342 » NullPointer Cannot invoke "Object.getClass()" because "value" is null
+[ERROR]   MultilineRecursiveToStringStyleTest.testLANG1840MapWithNullValue:331->toString:342 » NullPointer Cannot invoke "Object.getClass()" because "value" is null
+[ERROR]   MultilineRecursiveToStringStyleTest.testLANG1840NullDetail:337 » NullPointer Cannot invoke "Object.getClass()" because "value" is null
+[ERROR] Tests run: 17, Failures: 5, Errors: 3, Skipped: 0
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project commons-lang3: There are test failures.
+[ERROR] 
+[ERROR] See /home/runner/work/_temp/run-work/grade-R11-commons-lang-null-map-entries-agent/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+
