@@ -1,0 +1,46 @@
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -3254,7 +3254,13 @@
+   if (!upper) upper = &lower;
+   bool shortest = num_digits < 0;
+   if ((flags & dragon::fixup) != 0) {
+-    if (add_compare(numerator, *upper, denominator) + even <= 0) {
++    // The decimal exponent estimate can be one too high, e.g. for values just
++    // below a power of 10. For the shortest format the estimate may stay if
++    // rounding to that power of 10 still gives the shortest representation,
++    // but exact digits require numerator/denominator in [1, 10), so exp10 is
++    // always corrected when a fixed number of digits is requested.
++    if (!shortest ? compare(numerator, denominator) < 0
++                  : add_compare(numerator, *upper, denominator) + even <= 0) {
+       --exp10;
+       numerator *= 10;
+       if (num_digits < 0) {
+--- a/test/format-test.cc
++++ b/test/format-test.cc
+@@ -1870,6 +1870,26 @@
+   }
+ }
+ 
++TEST(format_test, format_long_double_near_power_of_10) {
++  if (std::numeric_limits<long double>::digits != 64)
++    GTEST_SKIP() << "long double is not an 80-bit extended-precision type";
++  // Numbers just below a power of 10 make the decimal exponent estimate used
++  // for exact digit generation (but not for the shortest format) off by one.
++  auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
++  EXPECT_EQ(fmt::format("{}", ld), "0.001");
++  EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
++  EXPECT_EQ(fmt::format("{:.21g}", ld), "0.000999999999999999999958");
++  EXPECT_EQ(fmt::format("{:.3f}", ld), "0.001");
++
++  ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
++  EXPECT_EQ(fmt::format("{}", ld), "1e+43");
++  EXPECT_EQ(fmt::format("{:.0f}", ld),
++            "9999999999999999999741184793924429452148736");
++  EXPECT_EQ(fmt::format("{:.19e}", ld), "9.9999999999999999997e+42");
++  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999974e+42");
++}
++
++
+ TEST(format_test, format_char) {
+   const char types[] = "cbBdoxX";
+   check_unknown_types('a', types, "char");

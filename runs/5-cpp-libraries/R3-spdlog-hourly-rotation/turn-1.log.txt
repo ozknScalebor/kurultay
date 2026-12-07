@@ -1,0 +1,999 @@
+## Project – 171 files · 0 skills · build/test (14:02) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly
+0:00 RUN build/test commands from .github/workflows/linux.yml
+    build: mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF && make -j 4
+    test: mkdir -p build && cd build && ctest -j 4 --output-on-failure
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:00 ANALYSIS index: 171 files (171 new)
+0:03 ANALYSIS 167/167 files summarised
+    module cmake
+    module (root)
+    module bench
+    module example
+    module include/spdlog/details
+    module include/spdlog/fmt
+    module include/spdlog/sinks
+    module src
+    module .github
+    module include/spdlog/cfg
+    module include/spdlog
+    module scripts
+    module tests
+    done
+0:08 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+0:08 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+0:16 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+0:50 WAIT still working · waiting for glm-4.5-air for 12 s
+1:29 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:34 WARN All models are unreachable; retrying in 5 s
+1:35 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:40 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+1:45 WARN All models are unreachable; retrying in 5 s
+1:45 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+2:15 WAIT still working · waiting for glm-4.5-air for 1 s
+2:49 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+2:49 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+3:00 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:24 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+3:29 WARN All models are unreachable; retrying in 5 s
+4:00 WAIT still working · waiting for glm-5.3-flash for 51 s
+5:02 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+5:07 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+5:07 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+5:07 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+5:12 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+5:13 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+5:45 WAIT still working
+14:02 ANALYSIS architecture analysis: 167 files summarised, 13 modules
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/.kurultay/ARCHITECTURE.md
+14:02 SKILL no skills
+
+## Agent – 27 steps · 41 tool calls · 3 files (27:47) [done]
+14:02 PLAN single · 1 subtask
+    1. hourly_file_sink rotates by the wall clock instead of by the message timestamps. When log 
+    ✓ hourly_file_sink rotates by the wall clock instead of by the message timestamps.
+    ✓ When log messages carry their own time (replayed logs, a custom log_msg.time), every message goes into the file of the current hour, and the next rotation deadline is computed from now().
+    ✓ The hourly sink should rotate on the timestamps of the messages, like daily_file_sink does: messages in the same hour go to one file, the next hour opens a new file, and truncate / max_files retention keep working.
+    ✓ Please fix it and add a test.
+14:02 INFO subtask T1: hourly_file_sink rotates by the wall clock instead of by the message timestamps. When log 
+    models: glm-5.3-flash
+14:35 WAIT still working · waiting for glm-5.3-flash for 2m 15s
+18:46 MODEL the agent starts on glm-5.3-flash
+18:50 READ reading hourly_file_sink.h
+    include/spdlog/sinks/hourly_file_sink.h (194 lines)
+      1│ // Copyright(c) 2015-present, Gabi Melman & spdlog contributors.
+      2│ // Distributed under the MIT License (http://opensource.org/licenses/MIT)
+      3│ 
+      4│ #pragma once
+      5│ 
+      6│ #include <spdlog/common.h>
+      7│ #include <spdlog/details/circular_q.h>
+      8│ #include <spdlog/details/file_helper.h>
+      9│ #include <spdlog/details/null_mutex.h>
+     10│ #include <spdlog/details/os.h>
+     11│ #include <spdlog/details/synchronous_factory.h>
+     12│ #include <spdlog/fmt/fmt.h>
+     13│ #include <spdlog/sinks/base_sink.h>
+     14│ 
+     15│ #include <chrono>
+     16│ #include <cstdio>
+     17│ #include <ctime>
+     18│ #include <mutex>
+     19│ #include <string>
+     20│ 
+     21│ SPDLOG_NAMESPACE_BEGIN
+     22│ namespace sinks {
+     23│ 
+     24│ /*
+     25│  * Generator of Hourly log file names in format basename_YYYY-MM-DD_HH.ext
+     26│  */
+     27│ struct hourly_filename_calculator {
+     28│     // Create filename of the form basename_YYYY-MM-DD_HH.ext
+     29│     static filename_t calc_filename(const filename_t &filename, const tm &now_tm) {
+    … 175 more lines
+18:50 READ reading daily_file_sink.h
+    include/spdlog/sinks/daily_file_sink.h (273 lines)
+      1│ // Copyright(c) 2015-present, Gabi Melman & spdlog contributors.
+      2│ // Distributed under the MIT License (http://opensource.org/licenses/MIT)
+      3│ 
+      4│ #pragma once
+      5│ 
+      6│ #include <spdlog/common.h>
+      7│ #include <spdlog/details/circular_q.h>
+      8│ #include <spdlog/details/file_helper.h>
+      9│ #include <spdlog/details/null_mutex.h>
+     10│ #include <spdlog/details/os.h>
+     11│ #include <spdlog/details/synchronous_factory.h>
+     12│ #include <spdlog/fmt/chrono.h>
+     13│ #include <spdlog/fmt/fmt.h>
+     14│ #include <spdlog/sinks/base_sink.h>
+     15│ 
+     16│ #include <chrono>
+     17│ #include <cstdio>
+     18│ #include <iomanip>
+     19│ #include <mutex>
+     20│ #include <sstream>
+     21│ #include <string>
+     22│ 
+     23│ SPDLOG_NAMESPACE_BEGIN
+     24│ namespace sinks {
+     25│ 
+     26│ /*
+     27│  * Generator of daily log file names in format basename_YYYY-MM-DD.ext
+     28│  */
+     29│ struct daily_filename_calculator {
+    … 254 more lines
+19:20 WAIT still working · waiting for glm-5.3-flash for 2m 00s
+20:54 READ reading test_daily_logger.cpp
+    tests/test_daily_logger.cpp (170 lines)
+      1│ /*
+      2│  * This content is released under the MIT License as specified in
+      3│  * https://raw.githubusercontent.com/gabime/spdlog/master/LICENSE
+      4│  */
+      5│ #include "includes.h"
+      6│ 
+      7│ #ifdef SPDLOG_USE_STD_FORMAT
+      8│ using filename_memory_buf_t = std::basic_string<spdlog::filename_t::value_type>;
+      9│ #else
+     10│ using filename_memory_buf_t = fmt::basic_memory_buffer<spdlog::filename_t::value_type, 250>;
+     11│ #endif
+     12│ 
+     13│ #ifdef SPDLOG_WCHAR_FILENAMES
+     14│ std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+     15│     spdlog::memory_buf_t buf;
+     16│     spdlog::details::os::wstr_to_utf8buf(spdlog::wstring_view_t(w.data(), w.size()), buf);
+     17│     return SPDLOG_BUF_TO_STRING(buf);
+     18│ }
+     19│ #else
+     20│ std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+     21│     return SPDLOG_BUF_TO_STRING(w);
+     22│ }
+     23│ #endif
+     24│ 
+     25│ TEST_CASE("daily_logger with dateonly calculator", "[daily_logger]") {
+     26│     using sink_type =
+     27│         spdlog::sinks::daily_file_sink<std::mutex, spdlog::sinks::daily_filename_calculator>;
+     28│ 
+     29│     prepare_logdir();
+    … 151 more lines
+20:54 READ reading utils.cpp
+    tests/utils.cpp (103 lines)
+      1│ #include "includes.h"
+      2│ 
+      3│ #ifdef _WIN32
+      4│ #include <windows.h>
+      5│ #else
+      6│ #include <sys/types.h>
+      7│ #include <dirent.h>
+      8│ #endif
+      9│ 
+     10│ void prepare_logdir() {
+     11│     spdlog::drop_all();
+     12│ #ifdef _WIN32
+     13│     system("rmdir /S /Q test_logs");
+     14│ #else
+     15│     auto rv = system("rm -rf test_logs");
+     16│     if (rv != 0) {
+     17│         throw std::runtime_error("Failed to rm -rf test_logs");
+     18│     }
+     19│ #endif
+     20│ }
+     21│ 
+     22│ std::string file_contents(const std::string &filename) {
+     23│     std::ifstream ifs(filename, std::ios_base::binary);
+     24│     if (!ifs) {
+     25│         throw std::runtime_error("Failed open file ");
+     26│     }
+     27│     return std::string((std::istreambuf_iterator<char>(ifs)), (std::istreambuf_iterator<char>()));
+     28│ }
+     29│ 
+    … 84 more lines
+20:54 READ reading CMakeLists.txt
+    tests/CMakeLists.txt (109 lines)
+      1│ cmake_minimum_required(VERSION 3.11)
+      2│ project(spdlog_utests CXX)
+      3│ 
+      4│ if(NOT TARGET spdlog)
+      5│     # Stand-alone build
+      6│     find_package(spdlog REQUIRED)
+      7│ endif()
+      8│ 
+      9│ include(../cmake/utils.cmake)
+     10│ 
+     11│ find_package(PkgConfig)
+     12│ if(PkgConfig_FOUND)
+     13│     pkg_check_modules(systemd libsystemd)
+     14│ endif()
+     15│ 
+     16│ find_package(Catch2 3 QUIET)
+     17│ if(Catch2_FOUND)
+     18│     message(STATUS "Packaged version of Catch will be used.")
+     19│ else()
+     20│     message(STATUS "Bundled version of Catch will be downloaded and used.")
+     21│     include(FetchContent)
+     22│     FetchContent_Declare(
+     23│         Catch2 GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+     24│         GIT_TAG 53d0d913a422d356b23dd927547febdf69ee9081 # v3.5.0
+     25│     )
+     26│     FetchContent_MakeAvailable(Catch2)
+     27│ endif()
+     28│ 
+     29│ set(SPDLOG_UTESTS_SOURCES
+    … 84 more lines
+20:54 SEARCH searching "hourly"
+    No matches.
+21:25 WAIT still working · waiting for glm-5.3-flash for 31 s
+21:28 WARN glm-5.3-flash stopped answering – continuing on glm-4.5-air
+21:28 READ reading includes.h
+    tests/includes.h (46 lines)
+     1│ #pragma once
+     2│ 
+     3│ #if defined(__GNUC__) && __GNUC__ == 12
+     4│ #pragma GCC diagnostic push
+     5│ #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"  // Workaround for GCC 12
+     6│ #endif
+     7│ #include <catch2/catch_all.hpp>
+     8│ #if defined(__GNUC__) && __GNUC__ == 12
+     9│ #pragma GCC diagnostic pop
+    10│ #endif
+    11│ 
+    12│ #include "utils.h"
+    13│ #include <chrono>
+    14│ #include <cstdio>
+    15│ #include <exception>
+    16│ #include <fstream>
+    17│ #include <iostream>
+    18│ #include <ostream>
+    19│ #include <sstream>
+    20│ #include <string>
+    21│ #include <iomanip>
+    22│ #include <stdlib.h>
+    23│ 
+    24│ #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_DEBUG
+    25│ 
+    26│ #undef SPDLOG_LEVEL_NAMES
+    27│ #undef SPDLOG_SHORT_LEVEL_NAMES
+    28│ 
+    29│ #include "spdlog/spdlog.h"
+    … 27 more lines
+21:28 READ reading utils.h
+    tests/utils.h (18 lines)
+     1│ #pragma once
+     2│ 
+     3│ #include <cstddef>
+     4│ #include <string>
+     5│ 
+     6│ std::size_t count_files(const std::string &folder);
+     7│ 
+     8│ void prepare_logdir();
+     9│ 
+    10│ std::string file_contents(const std::string &filename);
+    11│ 
+    12│ std::size_t count_lines(const std::string &filename);
+    13│ 
+    14│ void require_message_count(const std::string &filename, const std::size_t messages);
+    15│ 
+    16│ std::size_t get_filesize(const std::string &filename);
+    17│ 
+    18│ bool ends_with(std::string const &value, std::string const &ending);
+    
+    Used here, defined elsewhere in the project:
+    - std::size_t count_files(const std::string &folder)  (tests/utils.cpp:68)
+    - void prepare_logdir()  (tests/utils.cpp:10)
+    - std::string file_contents(const std::string &filename)  (tests/utils.cpp:22)
+    - int count_lines(const char *filename)  (bench/async_bench.cpp:41)
+    - void require_message_count(const std::string &filename, const std::size_t messages)  (tests/utils.cpp:42)
+    - std::size_t get_filesize(const std::string &filename)  (tests/utils.cpp:50)
+    - bool ends_with(std::string const &value, std::string const &ending)  (tests/utils.cpp:59)
+21:28 SEARCH searching "remove_if_exists|path_exists|…"
+    include/spdlog/details/os-inl.h:87: SPDLOG_INLINE std::tm localtime(const std::time_t &time_tt) SPDLOG_NOEXCEPT {
+    include/spdlog/details/os-inl.h:98: SPDLOG_INLINE std::tm localtime() SPDLOG_NOEXCEPT {
+    include/spdlog/details/os-inl.h:100: return localtime(now_t);
+    include/spdlog/details/os-inl.h:164: SPDLOG_INLINE int remove_if_exists(const filename_t &filename) SPDLOG_NOEXCEPT {
+    include/spdlog/details/os-inl.h:180: SPDLOG_INLINE bool path_exists(const filename_t &filename) SPDLOG_NOEXCEPT {
+    include/spdlog/details/os-inl.h:486: if (path_exists(path)) {
+    include/spdlog/details/os-inl.h:505: // otherwise path_exists(subdir) returns false (issue #3079)
+    include/spdlog/details/os-inl.h:513: if (!subdir.empty() && !path_exists(subdir) && !mkdir_(subdir)) {
+    include/spdlog/details/os.h:15: SPDLOG_API std::tm localtime(const std::time_t &time_tt) SPDLOG_NOEXCEPT;
+    include/spdlog/details/os.h:17: SPDLOG_API std::tm localtime() SPDLOG_NOEXCEPT;
+    include/spdlog/details/os.h:55: SPDLOG_API int remove_if_exists(const filename_t &filename) SPDLOG_NOEXCEPT;
+    include/spdlog/details/os.h:60: SPDLOG_API bool path_exists(const filename_t &filename) SPDLOG_NOEXCEPT;
+    include/spdlog/details/os.h:66: SPDLOG_API int utc_minutes_offset(const std::tm &tm = details::os::localtime());
+22:00 WAIT still working · waiting for glm-4.5-air for 2m 57s
+24:28 TODO 7 items
+    [>] hourly_file_sink rotates by the wall clock instead of by the message timestamps.
+    [ ] When log messages carry their own time (replayed logs, a custom log_msg.time), every message goes into the file of the current hour, and the next rotation deadline is computed from now().
+    [ ] The hourly sink should rotate on the timestamps of the messages, like daily_file_sink does: messages in the same hour go to one file, the next hour opens a new file, and truncate / max_files retention keep working.
+    [ ] Please fix it and add a test.
+    [ ] Write failing tests first (same-hour messages with truncate=true; multi-hour rotation with max_files retention), run them against the buggy sink and see them fail.
+    [ ] Fix hourly_file_sink: derive the next rotation deadline from the message timestamp (next_rotation_tp_(msg.time)), like daily_file_sink.
+    [ ] Full verification: build with warnings, run ctest (compiled + header-only, since a library header changed).
+24:28 READ reading file_helper-inl.h
+    include/spdlog/details/file_helper-inl.h (178 lines)
+    20│ 
+    21│ SPDLOG_INLINE file_helper::file_helper(const file_event_handlers &event_handlers)
+    22│     : event_handlers_(event_handlers) {}
+    23│ 
+    24│ SPDLOG_INLINE file_helper::~file_helper() { close(); }
+    25│ 
+    26│ SPDLOG_INLINE void file_helper::open(const filename_t &fname, bool truncate) {
+    27│     close();
+    28│     filename_ = fname;
+    29│ 
+    30│     auto *mode = SPDLOG_FILENAME_T("ab");
+    31│     auto *trunc_mode = SPDLOG_FILENAME_T("wb");
+    32│ 
+    33│     if (event_handlers_.before_open) {
+    34│         event_handlers_.before_open(filename_);
+    35│     }
+    36│     for (int tries = 0; tries < open_tries_; ++tries) {
+    37│         // create containing folder if not exists already.
+    38│         os::create_dir(os::dir_name(fname));
+    39│         if (truncate) {
+    40│             // Truncate by opening-and-closing a tmp file in "wb" mode, always
+    41│             // opening the actual log-we-write-to in "ab" mode, since that
+    42│             // interacts more politely with eternal processes that might
+    43│             // rotate/truncate the file underneath us.
+    44│             std::FILE *tmp;
+    45│             if (os::fopen_s(&tmp, fname, trunc_mode)) {
+    46│                 continue;
+    47│             }
+    48│             std::fclose(tmp);
+    … 33 more lines
+24:28 READ reading os-inl.h
+    include/spdlog/details/os-inl.h (576 lines)
+    160│     return std::remove(filename.c_str());
+    161│ #endif
+    162│ }
+    163│ 
+    164│ SPDLOG_INLINE int remove_if_exists(const filename_t &filename) SPDLOG_NOEXCEPT {
+    165│     if (remove(filename) == 0)
+    166│         return 0;
+    167│ 
+    168│     return (errno == ENOENT) ? 0 : -1;
+    169│ }
+    170│ 
+    171│ SPDLOG_INLINE int rename(const filename_t &filename1, const filename_t &filename2) SPDLOG_NOEXCEPT {
+    172│ #if defined(_WIN32) && defined(SPDLOG_WCHAR_FILENAMES)
+    173│     return ::_wrename(filename1.c_str(), filename2.c_str());
+    174│ #else
+    175│     return std::rename(filename1.c_str(), filename2.c_str());
+    176│ #endif
+    177│ }
+    178│ 
+    179│ // Return true if path exists (file or directory)
+    180│ SPDLOG_INLINE bool path_exists(const filename_t &filename) SPDLOG_NOEXCEPT {
+    181│ #ifdef _WIN32
+    182│     struct _stat buffer;
+    183│ #ifdef SPDLOG_WCHAR_FILENAMES
+    184│     return (::_wstat(filename.c_str(), &buffer) == 0);
+    185│ #else
+    186│     return (::_stat(filename.c_str(), &buffer) == 0);
+    187│ #endif
+    188│ #else  // common linux/unix all have the stat system call
+    … 12 more lines
+24:54 EDIT editing includes.h
+    @@ -37,6 +37,7 @@
+     
+     #include "spdlog/sinks/basic_file_sink.h"
+     #include "spdlog/sinks/daily_file_sink.h"
+    +#include "spdlog/sinks/hourly_file_sink.h"
+     #include "spdlog/sinks/null_sink.h"
+     #include "spdlog/sinks/ostream_sink.h"
+     #include "spdlog/sinks/rotating_file_sink.h"
+25:07 EDIT editing test_daily_logger.cpp
+    @@ -167,3 +167,88 @@
+         test_rotate(days_to_run, 11, 10);
+         test_rotate(days_to_run, 20, 10);
+     }
+    +
+    +/* Hourly sink: rotation is driven by the message timestamps (e.g. replayed
+    + * logs), not by the wall clock */
+    +static spdlog::log_clock::time_point hour_start_tp() {
+    +    using spdlog::log_clock;
+    +    auto now = log_clock::now();
+    +    tm date = spdlog::details::os::localtime(log_clock::to_time_t(now));
+    +    date.tm_min = 0;
+    +    date.tm_sec = 0;
+    +    return log_clock::from_time_t(std::mktime(&date));
+    +}
+    +
+    +static spdlog::filename_t hourly_filename_at(spdlog::log_clock::time_point tp,
+    +                                             const spdlog::filename_t &basename) {
+    +    auto tm = spdlog::details::os::localtime(spdlog::log_clock::to_time_t(tp));
+    +    return spdlog::sinks::hourly_filename_calculator::calc_filename(basename, tm);
+    +}
+    +
+    +TEST_CASE("hourly_logger messages in same hour share one file", "[hourly_file_sink]") {
+    +    using spdlog::log_clock;
+    +    using spdlog::sinks::hourly_file_sink_st;
+    +
+    +    prepare_logdir();
+    +
+    +    spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate.txt");
+    +    // truncate the (empty) file created on construction so the remaining files
+    +    // reflect only the messages
+    +    hourly_file_sink_st sink{basename, 2, 30, true, 0};
+    +
+    +    // messages with a custom time: two in one hour, then one in the next hour,
+    +    // starting well after the current wall-clock time
+    +    auto start_tp = hour_start_tp() + std::chrono::hours(2);
+    +    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(start_tp - log_clock::now())));
+    +    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(
+    +        start_tp + std::chrono::minutes(10) - log_clock::now())));
+    +    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(
+    +        start_tp + std::chrono::hours(1) - log_clock::now())));
+    +    sink.flush();
+    +
+    +    auto first_hour_file = hourly_filename_at(start_tp, basename);
+    +    auto next_hour_file = hourly_filename_at(start_tp + std::chrono::hours(1), basename);
+    +    // two messages of the same hour land in one file, the next hour opens a new file
+    +    require_message_count(filename_buf_to_utf8string(first_hour_file), 2);
+    +    require_message_count(filename_buf_to_utf8string(next_hour_file), 1);
+    +    // the initial file of the current wall-clock hour was removed at rotation
+    +    REQUIRE(count_files("test_logs") == 2);
+    +}
+    +
+    +/* Test removal of old files */
+    +static void test_hourly_rotate(int hours_to_run, uint16_t max_hours, uint16_t expected_n_files) {
+    +    using spdlog::log_clock;
+    +    using spdlog::sinks::hourly_file_sink_st;
+    +
+    +    prepare_logdir();
+    +
+    +    spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate_retention.txt");
+    +    hourly_file_sink_st sink{basename, 2, 30, false, max_hours};
+    +
+    +    // simulate messages with 1-hour intervals, starting 2 hours after the
+    +    // current time so that every message is past the construction-time deadline
+    +    auto start_offset =
+    +        std::chrono::duration_cast<std::chrono::seconds>(hour_start_tp() + std::chrono::hours(2) -
+    +                                                         log_clock::now());
+    +    for (int i = 0; i < hours_to_run; i++) {
+    +        sink.log(create_msg(start_offset + std::chrono::hours(i)));
+    +    }
+    +
+    +    REQUIRE(count_files("test_logs") == static_cast<size_t>(expected_n_files));
+    +}
+    +
+    +TEST_CASE("hourly_logger rotate", "[hourly_file_sink]") {
+    +    int hours_to_run = 1;
+    +    test_hourly_rotate(hours_to_run, 0, 1);
+    +    test_hourly_rotate(hours_to_run, 1, 1);
+    +    test_hourly_rotate(hours_to_run, 3, 1);
+    +
+    … 10 more lines
+25:20 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/cmake_conf.log 2>&1; tail -5 /tmp/cmake_conf.log && make -j4 spdlog-utests > /tmp/…
+    [exit code 0]
+    -- Performing Test HAVE_FLAG__ffile_prefix_map__home_runner_work__temp_run_work_spdlog_hourly_spdlog_hourly__kurultay_sandboxes_sb_1_build__deps_catch2_src__ - Success
+    -- Generating install
+    -- Configuring done (5.9s)
+    -- Generating done (0.0s)
+    -- Build files have been written to: /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/build
+    make exit: 2
+    [ 78%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2.dir/catch2/matchers/internal/catch_matchers_impl.cpp.o
+    [ 78%] Linking CXX static library libCatch2.a
+    [ 78%] Built target Catch2
+    [ 79%] Building CXX object _deps/catch2-build/src/CMakeFiles/Catch2WithMain.dir/catch2/internal/catch_main.cpp.o
+    [ 80%] Linking CXX static library libCatch2Main.a
+    [ 80%] Built target Catch2WithMain
+    [ 80%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_file_helper.cpp.o
+    [ 81%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_file_logging.cpp.o
+    [ 82%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_daily_logger.cpp.o
+    [ 82%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_misc.cpp.o
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp: In function ‘void CATCH2_INTERNAL_TEST_16()’:
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp:197:54: error: no matching function for call to ‘spdlog::sinks::hourly_file_sink<spdlog::details::null_mutex>::hourly_file_sink(<brace-enclosed initializer list>)’
+      197 |     hourly_file_sink_st sink{basename, 2, 30, true, 0};
+          |                                                      ^
+    compilation terminated due to -Wfatal-errors.
+    make[3]: *** [tests/CMakeFiles/spdlog-utests.dir/build.make:107: tests/CMakeFiles/spdlog-utests.dir/test_daily_logger.cpp.o] Error 1
+    make[3]: *** Waiting for unfinished jobs....
+    make[2]: *** [CMakeFiles/Makefile2:277: tests/CMakeFiles/spdlog-utests.dir/all] Error 2
+    make[1]: *** [CMakeFiles/Makefile2:284: tests/CMakeFiles/spdlog-utests.dir/rule] Error 2
+    make: *** [Makefile:238: spdlog-utests] Error 2
+25:50 WAIT still working
+26:00 EDIT editing test_daily_logger.cpp
+    @@ -194,7 +194,7 @@
+         spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate.txt");
+         // truncate the (empty) file created on construction so the remaining files
+         // reflect only the messages
+    -    hourly_file_sink_st sink{basename, 2, 30, true, 0};
+    +    hourly_file_sink_st sink{basename, true, 0};
+     
+         // messages with a custom time: two in one hour, then one in the next hour,
+         // starting well after the current wall-clock time
+26:11 EDIT editing test_daily_logger.cpp
+    @@ -223,7 +223,7 @@
+         prepare_logdir();
+     
+         spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate_retention.txt");
+    -    hourly_file_sink_st sink{basename, 2, 30, false, max_hours};
+    +    hourly_file_sink_st sink{basename, false, max_hours};
+     
+         // simulate messages with 1-hour intervals, starting 2 hours after the
+         // current time so that every message is past the construction-time deadline
+26:25 RUN running `cd build && make -j4 spdlog-utests > /t…`
+    $ cd build && make -j4 spdlog-utests > /tmp/make_tests.log 2>&1; echo "make exit: …
+    $ cd build && make -j4 spdlog-utests > /tmp/make_tests.log 2>&1; echo "make exit: $?"; grep -E "error|warning" /tmp/make_tests.log | head -20
+    [exit code 0]
+    bash: line 1: cd: build: No such file or directory
+    make exit: 1
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp:197:54: error: no matching function for call to ‘spdlog::sinks::hourly_file_sink<spdlog::details::null_mutex>::hourly_file_sink(<brace-enclosed initializer list>)’
+    compilation terminated due to -Wfatal-errors.
+26:30 RUN running `cd /home/runner/work/_temp/run-work/spd…`
+    $ cd /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly && pwd && ls bui…
+    $ cd /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly && pwd && ls build | head -3 && make -C build -j4 spdlog-utests > /tmp/make_tests.log 2>&1; echo "make exit: $?"; grep -E "error|warning" /tmp/make_tests.log | head -20
+    [exit code 0]
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly
+    ls: cannot access 'build': No such file or directory
+    make exit: 2
+26:35 RUN running `pwd; ls -a; echo ---; df -h . | tail -1…`
+    $ pwd; ls -a; echo ---; df -h . | tail -1; echo ---; nproc
+    $ pwd; ls -a; echo ---; df -h . | tail -1; echo ---; nproc
+    [exit code 0]
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly
+    .
+    ..
+    .clang-format
+    .clang-tidy
+    .git-blame-ignore-revs
+    .gitattributes
+    .github
+    .gitignore
+    .kurultay-sandbox-overlay.json
+    .kurultay-sandbox.json
+    CMakeLists.txt
+    INSTALL
+    LICENSE
+    README.md
+    appveyor.yml
+    bench
+    cmake
+    example
+    include
+    logos
+    scripts
+    src
+    tests
+    ---
+    /dev/root       145G   59G   87G  41% /
+    ---
+    4
+    … 1 more lines
+26:44 RUN running `pwd && mkdir -p build && cd build && cm…`
+    $ pwd && mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE…
+    $ pwd && mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_EXAMPLE_HO=OFF -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j4 spdlog-utests > /tmp/make.log 2>&1; echo "make …
+    [exit code 0]
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly
+    make exit: 2
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp:212:54: error: invalid initialization of reference of type ‘const filename_memory_buf_t&’ {aka ‘const fmt::v12::basic_memory_buffer<char, 250>&’} from expression of type ‘std::__cxx11::basic_string<char>’
+    compilation terminated due to -Wfatal-errors.
+    make[3]: *** [tests/CMakeFiles/spdlog-utests.dir/build.make:107: tests/CMakeFiles/spdlog-utests.dir/test_daily_logger.cpp.o] Error 1
+    make[2]: *** [CMakeFiles/Makefile2:187: tests/CMakeFiles/spdlog-utests.dir/all] Error 2
+    make[1]: *** [CMakeFiles/Makefile2:194: tests/CMakeFiles/spdlog-utests.dir/rule] Error 2
+    make: *** [Makefile:212: spdlog-utests] Error 2
+    TEST exit: 127
+    bash: line 1: ./tests/spdlog-utests: No such file or directory
+27:15 WAIT still working · waiting for glm-4.5-air for 8 s
+27:35 EDIT editing test_daily_logger.cpp
+    @@ -185,6 +185,17 @@
+         return spdlog::sinks::hourly_filename_calculator::calc_filename(basename, tm);
+     }
+     
+    +static std::string hourly_filename_to_utf8string(const spdlog::filename_t &filename) {
+    +#ifdef SPDLOG_WCHAR_FILENAMES
+    +    spdlog::memory_buf_t buf;
+    +    spdlog::details::os::wstr_to_utf8buf(spdlog::wstring_view_t(filename.data(), filename.size()),
+    +                                         buf);
+    +    return SPDLOG_BUF_TO_STRING(buf);
+    +#else
+    +    return filename;
+    +#endif
+    +}
+    +
+     TEST_CASE("hourly_logger messages in same hour share one file", "[hourly_file_sink]") {
+         using spdlog::log_clock;
+         using spdlog::sinks::hourly_file_sink_st;
+27:43 EDIT editing test_daily_logger.cpp
+    @@ -220,8 +220,8 @@
+         auto first_hour_file = hourly_filename_at(start_tp, basename);
+         auto next_hour_file = hourly_filename_at(start_tp + std::chrono::hours(1), basename);
+         // two messages of the same hour land in one file, the next hour opens a new file
+    -    require_message_count(filename_buf_to_utf8string(first_hour_file), 2);
+    -    require_message_count(filename_buf_to_utf8string(next_hour_file), 1);
+    +    require_message_count(hourly_filename_to_utf8string(first_hour_file), 2);
+    +    require_message_count(hourly_filename_to_utf8string(next_hour_file), 1);
+         // the initial file of the current wall-clock hour was removed at rotation
+         REQUIRE(count_files("test_logs") == 2);
+     }
+27:51 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_EXAMPLE_HO=OFF -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j4 spdlog-utests > /tmp/make.log 2>&1; echo "make exit: $…
+    [exit code 0]
+    make exit: 0
+    [ 96%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_errors.cpp.o
+    TEST exit: 1
+    Filters: [hourly_file_sink]
+    Randomness seeded to: 3904024803
+    
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    spdlog-utests is a Catch2 v3.5.0 host application.
+    Run with -? for options
+    
+    -------------------------------------------------------------------------------
+    hourly_logger messages in same hour share one file
+    -------------------------------------------------------------------------------
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp:199
+    ...............................................................................
+    
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/utils.cpp:46: FAILED:
+      REQUIRE( count_lines(filename) == messages )
+    with expansion:
+      1 == 2
+    
+    ===============================================================================
+    test cases:  2 |  1 passed | 1 failed
+    assertions: 11 | 10 passed | 1 failed
+28:25 WAIT still working · waiting for glm-4.5-air for 45 s
+29:05 EDIT editing hourly_file_sink.h
+    @@ -59,7 +59,7 @@
+             auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(now));
+             file_helper_.open(filename, truncate_);
+             remove_init_file_ = file_helper_.size() == 0;
+    -        rotation_tp_ = next_rotation_tp_();
+    +        rotation_tp_ = next_rotation_tp_(now);
+     
+             if (max_files_ > 0) {
+                 init_filenames_q_();
+29:07 EDIT editing hourly_file_sink.h
+    @@ -82,7 +82,7 @@
+                 }
+                 auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(time));
+                 file_helper_.open(filename, truncate_);
+    -            rotation_tp_ = next_rotation_tp_();
+    +            rotation_tp_ = next_rotation_tp_(time);
+             }
+             remove_init_file_ = false;
+             memory_buf_t formatted;
+29:08 EDIT editing hourly_file_sink.h
+    @@ -122,13 +122,12 @@
+             return details::os::localtime(tnow);
+         }
+     
+    -    log_clock::time_point next_rotation_tp_() {
+    -        auto now = log_clock::now();
+    -        tm date = now_tm(now);
+    +    log_clock::time_point next_rotation_tp_(log_clock::time_point tp) {
+    +        tm date = now_tm(tp);
+             date.tm_min = 0;
+             date.tm_sec = 0;
+             auto rotation_time = log_clock::from_time_t(std::mktime(&date));
+    -        if (rotation_time > now) {
+    +        if (rotation_time > tp) {
+                 return rotation_time;
+             }
+             return {rotation_time + std::chrono::hours(1)};
+29:14 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_EXAMPLE_HO=OFF -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j4 spdlog-utests > /tmp/make.log 2>&1; echo "make exit: $…
+    [exit code 0]
+    make exit: 0
+    [ 87%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_errors.cpp.o
+    TEST exit: 1
+    -------------------------------------------------------------------------------
+    hourly_logger messages in same hour share one file
+    -------------------------------------------------------------------------------
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/test_daily_logger.cpp:199
+    ...............................................................................
+    
+    /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/tests/utils.cpp:46: FAILED:
+      REQUIRE( count_lines(filename) == messages )
+    due to unexpected exception with message:
+      Failed open file 
+    
+    ===============================================================================
+    test cases:  8 |  7 passed | 1 failed
+    assertions: 30 | 29 passed | 1 failed
+29:45 WAIT still working · waiting for glm-4.5-air for 14 s
+29:53 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_EXAMPLE_HO=OFF -DSPDLOG_BUILD_WARNINGS=OFF -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF > /tmp/conf.log 2>&1 && make -j4 spdlog-utests > /tmp/make.log 2>&1; echo "make exit: $?"; ./tests/spdlog-utests "hourly_logger messages in same …
+    [exit code 0]
+    make exit: 0
+    TEST exit: 1
+    
+    ===============================================================================
+    test cases: 1 | 1 failed
+    assertions: 2 | 1 passed | 1 failed
+    
+    === test_logs ===
+    total 16
+    drwxr-xr-x 2 runner runner 4096 Dec  7 11:22 .
+    drwxr-xr-x 6 runner runner 4096 Dec  7 11:22 ..
+    -rw-r--r-- 1 runner runner   54 Dec  7 11:22 hourly_rotate_2026-12-07_12.txt
+    -rw-r--r-- 1 runner runner  108 Dec  7 11:22 hourly_rotate_2026-12-07_13.txt
+    === contents ===
+    --- test_logs/hourly_rotate_2026-12-07_12.txt
+    [2026-12-07 12:59:59.818] [test] [info] Hello Message
+    --- test_logs/hourly_rotate_2026-12-07_13.txt
+    [2026-12-07 13:09:59.818] [test] [info] Hello Message
+    [2026-12-07 13:59:59.818] [test] [info] Hello Message
+30:25 WAIT still working · waiting for glm-4.5-air for 43 s
+31:08 EDIT editing test_daily_logger.cpp
+    @@ -179,6 +179,10 @@
+         return log_clock::from_time_t(std::mktime(&date));
+     }
+     
+    +static std::chrono::seconds secs_until(spdlog::log_clock::time_point tp) {
+    +    return std::chrono::duration_cast<std::chrono::seconds>(tp - spdlog::log_clock::now());
+    +}
+    +
+     static spdlog::filename_t hourly_filename_at(spdlog::log_clock::time_point tp,
+                                                  const spdlog::filename_t &basename) {
+         auto tm = spdlog::details::os::localtime(spdlog::log_clock::to_time_t(tp));
+    @@ -208,15 +212,15 @@
+         hourly_file_sink_st sink{basename, true, 0};
+     
+         // messages with a custom time: two in one hour, then one in the next hour,
+    -    // starting well after the current wall-clock time
+    -    auto start_tp = hour_start_tp() + std::chrono::hours(2);
+    -    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(start_tp - log_clock::now())));
+    -    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(
+    -        start_tp + std::chrono::minutes(10) - log_clock::now())));
+    -    sink.log(create_msg(std::chrono::duration_cast<std::chrono::seconds>(
+    -        start_tp + std::chrono::hours(1) - log_clock::now())));
+    +    // starting well after the current wall-clock time (offsets keep a margin
+    +    // from the hour boundaries)
+    +    auto start_offset = secs_until(hour_start_tp() + std::chrono::hours(2));
+    +    sink.log(create_msg(start_offset + std::chrono::minutes(10)));
+    +    sink.log(create_msg(start_offset + std::chrono::minutes(20)));
+    +    sink.log(create_msg(start_offset + std::chrono::hours(1) + std::chrono::minutes(10)));
+         sink.flush();
+     
+    +    auto start_tp = hour_start_tp() + std::chrono::hours(2);
+         auto first_hour_file = hourly_filename_at(start_tp, basename);
+         auto next_hour_file = hourly_filename_at(start_tp + std::chrono::hours(1), basename);
+         // two messages of the same hour land in one file, the next hour opens a new file
+    @@ -238,9 +242,8 @@
+     
+         // simulate messages with 1-hour intervals, starting 2 hours after the
+         // current time so that every message is past the construction-time deadline
+    -    auto start_offset =
+    -        std::chrono::duration_cast<std::chrono::seconds>(hour_start_tp() + std::chrono::hours(2) -
+    -                                                         log_clock::now());
+    +    auto start_offset = secs_until(hour_start_tp() + std::chrono::hours(2)) +
+    +                        std::chrono::minutes(10);
+         for (int i = 0; i < hours_to_run; i++) {
+             sink.log(create_msg(start_offset + std::chrono::hours(i)));
+         }
+31:16 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_EXAMPLE_HO=OFF -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j4 spdlog-utests > /tmp/make.log 2>&1; echo "make exit: $…
+    [exit code 0]
+    make exit: 0
+    [ 88%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_errors.cpp.o
+    TEST exit: 0
+    Filters: [hourly_file_sink],[daily_file_sink],[daily_logger]
+    Randomness seeded to: 3896692861
+    ===============================================================================
+    All tests passed (31 assertions in 8 test cases)
+    
+    hourly_rotate_retention_2026-12-07_13.txt
+    hourly_rotate_retention_2026-12-07_14.txt
+    hourly_rotate_retention_2026-12-07_15.txt
+    hourly_rotate_retention_2026-12-07_16.txt
+    hourly_rotate_retention_2026-12-07_17.txt
+    hourly_rotate_retention_2026-12-07_18.txt
+    hourly_rotate_retention_2026-12-07_19.txt
+    hourly_rotate_retention_2026-12-07_20.txt
+    hourly_rotate_retention_2026-12-07_21.txt
+    hourly_rotate_retention_2026-12-07_22.txt
+31:50 WAIT still working · waiting for glm-4.5-air for 3 s
+31:54 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j 4 > /tmp/make_full.log 2>&1; echo "FULL BUILD exit: $?"; …
+    [exit code 0]
+    FULL BUILD exit: 0
+    0
+    CTEST exit: 0
+        Start 1: spdlog-utests
+    1/2 Test #1: spdlog-utests ....................   Passed    5.43 sec
+        Start 2: spdlog-cmake-tweakme
+    2/2 Test #2: spdlog-cmake-tweakme .............   Passed   86.42 sec
+    
+    100% tests passed out of 2
+    
+    Total Test time (real) =  91.86 sec
+32:25 WAIT still working · waiting for glm-4.5-air for 1 s
+33:43 RUN running `cd build && cmake .. -DSPDLOG_BUILD_TES…`
+    $ cd build && cmake .. -DSPDLOG_BUILD_TESTS_HO=ON > /tmp/conf2.log 2>&1 && make -j…
+    $ cd build && cmake .. -DSPDLOG_BUILD_TESTS_HO=ON > /tmp/conf2.log 2>&1 && make -j 4 spdlog-utests-ho > /tmp/make_ho.log 2>&1; echo "HO BUILD exit: $?"; grep -cE "warning:" /tmp/make_ho.log; grep -E "error" /tmp/make_ho.log | head -5; ctest -j 4 --output-on-failure -R spdlog-utests-ho > /tmp/ctest2.log 2>&1; echo "CTEST-HO exit: $?"; tail -8 /tmp/ctest2.log
+    [exit code 0]
+    HO BUILD exit: 0
+    0
+    [ 98%] Building CXX object tests/CMakeFiles/spdlog-utests-ho.dir/test_errors.cpp.o
+    CTEST-HO exit: 0
+    Test project /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/build
+        Start 2: spdlog-utests-ho
+    1/1 Test #2: spdlog-utests-ho .................   Passed    5.44 sec
+    
+    100% tests passed out of 1
+    
+    Total Test time (real) =   5.44 sec
+34:15 WAIT still working · waiting for glm-4.5-air for 2 s
+35:50 READ reading hourly_file_sink.h
+    include/spdlog/sinks/hourly_file_sink.h (193 lines)
+     55│           truncate_(truncate),
+     56│           max_files_(max_files),
+     57│           filenames_q_() {
+     58│         auto now = log_clock::now();
+     59│         auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(now));
+     60│         file_helper_.open(filename, truncate_);
+     61│         remove_init_file_ = file_helper_.size() == 0;
+     62│         rotation_tp_ = next_rotation_tp_(now);
+     63│ 
+     64│         if (max_files_ > 0) {
+     65│             init_filenames_q_();
+     66│         }
+     67│     }
+     68│ 
+     69│     filename_t filename() {
+     70│         std::lock_guard<Mutex> lock(base_sink<Mutex>::mutex_);
+     71│         return file_helper_.filename();
+     72│     }
+     73│ 
+     74│ protected:
+     75│     void sink_it_(const details::log_msg &msg) override {
+     76│         auto time = msg.time;
+     77│         bool should_rotate = time >= rotation_tp_;
+     78│         if (should_rotate) {
+     79│             if (remove_init_file_) {
+     80│                 file_helper_.close();
+     81│                 details::os::remove(file_helper_.filename());
+     82│             }
+     83│             auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(time));
+    … 28 more lines
+35:50 READ reading hourly_file_sink.h
+    include/spdlog/sinks/hourly_file_sink.h (193 lines)
+    118│     }
+    119│ 
+    120│     tm now_tm(log_clock::time_point tp) {
+    121│         time_t tnow = log_clock::to_time_t(tp);
+    122│         return details::os::localtime(tnow);
+    123│     }
+    124│ 
+    125│     log_clock::time_point next_rotation_tp_(log_clock::time_point tp) {
+    … (showing lines 118-125 of 193; continue with start_line=126)
+    
+    Used here, defined elsewhere in the project:
+    - auto to_time_t(sys_time<Duration> time_point) -> std::time_t  (include/spdlog/fmt/bundled/chrono.h:482)
+    - namespace details  (include/spdlog/async_logger.h:29)
+35:50 READ reading test_daily_logger.cpp
+    tests/test_daily_logger.cpp (269 lines)
+    168│     test_rotate(days_to_run, 20, 10);
+    169│ }
+    170│ 
+    171│ /* Hourly sink: rotation is driven by the message timestamps (e.g. replayed
+    172│  * logs), not by the wall clock */
+    173│ static spdlog::log_clock::time_point hour_start_tp() {
+    174│     using spdlog::log_clock;
+    175│     auto now = log_clock::now();
+    176│     tm date = spdlog::details::os::localtime(log_clock::to_time_t(now));
+    177│     date.tm_min = 0;
+    178│     date.tm_sec = 0;
+    179│     return log_clock::from_time_t(std::mktime(&date));
+    180│ }
+    181│ 
+    182│ static std::chrono::seconds secs_until(spdlog::log_clock::time_point tp) {
+    183│     return std::chrono::duration_cast<std::chrono::seconds>(tp - spdlog::log_clock::now());
+    184│ }
+    185│ 
+    186│ static spdlog::filename_t hourly_filename_at(spdlog::log_clock::time_point tp,
+    187│                                              const spdlog::filename_t &basename) {
+    188│     auto tm = spdlog::details::os::localtime(spdlog::log_clock::to_time_t(tp));
+    189│     return spdlog::sinks::hourly_filename_calculator::calc_filename(basename, tm);
+    190│ }
+    191│ 
+    192│ static std::string hourly_filename_to_utf8string(const spdlog::filename_t &filename) {
+    193│ #ifdef SPDLOG_WCHAR_FILENAMES
+    194│     spdlog::memory_buf_t buf;
+    195│     spdlog::details::os::wstr_to_utf8buf(spdlog::wstring_view_t(filename.data(), filename.size()),
+    196│                                          buf);
+    … 83 more lines
+35:58 EDIT editing test_daily_logger.cpp
+    @@ -201,7 +201,6 @@
+     }
+     
+     TEST_CASE("hourly_logger messages in same hour share one file", "[hourly_file_sink]") {
+    -    using spdlog::log_clock;
+         using spdlog::sinks::hourly_file_sink_st;
+     
+         prepare_logdir();
+36:03 EDIT editing test_daily_logger.cpp
+    @@ -231,7 +231,6 @@
+     
+     /* Test removal of old files */
+     static void test_hourly_rotate(int hours_to_run, uint16_t max_hours, uint16_t expected_n_files) {
+    -    using spdlog::log_clock;
+         using spdlog::sinks::hourly_file_sink_st;
+     
+         prepare_logdir();
+36:11 RUN running `mkdir -p build && cd build && cmake .. …`
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_ST…
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=ON -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF > /tmp/conf.log 2>&1 && make -j 4 > /tmp/make_full2.log 2>&1; echo "FULL BUILD exit: $?"; …
+    [exit code 0]
+    FULL BUILD exit: 0
+    0
+    CTEST exit: 0
+        Start 2: spdlog-utests-ho
+    2/3 Test #2: spdlog-utests-ho .................   Passed    5.43 sec
+        Start 1: spdlog-utests
+    3/3 Test #1: spdlog-utests ....................   Passed    5.43 sec
+    
+    100% tests passed out of 3
+    
+    Total Test time (real) =  97.57 sec
+    ../tests/test_daily_logger.cpp:14:67: error: code should be clang-formatted [-Wclang-format-violations]
+    std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+                                                                      ^
+    ../tests/test_daily_logger.cpp:14:69: error: code should be clang-formatted [-Wclang-format-violations]
+    std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+                                                                        ^
+    ../tests/test_daily_logger.cpp:20:67: error: code should be clang-formatted [-Wclang-format-violations]
+    std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+                                                                      ^
+    ../tests/test_daily_logger.cpp:20:69: error: code should be clang-formatted [-Wclang-format-violations]
+    std::string filename_buf_to_utf8string(const filename_memory_buf_t &w) {
+        
+    
+    … [5986 characters not shown] …
+    
+                                                  ^
+    ../include/spdlog/sinks/hourly_file_sink.h:178:76: error: code should be clang-formatted [-Wclang-format-violations]
+    … 24 more lines
+36:45 WAIT still working · waiting for glm-4.5-air for 6 s
+38:14 TODO 7 items
+    [x] hourly_file_sink rotates by the wall clock instead of by the message timestamps.
+    [x] When log messages carry their own time (replayed logs, a custom log_msg.time), every message goes into the file of the current hour, and the next rotation deadline is computed from now().
+    [x] The hourly sink should rotate on the timestamps of the messages, like daily_file_sink does: messages in the same hour go to one file, the next hour opens a new file, and truncate / max_files retention keep working.
+    [x] Please fix it and add a test.
+    [x] Write failing tests first (same-hour messages with truncate=true; multi-hour rotation with max_files retention), run them against the buggy sink and see them fail.
+    [x] Fix hourly_file_sink: derive the next rotation deadline from the message timestamp (next_rotation_tp_(msg.time)), like daily_file_sink.
+    [x] Full verification: build with warnings, run ctest (compiled + header-only, since a library header changed).
+38:22 OK finishing up
+38:22 OK the agent is done – 3 files changed
+38:55 WAIT still working
+
+## Build & tests – mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF && make -j 4 · mkdir -p build && cd build && ctest -j 4 --output-on-failure (0:00) [done]
+41:50 RUN build: mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF && make -j 4 – passed in 22.4 s
+    $ mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 -DSPDLOG_BUILD_EXAMPLE=ON -DSPDLOG_BUILD_EXAMPLE_HO=ON -DSPDLOG_BUILD_WARNINGS=ON -DSPDLOG_BUILD_BENCH=OFF -DSPDLOG_BUILD_TESTS=ON -DSPDLOG_BUILD_TESTS_HO=OFF -DSPDLOG_SANITIZE_ADDRESS=OFF -DSPDLOG_SANITIZE_THREAD=OFF && make -j 4
+    [ 91%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_mpmc_q.cpp.o
+    [ 92%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_pattern_formatter.cpp.o
+    [ 93%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_registry.cpp.o
+    [ 93%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_ringbuffer.cpp.o
+    [ 94%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_stdout_api.cpp.o
+    [ 94%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_stopwatch.cpp.o
+    [ 95%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_tcp_client.cpp.o
+    [ 96%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_time_point.cpp.o
+    [ 97%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/test_timezone.cpp.o
+    [ 97%] Building CXX object tests/CMakeFiles/spdlog-utests.dir/utils.cpp.o
+    [ 98%] Linking CXX executable spdlog-utests
+    [100%] Built target spdlog-utests
+41:50 RUN test: mkdir -p build && cd build && ctest -j 4 --output-on-failure – passed in 92.3 s
+    $ mkdir -p build && cd build && ctest -j 4 --output-on-failure
+    Test project /home/runner/work/_temp/run-work/spdlog-hourly/spdlog-hourly/build
+        Start 2: spdlog-cmake-tweakme
+    1/2 Test #2: spdlog-cmake-tweakme .............   Passed   86.64 sec
+        Start 1: spdlog-utests
+    2/2 Test #1: spdlog-utests ....................   Passed    5.45 sec
+    
+    100% tests passed out of 2
+    
+    Total Test time (real) =  92.09 sec
+
+## Apply – discarded (0:01) [done]
+41:50 WAIT 3 files, +103/-6 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+41:51 WARN discarded – your folder is unchanged

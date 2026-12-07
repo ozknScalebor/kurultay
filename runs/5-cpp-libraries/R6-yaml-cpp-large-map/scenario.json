@@ -1,0 +1,43 @@
+{
+  "id": "R6-yaml-cpp-large-map",
+  "group": "cpp-libraries",
+  "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T12:13:06.093Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T12-13-06-1",
+      "text": "200.000 anahtarlı düz bir YAML map'ini YAML::Load ile yüklemek dakikalar sürüyor; 10.000 anahtarda bile belirgin yavaş. Profilde zamanın neredeyse tamamı yinelenen anahtar kontrolünde geçiyor. Yüklemeyi hızlandır: yinelenen anahtarda aynı NonUniqueMapKey hatası aynı konumla atılmaya devam etmeli, anahtar sırası korunmalı ve public header'lardaki sınıfların bellek düzeni (ABI) değişmemeli. Testlerini de ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "hasAnswer": false,
+      "events": 2191,
+      "seconds": 3005.279
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 3000899,
+      "what": "turn limit of 50 min – stopped"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/yaml-cpp-perf/yaml-cpp-perf",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": false,
+    "passed": false,
+    "seconds": 212,
+    "reason": "exit 124",
+    "tail": "[ 78%] Built target gmock_main\n[ 80%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/emitter_test.cpp.o\n[ 81%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/encoding_test.cpp.o\n[ 83%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/error_messages_test.cpp.o\n[ 84%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/gen_emitter_test.cpp.o\n[ 86%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/handler_spec_test.cpp.o\n[ 87%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/handler_test.cpp.o\n[ 89%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/load_node_test.cpp.o\n[ 90%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/integration/node_spec_test.cpp.o\n[ 92%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/main.cpp.o\n[ 93%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/node/node_test.cpp.o\n[ 95%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/ostream_wrapper_test.cpp.o\n[ 96%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/parser_test.cpp.o\n[ 98%] Building CXX object test/CMakeFiles/yaml-cpp-tests.dir/regex_test.cpp.o\n[100%] Linking CXX executable yaml-cpp-tests\n[100%] Built target yaml-cpp-tests\nNote: Google Test filter = LoadNodeTest.*\n[==========] Running 36 tests from 1 test suite.\n[----------] Global test environment set-up.\n[----------] 36 tests from LoadNodeTest\n[ RUN      ] LoadNodeTest.Reassign\n[       OK ] LoadNodeTest.Reassign (0 ms)\n[ RUN      ] LoadNodeTest.RejectsFailedInputStream\n[       OK ] LoadNodeTest.RejectsFailedInputStream (0 ms)\n[ RUN      ] LoadNodeTest.RejectsBadInputStream\n[       OK ] LoadNodeTest.RejectsBadInputStream (0 ms)\n[ RUN      ] LoadNodeTest.LoadAllRejectsFailedInputStream\n[       OK ] LoadNodeTest.LoadAllRejectsFailedInputStream (0 ms)\n[ RUN      ] LoadNodeTest.RejectsInputStreamFailureWhileReading\n[       OK ] LoadNodeTest.RejectsInputStreamFailureWhileReading (0 ms)\n[ RUN      ] LoadNodeTest.RejectsInputStreamFailureOnFirstRead\n[       OK ] LoadNodeTest.RejectsInputStreamFailureOnFirstRead (0 ms)\n[ RUN      ] LoadNodeTest.EmptyInputStreamRemainsNull\n[       OK ] LoadNodeTest.EmptyInputStreamRemainsNull (0 ms)\n[ RUN      ] LoadNodeTest.EofInputStreamRemainsNull\n[       OK ] LoadNodeTest.EofInputStreamRemainsNull (0 ms)\n[ RUN      ] LoadNodeTest.FallbackValues\n[       OK ] LoadNodeTest.FallbackValues (0 ms)\n[ RUN      ] LoadNodeTest.NumericConversion\n[       OK ] LoadNodeTest.NumericConversion (0 ms)\n[ RUN      ] LoadNodeTest.Binary\n[       OK ] LoadNodeTest.Binary (0 ms)\n[ RUN      ] LoadNodeTest.BinaryWithWhitespaces\n[       OK ] LoadNodeTest.BinaryWithWhitespaces (0 ms)\n[ RUN      ] LoadNodeTest.IterateSequence\n[       OK ] LoadNodeTest.IterateSequence (0 ms)\n[ RUN      ] LoadNodeTest.IterateMap\n[       OK ] LoadNodeTest.IterateMap (0 ms)\n[ RUN      ] LoadNodeTest.CloneScalar\n[       OK ] LoadNodeTest.CloneScalar (0 ms)\n[ RUN      ] LoadNodeTest.CloneSeq\n[       OK ] LoadNodeTest.CloneSeq (0 ms)\n[ RUN      ] LoadNodeTest.CloneMap\n[       OK ] LoadNodeTest.CloneMap (0 ms)\n[ RUN      ] LoadNodeTest.CloneAlias\n[       OK ] LoadNodeTest.CloneAlias (0 ms)\n[ RUN      ] LoadNodeTest.ForceInsertIntoMap\n[       OK ] LoadNodeTest.ForceInsertIntoMap (0 ms)\n[ RUN      ] LoadNodeTest.ResetNode\n[       OK ] LoadNodeTest.ResetNode (0 ms)\n[ RUN      ] LoadNodeTest.EmptyString\n[       OK ] LoadNodeTest.EmptyString (0 ms)\n[ RUN      ] LoadNodeTest.DereferenceIteratorError\n[       OK ] LoadNodeTest.DereferenceIteratorError (0 ms)\n[ RUN      ] LoadNodeTest.BlockCRNLEncoded\n[       OK ] LoadNodeTest.BlockCRNLEncoded (0 ms)\n[ RUN      ] LoadNodeTest.BlockCREncoded\n[       OK ] LoadNodeTest.BlockCREncoded (0 ms)\n[ RUN      ] LoadNodeTest.IncorrectSeqEnd\n[       OK ] LoadNodeTest.IncorrectSeqEnd (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKey\n[       OK ] LoadNodeTest.NonUniqueMapKey (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyInLargeMap\n[       OK ] LoadNodeTest.NonUniqueMapKeyInLargeMap (16 ms)\n[ RUN      ] LoadNodeTest.LargeMapKeepsKeyOrder\n[       OK ] LoadNodeTest.LargeMapKeepsKeyOrder (4 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap\n[       OK ] LoadNodeTest.NonUniqueMapKeyIsCheckedPerMap (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyThroughAlias\n[       OK ] LoadNodeTest.NonUniqueMapKeyThroughAlias (0 ms)\n[ RUN      ] LoadNodeTest.NonUniqueMapKeyReportsMapMark\n[       OK ] LoadNodeTest.NonUniqueMapKeyReportsMapMark (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZero\n[       OK ] LoadNodeTest.RootBlockScalarColumnZero (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace\n[       OK ] LoadNodeTest.RootBlockScalarColumnZeroChompingAndWhitespace (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers\n[       OK ] LoadNodeTest.RootBlockScalarColumnZeroDocumentMarkers (0 ms)\n[ RUN      ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected\n[       OK ] LoadNodeTest.RootBlockScalarExplicitIndentAndNestedUnaffected (0 ms)\n[ RUN      ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars\n[       OK ] LoadNodeTest.PreserveTrailingNewlinesInQuotedScalars (0 ms)\n[----------] 36 tests from LoadNodeTest (22 ms total)\n\n[----------] Global test environment tear-down\n[==========] 36 tests from 1 test suite ran. (22 ms total)\n[  PASSED  ] 36 tests.\n\nCMake Warning at test/CMakeLists.txt:49 (add_test):\n  Test \"yaml-cpp::test\" has a name containing ':', which cannot be used as a\n  Makefile build target.  No \"test_prep/\" target will be generated for it.\n  Use the Ninja generator or rename the test to build its dependencies with a\n  \"test_prep/\" target.\n\n\nCMake Warning at test/CMakeLists.txt:50 (add_test):\n  Test \"yaml-cpp::source-list\" has a name containing ':', which cannot be\n  used as a Makefile build target.  No \"test_prep/\" target will be generated\n  for it.  Use the Ninja generator or rename the test to build its\n  dependencies with a \"test_prep/\" target.\n\n\nCMake Warning at test/CMakeLists.txt:55 (add_test):\n  Test \"yaml-cpp::pkg-config\" has a name containing ':', which cannot be used\n  as a Makefile build target.  No \"test_prep/\" target will be generated for\n  it.  Use the Ninja generator or rename the test to build its dependencies\n  with a \"test_prep/\" target.\n\n\n"
+  },
+  "seconds": 3218.241
+}

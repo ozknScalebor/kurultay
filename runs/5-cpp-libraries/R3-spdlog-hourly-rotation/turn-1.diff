@@ -1,0 +1,150 @@
+--- a/include/spdlog/sinks/hourly_file_sink.h
++++ b/include/spdlog/sinks/hourly_file_sink.h
+@@ -59,7 +59,7 @@
+         auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(now));
+         file_helper_.open(filename, truncate_);
+         remove_init_file_ = file_helper_.size() == 0;
+-        rotation_tp_ = next_rotation_tp_();
++        rotation_tp_ = next_rotation_tp_(now);
+ 
+         if (max_files_ > 0) {
+             init_filenames_q_();
+@@ -82,7 +82,7 @@
+             }
+             auto filename = FileNameCalc::calc_filename(base_filename_, now_tm(time));
+             file_helper_.open(filename, truncate_);
+-            rotation_tp_ = next_rotation_tp_();
++            rotation_tp_ = next_rotation_tp_(time);
+         }
+         remove_init_file_ = false;
+         memory_buf_t formatted;
+@@ -122,13 +122,12 @@
+         return details::os::localtime(tnow);
+     }
+ 
+-    log_clock::time_point next_rotation_tp_() {
+-        auto now = log_clock::now();
+-        tm date = now_tm(now);
++    log_clock::time_point next_rotation_tp_(log_clock::time_point tp) {
++        tm date = now_tm(tp);
+         date.tm_min = 0;
+         date.tm_sec = 0;
+         auto rotation_time = log_clock::from_time_t(std::mktime(&date));
+-        if (rotation_time > now) {
++        if (rotation_time > tp) {
+             return rotation_time;
+         }
+         return {rotation_time + std::chrono::hours(1)};
+--- a/tests/includes.h
++++ b/tests/includes.h
+@@ -37,6 +37,7 @@
+ 
+ #include "spdlog/sinks/basic_file_sink.h"
+ #include "spdlog/sinks/daily_file_sink.h"
++#include "spdlog/sinks/hourly_file_sink.h"
+ #include "spdlog/sinks/null_sink.h"
+ #include "spdlog/sinks/ostream_sink.h"
+ #include "spdlog/sinks/rotating_file_sink.h"
+--- a/tests/test_daily_logger.cpp
++++ b/tests/test_daily_logger.cpp
+@@ -167,3 +167,100 @@
+     test_rotate(days_to_run, 11, 10);
+     test_rotate(days_to_run, 20, 10);
+ }
++
++/* Hourly sink: rotation is driven by the message timestamps (e.g. replayed
++ * logs), not by the wall clock */
++static spdlog::log_clock::time_point hour_start_tp() {
++    using spdlog::log_clock;
++    auto now = log_clock::now();
++    tm date = spdlog::details::os::localtime(log_clock::to_time_t(now));
++    date.tm_min = 0;
++    date.tm_sec = 0;
++    return log_clock::from_time_t(std::mktime(&date));
++}
++
++static std::chrono::seconds secs_until(spdlog::log_clock::time_point tp) {
++    return std::chrono::duration_cast<std::chrono::seconds>(tp - spdlog::log_clock::now());
++}
++
++static spdlog::filename_t hourly_filename_at(spdlog::log_clock::time_point tp,
++                                             const spdlog::filename_t &basename) {
++    auto tm = spdlog::details::os::localtime(spdlog::log_clock::to_time_t(tp));
++    return spdlog::sinks::hourly_filename_calculator::calc_filename(basename, tm);
++}
++
++static std::string hourly_filename_to_utf8string(const spdlog::filename_t &filename) {
++#ifdef SPDLOG_WCHAR_FILENAMES
++    spdlog::memory_buf_t buf;
++    spdlog::details::os::wstr_to_utf8buf(spdlog::wstring_view_t(filename.data(), filename.size()),
++                                         buf);
++    return SPDLOG_BUF_TO_STRING(buf);
++#else
++    return filename;
++#endif
++}
++
++TEST_CASE("hourly_logger messages in same hour share one file", "[hourly_file_sink]") {
++    using spdlog::sinks::hourly_file_sink_st;
++
++    prepare_logdir();
++
++    spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate.txt");
++    // truncate the (empty) file created on construction so the remaining files
++    // reflect only the messages
++    hourly_file_sink_st sink{basename, true, 0};
++
++    // messages with a custom time: two in one hour, then one in the next hour,
++    // starting well after the current wall-clock time (offsets keep a margin
++    // from the hour boundaries)
++    auto start_offset = secs_until(hour_start_tp() + std::chrono::hours(2));
++    sink.log(create_msg(start_offset + std::chrono::minutes(10)));
++    sink.log(create_msg(start_offset + std::chrono::minutes(20)));
++    sink.log(create_msg(start_offset + std::chrono::hours(1) + std::chrono::minutes(10)));
++    sink.flush();
++
++    auto start_tp = hour_start_tp() + std::chrono::hours(2);
++    auto first_hour_file = hourly_filename_at(start_tp, basename);
++    auto next_hour_file = hourly_filename_at(start_tp + std::chrono::hours(1), basename);
++    // two messages of the same hour land in one file, the next hour opens a new file
++    require_message_count(hourly_filename_to_utf8string(first_hour_file), 2);
++    require_message_count(hourly_filename_to_utf8string(next_hour_file), 1);
++    // the initial file of the current wall-clock hour was removed at rotation
++    REQUIRE(count_files("test_logs") == 2);
++}
++
++/* Test removal of old files */
++static void test_hourly_rotate(int hours_to_run, uint16_t max_hours, uint16_t expected_n_files) {
++    using spdlog::sinks::hourly_file_sink_st;
++
++    prepare_logdir();
++
++    spdlog::filename_t basename = SPDLOG_FILENAME_T("test_logs/hourly_rotate_retention.txt");
++    hourly_file_sink_st sink{basename, false, max_hours};
++
++    // simulate messages with 1-hour intervals, starting 2 hours after the
++    // current time so that every message is past the construction-time deadline
++    auto start_offset = secs_until(hour_start_tp() + std::chrono::hours(2)) +
++                        std::chrono::minutes(10);
++    for (int i = 0; i < hours_to_run; i++) {
++        sink.log(create_msg(start_offset + std::chrono::hours(i)));
++    }
++
++    REQUIRE(count_files("test_logs") == static_cast<size_t>(expected_n_files));
++}
++
++TEST_CASE("hourly_logger rotate", "[hourly_file_sink]") {
++    int hours_to_run = 1;
++    test_hourly_rotate(hours_to_run, 0, 1);
++    test_hourly_rotate(hours_to_run, 1, 1);
++    test_hourly_rotate(hours_to_run, 3, 1);
++
++    hours_to_run = 10;
++    test_hourly_rotate(hours_to_run, 0, 10);
++    test_hourly_rotate(hours_to_run, 1, 1);
++    test_hourly_rotate(hours_to_run, 3, 3);
++    test_hourly_rotate(hours_to_run, 9, 9);
++    test_hourly_rotate(hours_to_run, 10, 10);
++    test_hourly_rotate(hours_to_run, 11, 10);
++    test_hourly_rotate(hours_to_run, 20, 10);
++}

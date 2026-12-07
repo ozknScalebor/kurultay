@@ -1,0 +1,241 @@
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,11 @@
+ 
+ ### Fixed
+ 
++- Parsing and generating numeric values no longer depend on the global C++
++  locale: the `'.'` decimal separator is always used for command line
++  arguments, config files, default values, and `MultiOptionPolicy::Sum`
++  results. In locales where `.` is a thousands separator it is no longer
++  accepted as a grouping character. Adds regression tests.
+ - Reject NaN values from numeric bound validator (`CLI::Bound`). `CLI::Bound`
+   and `CLI::Range` also reject NaN endpoints.
+ - Reject negative binary and explicit octal values when parsing unsigned
+--- a/include/CLI/StringTools.hpp
++++ b/include/CLI/StringTools.hpp
+@@ -188,7 +188,8 @@
+     return str;
+ }
+ 
+-/// @brief  get valid group separators _' + local separator if different
++/// @brief  get valid group separators _' + local separator if different. Never includes '.' or the locale
++/// decimal separator, since those are always treated as the decimal point
+ /// @return a string containing the group separators
+ CLI11_INLINE std::string get_group_separators();
+ 
+--- a/include/CLI/TypeTools.hpp
++++ b/include/CLI/TypeTools.hpp
+@@ -18,6 +18,7 @@
+ #include <exception>
+ #include <iomanip>
+ #include <limits>
++#include <locale>
+ #include <memory>
+ #include <sstream>
+ #include <string>
+@@ -252,6 +253,9 @@
+ template <typename T, enable_if_t<is_istreamable<T>::value, detail::enabler> = detail::dummy>
+ bool from_stream(const std::string &istring, T &obj) {
+     std::istringstream is;
++    // command line arguments and config files always use '.' as the decimal separator, so the stream must
++    // parse with the classic locale and not the global locale
++    is.imbue(std::locale::classic());
+     is.str(istring);
+     is >> obj;
+     return !is.fail() && !is.rdbuf()->in_avail();
+@@ -358,6 +362,7 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::ostringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<typename std::decay<T>::type>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -369,6 +374,7 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::stringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << value;
+     return stream.str();
+ }
+@@ -490,6 +496,8 @@
+ template <typename T, enable_if_t<std::is_floating_point<T>::value, detail::enabler> = detail::dummy>
+ std::string value_string(const T &value) {
+     std::ostringstream stream;
++    // the '.' decimal separator is required since the string must round-trip through parsing
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -1187,6 +1195,19 @@
+     while(std::isspace(static_cast<unsigned char>(*val))) {
+         ++val;
+         if(val == (input.c_str() + input.size())) {
++            return true;
++        }
++    }
++    // the remainder may hold a localized decimal separator: the global locale may use ',' while strtold follows
++    // LC_NUMERIC, so accept a full classic-locale parse of the complete input before treating it as a failure
++    {
++        std::istringstream is;
++        is.imbue(std::locale::classic());
++        is.str(input);
++        T stream_output{0};
++        is >> stream_output;
++        if(!is.fail() && !is.rdbuf()->in_avail()) {
++            output = stream_output;
+             return true;
+         }
+     }
+--- a/include/CLI/impl/StringTools_inl.hpp
++++ b/include/CLI/impl/StringTools_inl.hpp
+@@ -146,8 +146,14 @@
+ CLI11_INLINE std::string get_group_separators() {
+     std::string separators{"_'"};
+ #if CLI11_HAS_RTTI != 0
+-    char group_separator = std::use_facet<std::numpunct<char>>(std::locale()).thousands_sep();
+-    separators.push_back(group_separator);
++    const std::locale &locale = std::locale();
++    char group_separator = std::use_facet<std::numpunct<char>>(locale).thousands_sep();
++    char decimal_separator = std::use_facet<std::numpunct<char>>(locale).decimal_point();
++    // '.' is always the decimal separator in command line arguments and config files, even when the current locale
++    // uses it as a group separator, so it must never be treated as one
++    if(group_separator != '.' && group_separator != decimal_separator) {
++        separators.push_back(group_separator);
++    }
+ #endif
+     return separators;
+ }
+--- a/include/CLI/impl/TypeTools_inl.hpp
++++ b/include/CLI/impl/TypeTools_inl.hpp
+@@ -18,6 +18,7 @@
+ #include <cstdint>
+ #include <cstdlib>
+ #include <limits>
++#include <locale>
+ #include <sstream>
+ #include <string>
+ #include <utility>
+@@ -122,6 +123,7 @@
+         }
+     } else {
+         std::ostringstream out;
++        out.imbue(std::locale::classic());
+         out.precision(16);
+         out << val;
+         output = out.str();
+--- a/tests/localeTest.cpp
++++ b/tests/localeTest.cpp
+@@ -12,6 +12,7 @@
+ #include <iostream>
+ #include <locale>
+ #include <numeric>
++#include <stdexcept>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -23,6 +24,74 @@
+     std::string do_grouping() const override { return "\2"; }  // Group digits in sets of 2
+ };
+ 
++// Custom facet for a ',' decimal separator, like many(tr/de) locales
++class CustomCommaDecimalSeparator : public std::numpunct<char> {
++  protected:
++    char do_decimal_point() const override { return ','; }
++};
++
++/// Sets a global locale with a ',' decimal separator and restores the previous locale on destruction
++class CommaDecimalLocale {
++  public:
++    explicit CommaDecimalLocale(std::locale new_locale) : old_locale_(std::locale()) {
++        std::locale::global(std::move(new_locale));
++    }
++    CommaDecimalLocale() : old_locale_(std::locale()) {
++        std::locale comma_locale(old_locale_, new CustomCommaDecimalSeparator);
++        std::locale::global(comma_locale);
++    }
++    ~CommaDecimalLocale() { std::locale::global(old_locale_); }
++    CommaDecimalLocale(const CommaDecimalLocale &) = delete;
++    CommaDecimalLocale &operator=(const CommaDecimalLocale &) = delete;
++
++  private:
++    std::locale old_locale_;
++};
++
++/// a type only parsed through stream input, exercising the stream based conversion path
++struct stream_only_double {
++    double first{0.0};
++    double second{0.0};
++};
++
++inline std::istream &operator>>(std::istream &in, stream_only_double &value) {
++    in >> value.first;
++    in >> value.second;
++    return in;
++}
++
++/// numbers must parse and generate independently of the locale in effect: '.' is the decimal separator in command
++/// line arguments, config files, default values and generated results regardless of the global locale
++void check_locale_independent_numbers(CLI::App &app, input_t &args) {
++    double val{0.0};
++    std::vector<double> vals;
++    stream_only_double sd;
++    double def{0.0};
++
++    app.add_option("--val", val)->multi_option_policy(CLI::MultiOptionPolicy::Sum);
++    app.add_option("--vals", vals);
++    app.add_option("--sd", sd);
++    app.add_option("--def", def)->default_val(3.456);
++
++    args = {"--val", "1.25", "--val", "2.5", "--vals", "1.5", "--vals", "2.5", "--sd", "1.5 2.5"};
++    CHECK_NOTHROW(app.parse(args));
++    CHECK_THAT(val, Catch::Matchers::WithinAbs(3.75, 0.01));
++    REQUIRE(vals.size() == 2U);
++    CHECK_THAT(vals[0], Catch::Matchers::WithinAbs(1.5, 0.01));
++    CHECK_THAT(vals[1], Catch::Matchers::WithinAbs(2.5, 0.01));
++    CHECK_THAT(sd.first, Catch::Matchers::WithinAbs(1.5, 0.01));
++    CHECK_THAT(sd.second, Catch::Matchers::WithinAbs(2.5, 0.01));
++
++    // generated strings for defaults and config output must keep the '.' decimal separator
++    CHECK(app.get_option("--def")->get_default_str().find(',') == std::string::npos);
++    CHECK(app.get_option("--def")->get_default_str().find("3.456") == 0U);
++
++    std::string config = app.config_to_str(true, false);
++    CHECK(config.find(',') == std::string::npos);
++    CHECK(config.find("val=1.25 2.5") != std::string::npos);
++    CHECK(config.find("vals=1.5 2.5") != std::string::npos);
++}
++
+ #if CLI11_HAS_RTTI != 0
+ // derived from https://github.com/CLIUtils/CLI11/pull/1160
+ TEST_CASE_METHOD(TApp, "locale", "[separators]") {
+@@ -44,4 +113,27 @@
+     CHECK(bar == 2345678);
+     CHECK_THAT(qux, Catch::Matchers::WithinAbs(3456.78, 0.01));
+ }
++
++// from https://github.com/CLIUtils/CLI11/pull/1160
++// the global locale uses ',' as the decimal separator, but command line arguments and config files always use '.'
++// so CLI11 values must be parsed and generated independently of the locale in effect
++TEST_CASE_METHOD(TApp, "commaDecimalSeparatorLocale", "[locale]") {
++    CommaDecimalLocale localeGuard;
++    check_locale_independent_numbers(app, args);
++}
++
++// named locales like German/Turkish additionally affect the C locale sensitive functions through setlocale
++TEST_CASE_METHOD(TApp, "namedCommaDecimalLocale", "[locale]") {
++    std::locale named_locale;
++    try {
++        named_locale = std::locale("de_DE.UTF-8");
++    } catch(const std::runtime_error &) {
++        SUCCEED("de_DE.UTF-8 locale is not available on this platform");
++        return;
++    }
++
++    CommaDecimalLocale localeGuard(std::move(named_locale));
++    check_locale_independent_numbers(app, args);
++}
+ #endif
++

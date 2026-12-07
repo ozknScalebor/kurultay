@@ -1,0 +1,3 @@
+Fixed wrong digits for long double values just below a power of 10 when a precision is given.
+
+Root cause: for `long double` (and any non-fast-float type), `format_float` estimates the decimal exponent from `log10 ≈ (e + bitlen(f.f) − 1)·log10(2)` which can overshoot by one for values just below a power of 10. In `format_dragon`, the `dragon::fixup` step only corrected `exp10` under the shortest-representation rule `numerator + M⁺ ≤ denominator` (i.e. only when the value is within half an ulp of

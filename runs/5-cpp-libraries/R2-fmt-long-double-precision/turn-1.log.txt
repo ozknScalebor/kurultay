@@ -1,0 +1,1250 @@
+## Project – 119 files · 0 skills · build/test (14:03) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/fmt-precision/fmt-precision
+0:00 RUN build/test commands from .github/workflows/linux.yml
+    build: mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. && threads=`nproc` && cmake --build . --config Debug --parallel $threads
+    test: mkdir -p build && cd build && ctest -C Debug
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, glm-4.5-air, glm-5.3-flash
+    glm-5.3-flash: connect
+    glm-4.5-air: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: speed
+    glm-5.3-flash: speed
+    glm-4.5-air: speed
+    glm-5.3-flash: tool calling
+    glm-5.3-flash: tool calling
+    glm-4.5-air: tool calling
+    glm-5.3-flash: JSON
+    glm-4.5-air: JSON
+    glm-5.3-flash: JSON
+    glm-5.3-flash: instructions
+    glm-4.5-air: instructions
+    glm-5.3-flash: context window
+    glm-5.3-flash: instructions
+    glm-4.5-air: context window
+    glm-5.3-flash: context window
+    glm-4.5-air: coding
+    glm-5.3-flash: coding
+    glm-5.3-flash: coding
+    glm-5.3-flash: editing
+    glm-5.3-flash: editing
+    glm-4.5-air: editing
+0:30 WAIT still working
+0:47 WARN concurrency 4 failed: HTTP 429 (glm-5.3-flash@helper): {"error":{"code":"1302","message":"Rate limit reached for requests"}}
+0:59 RUN build/test commands from .github/workflows/linux.yml
+    build: mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. && threads=`nproc` && cmake --build . --config Debug --parallel $threads
+    test: mkdir -p build && cd build && ctest -C Debug
+0:59 MODEL works on glm-5.3-flash (the best free model)
+1:00 ANALYSIS index: 119 files (119 new)
+1:01 ANALYSIS 104/104 files summarised
+    module doc
+    module (root)
+    module .github
+    module test/compile-error-test
+    module test
+    module src
+    module test/add-subdirectory-test
+    module test/cuda-test
+    module test/find-package-test
+    module support
+    module include
+    module test/fuzzing
+    module test/gtest
+    module test/static-export-test
+    done
+1:02 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:34 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+2:05 WAIT still working
+2:17 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:27 WARN All models are unreachable; retrying in 5 s
+3:00 WAIT still working · waiting for glm-5.3-flash for 4 s
+3:27 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+3:27 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+3:32 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+3:32 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+3:32 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+4:05 WAIT still working · waiting for glm-5.3-flash for 8 s
+6:58 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+7:03 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+7:09 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+7:19 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+7:31 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+7:36 WARN All models are unreachable; retrying in 5 s
+7:36 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+7:46 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+7:51 WARN All models are unreachable; retrying in 5 s
+7:52 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+7:57 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+7:57 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+7:57 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:02 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+8:02 WARN All models are unreachable; retrying in 5 s
+8:02 WARN All models are unreachable; retrying in 10 s
+8:02 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+8:02 WARN All models are unreachable; retrying in 5 s
+8:02 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+8:07 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+8:07 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+8:08 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+8:12 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:12 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+8:13 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+8:17 WARN All models are unreachable; retrying in 20 s
+8:18 WARN All models are unreachable; retrying in 10 s
+8:22 WARN All models are unreachable; retrying in 10 s
+8:23 WARN All models are unreachable; retrying in 10 s
+8:28 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+8:33 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+8:33 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:38 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:43 WARN All models are unreachable; retrying in 20 s
+8:44 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:49 WARN All models are unreachable; retrying in 20 s
+8:49 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:59 WARN All models are unreachable; retrying in 20 s
+9:25 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+9:30 WARN All models are unreachable; retrying in 40 s
+9:30 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+9:30 WARN All models are unreachable; retrying in 40 s
+9:30 WARN All models are unreachable; retrying in 5 s
+10:00 WAIT still working
+14:03 ANALYSIS architecture analysis: 104 files summarised, 14 modules
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/.kurultay/ARCHITECTURE.md
+14:03 SKILL no skills
+
+## Agent – 40 steps · 50 tool calls · 2 files (21:50) [done]
+14:03 PLAN single · 1 subtask
+    1. fmt::format prints wrong digits for some long double values that are just below a power of
+    ✓ fmt::format prints wrong digits for some long double values that are just below a power of 10 when a precision is given.
+    ✓ Example (x86-64 Linux, 80-bit long double):
+    ✓ long double ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73); fmt::format("{:.20e}", ld) // expected "9.99999999999999999958e-04", like printf("%.20Le")
+    ✓ The same happens with {:.0f}, {:.19e} and {:.21g} for ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79).
+    ✓ Formatting without a precision ({}) is correct and must stay correct.
+    ✓ Please fix it and add tests.
+14:03 INFO subtask T1: fmt::format prints wrong digits for some long double values that are just below a power of
+    models: glm-5.3-flash
+14:35 WAIT still working · waiting for glm-5.3-flash for 5m 55s
+20:03 MODEL the agent starts on glm-5.3-flash
+20:10 TODO 5 items
+    [>] Reproduce the bug with a minimal test (failing first) for {:.20e} on ldexp(0x83126e978d4fdf3b, -73) and the second value.
+    [ ] Locate the long-double-with-precision code path in include/fmt/format.h and identify the digit-generation defect.
+    [ ] Implement the fix (smallest correct change) in the library.
+    [ ] Add tests next to existing float tests in the project test style.
+    [ ] Verify {} (no precision) formatting stays correct; run full build + ctest.
+20:10 SEARCH searching "do_write_float precision sign…"
+    ## include/fmt/format.h:2851-2910 (score 23.36)
+    2852│ 
+    2853│ template <typename Char, typename Grouping, typename OutputIt,
+    2854│           typename DecimalFP>
+    2855│ FMT_CONSTEXPR20 auto do_write_float(OutputIt out, const DecimalFP& f,
+    2856│                                     const format_specs& specs, sign s,
+    2857│                                     int exp_upper, locale_ref loc) -> OutputIt {
+    2858│   bool localized = FMT_USE_LOCALE && specs.localized();
+    2859│   Char point = localized ? detail::decimal_point<Char>(loc) : Char('.');
+    2860│   int significand_size = get_significand_size(f);
+    2861│   int exp = f.exponent + significand_size - 1;
+    2862│   if (specs.type() == presentation_type::fixed ||
+    2863│       (specs.type() != presentation_type::exp &&
+    
+    ## include/fmt/format.h:2801-2860 (score 20.31)
+    2801│     size += f.exponent;
+    2802│     int num_zeros = fixed ? specs.precision : specs.precision - exp;
+    2803│     abort_fuzzing_if(num_zeros > 5000);
+    2804│     if (specs.alt()) size += 1 + max_of(num_zeros, 0);
+    2805│     auto grouping = Grouping(loc, specs.localized());
+    2806│     size += grouping.count_separators(exp);
+    2807│     return write_padded<Char, align::right>(
+    2808│         out, specs, static_cast<size_t>(size), [&](iterator it) {
+    2809│           if (s != sign::none) *it++ = detail::getsign<Char>(s);
+    2810│           it = write_significand<Char>(it, f.significand, significand_size,
+    2811│                                        f.exponent, grouping);
+    2812│           if (!specs.alt()) return it;
+    
+    ## include/fmt/format.h:2901-2960 (score 19.83)
+    2901│   } else {
+    … 81 more lines
+20:10 SEARCH searching "format_float long double prec…"
+    ## test/format-test.cc:1651-1710 (score 14.40)
+    1673│   EXPECT_EQ(buffer, fmt::format("{0:o}", INT_MAX));
+    1674│   safe_sprintf(buffer, "%o", UINT_MAX);
+    1675│   EXPECT_EQ(buffer, fmt::format("{0:o}", UINT_MAX));
+    1676│   safe_sprintf(buffer, "-%lo", 0 - static_cast<unsigned long>(LONG_MIN));
+    1677│   EXPECT_EQ(buffer, fmt::format("{0:o}", LONG_MIN));
+    1678│   safe_sprintf(buffer, "%lo", LONG_MAX);
+    1679│   EXPECT_EQ(buffer, fmt::format("{0:o}", LONG_MAX));
+    1680│   safe_sprintf(buffer, "%lo", ULONG_MAX);
+    1681│   EXPECT_EQ(buffer, fmt::format("{0:o}", ULONG_MAX));
+    1682│ }
+    1683│ 
+    1684│ TEST(format_test, format_int_locale) {
+    
+    ## include/fmt/format.h:3401-3460 (score 13.18)
+    3411│   format_decimal<char>(appender(buf), abs_e, detail::count_digits(abs_e));
+    3412│ }
+    3413│ 
+    3414│ template <typename Float, FMT_ENABLE_IF(is_double_double<Float>::value)>
+    3415│ FMT_CONSTEXPR20 void format_hexfloat(Float value, format_specs specs,
+    3416│                                      buffer<char>& buf) {
+    3417│   format_hexfloat(static_cast<double>(value), specs, buf);
+    3418│ }
+    3419│ 
+    3420│ template <typename Char, typename OutputIt>
+    3421│ FMT_CONSTEXPR auto write_hexfloat(OutputIt out, string_view s,
+    3422│                                   const format_specs& specs, locale_ref loc)
+    
+    ## include/fmt/format.h:3751-3810 (score 12.05)
+    3767│   }
+    … 81 more lines
+20:16 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3440│   // in constexpr functions and non-static ones are poorly optimized.
+    3441│   return uint32_t(u"\x9999\x828f\x8041\x8006\x8000\x8000\x8000\x8000"[index])
+    3442│              << 16u |
+    3443│          uint32_t(u"\x999a\x5c29\x8938\x8db9\xa7c6\x10c7\x01ae\x002b"[index]);
+    3444│ }
+    3445│ 
+    3446│ template <typename Float>
+    3447│ FMT_CONSTEXPR20 auto format_float(Float value, int precision,
+    3448│                                   const format_specs& specs, bool binary32,
+    3449│                                   buffer<char>& buf) -> int {
+    3450│   // float is passed as double to reduce the number of instantiations.
+    3451│   static_assert(!std::is_same<Float, float>::value, "");
+    3452│   auto converted_value = convert_float(value);
+    3453│ 
+    3454│   const bool fixed = specs.type() == presentation_type::fixed;
+    3455│   if (value == 0) {
+    3456│     if (precision <= 0 || !fixed) {
+    3457│       buf.push_back('0');
+    3458│       return 0;
+    3459│     }
+    3460│     buf.try_resize(to_unsigned(precision));
+    3461│     fill_n(buf.data(), precision, '0');
+    3462│     return -precision;
+    3463│   }
+    3464│ 
+    3465│   int exp = 0;
+    3466│   bool use_dragon = true;
+    3467│   unsigned dragon_flags = 0;
+    3468│   if (!is_fast_float<Float>() || is_constant_evaluated()) {
+    … 103 more lines
+20:16 SEARCH searching "fallback_format|snprintf_floa…"
+    include/fmt/format.h:900: using is_double_double = bool_constant<std::numeric_limits<T>::digits == 106>;
+    include/fmt/format.h:1765: struct float_info<T, enable_if_t<is_double_double<T>::value>> {
+    include/fmt/format.h:1855: template <typename Float, FMT_ENABLE_IF(!is_double_double<Float>::value)>
+    include/fmt/format.h:1880: template <typename Float, FMT_ENABLE_IF(is_double_double<Float>::value)>
+    include/fmt/format.h:1930: using convert_float_result =
+    include/fmt/format.h:1934: constexpr auto convert_float(T value) -> convert_float_result<T> {
+    include/fmt/format.h:1935: return static_cast<convert_float_result<T>>(value);
+    include/fmt/format.h:3339: template <typename Float, FMT_ENABLE_IF(!is_double_double<Float>::value)>
+    include/fmt/format.h:3414: template <typename Float, FMT_ENABLE_IF(is_double_double<Float>::value)>
+    include/fmt/format.h:3452: auto converted_value = convert_float(value);
+    include/fmt/format.h:3793: format_hexfloat(convert_float(value), specs, buffer);
+    include/fmt/format.h:3809: int exp = format_float(convert_float(value), precision, specs,
+20:20 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3560│         exp += digits_in_the_first_segment - precision;
+    3561│ 
+    3562│         // When precision > 0, we divide the first segment into three
+    3563│         // subsegments, each with 9, 9, and 0 ~ 1 digits so that each fits
+    3564│         // in 32-bits which usually allows faster calculation than in
+    3565│         // 64-bits. Since some compiler (e.g. MSVC) doesn't know how to optimize
+    3566│         // division-by-constant for large 64-bit divisors, we do it here
+    3567│         // manually. The magic number 7922816251426433760 below is equal to
+    3568│         // ceil(2^(64+32) / 10^10).
+    3569│         const uint32_t first_subsegment = static_cast<uint32_t>(
+    3570│             dragonbox::umul128_upper64(first_segment, 7922816251426433760ULL) >>
+    3571│             32);
+    3572│         const uint64_t second_third_subsegments =
+    3573│             first_segment - first_subsegment * 10000000000ULL;
+    3574│ 
+    3575│         uint64_t prod;
+    3576│         uint32_t digits;
+    3577│         bool should_round_up;
+    3578│         int number_of_digits_to_print = min_of(precision, 9);
+    3579│ 
+    3580│         // Print a 9-digits subsegment, either the first or the second.
+    3581│         auto print_subsegment = [&](uint32_t subsegment, char* buffer) {
+    3582│           int number_of_digits_printed = 0;
+    3583│ 
+    3584│           // If we want to print an odd number of digits from the subsegment,
+    3585│           if ((number_of_digits_to_print & 1) != 0) {
+    3586│             // Convert to 64-bit fixed-point fractional form with 1-digit
+    3587│             // integer part. The magic number 720575941 is a good enough
+    3588│             // approximation of 2^(32 + 24) / 10^8; see
+    … 73 more lines
+20:20 SEARCH searching "is_fast_float|struct dragon|f…"
+    include/fmt/format.h:892: struct is_fast_float : bool_constant<std::numeric_limits<T>::is_iec559 &&
+    include/fmt/format.h:894: template <typename T> struct is_fast_float<T, false> : std::false_type {};
+    include/fmt/format.h:3194: // format_dragon flags.
+    include/fmt/format.h:3197: fixup = 2,  // Run fixup to correct exp10 which can be off by one.
+    include/fmt/format.h:3204: FMT_CONSTEXPR20 inline void format_dragon(basic_fp<uint128_t> value,
+    include/fmt/format.h:3256: if ((flags & dragon::fixup) != 0) {
+    include/fmt/format.h:3467: unsigned dragon_flags = 0;
+    include/fmt/format.h:3468: if (!is_fast_float<Float>() || is_constant_evaluated()) {
+    include/fmt/format.h:3479: dragon_flags = dragon::fixup;
+    include/fmt/format.h:3725: if (is_predecessor_closer) dragon_flags |= dragon::predecessor_closer;
+    include/fmt/format.h:3726: if (fixed) dragon_flags |= dragon::fixed;
+    include/fmt/format.h:3729: if ((dragon_flags & dragon::fixup) != 0) {
+    include/fmt/format.h:3730: // Before fixup, fixed precision counts fractional places rather than
+    include/fmt/format.h:3737: format_dragon(f, dragon_flags, precision, buf, exp);
+    include/fmt/format.h:3774: } else if (is_fast_float<T>::value && !is_constant_evaluated()) {
+    include/fmt/format.h:3818: FMT_ENABLE_IF(is_fast_float<T>::value)>
+    include/fmt/format.h:3885: !is_fast_float<T>::value)>
+20:24 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3190│     return quotient;
+    3191│   }
+    3192│ };
+    3193│ 
+    3194│ // format_dragon flags.
+    3195│ enum dragon {
+    3196│   predecessor_closer = 1,
+    3197│   fixup = 2,  // Run fixup to correct exp10 which can be off by one.
+    3198│   fixed = 4,
+    3199│ };
+    3200│ 
+    3201│ // Formats a floating-point number using a variation of the Fixed-Precision
+    3202│ // Positive Floating-Point Printout ((FPP)^2) algorithm by Steele & White:
+    3203│ // https://fmt.dev/papers/p372-steele.pdf.
+    3204│ FMT_CONSTEXPR20 inline void format_dragon(basic_fp<uint128_t> value,
+    3205│                                           unsigned flags, int num_digits,
+    3206│                                           buffer<char>& buf, int& exp10) {
+    3207│   bigint numerator;    // 2 * R in (FPP)^2.
+    3208│   bigint denominator;  // 2 * S in (FPP)^2.
+    3209│   // lower and upper are differences between value and corresponding boundaries.
+    3210│   bigint lower;             // (M^- in (FPP)^2).
+    3211│   bigint upper_store;       // upper's value if different from lower.
+    3212│   bigint* upper = nullptr;  // (M^+ in (FPP)^2).
+    3213│   // Shift numerator and denominator by an extra bit or two (if lower boundary
+    3214│   // is closer) to make lower and upper integers. This eliminates multiplication
+    3215│   // by 2 during later computations.
+    3216│   bool is_predecessor_closer = (flags & dragon::predecessor_closer) != 0;
+    3217│   int shift = is_predecessor_closer ? 2 : 1;
+    3218│   if (value.e >= 0) {
+    … 127 more lines
+20:24 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3650│           // than 1/2 if we further have either second_third_subsegments >
+    3651│           // 5000000000ULL or has_more_segments == true.
+    3652│           else {
+    3653│             should_round_up = second_third_subsegments > 5000000000ULL ||
+    3654│                               (second_third_subsegments == 5000000000ULL &&
+    3655│                                ((digits & 1) != 0 || has_more_segments));
+    3656│           }
+    3657│         }
+    3658│         // Otherwise, print the second subsegment.
+    3659│         else {
+    3660│           // Compilers are not aware of how to leverage the maximum value of
+    3661│           // second_third_subsegments to find out a better magic number which
+    3662│           // allows us to eliminate an additional shift. 1844674407370955162 =
+    3663│           // ceil(2^64/10) < ceil(2^64*(10^9/(10^10 - 1))).
+    3664│           const uint32_t second_subsegment =
+    3665│               static_cast<uint32_t>(dragonbox::umul128_upper64(
+    3666│                   second_third_subsegments, 1844674407370955162ULL));
+    3667│           const uint32_t third_subsegment =
+    3668│               static_cast<uint32_t>(second_third_subsegments) -
+    3669│               second_subsegment * 10;
+    3670│ 
+    3671│           number_of_digits_to_print = precision - 9;
+    3672│           print_subsegment(second_subsegment, buf.data() + 9);
+    3673│ 
+    3674│           // Rounding inside the subsegment.
+    3675│           if (precision < 18) {
+    3676│             // The condition third_subsegment != 0 implies that the segment was
+    3677│             // of 19 digits, so in this case the third segment should be
+    3678│             // consisting of a genuine digit from the input.
+    … 93 more lines
+20:55 WAIT still working · waiting for glm-5.3-flash for 41 s
+21:07 SEARCH searching "struct basic_fp|has_implicit_…"
+    include/fmt/format.h:1728: template <typename T, typename Enable = void> struct float_info;
+    include/fmt/format.h:1730: template <> struct float_info<float> {
+    include/fmt/format.h:1742: template <> struct float_info<double> {
+    include/fmt/format.h:1756: struct float_info<T, enable_if_t<std::numeric_limits<T>::digits == 64 ||
+    include/fmt/format.h:1765: struct float_info<T, enable_if_t<is_double_double<T>::value>> {
+    include/fmt/format.h:1779: template <typename Float> constexpr auto has_implicit_bit() -> bool {
+    include/fmt/format.h:1786: template <typename Float> constexpr auto num_significand_bits() -> int {
+    include/fmt/format.h:1790: (has_implicit_bit<Float>() ? 1 : 0));
+    include/fmt/format.h:1798: << num_significand_bits<Float>();
+    include/fmt/format.h:1841: template <typename F> struct basic_fp {
+    include/fmt/format.h:1845: static constexpr int num_significand_bits =
+    include/fmt/format.h:1861: detail::num_significand_bits<Float>();
+    include/fmt/format.h:1873: else if (has_implicit_bit<Float>())
+    include/fmt/format.h:1876: if (!has_implicit_bit<Float>()) ++e;
+    include/fmt/format.h:1893: const auto implicit_bit = F(1) << num_significand_bits<double>();
+    include/fmt/format.h:1900: const auto offset = basic_fp<F>::num_significand_bits -
+    include/fmt/format.h:1901: num_significand_bits<double>() - SHIFT - 1;
+    include/fmt/format.h:3351: const auto num_float_significand_bits = detail::num_significand_bits<Float>();
+    include/fmt/format.h:3355: if (!has_implicit_bit<Float>()) --f.e;
+    include/fmt/format.h:3360: num_float_significand_bits + (has_implicit_bit<Float>() ? 1 : 0);
+    include/fmt/format.h:3377: if (!has_implicit_bit<Float>()) {
+    include/fmt/format.h:3486: (static_cast<uint64_t>(1) << num_significand_bits<double>()) - 1;
+    include/fmt/format.h:3489: num_significand_bits<double>());
+    include/fmt/format.h:3492: exponent -= exponent_bias<double>() + num_significand_bits<double>();
+    include/fmt/format.h:3494: (static_cast<uint64_t>(1) << num_significand_bits<double>());
+    include/fmt/format.h:3500: FMT_ASSERT(shift >= num_bits<uint64_t>() - num_significand_bits<double>(),
+    include/fmt/format.h:3502: shift -= (num_bits<uint64_t>() - num_significand_bits<double>() - 2);
+    include/fmt/format.h:3504: num_significand_bits<double>()) -
+21:07 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    1740│ };
+    1741│ 
+    1742│ template <> struct float_info<double> {
+    1743│   using carrier_uint = uint64_t;
+    1744│   static constexpr int exponent_bits = 11;
+    1745│   static constexpr int kappa = 2;
+    1746│   static constexpr int big_divisor = 1000;
+    1747│   static constexpr int small_divisor = 100;
+    1748│   static constexpr int min_k = -292;
+    1749│   enum { max_k = 341 };
+    1750│   static constexpr int shorter_interval_tie_lower_threshold = -77;
+    1751│   static constexpr int shorter_interval_tie_upper_threshold = -77;
+    1752│ };
+    1753│ 
+    1754│ // An 80- or 128-bit floating point number.
+    1755│ template <typename T>
+    1756│ struct float_info<T, enable_if_t<std::numeric_limits<T>::digits == 64 ||
+    1757│                                  std::numeric_limits<T>::digits == 113 ||
+    1758│                                  is_float128<T>::value>> {
+    1759│   using carrier_uint = detail::uint128_t;
+    1760│   static const int exponent_bits = 15;
+    1761│ };
+    1762│ 
+    1763│ // A double-double floating point number.
+    1764│ template <typename T>
+    1765│ struct float_info<T, enable_if_t<is_double_double<T>::value>> {
+    1766│   using carrier_uint = detail::uint128_t;
+    1767│ };
+    1768│ 
+    … 193 more lines
+21:23 WRITE writing repro.cc
+    @@ -0,0 +1,24 @@
+    +#include <cmath>
+    +#include <cstdio>
+    +#include <string>
+    +
+    +#include <fmt/format.h>
+    +
+    +int main() {
+    +  long double ld1 = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+    +  long double ld2 = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
+    +
+    +  std::printf("printf ld1 .20e : %.20Le\n", ld1);
+    +  std::printf("fmt   ld1 .20e : %s\n", fmt::format("{:.20e}", ld1).c_str());
+    +  std::printf("fmt   ld1 {}    : %s\n", fmt::format("{}", ld1).c_str());
+    +
+    +  std::printf("printf ld2 .0f  : %.0Lf\n", ld2);
+    +  std::printf("fmt   ld2 .0f  : %s\n", fmt::format("{:.0f}", ld2).c_str());
+    +  std::printf("printf ld2 .19e : %.19Le\n", ld2);
+    +  std::printf("fmt   ld2 .19e : %s\n", fmt::format("{:.19e}", ld2).c_str());
+    +  std::printf("printf ld2 .21g : %.21Lg\n", ld2);
+    +  std::printf("fmt   ld2 .21g : %s\n", fmt::format("{:.21g}", ld2).c_str());
+    +  std::printf("fmt   ld2 {}    : %s\n", fmt::format("{}", ld2).c_str());
+    +  std::printf("LDBL_DIG=%d digits=%d\n", LDBL_DIG, (int)std::numeric_limits<long double>::digits);
+    +  return 0;
+    +}
+21:27 EDIT editing repro.cc
+    @@ -19,6 +19,7 @@
+       std::printf("printf ld2 .21g : %.21Lg\n", ld2);
+       std::printf("fmt   ld2 .21g : %s\n", fmt::format("{:.21g}", ld2).c_str());
+       std::printf("fmt   ld2 {}    : %s\n", fmt::format("{}", ld2).c_str());
+    -  std::printf("LDBL_DIG=%d digits=%d\n", LDBL_DIG, (int)std::numeric_limits<long double>::digits);
+    +  std::printf("LDBL_DIG=%d digits=%d\n", LDBL_DIG,
+    +              (int)std::numeric_limits<long double>::digits);
+       return 0;
+     }
+21:29 EDIT editing repro.cc
+    @@ -2,6 +2,8 @@
+     #include <cstdio>
+     #include <string>
+     
+    +#include <limits>
+    +
+     #include <fmt/format.h>
+     
+     int main() {
+21:32 RUN running `g++ -std=c++11 -Iinclude -Ibuild/includ…`
+    $ g++ -std=c++11 -Iinclude -Ibuild/include .kurultay-scratch/repro.cc src/format.c…
+    ! $ g++ -std=c++11 -Iinclude -Ibuild/include .kurultay-scratch/repro.cc src/format.cc -o .kurultay-scratch/repro 2>&1 | head -30 && ./.kurultay-scratch/repro
+    ! [exit code 127]
+    ! .kurultay-scratch/repro.cc: In function ‘int main()’:
+    ! .kurultay-scratch/repro.cc:24:42: error: ‘LDBL_DIG’ was not declared in this scope
+    !    24 |   std::printf("LDBL_DIG=%d digits=%d\n", LDBL_DIG,
+    !       |                                          ^~~~~~~~
+    ! bash: line 1: ./.kurultay-scratch/repro: No such file or directory
+21:37 EDIT editing repro.cc
+    @@ -1,3 +1,4 @@
+    +#include <cfloat>
+     #include <cmath>
+     #include <cstdio>
+     #include <string>
+21:39 RUN running `g++ -std=c++11 -Iinclude .kurultay-scra…`
+    $ g++ -std=c++11 -Iinclude .kurultay-scratch/repro.cc src/format.cc -o .kurultay-s…
+    $ g++ -std=c++11 -Iinclude .kurultay-scratch/repro.cc src/format.cc -o .kurultay-scratch/repro 2>&1 | head -30 && ./.kurultay-scratch/repro
+    [exit code 0]
+    printf ld1 .20e : 9.99999999999999999958e-04
+    fmt   ld1 .20e : 0.99999999999999999996e-03
+    fmt   ld1 {}    : 0.001
+    printf ld2 .0f  : 9999999999999999999741184793924429452148736
+    fmt   ld2 .0f  : 09999999999999999999741184793924429452148736
+    printf ld2 .19e : 9.9999999999999999997e+42
+    fmt   ld2 .19e : 1.0000000000000000000e+43
+    printf ld2 .21g : 9.99999999999999999974e+42
+    fmt   ld2 .21g : 0.99999999999999999997e+43
+    fmt   ld2 {}    : 1e+43
+    LDBL_DIG=18 digits=64
+22:10 WAIT still working · waiting for glm-5.3-flash for 2m 05s
+23:47 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    2755│       out, basic_string_view<Char>(buffer.data(), to_unsigned(integral_size)));
+    2756│   return detail::copy_noinline<Char>(buffer.data() + integral_size,
+    2757│                                      buffer.end(), out);
+    2758│ }
+    2759│ 
+    2760│ // Numbers with exponents greater or equal to the returned value will use
+    2761│ // the exponential notation.
+    2762│ template <typename T> FMT_CONSTEVAL auto exp_upper() -> int {
+    2763│   return std::numeric_limits<T>::digits10 != 0
+    2764│              ? min_of(16, std::numeric_limits<T>::digits10 + 1)
+    2765│              : 16;
+    2766│ }
+    2767│ 
+    2768│ // Use the fixed notation if the exponent is in [-4, exp_upper),
+    2769│ // e.g. 0.0001 instead of 1e-04. Otherwise use the exponent notation.
+    2770│ constexpr auto use_fixed(int exp, int exp_upper) -> bool {
+    2771│   return exp >= -4 && exp < exp_upper;
+    2772│ }
+    2773│ 
+    2774│ template <typename Char> class fallback_digit_grouping {
+    2775│  public:
+    2776│   constexpr fallback_digit_grouping(locale_ref, bool) {}
+    2777│ 
+    2778│   constexpr auto has_separator() const -> bool { return false; }
+    2779│ 
+    2780│   constexpr auto count_separators(int) const -> int { return 0; }
+    2781│ 
+    2782│   template <typename Out, typename C>
+    2783│   constexpr auto apply(Out out, basic_string_view<C>) const -> Out {
+    … 188 more lines
+23:47 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3751│ template <typename Char, typename OutputIt, typename T,
+    3752│           FMT_ENABLE_IF(is_floating_point<T>::value)>
+    3753│ FMT_CONSTEXPR20 auto write(OutputIt out, T value, format_specs specs,
+    3754│                            locale_ref loc = {}) -> OutputIt {
+    3755│   if (specs.localized() && write_loc(out, value, specs, loc)) return out;
+    3756│ 
+    3757│   // Use signbit because value < 0 is false for NaN.
+    3758│   sign s = detail::signbit(value) ? sign::minus : specs.sign();
+    3759│ 
+    3760│   if (!detail::isfinite(value))
+    3761│     return write_nonfinite<Char>(out, detail::isnan(value), specs, s);
+    3762│ 
+    3763│   if (specs.align() == align::numeric && s != sign::none) {
+    3764│     *out++ = detail::getsign<Char>(s);
+    3765│     s = sign::none;
+    3766│     if (specs.width != 0) --specs.width;
+    3767│   }
+    3768│ 
+    3769│   const int exp_upper = detail::exp_upper<T>();
+    3770│   int precision = specs.precision;
+    3771│   if (precision < 0) {
+    3772│     if (specs.type() != presentation_type::none) {
+    3773│       precision = 6;
+    3774│     } else if (is_fast_float<T>::value && !is_constant_evaluated()) {
+    3775│       // Use Dragonbox for the shortest format.
+    3776│       auto dec = dragonbox::to_decimal(static_cast<fast_float_t<T>>(value));
+    3777│       return write_float<Char>(out, dec, specs, s, exp_upper, loc);
+    3778│     }
+    3779│   }
+    … 192 more lines
+24:20 WAIT still working · waiting for glm-5.3-flash for 2m 03s
+25:54 WARN glm-5.3-flash stopped answering – continuing on glm-4.5-air
+25:54 SEARCH searching "count_digits|assign_pow10|add…"
+    include/fmt/format.h:1253: template <typename T> FMT_CONSTEXPR auto count_digits_fallback(T n) -> int {
+    include/fmt/format.h:1268: // It is a separate function rather than a part of count_digits to workaround
+    include/fmt/format.h:1270: inline auto do_count_digits(uint64_t n) -> int {
+    include/fmt/format.h:1289: // except for n == 0 in which case count_digits returns 1.
+    include/fmt/format.h:1290: FMT_CONSTEXPR20 inline auto count_digits(uint64_t n) -> int {
+    include/fmt/format.h:1292: if (!is_constant_evaluated() && !FMT_OPTIMIZE_SIZE) return do_count_digits(n);
+    include/fmt/format.h:1294: return count_digits_fallback(n);
+    include/fmt/format.h:1299: FMT_CONSTEXPR auto count_digits(UInt n) -> int {
+    include/fmt/format.h:1315: // It is a separate function rather than a part of count_digits to workaround
+    include/fmt/format.h:1317: FMT_INLINE auto do_count_digits(uint32_t n) -> int {
+    include/fmt/format.h:1339: // Optional version of count_digits for better performance on 32-bit platforms.
+    include/fmt/format.h:1340: FMT_CONSTEXPR20 inline auto count_digits(uint32_t n) -> int {
+    include/fmt/format.h:1342: if (!is_constant_evaluated() && !FMT_OPTIMIZE_SIZE) return do_count_digits(n);
+    include/fmt/format.h:1344: return count_digits_fallback(n);
+    include/fmt/format.h:1427: FMT_ASSERT(size >= count_digits(value), "invalid digit count");
+    include/fmt/format.h:1481: FMT_CONSTEXPR20 inline auto count_digits(uint128_t n) -> int {
+    include/fmt/format.h:1482: if ((n >> 64) == 0) return count_digits(static_cast<uint64_t>(n));
+    include/fmt/format.h:1487: return count_digits(static_cast<uint64_t>(divmod_pow10_19(n, rem))) + 19;
+    include/fmt/format.h:1494: FMT_ASSERT(size >= count_digits(value), "invalid digit count");
+    include/fmt/format.h:1826: return format_decimal<Char>(out, uexp, count_digits(uexp));
+    include/fmt/format.h:2002: int num_digits = count_digits<4>(value);
+    include/fmt/format.h:2266: num_digits = count_digits(value);
+    include/fmt/format.h:2272: num_digits = count_digits<4>(value);
+    include/fmt/format.h:2276: num_digits = count_digits<3>(value);
+    include/fmt/format.h:2286: num_digits = count_digits<1>(value);
+    include/fmt/format.h:2593: int num_digits = count_digits(abs_value);
+    include/fmt/format.h:2669: return count_digits(f.significand);
+    include/fmt/format.h:3100: friend FMT_CONSTEXPR auto add_compare(const bigint& lhs1, const bigint& lhs2,
+    include/fmt/format.h:3120: FMT_CONSTEXPR20 void assign_pow10(int exp) {
+    include/fmt/format.h:3228: denominator.assign_pow10(exp10);
+    … 11 more lines
+25:56 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    1253│ template <typename T> FMT_CONSTEXPR auto count_digits_fallback(T n) -> int {
+    1254│   int count = 1;
+    1255│   for (;;) {
+    1256│     // Integer division is slow so do it for a group of four digits instead
+    1257│     // of for every digit. The idea comes from the talk by Alexandrescu
+    1258│     // "Three Optimization Tips for C++". See speed-test for a comparison.
+    1259│     if (n < 10) return count;
+    1260│     if (n < 100) return count + 1;
+    1261│     if (n < 1000) return count + 2;
+    1262│     if (n < 10000) return count + 3;
+    1263│     n /= 10000u;
+    1264│     count += 4;
+    1265│   }
+    1266│ }
+    1267│ #ifdef FMT_BUILTIN_CLZLL
+    1268│ // It is a separate function rather than a part of count_digits to workaround
+    1269│ // the lack of static constexpr in constexpr functions.
+    1270│ inline auto do_count_digits(uint64_t n) -> int {
+    1271│   // This has comparable performance to the version by Kendall Willets
+    1272│   // (https://github.com/fmtlib/format-benchmark/blob/master/digits10)
+    1273│   // but uses smaller tables.
+    1274│   // Maps bsr(n) to ceil(log10(pow(2, bsr(n) + 1) - 1)).
+    1275│   static constexpr uint8_t bsr2log10[] = {
+    1276│       1,  1,  1,  2,  2,  2,  3,  3,  3,  4,  4,  4,  4,  5,  5,  5,
+    1277│       6,  6,  6,  7,  7,  7,  7,  8,  8,  8,  9,  9,  9,  10, 10, 10,
+    1278│       10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 15, 15,
+    1279│       15, 16, 16, 16, 16, 17, 17, 17, 18, 18, 18, 19, 19, 19, 19, 20};
+    1280│   auto t = bsr2log10[FMT_BUILTIN_CLZLL(n | 1) ^ 63];
+    1281│   static constexpr uint64_t zero_or_powers_of_10[] = {
+    … 41 more lines
+25:56 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    3060│     return static_cast<int>(bigits_.size()) + exp_;
+    3061│   }
+    3062│ 
+    3063│   FMT_CONSTEXPR auto operator<<=(int shift) -> bigint& {
+    3064│     FMT_ASSERT(shift >= 0, "");
+    3065│     exp_ += shift / bigit_bits;
+    3066│     shift %= bigit_bits;
+    3067│     if (shift == 0) return *this;
+    3068│     bigit carry = 0;
+    3069│     for (size_t i = 0, n = bigits_.size(); i < n; ++i) {
+    3070│       bigit c = bigits_[i] >> (bigit_bits - shift);
+    3071│       bigits_[i] = (bigits_[i] << shift) + carry;
+    3072│       carry = c;
+    3073│     }
+    3074│     if (carry != 0) bigits_.push_back(carry);
+    3075│     return *this;
+    3076│   }
+    3077│ 
+    3078│   template <typename Int> FMT_CONSTEXPR auto operator*=(Int value) -> bigint& {
+    3079│     FMT_ASSERT(value > 0, "");
+    3080│     multiply(uint32_or_64_or_128_t<Int>(value));
+    3081│     return *this;
+    3082│   }
+    3083│ 
+    3084│   friend FMT_CONSTEXPR auto compare(const bigint& b1, const bigint& b2) -> int {
+    3085│     int num_bigits1 = b1.num_bigits(), num_bigits2 = b2.num_bigits();
+    3086│     if (num_bigits1 != num_bigits2) return num_bigits1 > num_bigits2 ? 1 : -1;
+    3087│     int i = static_cast<int>(b1.bigits_.size()) - 1;
+    3088│     int j = static_cast<int>(b2.bigits_.size()) - 1;
+    … 113 more lines
+26:23 WRITE writing instrument.cc
+    @@ -0,0 +1,40 @@
+    +#include <cmath>
+    +#include <cstdio>
+    +
+    +#include <fmt/format.h>
+    +
+    +using fmt::detail::basic_fp;
+    +
+    +static void dump(const char* name, long double v, int precision,
+    +                 fmt::presentation_type type) {
+    +  fmt::basic_memory_buffer<char> buf;
+    +  fmt::format_specs specs;
+    +  specs.set_type(type);
+    +  specs.precision = precision;
+    +  int exp = fmt::detail::format_float(v, precision, specs, false, buf);
+    +  std::printf(
+    +      "%s prec=%d exp=%d size=%zu buf=%.*s\n", name, precision, exp, buf.size(),
+    +      (int)buf.size(), buf.data());
+    +  basic_fp<fmt::detail::uint128_t> f;
+    +  bool closer = f.assign(v);
+    +  std::printf("   fp: e=%d is_predecessor_closer=%d\n",
+    +              (int)f.e, (int)closer);
+    +}
+    +
+    +int main() {
+    +  long double ld1 = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+    +  long double ld2 = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
+    +
+    +  fmt::presentation_type exp_t = fmt::presentation_type::exp;
+    +  fmt::presentation_type fixed_t = fmt::presentation_type::fixed;
+    +  fmt::presentation_type general_t = fmt::presentation_type::general;
+    +
+    +  dump("ld1 .20e", ld1, 20 + 1, exp_t);
+    +  dump("ld1 .19e", ld1, 19 + 1, exp_t);
+    +  dump("ld1 shortest", ld1, -1, general_t);
+    +  dump("ld2 .0f", ld2, 0, fixed_t);
+    +  dump("ld2 .19e", ld2, 19 + 1, exp_t);
+    +  dump("ld2 .21g", ld2, 21, general_t);
+    +  dump("ld2 shortest", ld2, -1, general_t);
+    +  return 0;
+    +}
+26:26 RUN running `grep -n "enum class presentation_type" …`
+    $ grep -n "enum class presentation_type" include/fmt/*.h | head; grep -n "FMT_OPTI…
+    $ grep -n "enum class presentation_type" include/fmt/*.h | head; grep -n "FMT_OPTIMIZE_SIZE\|memory_buffer\b" include/fmt/format.h | head
+    [exit code 0]
+    include/fmt/core.h:655:enum class presentation_type : unsigned char {
+    906:// ADL when applied to memory_buffer.
+    949:// The number of characters to store in the basic_memory_buffer object itself
+    956: * commonly used via the `memory_buffer` alias for `char`.
+    960: *     auto out = fmt::memory_buffer();
+    968:class basic_memory_buffer : public detail::buffer<T> {
+    983:    auto& self = static_cast<basic_memory_buffer&>(buf);
+    1015:  FMT_CONSTEXPR explicit basic_memory_buffer(
+    1021:  FMT_CONSTEXPR20 ~basic_memory_buffer() { deallocate(); }
+    1027:  FMT_CONSTEXPR20 auto move_alloc(basic_memory_buffer& other) -> bool {
+    1035:  FMT_CONSTEXPR20 auto move_alloc(basic_memory_buffer& other) -> bool {
+26:27 RUN running `sed -n 650/680p include/fmt/core.h 2>/d…`
+    $ sed -n 650/680p include/fmt/core.h 2>/dev/null; sed -n '650,690p' include/fmt/co…
+    $ sed -n 650/680p include/fmt/core.h 2>/dev/null; sed -n '650,690p' include/fmt/core.h
+    [exit code 0]
+    /// Reports a format error at compile time or, via a `format_error` exception,
+    /// at runtime.
+    // This function is intentionally not constexpr to give a compile-time error.
+    FMT_NORETURN FMT_API void report_error(const char* message);
+    
+    enum class presentation_type : unsigned char {
+      // Common specifiers:
+      none = 0,
+      debug = 1,   // '?'
+      string = 2,  // 's' (string, bool)
+    
+      // Integral, bool and character specifiers:
+      dec = 3,  // 'd'
+      hex,      // 'x' or 'X'
+      oct,      // 'o'
+      bin,      // 'b' or 'B'
+      chr,      // 'c'
+    
+      // String and pointer specifiers:
+      pointer = 3,  // 'p'
+    
+      // Floating-point specifiers:
+      exp = 1,  // 'e' or 'E' (1 since there is no FP debug presentation)
+      fixed,    // 'f' or 'F'
+      general,  // 'g' or 'G'
+      hexfloat  // 'a' or 'A'
+    };
+    
+    … 14 more lines
+26:29 RUN running `g++ -std=c++11 -Iinclude .kurultay-scra…`
+    $ g++ -std=c++11 -Iinclude .kurultay-scratch/instrument.cc src/format.cc -o .kurul…
+    $ g++ -std=c++11 -Iinclude .kurultay-scratch/instrument.cc src/format.cc -o .kurultay-scratch/instrument 2>&1 | head -30 && ./.kurultay-scratch/instrument
+    [exit code 0]
+    ld1 .20e prec=21 exp=-23 size=21 buf=099999999999999999996
+       fp: e=-73 is_predecessor_closer=0
+    ld1 .19e prec=20 exp=-3 size=1 buf=1
+       fp: e=-73 is_predecessor_closer=0
+    ld1 shortest prec=-1 exp=-3 size=1 buf=1
+       fp: e=-73 is_predecessor_closer=0
+    ld2 .0f prec=0 exp=0 size=44 buf=09999999999999999999741184793924429452148736
+       fp: e=79 is_predecessor_closer=0
+    ld2 .19e prec=20 exp=43 size=1 buf=1
+       fp: e=79 is_predecessor_closer=0
+    ld2 .21g prec=21 exp=23 size=21 buf=099999999999999999997
+       fp: e=79 is_predecessor_closer=0
+    ld2 shortest prec=-1 exp=43 size=1 buf=1
+       fp: e=79 is_predecessor_closer=0
+27:00 WAIT still working · waiting for glm-4.5-air for 29 s
+27:03 WRITE writing trace.cc
+    @@ -0,0 +1,83 @@
+    +// Scratch: replicate format_float's non-fast-float path step by step for
+    +// long double values, printing the state that feeds format_dragon.
+    +#include <cmath>
+    +#include <cstdio>
+    +
+    +#include <fmt/format.h>
+    +
+    +using fmt::detail::basic_fp;
+    +using fmt::detail::bigint;
+    +using fmt::detail::dragon;
+    +using fmt::detail::format_dragon;
+    +using fmt::detail::uint128_t;
+    +
+    +static void trace(const char* name, long double value, int precision,
+    +                  bool fixed) {
+    +  basic_fp<uint128_t> f;
+    +  bool pred_closer = f.assign(value);
+    +  const auto inv_log2_10 = 0.3010299956639812;
+    +  auto e = (f.e + fmt::detail::count_digits<1>(f.f) - 1) * inv_log2_10 - 1e-10;
+    +  int exp10 = static_cast<int>(e);
+    +  if (e > exp10) ++exp10;
+    +  std::printf(
+    +      "%s: value.e=%d bitlen=%d estimate e=%.12f exp10=%d prec=%d fixed=%d "
+    +      "pred_closer=%d\n",
+    +      name, f.e, fmt::detail::count_digits<1>(f.f), e, exp10, precision,
+    +      (int)fixed, (int)pred_closer);
+    +
+    +  // Replicate format_dragon's setup to inspect the fixup decision.
+    +  int num_digits = precision;
+    +  bigint numerator, denominator, lower, upper_store;
+    +  bigint* upper = nullptr;
+    +  bool is_predecessor_closer = pred_closer;
+    +  int shift = is_predecessor_closer ? 2 : 1;
+    +  if (f.e >= 0) {
+    +    numerator = f.f;
+    +    numerator <<= f.e + shift;
+    +    lower = 1;
+    +    lower <<= f.e;
+    +    if (is_predecessor_closer) {
+    +      upper_store = 1;
+    +      upper_store <<= f.e + 1;
+    +      upper = &upper_store;
+    +    }
+    +    denominator.assign_pow10(exp10);
+    +    denominator <<= shift;
+    +  } else if (exp10 < 0) {
+    +    numerator.assign_pow10(-exp10);
+    +    lower.assign(numerator);
+    +    if (is_predecessor_closer) {
+    +      upper_store.assign(numerator);
+    +      upper_store <<= 1;
+    +      upper = &upper_store;
+    +    }
+    +    numerator *= f.f;
+    +    numerator <<= shift;
+    +    denominator = 1;
+    +    denominator <<= shift - f.e;
+    +  } else {
+    +    numerator = f.f;
+    +    numerator <<= shift;
+    +    denominator.assign_pow10(exp10);
+    +    denominator <<= shift - f.e;
+    +    lower = 1;
+    +    if (is_predecessor_closer) {
+    +      upper_store = 1ULL << 1;
+    +      upper = &upper_store;
+    +    }
+    +  }
+    +  if (!upper) upper = &lower;
+    +  int cmp = fmt::detail::add_compare(numerator, *upper, denominator);
+    +  std::printf("   fixup cmp(num+upper,den)=%d\n", cmp);
+    +  (void)num_digits;
+    +}
+    +
+    +int main() {
+    +  long double ld1 = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+    +  long double ld2 = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
+    +  trace("ld1", ld1, 21, false);
+    +  trace("ld1 fixed", ld1, 24, true);
+    … 5 more lines
+27:08 SEARCH searching "operator\+=|bigint& operator|…"
+    include/fmt/format.h:359: FMT_CONSTEXPR void operator+=(uint128 n) {
+    include/fmt/format.h:366: FMT_CONSTEXPR void operator&=(uint128 n) {
+    include/fmt/format.h:371: FMT_CONSTEXPR20 auto operator+=(uint64_t n) noexcept -> uint128& {
+    include/fmt/format.h:3044: void operator=(const bigint&) = delete;
+    include/fmt/format.h:3054: template <typename Int> FMT_CONSTEXPR void operator=(Int n) {
+    include/fmt/format.h:3978: void operator()(monostate) { report_error("argument not found"); }
+    include/fmt/format.h:3981: void operator()(T value) {
+    include/fmt/format.h:3986: void operator()(T) {
+    include/fmt/format.h:3990: void operator()(typename basic_format_arg<context>::handle h) {
+    include/fmt/format.h:4004: FMT_CONSTEXPR FMT_INLINE void operator()(T value) {
+    include/fmt/format.h:4009: void operator()(T) {
+    include/fmt/format.h:4013: void operator()(typename basic_format_arg<buffered_context<Char>>::handle) {
+    include/fmt/format.h:4231: void operator=(const generic_context&) = delete;
+27:11 EDIT editing trace.cc
+    @@ -67,8 +67,15 @@
+         }
+       }
+       if (!upper) upper = &lower;
+    -  int cmp = fmt::detail::add_compare(numerator, *upper, denominator);
+    -  std::printf("   fixup cmp(num+upper,den)=%d\n", cmp);
+    +  // add_compare is a private friend; approximate its result with compare on
+    +  // a copy of numerator scaled up when upper fits (upper is small here).
+    +  int cmp;
+    +  {
+    +    bigint n2(numerator);
+    +    n2 *= 2;  // num*2 vs den -> detects num > den
+    +    cmp = fmt::detail::compare(n2, denominator);
+    +  }
+    +  std::printf("   compare(2*num, den)=%d\n", cmp);
+       (void)num_digits;
+     }
+27:35 READ reading format.h
+    include/fmt/format.h (4754 lines)
+    880│ #if FMT_USE_FLOAT128
+    881│ using float128 = __float128;
+    882│ #else
+    883│ struct float128 {};
+    884│ #endif
+    885│ 
+    886│ template <typename T> using is_float128 = std::is_same<T, float128>;
+    887│ 
+    888│ template <typename T> struct is_floating_point : std::is_floating_point<T> {};
+    889│ template <> struct is_floating_point<float128> : std::true_type {};
+    890│ 
+    891│ template <typename T, bool = is_floating_point<T>::value>
+    892│ struct is_fast_float : bool_constant<std::numeric_limits<T>::is_iec559 &&
+    893│                                      sizeof(T) <= sizeof(double)> {};
+    894│ template <typename T> struct is_fast_float<T, false> : std::false_type {};
+    895│ 
+    896│ template <typename T>
+    897│ using fast_float_t = conditional_t<sizeof(T) == sizeof(double), double, float>;
+    898│ 
+    899│ template <typename T>
+    900│ using is_double_double = bool_constant<std::numeric_limits<T>::digits == 106>;
+    901│ 
+    902│ FMT_API auto allocate(size_t size) -> void*;
+    903│ 
+    904│ // An allocator that uses malloc/free to allow removing dependency on the C++
+    905│ // standard library runtime. std::decay is used for back_inserter to be found by
+    906│ // ADL when applied to memory_buffer.
+    907│ template <typename T> struct allocator : private std::decay<void> {
+    908│   using value_type = T;
+    … 29 more lines
+27:35 SEARCH searching "fast_float_t"
+    include/fmt/format.h:897: using fast_float_t = conditional_t<sizeof(T) == sizeof(double), double, float>;
+    include/fmt/format.h:3776: auto dec = dragonbox::to_decimal(static_cast<fast_float_t<T>>(value));
+    include/fmt/format.h:3823: auto mask = exponent_mask<fast_float_t<T>>();
+    include/fmt/format.h:3827: auto dec = dragonbox::to_decimal(static_cast<fast_float_t<T>>(value));
+28:05 WAIT still working · waiting for glm-4.5-air for 4m 35s
+32:12 SEARCH searching "long double"
+    test/format-test.cc:1280: if (std::numeric_limits<long double>::digits == 64) {
+    test/format-test.cc:1281: auto ld = (std::numeric_limits<long double>::min)();
+    test/format-test.cc:1284: fmt::format("{:0g}", std::numeric_limits<long double>::denorm_min()),
+    test/format-test.cc:1345: if (std::numeric_limits<long double>::max_exponent <= 3000 ||
+    test/format-test.cc:1346: fmt::detail::is_double_double<long double>::value) {
+    test/format-test.cc:1347: GTEST_SKIP() << "long double is not an extended-precision type";
+    test/format-test.cc:1721: if (std::numeric_limits<long double>::digits == 64) {
+    test/format-test.cc:1748: if (std::numeric_limits<long double>::digits == 64) {
+    test/format-test.cc:1749: auto ld = (std::numeric_limits<long double>::min)();
+    test/format-test.cc:1752: ld = (std::numeric_limits<long double>::max)();
+    test/format-test.cc:1755: ld = std::numeric_limits<long double>::denorm_min();
+    test/format-test.cc:1764: if (std::numeric_limits<long double>::digits == 64)
+    test/format-test.cc:1868: } else if (std::numeric_limits<long double>::digits == 64) {
+    test/format-test.cc:2609: long double, void*, const void*, char*, const char*,
+    test/format-test.cc:2614: double, long double, void*, const void*, wchar_t*, const wchar_t*,
+32:13 READ reading format-test.cc
+    test/format-test.cc (2895 lines)
+    1710│   EXPECT_EQ(fmt::format("{:*>12a}", 1.0), "******0x1p+0");
+    1711│   EXPECT_EQ(fmt::format("{:<24a}", 4.2), "0x1.0cccccccccccdp+2    ");
+    1712│   EXPECT_EQ(fmt::format("{0:e}", 392.65), "3.926500e+02");
+    1713│   EXPECT_EQ(fmt::format("{0:E}", 392.65), "3.926500E+02");
+    1714│   EXPECT_EQ(fmt::format("{0:+010.4g}", 392.65), "+0000392.6");
+    1715│ 
+    1716│ #if FMT_CPLUSPLUS >= 201703L
+    1717│   double xd = 0x1.ffffffffffp+2;
+    1718│   EXPECT_EQ(fmt::format("{:.10a}", xd), "0x1.ffffffffffp+2");
+    1719│   EXPECT_EQ(fmt::format("{:.9a}", xd), "0x2.000000000p+2");
+    1720│ 
+    1721│   if (std::numeric_limits<long double>::digits == 64) {
+    1722│     auto ld = 0xf.ffffffffffp-3l;
+    1723│     EXPECT_EQ(fmt::format("{:a}", ld), "0xf.ffffffffffp-3");
+    1724│     EXPECT_EQ(fmt::format("{:.10a}", ld), "0xf.ffffffffffp-3");
+    1725│     EXPECT_EQ(fmt::format("{:.9a}", ld), "0x1.000000000p+1");
+    1726│   }
+    1727│ #endif
+    1728│ 
+    1729│   if (std::numeric_limits<double>::is_iec559) {
+    1730│     double d = (std::numeric_limits<double>::min)();
+    1731│     EXPECT_EQ(fmt::format("{:a}", d), "0x1p-1022");
+    1732│     EXPECT_EQ(fmt::format("{:#a}", d), "0x1.p-1022");
+    1733│ 
+    1734│     d = (std::numeric_limits<double>::max)();
+    1735│     EXPECT_EQ(fmt::format("{:a}", d), "0x1.fffffffffffffp+1023");
+    1736│ 
+    1737│     d = std::numeric_limits<double>::denorm_min();
+    1738│     EXPECT_EQ(fmt::format("{:a}", d), "0x0.0000000000001p-1022");
+    … 171 more lines
+32:37 EDIT editing format-test.cc
+    @@ -1870,6 +1870,26 @@
+       }
+     }
+     
+    +TEST(format_test, format_long_double_near_power_of_10) {
+    +  if (std::numeric_limits<long double>::digits != 64)
+    +    GTEST_SKIP() << "long double is not an 80-bit extended-precision type";
+    +  // Numbers just below a power of 10 make the decimal exponent estimate used
+    +  // for exact digit generation (but not for the shortest format) off by one.
+    +  auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+    +  EXPECT_EQ(fmt::format("{}", ld), "0.001");
+    +  EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
+    +  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999958e-04");
+    +  EXPECT_EQ(fmt::format("{:.3f}", ld), "0.001");
+    +
+    +  ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
+    +  EXPECT_EQ(fmt::format("{}", ld), "1e+43");
+    +  EXPECT_EQ(fmt::format("{:.0f}", ld),
+    +            "9999999999999999999741184793924429452148736");
+    +  EXPECT_EQ(fmt::format("{:.19e}", ld), "9.9999999999999999997e+42");
+    +  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999974e+42");
+    +}
+    +
+    +
+     TEST(format_test, format_char) {
+       const char types[] = "cbBdoxX";
+       check_unknown_types('a', types, "char");
+32:42 RUN running `mkdir -p build && cd build && cmake -DC…`
+    $ mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDAR…
+    $ mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. > /tmp/fmt_cmake.log 2>&1; tail -3 /tmp/fmt_cmake.log
+    [exit code 0]
+    -- Configuring done (1.3s)
+    -- Generating done (0.1s)
+    -- Build files have been written to: /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/build
+32:45 RUN running `cd build && cmake --build . --target fo…`
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_…
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_build.log 2>&1; echo "exit=$?"; grep -E "error|warning" /tmp/fmt_build.log | head -20
+    [exit code 0]
+    exit=0
+33:01 RUN running `cd build && ./test/format-test --gtest_…`
+    $ cd build && ./test/format-test --gtest_filter='format_test.format_long_double*' …
+    $ cd build && ./test/format-test --gtest_filter='format_test.format_long_double*' 2>&1 | tail -40
+    [exit code 0]
+    bash: line 1: ./test/format-test: No such file or directory
+33:04 RUN running `cd build && find . -name "format-test*"…`
+    $ cd build && find . -name "format-test*" -type f | head; ls test 2>/dev/null | he…
+    $ cd build && find . -name "format-test*" -type f | head; ls test 2>/dev/null | head -30
+    [exit code 0]
+    ./bin/format-test
+    ./test/CMakeFiles/format-test.dir/format-test.cc.o
+    ./test/CMakeFiles/format-test.dir/format-test.cc.o.d
+    CMakeFiles
+    CTestTestfile.cmake
+    Makefile
+    cmake_install.cmake
+    gtest
+    libtest-main.a
+33:06 RUN running `cd build && ./bin/format-test --gtest_f…`
+    $ cd build && ./bin/format-test --gtest_filter='format_test.format_long_double*' 2…
+    $ cd build && ./bin/format-test --gtest_filter='format_test.format_long_double*' 2>&1 | tail -40
+    [exit code 0]
+    [----------] Global test environment set-up.
+    [----------] 2 tests from format_test
+    [ RUN      ] format_test.format_long_double
+    [       OK ] format_test.format_long_double (0 ms)
+    [ RUN      ] format_test.format_long_double_near_power_of_10
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1880: Failure
+    Expected equality of these values:
+      fmt::format("{:.20e}", ld)
+        Which is: "0.99999999999999999996e-03"
+      "9.99999999999999999958e-04"
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1881: Failure
+    Expected equality of these values:
+      fmt::format("{:.21g}", ld)
+        Which is: "0.00099999999999999999996"
+      "9.99999999999999999958e-04"
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1886: Failure
+    Expected equality of these values:
+      fmt::format("{:.0f}", ld)
+        Which is: "09999999999999999999741184793924429452148736"
+      "9999999999999999999741184793924429452148736"
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1888: Failure
+    Expected equality of these values:
+      fmt::format("{:.19e}", ld)
+        Which is: "1.0000000000000000000e+43"
+      "9.9999999999999999997e+42"
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1889: Failure
+    Expected equality of these values:
+      fmt::format("{:.21g}", ld)
+    … 13 more lines
+33:13 TODO 5 items
+    [x] Reproduce the bug with a minimal test (failing first) for {:.20e} on ldexp(0x83126e978d4fdf3b, -73) and the second value.
+    [x] Locate the long-double-with-precision code path in include/fmt/format.h and identify the digit-generation defect.
+    [>] Implement the fix (smallest correct change) in the library.
+    [ ] Add tests next to existing float tests in the project test style.
+    [ ] Verify {} (no precision) formatting stays correct; run full build + ctest.
+33:13 EDIT editing format.h
+    @@ -3254,7 +3254,13 @@
+       if (!upper) upper = &lower;
+       bool shortest = num_digits < 0;
+       if ((flags & dragon::fixup) != 0) {
+    -    if (add_compare(numerator, *upper, denominator) + even <= 0) {
+    +    // The decimal exponent estimate can be one too high, e.g. for values just
+    +    // below a power of 10. For the shortest format the estimate may stay if
+    +    // rounding to that power of 10 still gives the shortest representation,
+    +    // but exact digits require numerator/denominator in [1, 10), so exp10 is
+    +    // always corrected when a fixed number of digits is requested.
+    +    if (!shortest ? compare(numerator, denominator) < 0
+    +                  : add_compare(numerator, *upper, denominator) + even <= 0) {
+           --exp10;
+           numerator *= 10;
+           if (num_digits < 0) {
+33:14 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+33:17 RUN running `cd build && cmake --build . --target fo…`
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_…
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_build2.log 2>&1; echo "build=$?"; ./bin/format-test --gtest_filter='format_test.format_long_double*' 2>&1 | tail -8; g++ -std=c++11 -I../include ../.kurultay-scratch/repro.cc ../src/format.cc -o ../.kurultay-scratch/repro && ../.kurultay-scratch/repro
+    [exit code 0]
+    build=0
+    
+    [----------] Global test environment tear-down
+    [==========] 2 tests from 1 test suite ran. (0 ms total)
+    [  PASSED  ] 1 test.
+    [  FAILED  ] 1 test, listed below:
+    [  FAILED  ] format_test.format_long_double_near_power_of_10
+    
+     1 FAILED TEST
+    printf ld1 .20e : 9.99999999999999999958e-04
+    fmt   ld1 .20e : 9.99999999999999999958e-04
+    fmt   ld1 {}    : 0.001
+    printf ld2 .0f  : 9999999999999999999741184793924429452148736
+    fmt   ld2 .0f  : 9999999999999999999741184793924429452148736
+    printf ld2 .19e : 9.9999999999999999997e+42
+    fmt   ld2 .19e : 9.9999999999999999997e+42
+    printf ld2 .21g : 9.99999999999999999974e+42
+    fmt   ld2 .21g : 9.99999999999999999974e+42
+    fmt   ld2 {}    : 1e+43
+    LDBL_DIG=18 digits=64
+33:33 RUN running `cd build && ./bin/format-test --gtest_f…`
+    $ cd build && ./bin/format-test --gtest_filter='format_test.format_long_double_nea…
+    $ cd build && ./bin/format-test --gtest_filter='format_test.format_long_double_near_power_of_10' 2>&1 | grep -A5 "Failure" | head -30
+    [exit code 0]
+    /home/runner/work/_temp/run-work/fmt-precision/fmt-precision/test/format-test.cc:1881: Failure
+    Expected equality of these values:
+      fmt::format("{:.21g}", ld)
+        Which is: "0.000999999999999999999958"
+      "9.99999999999999999958e-04"
+    [  FAILED  ] format_test.format_long_double_near_power_of_10 (0 ms)
+33:41 RUN running `cat > /tmp/gcheck.c <<'EOF'
+#include <s…`
+    $ cat > /tmp/gcheck.c <<'EOF'
+    #include <stdio.h>
+    int main() {
+      long double ld = 0…
+    $ cat > /tmp/gcheck.c <<'EOF'
+    #include <stdio.h>
+    int main() {
+      long double ld = 0x83126e978d4fdf3bUL * 1.0L;
+      ld = ld * 0x1p-73L;
+      printf("[%.21Lg]\n", ld);
+      return 0;
+    }
+    EOF
+    gcc /tmp/gcheck.c -o /tmp/gcheck && /tmp/gcheck
+    [exit code 0]
+    [0.000999999999999999999958]
+33:44 EDIT editing format-test.cc
+    @@ -1878,7 +1878,7 @@
+       auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+       EXPECT_EQ(fmt::format("{}", ld), "0.001");
+       EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
+    -  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999958e-04");
+    +  EXPECT_EQ(fmt::format("{:.21g}", ld), "0.000999999999999999999958");
+       EXPECT_EQ(fmt::format("{:.3f}", ld), "0.001");
+     
+       ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
+33:48 RUN running `cd build && cmake --build . --target fo…`
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_…
+    $ cd build && cmake --build . --target format-test --parallel $(nproc) > /tmp/fmt_build3.log 2>&1; echo "build=$?"; ./bin/format-test --gtest_filter='format_test.format_long_double*' 2>&1 | tail -6
+    [exit code 0]
+    build=0
+    [       OK ] format_test.format_long_double_near_power_of_10 (0 ms)
+    [----------] 2 tests from format_test (0 ms total)
+    
+    [----------] Global test environment tear-down
+    [==========] 2 tests from 1 test suite ran. (0 ms total)
+    [  PASSED  ] 2 tests.
+34:00 RUN running `cd build && cmake --build . --config De…`
+    $ cd build && cmake --build . --config Debug --parallel $(nproc) > /tmp/fmt_full.l…
+    $ cd build && cmake --build . --config Debug --parallel $(nproc) > /tmp/fmt_full.log 2>&1; echo "build=$?"; grep -ciE "warning|error" /tmp/fmt_full.log; ctest -C Debug 2>&1 | tail -15
+    [exit code 0]
+    build=0
+    0
+    22/27 Test #22: nolocale-test ....................   Passed    0.02 sec
+          Start 23: compile-error-test
+    23/27 Test #23: compile-error-test ...............   Passed    8.50 sec
+          Start 24: find-package-test
+    24/27 Test #24: find-package-test ................   Passed    2.21 sec
+          Start 25: add-subdirectory-test
+    25/27 Test #25: add-subdirectory-test ............   Passed    4.16 sec
+          Start 26: static-export-test
+    26/27 Test #26: static-export-test ...............   Passed    6.00 sec
+          Start 27: c-test
+    27/27 Test #27: c-test ...........................   Passed    0.00 sec
+    
+    100% tests passed out of 27
+    
+    Total Test time (real) =  21.55 sec
+34:30 WAIT still working
+35:09 RUN running `cd build && sed -n '3253,3272p' ../incl…`
+    $ cd build && sed -n '3253,3272p' ../include/fmt/format.h && echo ---- && sed -n '…
+    $ cd build && sed -n '3253,3272p' ../include/fmt/format.h && echo ---- && sed -n '1874,1897p' ../test/format-test.cc
+    [exit code 0]
+      int even = static_cast<int>((value.f & 1) == 0);
+      if (!upper) upper = &lower;
+      bool shortest = num_digits < 0;
+      if ((flags & dragon::fixup) != 0) {
+        // The decimal exponent estimate can be one too high, e.g. for values just
+        // below a power of 10. For the shortest format the estimate may stay if
+        // rounding to that power of 10 still gives the shortest representation,
+        // but exact digits require numerator/denominator in [1, 10), so exp10 is
+        // always corrected when a fixed number of digits is requested.
+        if (!shortest ? compare(numerator, denominator) < 0
+                      : add_compare(numerator, *upper, denominator) + even <= 0) {
+          --exp10;
+          numerator *= 10;
+          if (num_digits < 0) {
+            lower *= 10;
+            if (upper != &lower) *upper *= 10;
+          }
+        }
+        if ((flags & dragon::fixed) != 0) adjust_precision(num_digits, exp10 + 1);
+      }
+    ----
+      if (std::numeric_limits<long double>::digits != 64)
+        GTEST_SKIP() << "long double is not an 80-bit extended-precision type";
+      // Numbers just below a power of 10 make the decimal exponent estimate used
+      // for exact digit generation (but not for the shortest format) off by one.
+      auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
+      EXPECT_EQ(fmt::format("{}", ld), "0.001");
+      EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
+    … 18 more lines
+35:13 TODO 5 items
+    [x] Reproduce the bug with a minimal test (failing first) for {:.20e} on ldexp(0x83126e978d4fdf3b, -73) and the second value.
+    [x] Locate the long-double-with-precision code path in include/fmt/format.h and identify the digit-generation defect.
+    [x] Implement the fix (smallest correct change) in the library.
+    [x] Add tests next to existing float tests in the project test style.
+    [x] Verify {} (no precision) formatting stays correct; run full build + ctest.
+35:21 OK finishing up
+35:21 OK the agent is done – 2 files changed
+
+## Build & tests – mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. && threads=`nproc` && cmake --build . --config Debug --parallel $threads · mkdir -p build && cd build && ctest -C Debug (0:00) [done]
+35:53 RUN build: mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. && threads=`nproc` && cmake --build . --config Debug --parallel $threads – passed in 0.5 s
+    $ mkdir -p build && cd build && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DFMT_DOC=OFF -DFMT_PEDANTIC=ON -DFMT_WERROR=ON .. && threads=`nproc` && cmake --build . --config Debug --parallel $threads
+    [ 74%] Built target assert-test
+    [ 76%] Built target core-test
+    [ 78%] Built target chrono-test
+    [ 83%] Built target enum-test
+    [ 83%] Built target color-test
+    [ 85%] Built target gtest-extra-test
+    [ 87%] Built target format-test
+    [ 89%] Built target ostream-test
+    [ 92%] Built target compile-test
+    [ 94%] Built target printf-test
+    [ 97%] Built target ranges-test
+    [100%] Built target std-test
+35:53 RUN test: mkdir -p build && cd build && ctest -C Debug – passed in 15.6 s
+    $ mkdir -p build && cd build && ctest -C Debug
+          Start 24: find-package-test
+    24/27 Test #24: find-package-test ................   Passed    1.88 sec
+          Start 25: add-subdirectory-test
+    25/27 Test #25: add-subdirectory-test ............   Passed    3.97 sec
+          Start 26: static-export-test
+    26/27 Test #26: static-export-test ...............   Passed    3.07 sec
+          Start 27: c-test
+    27/27 Test #27: c-test ...........................   Passed    0.00 sec
+    
+    100% tests passed out of 27
+    
+    Total Test time (real) =  15.35 sec
+
+## Apply – discarded (0:02) [done]
+35:53 WAIT 2 files, +27/-1 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+35:55 WARN discarded – your folder is unchanged
