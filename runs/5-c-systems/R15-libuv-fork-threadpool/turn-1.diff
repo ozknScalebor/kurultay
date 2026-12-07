@@ -1,0 +1,108 @@
+--- a/src/threadpool.c
++++ b/src/threadpool.c
+@@ -255,6 +255,16 @@
+ static void reset_once(void) {
+   uv_once_t child_once = UV_ONCE_INIT;
+   memcpy(&once, &child_once, sizeof(child_once));
++
++  /* The child inherits the pool's state but not its threads, so the pool
++   * must be rebuilt from scratch on first use. Resetting it here also
++   * keeps a child that never uses the thread pool from joining the
++   * (nonexistent) parent threads when uv_library_shutdown() runs.
++   */
++  threads = NULL;
++  nthreads = 0;
++  idle_threads = 0;
++  slow_io_work_running = 0;
+ }
+ #endif
+ 
+--- a/test/test-fork.c
++++ b/test/test-fork.c
+@@ -778,6 +778,68 @@
+   MAKE_VALGRIND_HAPPY(uv_default_loop());
+   return 0;
+ }
++
++
++TEST_IMPL(fork_threadpool_unused_pool_child) {
++  /* A child that doesn't use the inherited thread pool must be able to
++   * exit cleanly: the pool's threads don't survive the fork, so joining
++   * them at exit time must not happen. A child that does use the pool
++   * must get a freshly created, working pool. */
++
++  pid_t child_pid;
++
++#ifdef __TSAN__
++  RETURN_SKIP("ThreadSanitizer doesn't support multi-threaded fork");
++#endif
++
++  /* Prime the pool and default loop. */
++  assert_run_work(uv_default_loop());
++
++#if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
++  child_pid = -1;
++#else
++  child_pid = fork();
++#endif
++  ASSERT_NE(child_pid, -1);
++
++  if (child_pid != 0) {
++    /* Parent. We can still run work. */
++    assert_run_work(uv_default_loop());
++    assert_wait_child(child_pid);
++  } else {
++    /* Child. Doesn't touch the thread pool at all. */
++    printf("Running child in %d\n", getpid());
++    ASSERT_OK(uv_loop_fork(uv_default_loop()));
++    /* Note that we deliberately don't run the loop or close the default
++     * loop's handles, so the child can't be cleanly closed. We need to
++     * explicitly exit so the library's at-exit cleanup runs.
++     */
++    printf("Exiting child \n");
++    exit(0);
++  }
++
++#if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
++  child_pid = -1;
++#else
++  child_pid = fork();
++#endif
++  ASSERT_NE(child_pid, -1);
++
++  if (child_pid != 0) {
++    /* Parent. We can still run work. */
++    assert_run_work(uv_default_loop());
++    assert_wait_child(child_pid);
++  } else {
++    /* Child. The thread pool must have been recreated and work. */
++    printf("Running child in %d\n", getpid());
++    ASSERT_OK(uv_loop_fork(uv_default_loop()));
++    assert_run_work(uv_default_loop());
++    printf("Exiting child \n");
++  }
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
+ #endif /* !__MVS__ */
+ 
+ #else
+--- a/test/test-list.h
++++ b/test/test-list.h
+@@ -633,6 +633,7 @@
+ #endif
+ #ifndef __MVS__
+ TEST_DECLARE  (fork_threadpool_queue_work_simple)
++TEST_DECLARE  (fork_threadpool_unused_pool_child)
+ #endif
+ #endif
+ 
+@@ -1356,6 +1357,7 @@
+ #endif
+ #ifndef __MVS__
+   TEST_ENTRY  (fork_threadpool_queue_work_simple)
++  TEST_ENTRY  (fork_threadpool_unused_pool_child)
+ #endif
+ #endif
+ 

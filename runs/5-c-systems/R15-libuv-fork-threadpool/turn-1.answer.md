@@ -1,0 +1,3 @@
+Fixed the post-fork threadpool crash/hang and added a regression test.
+
+Root cause: `src/threadpool.c`'s `pthread_atfork` child handler `reset_once()` reset only the `uv_once_t` guard, so the forked child inherited the pool's global state (`nthreads`, `threads[]`, `idle_threads`, `slow_io_work_running`) even though the parent's worker threads do not exist in the child. When a child that never used the pool exited, the `uv_library_shutdown()` destructor ran `uv__threadpool_cleanup()`, which poste

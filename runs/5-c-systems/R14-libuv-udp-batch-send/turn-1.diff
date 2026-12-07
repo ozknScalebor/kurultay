@@ -1,0 +1,190 @@
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -1430,8 +1430,16 @@
+       struct mmsghdr m[20];
+       unsigned int n;
+ 
+-      for (n = 0; i < count && n < ARRAY_SIZE(m); i++, n++)
+-        if ((r = uv__udp_prep_pkt(&m[n].msg_hdr, bufs[i], nbufs[i], addrs[i])))
++      /* Note: i stays at the start of the batch until the batch has
++       * been submitted; the next batch starts at the first datagram
++       * that sendmmsg did not accept, so that the sent datagrams are
++       * always a prefix of the input.
++       */
++      for (n = 0; i + n < count && n < ARRAY_SIZE(m); n++)
++        if ((r = uv__udp_prep_pkt(&m[n].msg_hdr,
++                                  bufs[i + n],
++                                  nbufs[i + n],
++                                  addrs[i + n])))
+           goto exit;
+ 
+       do
+--- a/test/test-list.h
++++ b/test/test-list.h
+@@ -225,6 +225,7 @@
+ TEST_DECLARE   (udp_send_fail_nbufs)
+ TEST_DECLARE   (udp_sendmmsg_error)
+ TEST_DECLARE   (udp_try_send)
++TEST_DECLARE   (udp_try_send_many)
+ TEST_DECLARE   (pipe_bind_error_addrinuse)
+ TEST_DECLARE   (pipe_bind_error_addrinuse_pending_instances)
+ TEST_DECLARE   (pipe_bind_error_addrnotavail)
+@@ -910,6 +911,7 @@
+   TEST_ENTRY  (udp_send_fail_nbufs)
+   TEST_ENTRY  (udp_sendmmsg_error)
+   TEST_ENTRY  (udp_try_send)
++  TEST_ENTRY  (udp_try_send_many)
+   TEST_ENTRY  (udp_recv_in_a_row)
+   TEST_ENTRY  (udp_reuseport)
+ 
+--- a/test/test-udp-try-send.c
++++ b/test/test-udp-try-send.c
+@@ -132,3 +132,148 @@
+   MAKE_VALGRIND_HAPPY(uv_default_loop());
+   return 0;
+ }
++
++
++/* Send many datagrams in a single uv_udp_try_send2 call. The datagrams
++ * must all arrive, and the return value must equal the number of leading
++ * datagrams from the input that were actually sent, so callers can retry
++ * the remainder starting at that offset.
++ */
++#define MANY_COUNT 300
++
++#define CHECK_MANY_HANDLE(handle) \
++  ASSERT_NE((uv_udp_t*)(handle) == &many_server || \
++            (uv_udp_t*)(handle) == &many_client, 0)
++
++static uv_udp_t many_server;
++static uv_udp_t many_client;
++static uv_timer_t many_timer;
++
++static char many_recv_counts[MANY_COUNT];
++static int many_recv_cb_called;
++static int many_close_cb_called;
++
++
++static void many_alloc_cb(uv_handle_t* handle,
++                          size_t suggested_size,
++                          uv_buf_t* buf) {
++  static char slab[65536];
++  CHECK_MANY_HANDLE(handle);
++  ASSERT_LE(suggested_size, sizeof(slab));
++  buf->base = slab;
++  buf->len = sizeof(slab);
++}
++
++
++static void many_close_cb(uv_handle_t* handle) {
++  CHECK_MANY_HANDLE(handle);
++  many_close_cb_called++;
++}
++
++
++static void many_timer_close_cb(uv_handle_t* handle) {
++  ASSERT(handle == (uv_handle_t*) &many_timer);
++  many_close_cb_called++;
++}
++
++
++static void many_recv_cb(uv_udp_t* handle,
++                         ssize_t nread,
++                         const uv_buf_t* rcvbuf,
++                         const struct sockaddr* addr,
++                         unsigned flags) {
++  int index;
++
++  if (nread == 0) {
++    ASSERT_NULL(addr);
++    return;
++  }
++
++  ASSERT_EQ(4, nread);
++  ASSERT_NOT_NULL(addr);
++  memcpy(&index, rcvbuf->base, 4);
++  ASSERT_GE(index, 0);
++  ASSERT_LT(index, MANY_COUNT);
++  ASSERT_EQ(0, many_recv_counts[index]);
++  many_recv_counts[index] = 1;
++  many_recv_cb_called++;
++
++  if (many_recv_cb_called == MANY_COUNT)
++    uv_stop(uv_default_loop());
++}
++
++
++static void many_timer_cb(uv_timer_t* handle) {
++  FATAL("many_recv_cb did not see all datagrams");
++}
++
++
++TEST_IMPL(udp_try_send_many) {
++  static char buffers[MANY_COUNT][4];
++  static uv_buf_t buf_storage[MANY_COUNT];
++  uv_buf_t* bufs[MANY_COUNT];
++  unsigned int nbufs[MANY_COUNT];
++  struct sockaddr* addrs[MANY_COUNT];
++  struct sockaddr_in addr;
++  unsigned int total_sent;
++  int runs;
++  int r;
++  int i;
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &many_server));
++  ASSERT_OK(uv_udp_bind(&many_server, (const struct sockaddr*) &addr, 0));
++  ASSERT_OK(uv_udp_recv_start(&many_server, many_alloc_cb, many_recv_cb));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &many_client));
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", 0, &addr));
++  ASSERT_OK(uv_udp_bind(&many_client, (const struct sockaddr*) &addr, 0));
++  ASSERT_OK(uv_timer_init(uv_default_loop(), &many_timer));
++  ASSERT_OK(uv_timer_start(&many_timer, many_timer_cb, 5000, 0));
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++  for (i = 0; i < MANY_COUNT; i++) {
++    memcpy(buffers[i], &i, sizeof(i));
++    buf_storage[i] = uv_buf_init(buffers[i], sizeof(buffers[i]));
++    bufs[i] = &buf_storage[i];
++    nbufs[i] = 1;
++    addrs[i] = (struct sockaddr*) &addr;
++  }
++
++  total_sent = 0;
++  runs = 0;
++  while (total_sent < (unsigned int) MANY_COUNT) {
++    r = uv_udp_try_send2(&many_client,
++                         MANY_COUNT - total_sent,
++                         &bufs[total_sent],
++                         &nbufs[total_sent],
++                         &addrs[total_sent],
++                         /*flags*/ 0);
++    ASSERT_GE(r, 0);
++    ASSERT_LE(total_sent + (unsigned int) r, (unsigned int) MANY_COUNT);
++    total_sent += (unsigned int) r;
++    runs++;
++    if (total_sent < (unsigned int) MANY_COUNT) {
++      ASSERT_LE(runs, 20);
++      uv_run(uv_default_loop(), UV_RUN_ONCE);
++    }
++  }
++
++  uv_run(uv_default_loop(), UV_RUN_DEFAULT);
++
++  ASSERT_EQ(MANY_COUNT, many_recv_cb_called);
++  for (i = 0; i < MANY_COUNT; i++)
++    ASSERT_EQ(1, many_recv_counts[i]);
++
++  uv_close((uv_handle_t*) &many_server, many_close_cb);
++  uv_close((uv_handle_t*) &many_client, many_close_cb);
++  uv_close((uv_handle_t*) &many_timer, many_timer_close_cb);
++
++  uv_run(uv_default_loop(), UV_RUN_DEFAULT);
++
++  ASSERT_EQ(3, many_close_cb_called);
++  ASSERT_OK(many_server.send_queue_size);
++  ASSERT_OK(many_client.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}

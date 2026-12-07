@@ -1,0 +1,69 @@
+{
+  "id": "R15-libuv-fork-threadpool",
+  "group": "c-systems",
+  "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T09:10:43.918Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T09-10-44-1",
+      "text": "After fork(), a child process that never uses the libuv thread pool crashes when it exits: it segfaults in pthread_join() (glibc 2.39), or aborts on macOS. The parent had used the thread pool (for example uv_queue_work or an fs request) before forking, and the child calls uv_loop_fork() on its loop. A child that does not use the thread pool must be able to exit cleanly, and one that does use it must get a working pool. Please fix it and add a test.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "src/threadpool.c",
+            "added": 10,
+            "removed": 0
+          },
+          {
+            "path": "test/test-fork.c",
+            "added": 62,
+            "removed": 0
+          },
+          {
+            "path": "test/test-list.h",
+            "added": 2,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/.kurultay/sessions/desktop-2026-12-07T09-10-44-1/changes.diff",
+        "tokens": 2589431,
+        "requests": 40,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 2868,
+      "seconds": 2591.174
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2589785,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/libuv-fork/libuv-fork",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 13,
+    "tail": "[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-try-write.c.o\n[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-in-a-row.c.o\n[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-try-write-error.c.o\n[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-unexpected-read.c.o\n[ 75%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-after-connect.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-fail.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-write-cancel.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-in-read-cb-backend-timeout.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-queue-order.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-write-to-half-open-connection.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tcp-writealot.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-test-macros.c.o\n[ 78%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-affinity.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-equal.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-name.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-thread-priority.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-threadpool-cancel.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-threadpool.c.o\n[ 81%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer-again.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer-from-check.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-timer.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tmpdir.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty-duplicate-key.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty-escape-sequence-processing.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-tty.c.o\n[ 84%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-alloc-cb-fail.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-bind.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-connect.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-connect6.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-create-socket-early.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-dgram-too-big.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-ipv6.c.o\n[ 87%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-mmsg.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-interface.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-interface6.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-join.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-join6.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-multicast-ttl.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-open.c.o\n[ 90%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-options.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-and-recv.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-fail.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-hang-loop.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-immediate.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-sendmmsg-error.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-send-unreachable.c.o\n[ 93%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recv-cb-close-pollerr.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recvmsg-unreachable-error.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-try-send.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-recv-in-a-row.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-udp-reuseport.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-uname.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-walk-handles.c.o\n[ 96%] Building C object CMakeFiles/uv_run_tests_a.dir/test/test-watcher-cross-stop.c.o\n[100%] Linking C executable uv_run_tests_a\n[100%] Built target uv_run_tests_a\nok 1 - fork_threadpool_unused_in_child\nok 1 - fork_threadpool_queue_work_simple\n"
+  },
+  "seconds": 2604.426
+}

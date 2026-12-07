@@ -1,0 +1,149 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail · solved (hidden tests): 3/3",
+  "results": [
+    {
+      "id": "R1-cjson-merge-patch-uaf",
+      "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+      "platform": "linux",
+      "seconds": 1254.706,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (10 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "CHANGELOG.md",
+            "cJSON_Utils.c",
+            "tests/old_utils_tests.c"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1244.186
+        }
+      ]
+    },
+    {
+      "id": "R14-libuv-udp-batch-send",
+      "title": "UDP batch send skips datagrams (C, networking)",
+      "platform": "linux",
+      "seconds": 2387.649,
+      "solved": true,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "1 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"./autogen.sh > /tmp/a.log 2>&1 && mkdir -p build && cd build && ../configure > ×3"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "cd /project 2>/dev/null || cd $(pwd); git log --oneline -8 2>/dev/null | head; e…"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (12 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/unix/udp.c",
+            "test/test-list.h",
+            "test/test-udp-try-send.c"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 2374.488
+        }
+      ]
+    },
+    {
+      "id": "R15-libuv-fork-threadpool",
+      "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+      "platform": "linux",
+      "seconds": 2604.426,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (13 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/threadpool.c",
+            "test/test-fork.c",
+            "test/test-list.h"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 2591.174
+        }
+      ]
+    }
+  ]
+}

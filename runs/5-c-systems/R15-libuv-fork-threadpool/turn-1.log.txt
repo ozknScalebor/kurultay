@@ -1,0 +1,1153 @@
+## Project – 456 files · 0 skills · build/test (20:44) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/libuv-fork/libuv-fork
+0:00 RUN build/test commands from .github/workflows/CI-unix.yml
+    build: ./autogen.sh && mkdir -p build && cd build && ../configure
+    test: make -C build check
+0:00 MODEL works on glm-5.3-flash (the best free model)
+0:02 ANALYSIS index: 456 files (456 new)
+0:04 ANALYSIS 439/439 files summarised
+    module docs
+    module .github
+    module docs/code
+    module src/unix
+    module (root)
+    module test/fixtures
+    module docs/src
+    module src/rtos
+    module src
+    module include
+    module cmake-toolchains
+    module tools
+    module test/freertos
+    module test
+    module src/win
+    done
+0:04 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+0:10 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+0:10 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+0:10 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+0:10 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+0:15 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+0:23 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+0:24 WARN All models are unreachable; retrying in 5 s
+0:25 WARN All models are unreachable; retrying in 5 s
+0:25 WARN All models are unreachable; retrying in 5 s
+0:25 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+0:25 WARN All models are unreachable; retrying in 5 s
+0:25 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+0:28 WARN All models are unreachable; retrying in 5 s
+0:28 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:28 WARN All models are unreachable; retrying in 5 s
+0:29 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:29 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+0:30 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+0:30 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:30 WARN All models are unreachable; retrying in 5 s
+0:31 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:34 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+0:34 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:35 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+0:36 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+0:36 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+0:36 WARN All models are unreachable; retrying in 5 s
+0:37 WARN All models are unreachable; retrying in 5 s
+0:38 WARN All models are unreachable; retrying in 10 s
+0:39 WARN All models are unreachable; retrying in 10 s
+0:39 WARN All models are unreachable; retrying in 10 s
+0:40 WARN All models are unreachable; retrying in 5 s
+0:41 WARN All models are unreachable; retrying in 10 s
+0:41 WARN All models are unreachable; retrying in 5 s
+0:41 WARN All models are unreachable; retrying in 10 s
+0:44 WARN All models are unreachable; retrying in 5 s
+0:45 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+0:46 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+0:47 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+0:49 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+0:49 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+0:49 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+0:50 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+0:51 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+0:51 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+0:51 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+0:55 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+0:55 WARN All models are unreachable; retrying in 5 s
+0:56 WARN All models are unreachable; retrying in 20 s
+0:56 WARN All models are unreachable; retrying in 20 s
+0:57 WARN All models are unreachable; retrying in 5 s
+0:57 WARN All models are unreachable; retrying in 10 s
+0:58 WARN All models are unreachable; retrying in 5 s
+1:00 WARN All models are unreachable; retrying in 20 s
+1:01 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+1:02 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:04 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:07 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:08 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+1:09 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+1:12 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+1:12 WARN All models are unreachable; retrying in 10 s
+1:12 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+1:13 WARN All models are unreachable; retrying in 20 s
+1:13 WARN All models are unreachable; retrying in 5 s
+1:14 WARN All models are unreachable; retrying in 10 s
+1:16 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+1:16 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:17 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:18 WARN All models are unreachable; retrying in 20 s
+1:19 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+1:21 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:22 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:24 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:24 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:25 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:34 WARN All models are unreachable; retrying in 10 s
+1:34 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+1:38 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+1:39 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+1:39 WARN All models are unreachable; retrying in 5 s
+1:40 WARN All models are unreachable; retrying in 5 s
+1:42 WARN All models are unreachable; retrying in 5 s
+1:43 WARN All models are unreachable; retrying in 40 s
+1:45 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+1:50 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+1:50 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+2:20 WAIT still working · waiting for glm-4.5-air for 12 s
+2:34 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+2:39 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+2:39 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+3:10 WAIT still working · waiting for glm-5.3-flash for 9 s
+3:46 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+3:51 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+4:22 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+4:55 WAIT still working · waiting for glm-4.5-air for 0 s
+5:50 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+5:50 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+5:55 WARN All models are unreachable; retrying in 5 s
+5:55 WARN All models are unreachable; retrying in 5 s
+5:55 WARN All models are unreachable; retrying in 5 s
+5:56 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+5:56 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+5:56 WARN All models are unreachable; retrying in 5 s
+5:57 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+6:00 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+6:00 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:01 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+6:01 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+6:06 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+6:06 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+6:07 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:08 WARN All models are unreachable; retrying in 5 s
+6:08 WARN All models are unreachable; retrying in 5 s
+6:08 WARN All models are unreachable; retrying in 5 s
+6:08 WARN All models are unreachable; retrying in 5 s
+6:11 WARN All models are unreachable; retrying in 10 s
+6:12 WARN All models are unreachable; retrying in 5 s
+6:12 WARN All models are unreachable; retrying in 5 s
+6:13 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+6:13 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+6:16 WARN All models are unreachable; retrying in 5 s
+6:17 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:17 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:17 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:17 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+6:17 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:17 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+6:18 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+6:19 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:19 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+6:22 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+6:22 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:22 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+6:24 WARN All models are unreachable; retrying in 10 s
+6:32 WARN All models are unreachable; retrying in 10 s
+6:42 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+6:54 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+6:58 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+6:59 WARN All models are unreachable; retrying in 5 s
+6:59 WARN All models are unreachable; retrying in 5 s
+7:03 WARN All models are unreachable; retrying in 5 s
+7:03 WARN All models are unreachable; retrying in 20 s
+7:04 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+7:05 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+7:09 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+7:10 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+7:23 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+7:27 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+8:00 WAIT still working
+8:43 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+8:43 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+8:49 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+9:05 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+9:05 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+9:10 WARN All models are unreachable; retrying in 5 s
+9:10 WARN All models are unreachable; retrying in 5 s
+9:10 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+9:10 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:16 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:16 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:21 WARN All models are unreachable; retrying in 5 s
+9:21 WARN All models are unreachable; retrying in 5 s
+9:21 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+9:21 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+9:21 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:21 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:31 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+9:31 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+9:37 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+9:37 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+9:37 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+9:37 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+9:41 WARN All models are unreachable; retrying in 5 s
+9:41 WARN All models are unreachable; retrying in 5 s
+9:46 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+9:47 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:47 WARN All models are unreachable; retrying in 10 s
+9:47 WARN All models are unreachable; retrying in 10 s
+9:51 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+9:52 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+9:56 WARN All models are unreachable; retrying in 10 s
+9:57 WARN All models are unreachable; retrying in 10 s
+9:58 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+9:58 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+10:03 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+10:08 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+10:40 WAIT still working
+12:48 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+12:53 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+12:53 WARN All models are unreachable; retrying in 5 s
+12:59 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+13:09 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+13:09 WARN glm-4.5-air@zai2 circuit breaker open (120 s)
+13:09 WARN All models are unreachable; retrying in 5 s
+13:14 WARN All models are unreachable; retrying in 5 s
+13:14 WARN glm-5.3-flash@helper circuit breaker open (30 s)
+13:15 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+13:15 WARN glm-5.3-flash@helper circuit breaker open (60 s)
+13:19 WARN glm-5.3-flash@helper circuit breaker open (120 s)
+13:20 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+13:20 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+13:24 WARN All models are unreachable; retrying in 10 s
+13:25 WARN All models are unreachable; retrying in 10 s
+13:30 WARN All models are unreachable; retrying in 10 s
+13:35 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+13:36 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+13:40 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+13:40 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+13:41 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+13:51 WARN glm-5.3-flash@zai circuit breaker open (30 s)
+13:51 WARN All models are unreachable; retrying in 20 s
+13:51 WARN All models are unreachable; retrying in 20 s
+13:56 WARN All models are unreachable; retrying in 20 s
+14:11 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+14:11 WARN glm-5.3-flash@helper circuit breaker open (240 s)
+14:16 WARN glm-5.3-flash@zai circuit breaker open (60 s)
+14:16 WARN glm-4.5-air@zai2 circuit breaker open (240 s)
+14:16 WARN All models are unreachable; retrying in 40 s
+14:21 WARN All models are unreachable; retrying in 40 s
+14:21 WARN All models are unreachable; retrying in 40 s
+14:49 WARN All models are unreachable; retrying in 5 s
+15:01 WARN glm-5.3-flash@zai circuit breaker open (120 s)
+15:07 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+15:18 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+15:23 WARN All models are unreachable; retrying in 60 s
+15:23 WARN glm-4.5-air@zai2 circuit breaker open (60 s)
+15:23 WARN All models are unreachable; retrying in 60 s
+15:55 WAIT still working
+16:24 WARN glm-5.3-flash@zai circuit breaker open (240 s)
+16:45 WARN glm-4.5-air@zai2 circuit breaker open (30 s)
+16:45 WARN All models are unreachable; retrying in 60 s
+17:15 WAIT still working · waiting for glm-5.3-flash for 2m 55s
+20:44 ANALYSIS architecture analysis: 439 files summarised, 15 modules
+    /home/runner/work/_temp/run-work/libuv-fork/libuv-fork/.kurultay/ARCHITECTURE.md
+20:44 SKILL no skills
+
+## Agent – 38 steps · 48 tool calls · 3 files (22:23) [done]
+20:44 PLAN single · 1 subtask
+    1. After fork(), a child process that never uses the libuv thread pool crashes when it exits:
+    ✓ After fork(), a child process that never uses the libuv thread pool crashes when it exits: it segfaults in pthread_join() (glibc 2.39), or aborts on macOS.
+    ✓ The parent had used the thread pool (for example uv_queue_work or an fs request) before forking, and the child calls uv_loop_fork() on its loop.
+    ✓ A child that does not use the thread pool must be able to exit cleanly, and one that does use it must get a working pool.
+    ✓ Please fix it and add a test.
+20:44 INFO subtask T1: After fork(), a child process that never uses the libuv thread pool crashes when it exits:
+    models: glm-5.3-flash
+21:15 WAIT still working · waiting for glm-5.3-flash for 6m 22s
+30:25 MODEL the agent starts on glm-5.3-flash
+30:31 TODO 4 items
+    [>] Reproduce: child that never uses threadpool crashes at exit after fork when parent used pool and child calls uv_loop_fork()
+    [ ] Locate root cause in uv_loop_fork / threadpool reinit path
+    [ ] Fix: child that does not use pool exits cleanly; child that uses pool gets a working pool
+    [ ] Add test next to existing tests (test/test-fork.c style) and run make -C build check
+30:31 READ reading loop.c
+    src/unix/loop.c (240 lines)
+      1│ /* Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+      2│  *
+      3│  * Permission is hereby granted, free of charge, to any person obtaining a copy
+      4│  * of this software and associated documentation files (the "Software"), to
+      5│  * deal in the Software without restriction, including without limitation the
+      6│  * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+      7│  * sell copies of the Software, and to permit persons to whom the Software is
+      8│  * furnished to do so, subject to the following conditions:
+      9│  *
+     10│  * The above copyright notice and this permission notice shall be included in
+     11│  * all copies or substantial portions of the Software.
+     12│  *
+     13│  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     14│  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     15│  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     16│  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     17│  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+     18│  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+     19│  * IN THE SOFTWARE.
+     20│  */
+     21│ 
+     22│ #include "uv.h"
+     23│ #include "uv/tree.h"
+     24│ #include "internal.h"
+     25│ #include "heap-inl.h"
+     26│ #include <stdlib.h>
+     27│ #include <string.h>
+     28│ #include <unistd.h>
+     29│ 
+    … 218 more lines
+30:31 READ reading threadpool.c
+    src/threadpool.c (437 lines)
+      1│ /* Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+      2│  *
+      3│  * Permission is hereby granted, free of charge, to any person obtaining a copy
+      4│  * of this software and associated documentation files (the "Software"), to
+      5│  * deal in the Software without restriction, including without limitation the
+      6│  * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+      7│  * sell copies of the Software, and to permit persons to whom the Software is
+      8│  * furnished to do so, subject to the following conditions:
+      9│  *
+     10│  * The above copyright notice and this permission notice shall be included in
+     11│  * all copies or substantial portions of the Software.
+     12│  *
+     13│  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     14│  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     15│  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     16│  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     17│  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+     18│  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+     19│  * IN THE SOFTWARE.
+     20│  */
+     21│ 
+     22│ #include "uv-common.h"
+     23│ 
+     24│ #if !defined(_WIN32)
+     25│ # include "unix/internal.h"
+     26│ #endif
+     27│ 
+     28│ #include <stdlib.h>
+     29│ 
+    … 415 more lines
+30:40 SEARCH searching "uv_library_shutdown uv__threa…"
+    ## src/uv-common.c:551-610 (score 38.22)
+    570│ #if defined(__GNUC__) && !defined(_WIN32)
+    571│ __attribute__((destructor))
+    572│ #endif
+    573│ void uv_library_shutdown(void) {
+    574│   static int was_shutdown;
+    575│ 
+    576│   if (uv__exchange_int_relaxed(&was_shutdown, 1))
+    577│     return;
+    578│ 
+    579│   uv__process_title_cleanup();
+    580│   uv__signal_cleanup();
+    581│ #ifdef __MVS__
+    
+    ## src/rtos/freertos.c:301-360 (score 32.81)
+    312│   return UV_ENOTSUP;
+    313│ }
+    314│ 
+    315│ void uv__process_title_cleanup(void) {
+    316│   /* No process title, nothing to clean up. */
+    317│ }
+    318│ 
+    319│ void uv__signal_cleanup(void) {
+    320│   /* No signals, nothing to clean up. */
+    321│ }
+    322│ 
+    323│ void uv__threadpool_cleanup(void) {
+    
+    ## src/uv-common.h:251-310 (score 27.11)
+    253│ void uv__run_timers(uv_loop_t* loop);
+    … 81 more lines
+30:40 SEARCH searching "uv_library_shutdown|uv__threa…"
+    docs/src/misc.rst:276: .. c:function:: void uv_library_shutdown(void);
+    docs/src/misc.rst:284: .. warning:: Only call :c:func:`uv_library_shutdown` once.
+    docs/src/misc.rst:286: .. warning:: Don't call :c:func:`uv_library_shutdown` when there are
+    docs/src/misc.rst:290: :c:func:`uv_library_shutdown`.
+    src/rtos/freertos.c:323: void uv__threadpool_cleanup(void) {
+    src/threadpool.c:167: void uv__threadpool_cleanup(void) {
+    src/uv-common.c:573: void uv_library_shutdown(void) {
+    src/uv-common.c:585: uv__threadpool_cleanup();
+    src/uv-common.h:258: void uv__threadpool_cleanup(void);
+30:43 READ reading uv-common.c
+    src/uv-common.c (664 lines)
+    520│ #else
+    521│   if (stream->read_cb != NULL)
+    522│     return UV_EALREADY;
+    523│ #endif
+    524│ 
+    525│   if (!(stream->flags & UV_HANDLE_READABLE))
+    526│     return UV_ENOTCONN;
+    527│ 
+    528│   return uv__read_start(stream, alloc_cb, read_cb);
+    529│ }
+    530│ 
+    531│ 
+    532│ void uv_os_free_environ(uv_env_item_t* envitems, int count) {
+    533│   int i;
+    534│ 
+    535│   for (i = 0; i < count; i++) {
+    536│     uv__free(envitems[i].name);
+    537│   }
+    538│ 
+    539│   uv__free(envitems);
+    540│ }
+    541│ 
+    542│ 
+    543│ void uv_free_cpu_info(uv_cpu_info_t* cpu_infos, int count) {
+    544│ #ifdef __linux__
+    545│   (void) &count;
+    546│   uv__free(cpu_infos);
+    547│ #else
+    548│   int i;
+    … 83 more lines
+31:15 WAIT still working · waiting for glm-5.3-flash for 37 s
+31:20 READ reading test-fork.c
+    test/test-fork.c (788 lines)
+     80│ 
+     81│ static void assert_wait_child(pid_t child_pid) {
+     82│   pid_t waited_pid;
+     83│   int child_stat;
+     84│ 
+     85│   waited_pid = waitpid(child_pid, &child_stat, 0);
+     86│   printf("Waited pid is %d with status %d\n", waited_pid, child_stat);
+     87│   if (waited_pid == -1) {
+     88│     perror("Failed to wait");
+     89│   }
+     90│   ASSERT_EQ(child_pid, waited_pid);
+     91│   ASSERT(WIFEXITED(child_stat)); /* Clean exit, not a signal. */
+     92│   ASSERT(!WIFSIGNALED(child_stat));
+     93│   ASSERT_OK(WEXITSTATUS(child_stat));
+     94│ }
+     95│ 
+     96│ 
+     97│ TEST_IMPL(fork_timer) {
+     98│   /* Timers continue to work after we fork. */
+     99│ 
+    100│   /*
+    101│    * Establish the loop before we fork to make sure that it
+    102│    * has state to get reset after the fork.
+    103│    */
+    104│   pid_t child_pid;
+    105│ 
+    106│   run_timer_loop_once();
+    107│ #if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
+    108│   child_pid = -1;
+    … 363 more lines
+31:23 READ reading test-fork.c
+    test/test-fork.c (788 lines)
+    460│   ASSERT_GE(r, 0);
+    461│   file = r;
+    462│   uv_fs_req_cleanup(&req);
+    463│ 
+    464│   buf = uv_buf_init("foo", 4);
+    465│   r = uv_fs_write(NULL, &req, file, &buf, 1, -1, NULL);
+    466│   ASSERT_GE(r, 0);
+    467│   uv_fs_req_cleanup(&req);
+    468│ 
+    469│   r = uv_fs_close(NULL, &req, file, NULL);
+    470│   ASSERT_OK(r);
+    471│   uv_fs_req_cleanup(&req);
+    472│ }
+    473│ 
+    474│ 
+    475│ static int timer_cb_touch_called;
+    476│ 
+    477│ static void timer_cb_touch(uv_timer_t* timer) {
+    478│   uv_close((uv_handle_t*)timer, NULL);
+    479│   touch_file("watch_file");
+    480│   timer_cb_touch_called++;
+    481│ }
+    482│ 
+    483│ 
+    484│ static int fs_event_cb_called;
+    485│ 
+    486│ static void fs_event_cb_file_current_dir(uv_fs_event_t* handle,
+    487│                                          const char* filename,
+    488│                                          int events,
+    … 310 more lines
+31:23 SEARCH searching "fork_"
+    test/test-list.h:621: TEST_DECLARE  (fork_timer)
+    test/test-list.h:622: TEST_DECLARE  (fork_socketpair)
+    test/test-list.h:623: TEST_DECLARE  (fork_socketpair_started)
+    test/test-list.h:624: TEST_DECLARE  (fork_signal_to_child)
+    test/test-list.h:625: TEST_DECLARE  (fork_signal_to_child_closed)
+    test/test-list.h:626: TEST_DECLARE  (fork_close_signal_in_child)
+    test/test-list.h:630: TEST_DECLARE  (fork_fs_events_child)
+    test/test-list.h:631: TEST_DECLARE  (fork_fs_events_child_dir)
+    test/test-list.h:632: TEST_DECLARE  (fork_fs_events_file_parent_child)
+    test/test-list.h:635: TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    test/test-list.h:1346: TEST_ENTRY  (fork_timer)
+    test/test-list.h:1347: TEST_ENTRY  (fork_socketpair)
+    test/test-list.h:1348: TEST_ENTRY  (fork_socketpair_started)
+    test/test-list.h:1349: TEST_ENTRY  (fork_signal_to_child)
+    test/test-list.h:1350: TEST_ENTRY  (fork_signal_to_child_closed)
+    test/test-list.h:1351: TEST_ENTRY  (fork_close_signal_in_child)
+    test/test-list.h:1353: TEST_ENTRY  (fork_fs_events_child)
+    test/test-list.h:1354: TEST_ENTRY  (fork_fs_events_child_dir)
+    test/test-list.h:1355: TEST_ENTRY  (fork_fs_events_file_parent_child)
+    test/test-list.h:1358: TEST_ENTRY  (fork_threadpool_queue_work_simple)
+31:55 WAIT still working · waiting for glm-5.3-flash for 1m 38s
+33:04 SEARCH searching "uv_run_tests|check_PROGRAMS|T…"
+    No matches.
+33:04 READ reading test-list.h
+    test/test-list.h (1394 lines)
+    615│ 
+    616│ TEST_DECLARE   (not_writable_after_shutdown)
+    617│ TEST_DECLARE   (not_readable_nor_writable_on_read_error)
+    618│ TEST_DECLARE   (readable_on_eof)
+    619│ 
+    620│ #ifndef _WIN32
+    621│ TEST_DECLARE  (fork_timer)
+    622│ TEST_DECLARE  (fork_socketpair)
+    623│ TEST_DECLARE  (fork_socketpair_started)
+    624│ TEST_DECLARE  (fork_signal_to_child)
+    625│ TEST_DECLARE  (fork_signal_to_child_closed)
+    626│ TEST_DECLARE  (fork_close_signal_in_child)
+    627│ #ifndef __APPLE__ /* This is forbidden in a fork child: The process has forked
+    628│                      and you cannot use this CoreFoundation functionality
+    629│                      safely. You MUST exec(). */
+    630│ TEST_DECLARE  (fork_fs_events_child)
+    631│ TEST_DECLARE  (fork_fs_events_child_dir)
+    632│ TEST_DECLARE  (fork_fs_events_file_parent_child)
+    633│ #endif
+    634│ #ifndef __MVS__
+    635│ TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    636│ #endif
+    637│ #endif
+    638│ 
+    639│ TEST_DECLARE  (iouring_pollhup)
+    640│ 
+    … (showing lines 615-640 of 1394; continue with start_line=641)
+    
+    Used here, defined elsewhere in the project:
+    … 1 more lines
+33:07 RUN running `ls; sed -n '1,80p' Makefile.am; grep -n…`
+    $ ls; sed -n '1,80p' Makefile.am; grep -n "check_PROGRAMS\|^TESTS\|uv_run_tests\|m…
+    $ ls; sed -n '1,80p' Makefile.am; grep -n "check_PROGRAMS\|^TESTS\|uv_run_tests\|make-check" Makefile.am | head -40
+    [exit code 0]
+    AUTHORS
+    CMakeLists.txt
+    CONTRIBUTING.md
+    ChangeLog
+    LICENSE
+    LICENSE-docs
+    LICENSE-extra
+    LINKS.md
+    MAINTAINERS.md
+    Makefile.am
+    README.md
+    SECURITY.md
+    SUPPORTED_PLATFORMS.md
+    autogen.sh
+    cmake-toolchains
+    configure.ac
+    docs
+    img
+    include
+    libuv-static.pc.in
+    libuv.pc.in
+    m4
+    src
+    test
+    tools
+    tsansupp.txt
+    uv_win_longpath.manifest
+    # Copyright (c) 2013, Ben Noordhuis <info@bnoordhuis.nl>
+    … 82 more lines
+33:14 RUN running `./autogen.sh >/tmp/autogen.log 2>&1; ec…`
+    $ ./autogen.sh >/tmp/autogen.log 2>&1; echo "autogen exit: $?"; tail -3 /tmp/autog…
+    $ ./autogen.sh >/tmp/autogen.log 2>&1; echo "autogen exit: $?"; tail -3 /tmp/autogen.log; mkdir -p build && cd build && ../configure >/tmp/configure.log 2>&1; echo "configure exit: $?"; tail -5 /tmp/configure.log
+    [exit code 0]
+    autogen exit: 0
+    configure.ac:21: installing './install-sh'
+    configure.ac:21: installing './missing'
+    Makefile.am: installing './depcomp'
+    configure exit: 0
+    config.status: linking ../test/fixtures/load_error.node to test/fixtures/load_error.node
+    config.status: linking ../test/fixtures/lorem_ipsum.txt to test/fixtures/lorem_ipsum.txt
+    config.status: linking ../test/fixtures/one_file/one_file to test/fixtures/one_file/one_file
+    config.status: executing depfiles commands
+    config.status: executing libtool commands
+33:23 RUN running `make -C build test/run-tests -j$(nproc)…`
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make.log 2>&1; echo "make exit: $?…
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make.log 2>&1; echo "make exit: $?"; tail -5 /tmp/make.log
+    [exit code 0]
+    make exit: 0
+      CC       src/unix/libuv_la-random-getrandom.lo
+      CC       src/unix/libuv_la-random-sysctl-linux.lo
+      CCLD     libuv.la
+      CCLD     test/run-tests
+    make: Leaving directory '/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build'
+33:53 WRITE writing repro.c
+    @@ -0,0 +1,74 @@
+    +/* Minimal reproduction: parent uses the thread pool, forks, the child
+    + * calls uv_loop_fork() on the loop, never uses the pool, and exits.
+    + * Expected after the fix: the child exits cleanly.
+    + * Bug: the child dies in the exit-time destructor uv_library_shutdown()
+    + * -> uv__threadpool_cleanup() -> uv_thread_join() on the inherited
+    + * (non-existent) parent threads: SIGSEGV with glibc, abort() on macOS.
+    + */
+    +#include <stdio.h>
+    +#include <stdlib.h>
+    +#include <string.h>
+    +#include <unistd.h>
+    +#include <sys/wait.h>
+    +#include "uv.h"
+    +
+    +static void work_cb(uv_work_t* req) {
+    +  (void) req;
+    +}
+    +
+    +static void after_work_cb(uv_work_t* req, int status) {
+    +  (void) req;
+    +  (void) status;
+    +}
+    +
+    +int main(void) {
+    +  uv_loop_t loop;
+    +  uv_work_t w;
+    +  pid_t pid;
+    +  int status;
+    +
+    +  status = 0;
+    +
+    +  /* Parent uses the thread pool. */
+    +  if (uv_loop_init(&loop) != 0) {
+    +    fprintf(stderr, "uv_loop_init failed\n");
+    +    return 2;
+    +  }
+    +  if (uv_queue_work(&loop, &w, work_cb, after_work_cb) != 0) {
+    +    fprintf(stderr, "uv_queue_work failed\n");
+    +    return 2;
+    +  }
+    +  if (uv_run(&loop, UV_RUN_DEFAULT) != 0) {
+    +    fprintf(stderr, "uv_run failed\n");
+    +    return 2;
+    +  }
+    +
+    +  pid = fork();
+    +  if (pid == -1) {
+    +    fprintf(stderr, "fork failed\n");
+    +    return 2;
+    +  }
+    +  if (pid == 0) {
+    +    /* Child: fork the loop, never use the thread pool, exit. */
+    +    if (uv_loop_fork(&loop) != 0) {
+    +      fprintf(stderr, "uv_loop_fork failed\n");
+    +      _exit(2);
+    +    }
+    +    exit(0);
+    +  }
+    +
+    +  if (waitpid(pid, &status, 0) == -1) {
+    +    fprintf(stderr, "waitpid failed\n");
+    +    return 2;
+    +  }
+    +
+    +  if (WIFSIGNALED(status)) {
+    +    fprintf(stderr,
+    +            "FAIL: child killed by signal %d (%s)\n",
+    +            WTERMSIG(status),
+    +            strsignal(WTERMSIG(status)));
+    +    return 1;
+    +  }
+    +  printf("child exited cleanly with status %d\n", WEXITSTATUS(status));
+    +  return WEXITSTATUS(status) != 0;
+    +}
+33:55 EDIT editing repro.c
+    @@ -8,6 +8,7 @@
+     #include <stdio.h>
+     #include <stdlib.h>
+     #include <string.h>
+    +#include <signal.h>
+     #include <unistd.h>
+     #include <sys/wait.h>
+     #include "uv.h"
+33:57 RUN running `cd build && gcc -I../include -I../src -…`
+    $ cd build && gcc -I../include -I../src -g ../.kurultay-scratch/repro.c .libs/libu…
+    ! $ cd build && gcc -I../include -I../src -g ../.kurultay-scratch/repro.c .libs/libuv.a -lpthread -ldl -lrt -o ../.kurultay-scratch/repro && ../.kurultay-scratch/repro; echo "repro exit: $?"
+    ! [TIMED OUT]
+    ! (no output)
+34:30 WAIT still working · waiting for glm-5.3-flash for 3 s
+36:03 RUN running `timeout 15 .kurultay-scratch/repro; ech…`
+    $ timeout 15 .kurultay-scratch/repro; echo "exit: $?"; ls -l /proc/self >/dev/null…
+    $ timeout 15 .kurultay-scratch/repro; echo "exit: $?"; ls -l /proc/self >/dev/null; true
+    [exit code 0]
+    exit: 124
+36:25 RUN running `which gdb; .kurultay-scratch/repro & sl…`
+    $ which gdb; .kurultay-scratch/repro & sleep 3; pids=$(pgrep -x repro | tr '\n' ' …
+    $ which gdb; .kurultay-scratch/repro & sleep 3; pids=$(pgrep -x repro | tr '\n' ' '); echo "pids: $pids"; for p in $pids; do echo "--- pid $p"; cat /proc/$p/task/*/comm 2>/dev/null | head; done; sleep 1; for p in $(pgrep -x repro); do gdb -p $p -batch -ex "bt" 2>/dev/null | sed -n '1,25p'; done; kill -9 $(pgrep -x repro) 2>/dev/null; wait
+    [exit code 0]
+    pids: 83409 83415 
+    --- pid 83409
+    repro
+    libuv-worker
+    libuv-worker
+    libuv-worker
+    libuv-worker
+    --- pid 83415
+    repro
+    bash: line 1: 83409 Killed                     .kurultay-scratch/repro
+36:37 RUN running `.kurultay-scratch/repro & sleep 3; cp=$…`
+    $ .kurultay-scratch/repro & sleep 3; cp=$(pgrep -x repro | tail -1); echo "child p…
+    $ .kurultay-scratch/repro & sleep 3; cp=$(pgrep -x repro | tail -1); echo "child pid: $cp"; for t in /proc/$cp/task/*; do echo "--- thread $t"; cat $t/comm 2>/dev/null; cat $t/syscall 2>/dev/null; cat $t/stat 2>/dev/null | awk '{print "state:", $3}'; done; kill -9 $(pgrep -x repro) 2>/dev/null; wait
+    [exit code 0]
+    child pid: 83630
+    --- thread /proc/83630/task/83630
+    repro
+    state: S
+    bash: line 1: 83624 Killed                     .kurultay-scratch/repro
+37:10 WAIT still working · waiting for glm-5.3-flash for 45 s
+37:28 SEARCH searching "void uv__signal_cleanup|uv__s…"
+    src/unix/signal.c:62: static void uv__signal_global_reinit(void);
+    src/unix/signal.c:79: void uv__signal_cleanup(void) {
+    src/unix/signal.c:84: * uv__signal_global_once_init is only called from uv_loop_init
+    src/unix/signal.c:99: static void uv__signal_global_reinit(void) {
+    src/unix/signal.c:110: void uv__signal_global_once_init(void) {
+37:28 SEARCH searching "uv__process_title_cleanup"
+    No matches.
+37:31 READ reading signal.c
+    src/unix/signal.c (579 lines)
+     55│     RB_INITIALIZER(uv__signal_tree);
+     56│ static int uv__signal_lock_pipefd[2] = { -1, -1 };
+     57│ 
+     58│ RB_GENERATE_STATIC(uv__signal_tree_s,
+     59│                    uv_signal_s, tree_entry,
+     60│                    uv__signal_compare)
+     61│ 
+     62│ static void uv__signal_global_reinit(void);
+     63│ 
+     64│ static void uv__signal_global_init(void) {
+     65│   if (uv__signal_lock_pipefd[0] == -1)
+     66│     /* pthread_atfork can register before and after handlers, one
+     67│      * for each child. This only registers one for the child. That
+     68│      * state is both persistent and cumulative, so if we keep doing
+     69│      * it the handler functions will be called multiple times. Thus
+     70│      * we only want to do it once.
+     71│      */
+     72│     if (pthread_atfork(NULL, NULL, &uv__signal_global_reinit))
+     73│       abort();
+     74│ 
+     75│   uv__signal_global_reinit();
+     76│ }
+     77│ 
+     78│ 
+     79│ void uv__signal_cleanup(void) {
+     80│   /* We can only use signal-safe functions here.
+     81│    * That includes read/write and close, fortunately.
+     82│    * We do all of this directly here instead of resetting
+     83│    * uv__signal_global_init_guard because
+    … 58 more lines
+38:02 READ reading test-list.h
+    test/test-list.h (1394 lines)
+    1340│ 
+    1341│   TEST_ENTRY  (handle_type_name)
+    1342│   TEST_ENTRY  (req_type_name)
+    1343│   TEST_ENTRY  (getters_setters)
+    1344│ 
+    1345│ #ifndef _WIN32
+    1346│   TEST_ENTRY  (fork_timer)
+    1347│   TEST_ENTRY  (fork_socketpair)
+    1348│   TEST_ENTRY  (fork_socketpair_started)
+    1349│   TEST_ENTRY  (fork_signal_to_child)
+    1350│   TEST_ENTRY  (fork_signal_to_child_closed)
+    1351│   TEST_ENTRY  (fork_close_signal_in_child)
+    1352│ #ifndef __APPLE__
+    1353│   TEST_ENTRY  (fork_fs_events_child)
+    1354│   TEST_ENTRY  (fork_fs_events_child_dir)
+    1355│   TEST_ENTRY  (fork_fs_events_file_parent_child)
+    1356│ #endif
+    1357│ #ifndef __MVS__
+    1358│   TEST_ENTRY  (fork_threadpool_queue_work_simple)
+    1359│ #endif
+    1360│ #endif
+    1361│ 
+    1362│   TEST_ENTRY  (iouring_pollhup)
+    1363│ 
+    1364│   TEST_ENTRY  (wtf8)
+    1365│   TEST_ENTRY  (utf16_to_wtf8_exact_fill)
+    1366│   TEST_ENTRY  (utf8_decode1)
+    1367│   TEST_ENTRY  (utf8_decode1_overrun)
+    1368│   TEST_ENTRY  (uname)
+    … 4 more lines
+38:02 SEARCH searching "freertos|threadpool.c"
+    CMakeLists.txt:32: if(TARGET freertos_kernel)
+    CMakeLists.txt:33: set(uv__freertos_default ON)
+    CMakeLists.txt:35: set(uv__freertos_default OFF)
+    CMakeLists.txt:38: option(LIBUV_BUILD_FOR_FREERTOS "Build for FreeRTOS" ${uv__freertos_default})
+    CMakeLists.txt:200: src/threadpool.c
+    CMakeLists.txt:478: src/rtos/freertos.c
+    CMakeLists.txt:479: src/rtos/freertos-stubs.c
+    CMakeLists.txt:486: set(uv_libraries freertos_kernel)
+    CMakeLists.txt:719: test/test-threadpool-cancel.c
+    CMakeLists.txt:720: test/test-threadpool.c
+    CMakeLists.txt:831: # freertos_kernel is not ours to export, and -lfreertos_kernel in a .pc
+    test/freertos/CMakeLists.txt:3: #   cmake -S test/freertos -B build -DFREERTOS_KERNEL_PATH=/path/to/kernel
+    test/freertos/CMakeLists.txt:6: # test/freertos/mps2/arm-none-eabi.cmake> to build for the MPS2 AN385 board.
+    test/freertos/CMakeLists.txt:8: project(uv_freertos_smoke C)
+    test/freertos/CMakeLists.txt:24: add_library(freertos_config INTERFACE)
+    test/freertos/CMakeLists.txt:25: target_include_directories(freertos_config INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+    test/freertos/CMakeLists.txt:33: target_link_libraries(app PRIVATE freertos_kernel uv_a)
+38:08 TODO 4 items
+    [x] Reproduce: child that never uses threadpool crashes at exit after fork when parent used pool and child calls uv_loop_fork()
+    [x] Locate root cause in uv_loop_fork / threadpool reinit path
+    [>] Fix: reset pool state in atfork child handler; child that does not use pool exits cleanly, child that uses it gets a rebuilt pool
+    [ ] Add test next to existing tests (test/test-fork.c style) and run make -C build check
+38:08 EDIT editing threadpool.c
+    @@ -255,6 +255,16 @@
+     static void reset_once(void) {
+       uv_once_t child_once = UV_ONCE_INIT;
+       memcpy(&once, &child_once, sizeof(child_once));
+    +
+    +  /* The child inherits the pool's state but not its threads, so the pool
+    +   * must be rebuilt from scratch on first use. Resetting it here also
+    +   * keeps a child that never uses the thread pool from joining the
+    +   * (nonexistent) parent threads when uv_library_shutdown() runs.
+    +   */
+    +  threads = NULL;
+    +  nthreads = 0;
+    +  idle_threads = 0;
+    +  slow_io_work_running = 0;
+     }
+     #endif
+38:10 RUN running `make -C build libuv.la -j$(nproc) >/tmp…`
+    $ make -C build libuv.la -j$(nproc) >/tmp/make2.log 2>&1 && echo BUILD_OK && timeo…
+    $ make -C build libuv.la -j$(nproc) >/tmp/make2.log 2>&1 && echo BUILD_OK && timeout 20 .kurultay-scratch/repro; echo "exit: $?"
+    [exit code 0]
+    BUILD_OK
+    exit: 124
+38:40 WAIT still working · waiting for glm-5.3-flash for 9 s
+38:42 EDIT editing repro.c
+    @@ -51,10 +51,12 @@
+       }
+       if (pid == 0) {
+         /* Child: fork the loop, never use the thread pool, exit. */
+    +    fprintf(stderr, "child: calling uv_loop_fork\n");
+         if (uv_loop_fork(&loop) != 0) {
+           fprintf(stderr, "uv_loop_fork failed\n");
+           _exit(2);
+         }
+    +    fprintf(stderr, "child: calling exit\n");
+         exit(0);
+       }
+38:45 RUN running `cd build && gcc -I../include -I../src -…`
+    $ cd build && gcc -I../include -I../src -g ../.kurultay-scratch/repro.c .libs/libu…
+    $ cd build && gcc -I../include -I../src -g ../.kurultay-scratch/repro.c .libs/libuv.a -lpthread -ldl -lrt -o ../.kurultay-scratch/repro && cd .. && timeout 15 .kurultay-scratch/repro 2>&1; echo "exit: $?"; pkill -9 -x repro 2>/dev/null; true
+    [exit code 0]
+    child: calling uv_loop_fork
+    child: calling exit
+    child exited cleanly with status 0
+    exit: 0
+39:15 WAIT still working · waiting for glm-5.3-flash for 30 s
+39:19 EDIT editing test-fork.c
+    @@ -778,6 +778,68 @@
+       MAKE_VALGRIND_HAPPY(uv_default_loop());
+       return 0;
+     }
+    +
+    +
+    +TEST_IMPL(fork_threadpool_unused_pool_child) {
+    +  /* A child that doesn't use the inherited thread pool must be able to
+    +   * exit cleanly: the pool's threads don't survive the fork, so joining
+    +   * them at exit time must not happen. A child that does use the pool
+    +   * must get a freshly created, working pool. */
+    +
+    +  pid_t child_pid;
+    +
+    +#ifdef __TSAN__
+    +  RETURN_SKIP("ThreadSanitizer doesn't support multi-threaded fork");
+    +#endif
+    +
+    +  /* Prime the pool and default loop. */
+    +  assert_run_work(uv_default_loop());
+    +
+    +#if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
+    +  child_pid = -1;
+    +#else
+    +  child_pid = fork();
+    +#endif
+    +  ASSERT_NE(child_pid, -1);
+    +
+    +  if (child_pid != 0) {
+    +    /* Parent. We can still run work. */
+    +    assert_run_work(uv_default_loop());
+    +    assert_wait_child(child_pid);
+    +  } else {
+    +    /* Child. Doesn't touch the thread pool at all. */
+    +    printf("Running child in %d\n", getpid());
+    +    ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    +    /* Note that we deliberately don't run the loop or close the default
+    +     * loop's handles, so the child can't be cleanly closed. We need to
+    +     * explicitly exit so the library's at-exit cleanup runs.
+    +     */
+    +    printf("Exiting child \n");
+    +    exit(0);
+    +  }
+    +
+    +#if defined(__APPLE__) && (TARGET_OS_TV || TARGET_OS_WATCH)
+    +  child_pid = -1;
+    +#else
+    +  child_pid = fork();
+    +#endif
+    +  ASSERT_NE(child_pid, -1);
+    +
+    +  if (child_pid != 0) {
+    +    /* Parent. We can still run work. */
+    +    assert_run_work(uv_default_loop());
+    +    assert_wait_child(child_pid);
+    +  } else {
+    +    /* Child. The thread pool must have been recreated and work. */
+    +    printf("Running child in %d\n", getpid());
+    +    ASSERT_OK(uv_loop_fork(uv_default_loop()));
+    +    assert_run_work(uv_default_loop());
+    +    printf("Exiting child \n");
+    +  }
+    +
+    +  MAKE_VALGRIND_HAPPY(uv_default_loop());
+    +  return 0;
+    +}
+     #endif /* !__MVS__ */
+     
+     #else
+39:22 EDIT editing test-list.h
+    @@ -633,6 +633,7 @@
+     #endif
+     #ifndef __MVS__
+     TEST_DECLARE  (fork_threadpool_queue_work_simple)
+    +TEST_DECLARE  (fork_threadpool_unused_pool_child)
+     #endif
+     #endif
+39:23 EDIT editing test-list.h
+    @@ -1357,6 +1357,7 @@
+     #endif
+     #ifndef __MVS__
+       TEST_ENTRY  (fork_threadpool_queue_work_simple)
+    +  TEST_ENTRY  (fork_threadpool_unused_pool_child)
+     #endif
+     #endif
+39:29 RUN running `git status --porcelain && git stash pus…`
+    $ git status --porcelain && git stash push -- src/threadpool.c && echo "STASHED FI…
+    ! $ git status --porcelain && git stash push -- src/threadpool.c && echo "STASHED FIX"
+    ! [exit code 128]
+    ! ?? .kurultay/
+    ! error: pathspec ':(prefix:25).kurultay/sandboxes/sb-1/src/threadpool.c' did not match any file(s) known to git
+    ! Did you forget to 'git add'?
+39:35 EDIT editing threadpool.c
+    @@ -255,16 +255,6 @@
+     static void reset_once(void) {
+       uv_once_t child_once = UV_ONCE_INIT;
+       memcpy(&once, &child_once, sizeof(child_once));
+    -
+    -  /* The child inherits the pool's state but not its threads, so the pool
+    -   * must be rebuilt from scratch on first use. Resetting it here also
+    -   * keeps a child that never uses the thread pool from joining the
+    -   * (nonexistent) parent threads when uv_library_shutdown() runs.
+    -   */
+    -  threads = NULL;
+    -  nthreads = 0;
+    -  idle_threads = 0;
+    -  slow_io_work_running = 0;
+     }
+     #endif
+39:37 RUN running `make -C build test/run-tests -j$(nproc)…`
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make3.log 2>&1; echo "make exit: $…
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make3.log 2>&1; echo "make exit: $?"; timeout 180 ./build/test/run-tests fork_threadpool_unused_pool_child 2>&1 | tail -15; echo "test exit: ${PIPESTATUS[0]}"
+    [exit code 0]
+    make exit: 0
+    not ok 1 - fork_threadpool_unused_pool_child
+    # timeout
+    # Output from process `fork_threadpool_unused_pool_child`:
+    # Queue in 87312
+    # Running in 87312
+    # Queue in 87312
+    # Running in 87312
+    # Running child in 87318
+    # Exiting child 
+    test exit: 255
+39:48 EDIT editing threadpool.c
+    @@ -255,6 +255,16 @@
+     static void reset_once(void) {
+       uv_once_t child_once = UV_ONCE_INIT;
+       memcpy(&once, &child_once, sizeof(child_once));
+    +
+    +  /* The child inherits the pool's state but not its threads, so the pool
+    +   * must be rebuilt from scratch on first use. Resetting it here also
+    +   * keeps a child that never uses the thread pool from joining the
+    +   * (nonexistent) parent threads when uv_library_shutdown() runs.
+    +   */
+    +  threads = NULL;
+    +  nthreads = 0;
+    +  idle_threads = 0;
+    +  slow_io_work_running = 0;
+     }
+     #endif
+39:50 RUN running `make -C build test/run-tests -j$(nproc)…`
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make4.log 2>&1; echo "make exit: $…
+    $ make -C build test/run-tests -j$(nproc) >/tmp/make4.log 2>&1; echo "make exit: $?"; timeout 180 ./build/test/run-tests fork_threadpool_unused_pool_child 2>&1 | tail -15; echo "test exit: ${PIPESTATUS[0]}"
+    [exit code 0]
+    make exit: 0
+    ok 1 - fork_threadpool_unused_pool_child
+    test exit: 0
+39:55 RUN running `timeout 600 ./build/test/run-tests fork…`
+    $ timeout 600 ./build/test/run-tests fork_timer fork_socketpair fork_socketpair_st…
+    $ timeout 600 ./build/test/run-tests fork_timer fork_socketpair fork_socketpair_started fork_signal_to_child fork_signal_to_child_closed fork_close_signal_in_child fork_threadpool_queue_work_simple fork_threadpool_unused_pool_child threadpool_queue_work_simple threadpool_queue_work_multiple 2>&1 | tail -20; echo "exit: ${PIPESTATUS[0]}"
+    [exit code 0]
+    Too many arguments.
+    exit: 1
+39:58 RUN running `for t in fork_timer fork_socketpair for…`
+    $ for t in fork_timer fork_socketpair fork_socketpair_started fork_signal_to_child…
+    $ for t in fork_timer fork_socketpair fork_socketpair_started fork_signal_to_child fork_signal_to_child_closed fork_close_signal_in_child fork_threadpool_queue_work_simple fork_threadpool_unused_pool_child threadpool_queue_work_simple threadpool_queue_work_multiple; do r=$(timeout 120 ./build/test/run-tests $t 2>&1 | head -1); echo "$r"; done; echo DONE
+    [exit code 0]
+    ok 1 - fork_timer
+    ok 1 - fork_socketpair
+    ok 1 - fork_socketpair_started
+    ok 1 - fork_signal_to_child
+    ok 1 - fork_signal_to_child_closed
+    ok 1 - fork_close_signal_in_child
+    ok 1 - fork_threadpool_queue_work_simple
+    ok 1 - fork_threadpool_unused_pool_child
+    ok 1 - threadpool_queue_work_simple
+    not ok 1 - threadpool_queue_work_multiple
+    DONE
+39:58 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+40:04 RUN running `timeout 200 ./build/test/run-tests thre…`
+    $ timeout 200 ./build/test/run-tests threadpool_queue_work_multiple 2>&1 | tail -8…
+    $ timeout 200 ./build/test/run-tests threadpool_queue_work_multiple 2>&1 | tail -8; echo "exit: ${PIPESTATUS[0]}"; grep -n "threadpool_queue_work_multiple\|NUM_PINGS\|CONCURRENT_CALLS" test/benchmark-queue-work.c test/test-threadpool.c | head
+    [exit code 0]
+    not ok 1 - threadpool_queue_work_multiple
+    # No test with that name: threadpool_queue_work_multiple
+    # exit: 255
+40:08 RUN running `grep -n "threadpool\|queue_work" test/t…`
+    $ grep -n "threadpool\|queue_work" test/test-list.h | head; sed -n '/TEST_IMPL(thr…
+    $ grep -n "threadpool\|queue_work" test/test-list.h | head; sed -n '/TEST_IMPL(threadpool_queue_work_multiple)/,/return 0;/p' test/test-threadpool.c | head -30
+    [exit code 0]
+    517:TEST_DECLARE   (threadpool_queue_work_simple)
+    518:TEST_DECLARE   (threadpool_queue_work_einval)
+    519:TEST_DECLARE   (threadpool_multiple_event_loops)
+    520:TEST_DECLARE   (threadpool_cancel_getaddrinfo)
+    521:TEST_DECLARE   (threadpool_cancel_getnameinfo)
+    522:TEST_DECLARE   (threadpool_cancel_random)
+    523:TEST_DECLARE   (threadpool_cancel_work)
+    524:TEST_FS_DECLARE   (threadpool_cancel_fs)
+    525:TEST_DECLARE   (threadpool_cancel_fs_closedir)
+    526:TEST_DECLARE   (threadpool_cancel_fs_iouring_sync_cancel)
+40:13 RUN running `for t in threadpool_queue_work_simple t…`
+    $ for t in threadpool_queue_work_simple threadpool_queue_work_einval threadpool_mu…
+    $ for t in threadpool_queue_work_simple threadpool_queue_work_einval threadpool_multiple_event_loops threadpool_cancel_work threadpool_cancel_fs threadpool_cancel_random threadpool_cancel_getaddrinfo; do r=$(timeout 120 ./build/test/run-tests $t 2>&1 | head -1); echo "$r"; done; echo DONE
+    [exit code 0]
+    ok 1 - threadpool_queue_work_simple
+    ok 1 - threadpool_queue_work_einval
+    ok 1 - threadpool_multiple_event_loops
+    ok 1 - threadpool_cancel_work
+    ok 1 - threadpool_cancel_fs
+    ok 1 - threadpool_cancel_random
+    ok 1 - threadpool_cancel_getaddrinfo
+    DONE
+40:17 RUN running `make -C build check -j$(nproc) >/tmp/ch…`
+    $ make -C build check -j$(nproc) >/tmp/check.log 2>&1; echo "make check exit: $?";…
+    $ make -C build check -j$(nproc) >/tmp/check.log 2>&1; echo "make check exit: $?"; grep -c "^ok" /tmp/check.log; grep "^not ok" /tmp/check.log | head -20; tail -5 /tmp/check.log
+    [exit code 0]
+    make check exit: 0
+    546
+    =============
+    1 test passed
+    =============
+    make[1]: Leaving directory '/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build'
+    make: Leaving directory '/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build'
+40:50 WAIT still working · waiting for glm-5.3-flash for 8 s
+41:11 RUN running `grep -n "fork_threadpool" /tmp/check.lo…`
+    $ grep -n "fork_threadpool" /tmp/check.log | head -5; echo "---"; cmake -S . -B bu…
+    $ grep -n "fork_threadpool" /tmp/check.log | head -5; echo "---"; cmake -S . -B build-cmake -DBUILD_TESTING=OFF >/tmp/cmake.log 2>&1 && cmake --build build-cmake -j$(nproc) >>/tmp/cmake.log 2>&1; echo "cmake build exit: $?"; tail -3 /tmp/cmake.log
+    [exit code 0]
+    130:ok 42 - fork_threadpool_queue_work_simple
+    131:ok 43 - fork_threadpool_unused_pool_child
+    ---
+    cmake build exit: 0
+    [ 98%] Built target uv_a
+    [100%] Linking C shared library libuv.so
+    [100%] Built target uv
+41:21 RUN running `rm -rf build-cmake && echo cleaned; sed…`
+    $ rm -rf build-cmake && echo cleaned; sed -n '253,275p' src/threadpool.c
+    $ rm -rf build-cmake && echo cleaned; sed -n '253,275p' src/threadpool.c
+    [exit code 0]
+    cleaned
+    
+    #ifndef _WIN32
+    static void reset_once(void) {
+      uv_once_t child_once = UV_ONCE_INIT;
+      memcpy(&once, &child_once, sizeof(child_once));
+    
+      /* The child inherits the pool's state but not its threads, so the pool
+       * must be rebuilt from scratch on first use. Resetting it here also
+       * keeps a child that never uses the thread pool from joining the
+       * (nonexistent) parent threads when uv_library_shutdown() runs.
+       */
+      threads = NULL;
+      nthreads = 0;
+      idle_threads = 0;
+      slow_io_work_running = 0;
+    }
+    #endif
+    
+    
+    static void init_once(void) {
+    #ifndef _WIN32
+      /* Re-initialize the threadpool after fork.
+       * Note that this discards the global mutex and condition as well
+41:21 TODO 4 items
+    [x] Reproduce: child that never uses threadpool crashes at exit after fork when parent used pool and child calls uv_loop_fork()
+    [x] Locate root cause in uv_loop_fork / threadpool reinit path
+    [x] Fix: reset pool state in atfork child handler; child that does not use pool exits cleanly, child that uses it gets a rebuilt pool
+    [x] Add test next to existing tests (test/test-fork.c style) and run make -C build check
+41:28 OK finishing up
+41:28 OK the agent is done – 3 files changed
+42:00 WAIT still working
+
+## Build & tests – ./autogen.sh && mkdir -p build && cd build && ../configure · make -C build check (0:00) [done]
+43:07 RUN build: ./autogen.sh && mkdir -p build && cd build && ../configure – passed in 4.7 s
+    $ ./autogen.sh && mkdir -p build && cd build && ../configure
+    checking for  option for large files... none needed
+    checking for sys/ahafs_evProds.h... no
+    checking that generated files are newer than configure... done
+    configure: creating ./config.status
+    config.status: creating Makefile
+    config.status: creating libuv.pc
+    config.status: linking ../test/fixtures/empty_file to test/fixtures/empty_file
+    config.status: linking ../test/fixtures/load_error.node to test/fixtures/load_error.node
+    config.status: linking ../test/fixtures/lorem_ipsum.txt to test/fixtures/lorem_ipsum.txt
+    config.status: linking ../test/fixtures/one_file/one_file to test/fixtures/one_file/one_file
+    config.status: executing depfiles commands
+    config.status: executing libtool commands
+43:07 RUN test: make -C build check – passed in 45.2 s
+    $ make -C build check
+    ok 541 - watcher_cross_stop
+    ok 542 - we_get_signal
+    ok 543 - we_get_signal_one_shot
+    ok 544 - we_get_signals
+    ok 545 - we_get_signals_mixed
+    ok 546 - wtf8
+    PASS: test/run-tests
+    =============
+    1 test passed
+    =============
+    make[1]: Leaving directory '/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build'
+    make: Leaving directory '/home/runner/work/_temp/run-work/libuv-fork/libuv-fork/build'
+
+## Apply – discarded (0:02) [done]
+43:07 WAIT 3 files, +74/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+43:09 WARN discarded – your folder is unchanged

@@ -1,0 +1,69 @@
+{
+  "id": "R1-cjson-merge-patch-uaf",
+  "group": "c-systems",
+  "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T08:10:01.562Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T08-10-01-1",
+      "text": "cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü verildiğinde (örnek: target = {\"a\":[1,2,3]}, patch = target içindeki \"a\" dizisi) AddressSanitizer heap-use-after-free raporluyor. Beklenen sonuç [1,2,3] dizisi ve hiçbir bellek hatası olmaması. Sorunu düzelt, sızıntı bırakma ve bir regresyon testi ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "CHANGELOG.md",
+            "added": 6,
+            "removed": 0
+          },
+          {
+            "path": "cJSON_Utils.c",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "tests/old_utils_tests.c",
+            "added": 41,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay/sessions/desktop-2026-12-07T08-10-01-1/changes.diff",
+        "tokens": 794397,
+        "requests": 20,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1399,
+      "seconds": 1244.186
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1242525,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 10,
+    "tail": "[ 37%] Building C object tests/CMakeFiles/print_string.dir/print_string.c.o\n[ 39%] Linking C executable parse_object\n[ 41%] Linking C executable parse_array\n[ 41%] Built target parse_object\n[ 43%] Building C object tests/CMakeFiles/print_number.dir/print_number.c.o\n[ 45%] Linking C executable parse_value\n[ 45%] Built target parse_array\n[ 47%] Building C object tests/CMakeFiles/print_array.dir/print_array.c.o\n[ 47%] Built target parse_value\n[ 49%] Building C object tests/CMakeFiles/print_object.dir/print_object.c.o\n[ 50%] Linking C executable print_string\n[ 50%] Built target print_string\n[ 52%] Building C object tests/CMakeFiles/print_value.dir/print_value.c.o\n[ 54%] Linking C executable print_object\n[ 54%] Built target print_object\n[ 56%] Building C object tests/CMakeFiles/misc_tests.dir/misc_tests.c.o\n[ 58%] Linking C executable print_number\n[ 58%] Built target print_number\n[ 60%] Building C object tests/CMakeFiles/parse_with_opts.dir/parse_with_opts.c.o\n[ 62%] Linking C executable print_array\n[ 64%] Linking C executable print_value\n[ 64%] Built target print_array\n[ 66%] Building C object tests/CMakeFiles/compare_tests.dir/compare_tests.c.o\n[ 66%] Built target print_value\n[ 67%] Building C object tests/CMakeFiles/cjson_add.dir/cjson_add.c.o\n[ 69%] Linking C executable parse_with_opts\n[ 69%] Built target parse_with_opts\n[ 71%] Building C object tests/CMakeFiles/readme_examples.dir/readme_examples.c.o\n[ 73%] Linking C executable misc_tests\n[ 73%] Built target misc_tests\n[ 75%] Building C object tests/CMakeFiles/minify_tests.dir/minify_tests.c.o\n[ 77%] Linking C executable compare_tests\n[ 77%] Built target compare_tests\n[ 79%] Building C object tests/CMakeFiles/json_patch_tests.dir/json_patch_tests.c.o\n[ 81%] Linking C executable cjson_add\n[ 81%] Built target cjson_add\n[ 83%] Building C object tests/CMakeFiles/old_utils_tests.dir/old_utils_tests.c.o\n[ 84%] Linking C executable readme_examples\n[ 84%] Built target readme_examples\n[ 86%] Building C object tests/CMakeFiles/misc_utils_tests.dir/misc_utils_tests.c.o\n[ 88%] Linking C executable minify_tests\n[ 88%] Built target minify_tests\n[ 90%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/fuzz_main.c.o\n[ 92%] Building C object fuzzing/CMakeFiles/fuzz_main.dir/cjson_read_fuzzer.c.o\n[ 94%] Linking C executable fuzz_main\n[ 94%] Built target fuzz_main\n[ 96%] Linking C executable json_patch_tests\n[ 96%] Built target json_patch_tests\n[ 98%] Linking C executable old_utils_tests\n[ 98%] Built target old_utils_tests\n[100%] Linking C executable misc_utils_tests\n[100%] Built target misc_utils_tests\nTest project /home/runner/work/_temp/run-work/grade-R1-cjson-merge-patch-uaf-agent/gbuild\n    Start 21: old_utils_tests\n1/1 Test #21: old_utils_tests ..................   Passed    0.00 sec\n\n100% tests passed out of 1\n\nTotal Test time (real) =   0.00 sec\n"
+  },
+  "seconds": 1254.706
+}

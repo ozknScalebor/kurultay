@@ -1,0 +1,83 @@
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,3 +1,9 @@
++Unreleased
++======
++Fixes:
++------
++* Fix use-after-free in cJSONUtils_MergePatch when the patch is a subnode of the target, e.g. `target = {"a":[1,2,3]}` and patch = target's `"a"` array
++
+ 1.7.19 (Sep 9, 2025)
+ ======
+ Fixes:
+--- a/cJSON_Utils.c
++++ b/cJSON_Utils.c
+@@ -1325,8 +1325,10 @@
+     if (!cJSON_IsObject(patch))
+     {
+         /* scalar value, array or NULL, just duplicate */
++        cJSON *replacement = cJSON_Duplicate(patch, 1);
++        /* patch can be a subnode of target, so it has to be duplicated before target is deleted */
+         cJSON_Delete(target);
+-        return cJSON_Duplicate(patch, 1);
++        return replacement;
+     }
+ 
+     if (!cJSON_IsObject(target))
+--- a/tests/old_utils_tests.c
++++ b/tests/old_utils_tests.c
+@@ -189,6 +189,45 @@
+     }
+ }
+ 
++static void merge_patch_should_not_use_freed_patch_that_is_subnode_of_target(void)
++{
++    cJSON *object = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = cJSON_GetObjectItem(object, "a");
++    cJSON *merged = NULL;
++    char *after = NULL;
++
++    TEST_ASSERT_NOT_NULL(object);
++    TEST_ASSERT_NOT_NULL(patch);
++
++    /* the patch is a subnode of the object it is applied to */
++    merged = cJSONUtils_MergePatch(object, patch);
++    TEST_ASSERT_NOT_NULL(merged);
++    after = cJSON_PrintUnformatted(merged);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", after);
++
++    free(after);
++    cJSON_Delete(merged);
++}
++
++static void merge_patch_should_not_use_freed_scalar_patch_that_is_subnode_of_target(void)
++{
++    cJSON *object = cJSON_Parse("{\"a\":\"b\"}");
++    cJSON *patch = cJSON_GetObjectItem(object, "a");
++    cJSON *merged = NULL;
++    char *after = NULL;
++
++    TEST_ASSERT_NOT_NULL(object);
++    TEST_ASSERT_NOT_NULL(patch);
++
++    merged = cJSONUtils_MergePatchCaseSensitive(object, patch);
++    TEST_ASSERT_NOT_NULL(merged);
++    after = cJSON_PrintUnformatted(merged);
++    TEST_ASSERT_EQUAL_STRING("\"b\"", after);
++
++    free(after);
++    cJSON_Delete(merged);
++}
++
+ static void generate_merge_tests(void)
+ {
+     size_t i = 0;
+@@ -219,6 +258,8 @@
+     RUN_TEST(misc_tests);
+     RUN_TEST(sort_tests);
+     RUN_TEST(merge_tests);
++    RUN_TEST(merge_patch_should_not_use_freed_patch_that_is_subnode_of_target);
++    RUN_TEST(merge_patch_should_not_use_freed_scalar_patch_that_is_subnode_of_target);
+     RUN_TEST(generate_merge_tests);
+ 
+     return UNITY_END();
