@@ -1,0 +1,67 @@
+--- a/completions.go
++++ b/completions.go
+@@ -366,7 +366,12 @@
+ 	// if -- was already set or interspersed is false and there is already one arg then
+ 	// the extra added -- is counted as arg.
+ 	flagCompletion := true
+-	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
++	// finalArgs may share its backing array with the caller's arguments (os.Args),
++	// so build a new slice for the extra "--" instead of appending in place.
++	finalArgsAndDash := make([]string, 0, len(finalArgs)+1)
++	finalArgsAndDash = append(finalArgsAndDash, finalArgs...)
++	finalArgsAndDash = append(finalArgsAndDash, "--")
++	_ = finalCmd.ParseFlags(finalArgsAndDash)
+ 	newArgCount := finalCmd.Flags().NArg()
+ 
+ 	// Parse the flags early so we can check if required flags are set
+--- a/completions_test.go
++++ b/completions_test.go
+@@ -154,6 +154,48 @@
+ 	}
+ }
+ 
++func TestCompletionDoesNotModifyArgs(t *testing.T) {
++	rootCmd := &Command{
++		Use:              "root",
++		TraverseChildren: true,
++		Run:              emptyRun,
++	}
++	subCmd := &Command{
++		Use: "sub",
++		Run: emptyRun,
++	}
++	rootCmd.AddCommand(subCmd)
++
++	buf := new(bytes.Buffer)
++	rootCmd.SetOut(buf)
++	rootCmd.SetErr(buf)
++
++	// Simulate the arguments of a real program: os.Args has no spare capacity,
++	// so an in-place append during completion would be visible on os.Args itself.
++	origArgs := os.Args
++	defer func() { os.Args = origArgs }()
++	os.Args = []string{"root", ShellCompNoDescRequestCmd, "x"}
++
++	if _, err := rootCmd.ExecuteC(); err != nil {
++		t.Errorf("Unexpected error: %v", err)
++	}
++
++	// Sanity check that the completion logic did run.
++	if !strings.Contains(buf.String(), ":4") {
++		t.Errorf("Expected completion output with directive 4, got: %q", buf.String())
++	}
++
++	wantArgs := []string{"root", ShellCompNoDescRequestCmd, "x"}
++	if len(os.Args) != len(wantArgs) {
++		t.Fatalf("Completion changed len(os.Args): got %d, want %d", len(os.Args), len(wantArgs))
++	}
++	for i := range wantArgs {
++		if os.Args[i] != wantArgs[i] {
++			t.Errorf("Completion modified os.Args[%d]: got %q, want %q", i, os.Args[i], wantArgs[i])
++		}
++	}
++}
++
+ func TestNoCmdNameCompletionInGo(t *testing.T) {
+ 	rootCmd := &Command{
+ 		Use: "root",

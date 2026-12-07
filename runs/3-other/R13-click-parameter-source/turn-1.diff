@@ -1,0 +1,103 @@
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -8,6 +8,9 @@
+ -   Zsh completion scripts parse correctly on Windows. :issue:`3277`
+ -   Shell completion of `Choice` `Enum` values produces a valid completion
+     result. :issue:`3015`
++-   The parameter source is recorded before a value is converted and before a
++    callback runs, so :meth:`~click.Context.get_parameter_source` returns the
++    correct source inside custom types and eager callbacks instead of ``None``.
+ 
+ 
+ Version 8.4.0
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -3540,3 +3540,4 @@
+ 
+     raise AttributeError(name)
+ 
++
+--- a/tests/test_context.py
++++ b/tests/test_context.py
+@@ -774,6 +774,81 @@
+     assert rv.return_value == expect
+ 
+ 
++@pytest.mark.parametrize(
++    ("invoke_args", "expect"),
++    [
++        pytest.param({}, ParameterSource.DEFAULT, id="default"),
++        pytest.param(
++            {"default_map": {"default": "1"}},
++            ParameterSource.DEFAULT_MAP,
++            id="default_map",
++        ),
++        pytest.param(
++            {"args": ["--default", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline",
++        ),
++        pytest.param(
++            {"auto_envvar_prefix": "TEST", "env": {"TEST_DEFAULT": "1"}},
++            ParameterSource.ENVIRONMENT,
++            id="environment",
++        ),
++    ],
++)
++def test_parameter_source_during_type_convert(runner, invoke_args, expect):
++    """A custom type sees the source of the value it is converting."""
++    sources = []
++
++    class RecordSource(click.ParamType):
++        name = "record"
++
++        def convert(self, value, param, ctx):
++            sources.append(ctx.get_parameter_source(param.name))
++            return value
++
++    @click.command()
++    @click.option("-d", "--default", default="1", type=RecordSource())
++    def cli(default):
++        return None
++
++    runner.invoke(cli, standalone_mode=False, **invoke_args)
++    assert sources == [expect]
++
++
++@pytest.mark.parametrize(
++    ("invoke_args", "expect"),
++    [
++        pytest.param({}, ParameterSource.DEFAULT, id="default"),
++        pytest.param(
++            {"args": ["--default", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline",
++        ),
++        pytest.param(
++            {"auto_envvar_prefix": "TEST", "env": {"TEST_DEFAULT": "1"}},
++            ParameterSource.ENVIRONMENT,
++            id="environment",
++        ),
++    ],
++)
++def test_parameter_source_during_eager_callback(runner, invoke_args, expect):
++    """An eager callback sees the source of its own parameter's value."""
++
++    @click.command()
++    @click.option(
++        "-d",
++        "--default",
++        default="1",
++        is_eager=True,
++        callback=lambda ctx, param, value: ctx.get_parameter_source(param.name),
++    )
++    def cli(default):
++        return default
++
++    rv = runner.invoke(cli, standalone_mode=False, **invoke_args)
++    assert rv.return_value == expect
++
++
+ def test_propagate_opt_prefixes():
+     parent = click.Context(click.Command("test"))
+     parent._opt_prefixes = {"-", "--", "!"}

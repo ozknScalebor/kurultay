@@ -1,0 +1,42 @@
+{
+  "id": "I3-cobra-os-args-cause",
+  "group": "other",
+  "title": "Look into: who changes os.Args? (no change)",
+  "expect": {
+    "mode": "plan",
+    "noChange": true,
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T23:24:33.667Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-06T23-24-33-1",
+      "text": "Our CLI's os.Args changes after shell completion runs (TraverseChildren is on): one element becomes \"--\". Don't change any code: find the root cause – which file and function, and why it happens – and say how it should be fixed.",
+      "mode": "plan",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 1804,
+      "seconds": 244.04
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/cobra-args/cobra-args",
+  "architecture": true,
+  "grade": {
+    "mode": "answer",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 0
+  },
+  "seconds": 244.045
+}

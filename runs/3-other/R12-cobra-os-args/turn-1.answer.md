@@ -1,0 +1,3 @@
+Fixed the os.Args corruption in shell completion and added a regression test.
+
+Root cause: in `Command.getCompletions` (completions.go), the probing parse used `_ = finalCmd.ParseFlags(append(finalArgs, "--"))`. With TraverseChildren, `Traverse` returns sub-slices of the caller's argument list (ultimately `os.Args`), and `append` on such a slice with spare capacity writes in place: the element after `finalArgs` — i.e. an element of `os.Args` — was overwritten with `"--"`. pflag's `Parse` itself

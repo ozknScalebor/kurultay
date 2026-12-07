@@ -1,0 +1,9 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": false,
+  "passed": false,
+  "seconds": 0,
+  "reason": "error: patch failed: src/click/core.py:3540 error: src/click/core.py: patch does not apply"
+}
+

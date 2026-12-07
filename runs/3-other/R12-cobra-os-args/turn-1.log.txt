@@ -1,0 +1,618 @@
+## Project – 60 files · 0 skills · build/test (11:14) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/cobra-args/cobra-args
+0:00 RUN build/test commands from .github/workflows/test.yml
+    build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest
+    test: RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, minimaxai/minimax-m3.1-flash, nvidia/nemotron-3.5-lightning-30b-a3b
+    minimaxai/minimax-m3.1-flash: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-5.3-flash: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-5.3-flash: speed
+    glm-5.3-flash: tool calling
+    glm-5.3-flash: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-5.3-flash: instructions
+    glm-5.3-flash: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    glm-5.3-flash: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    minimaxai/minimax-m3.1-flash: speed
+    glm-5.3-flash: editing
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    minimaxai/minimax-m3.1-flash: tool calling
+    minimaxai/minimax-m3.1-flash: JSON
+    minimaxai/minimax-m3.1-flash: instructions
+    minimaxai/minimax-m3.1-flash: context window
+    minimaxai/minimax-m3.1-flash: coding
+    minimaxai/minimax-m3.1-flash: editing
+0:30 WAIT still working
+6:51 RUN build/test commands from .github/workflows/test.yml
+    build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest
+    test: RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest
+6:51 MODEL works on glm-5.3-flash (the best free model)
+6:51 ANALYSIS index: 60 files (60 new)
+6:53 ANALYSIS 54/54 files summarised
+    module doc
+    module (root)
+    module .github
+    module site
+    done
+7:25 WAIT still working
+11:14 ANALYSIS architecture analysis: 54 files summarised, 4 modules
+    /home/runner/work/_temp/run-work/cobra-args/cobra-args/.kurultay/ARCHITECTURE.md
+11:14 SKILL no skills
+
+## Agent – 17 steps · 29 tool calls · 2 files (11:08) [done]
+11:14 PLAN single · 1 subtask
+    1. Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden compl
+    ✓ Shell completion corrupts os.Args.
+    ✓ With TraverseChildren enabled, running the hidden completion command (e.g.
+    ✓ `root __completeNoDesc x`) changes the program's os.Args in place: after completion, an element of os.Args has become "--".
+    ✓ Completion must not modify the caller's arguments.
+    ✓ Please fix it and add a test.
+11:14 INFO subtask T1: Shell completion corrupts os.Args. With TraverseChildren enabled, running the hidden compl
+    models: glm-5.3-flash
+11:45 WAIT still working · waiting for glm-5.3-flash for 4m 33s
+17:42 MODEL the agent starts on glm-5.3-flash
+18:15 WAIT still working · waiting for glm-5.3-flash for 1m 03s
+18:47 TODO 5 items
+    [>] Reproduce: test showing completion corrupts os.Args with TraverseChildren (failing first)
+    [ ] Trace the code path that writes "--" into the caller's args
+    [ ] Fix so completion never mutates the caller's arguments
+    [ ] Add/extend regression test next to existing tests
+    [ ] Run full suite (make richtest) and keep it green
+18:47 SEARCH searching ""--""
+    command.go:688: case s == "--":
+    command.go:689: // "--" terminates the flags
+    command.go:691: case strings.HasPrefix(s, "--") && !strings.Contains(s, "=") && !hasNoOptDefVal(s[2:], flags):
+    command.go:726: case s == "--":
+    command.go:729: case strings.HasPrefix(s, "--") && !strings.Contains(s, "=") && !hasNoOptDefVal(s[2:], flags):
+    command.go:751: return ((len(arg) >= 3 && arg[0:2] == "--") ||
+    command.go:828: case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+    command.go:1512: c.Println("  -"+f.Shorthand+",", "--"+f.Name, "["+f.DefValue+"]", "", f.Value, "  [LP]")
+    command.go:1514: c.Println("  -"+f.Shorthand+",", "--"+f.Name, "["+f.DefValue+"]", "", f.Value, "  [L]")
+    command.go:1522: c.Println("  -"+f.Shorthand+",", "--"+f.Name, "["+f.DefValue+"]", "", f.Value, "  [P]")
+    command.go:1525: c.Println("  -"+f.Shorthand+",", "--"+f.Name, "["+f.DefValue+"]", "", f.Value, "  [P]")
+18:47 SEARCH searching ""--""
+    bash_completions.go:520: writeFlagHandler(buf, "--"+name, flag.Annotations, cmd)
+    completions.go:369: _ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    completions.go:602: flagName := "--" + flag.Name
+    completions.go:672: if strings.HasPrefix(lastArg[:index], "--") {
+    completions.go:698: if strings.HasPrefix(prevArg, "--") {
+    zsh_completions.go:222: compadd -x "--"
+18:47 SEARCH searching "Traverse"
+    command.go:821 [method] func (c *Command) Traverse(args []string) (*Command, []string, error)
+       used by: command_test.go, completions.go, completions_test.go, doc/yaml_docs.go, doc/man_docs.go, doc/md_docs.go
+    bash_completions_test.go:261 [function] func TestBashCompletionTraverseChildren(t *testing.T)
+       used by: fish_completions_test.go, completions_test.go, bash_completionsV2_test.go, command_test.go, powershell_completions_test.go, zsh_completions_test.go
+    command_test.go:2322 [function] func TestTraverseWithParentFlags(t *testing.T)
+       used by: completions_test.go, args_test.go, active_help_test.go, doc/man_docs_test.go, doc/md_docs_test.go, doc/rest_docs_test.go
+    command_test.go:2344 [function] func TestTraverseNoParentFlags(t *testing.T)
+       used by: completions_test.go, args_test.go, active_help_test.go, doc/man_docs_test.go, doc/md_docs_test.go, doc/rest_docs_test.go
+    command_test.go:2364 [function] func TestTraverseWithBadParentFlags(t *testing.T)
+       used by: completions_test.go, args_test.go, active_help_test.go, doc/man_docs_test.go, doc/md_docs_test.go, doc/rest_docs_test.go
+    command_test.go:2382 [function] func TestTraverseWithBadChildFlag(t *testing.T)
+       used by: completions_test.go, args_test.go, active_help_test.go, doc/man_docs_test.go, doc/md_docs_test.go, doc/rest_docs_test.go
+    command_test.go:2403 [function] func TestTraverseWithTwoSubcommands(t *testing.T)
+       used by: completions_test.go, args_test.go, active_help_test.go, doc/man_docs_test.go, doc/md_docs_test.go, doc/rest_docs_test.go
+18:51 READ reading completions.go
+    completions.go (1022 lines)
+    240│ 		Long: fmt.Sprintf("%[2]s is a special command that is used by the shell completion logic\n%[1]s",
+    241│ 			"to request completion choices for the specified command-line.", ShellCompRequestCmd),
+    242│ 		Run: func(cmd *Command, args []string) {
+    243│ 			finalCmd, completions, directive, err := cmd.getCompletions(args)
+    244│ 			if err != nil {
+    245│ 				CompErrorln(err.Error())
+    246│ 				// Keep going for multiple reasons:
+    247│ 				// 1- There could be some valid completions even though there was an error
+    248│ 				// 2- Even without completions, we need to print the directive
+    249│ 			}
+    250│ 
+    251│ 			noDescriptions := cmd.CalledAs() == ShellCompNoDescRequestCmd
+    252│ 			if !noDescriptions {
+    253│ 				if doDescriptions, err := strconv.ParseBool(getEnvConfig(cmd, configEnvVarSuffixDescriptions)); err == nil {
+    254│ 					noDescriptions = !doDescriptions
+    255│ 				}
+    256│ 			}
+    257│ 			noActiveHelp := GetActiveHelpConfig(finalCmd) == activeHelpGlobalDisable
+    258│ 			out := finalCmd.OutOrStdout()
+    259│ 			for _, comp := range completions {
+    260│ 				if noActiveHelp && strings.HasPrefix(comp, activeHelpMarker) {
+    261│ 					// Remove all activeHelp entries if it's disabled.
+    262│ 					continue
+    263│ 				}
+    264│ 				if noDescriptions {
+    265│ 					// Remove any description that may be included following a tab character.
+    266│ 					comp = strings.SplitN(comp, "\t", 2)[0]
+    267│ 				}
+    268│ 
+    … 208 more lines
+18:51 READ reading command.go
+    command.go (2073 lines)
+    790│ 		sb.WriteString("\n\nDid you mean this?\n")
+    791│ 		for _, s := range suggestions {
+    792│ 			_, _ = fmt.Fprintf(&sb, "\t%v\n", s)
+    793│ 		}
+    794│ 	}
+    795│ 	return sb.String()
+    796│ }
+    797│ 
+    798│ func (c *Command) findNext(next string) *Command {
+    799│ 	matches := make([]*Command, 0)
+    800│ 	for _, cmd := range c.commands {
+    801│ 		if commandNameMatches(cmd.Name(), next) || cmd.HasAlias(next) {
+    802│ 			cmd.commandCalledAs.name = next
+    803│ 			return cmd
+    804│ 		}
+    805│ 		if EnablePrefixMatching && cmd.hasNameOrAliasPrefix(next) {
+    806│ 			matches = append(matches, cmd)
+    807│ 		}
+    808│ 	}
+    809│ 
+    810│ 	if len(matches) == 1 {
+    811│ 		// Temporarily disable gosec G602, which produces a false positive.
+    812│ 		// See https://github.com/securego/gosec/issues/1005.
+    813│ 		return matches[0] // #nosec G602
+    814│ 	}
+    815│ 
+    816│ 	return nil
+    817│ }
+    818│ 
+    … 146 more lines
+19:25 WAIT still working · waiting for glm-5.3-flash for 44 s
+19:38 SEARCH searching "func \(c \*Command\) ExecuteC…"
+    command.go:715: func (c *Command) argsMinusFirstX(args []string, x string) []string {
+    command.go:1062: func (c *Command) ExecuteContext(ctx context.Context) error {
+    command.go:1078: func (c *Command) ExecuteContextC(ctx context.Context) (*Command, error) {
+    command.go:1084: func (c *Command) ExecuteC() (cmd *Command, err error) {
+    command.go:1868: func (c *Command) ParseFlags(args []string) error {
+19:38 READ reading completions_test.go
+    completions_test.go (4075 lines)
+     55│ func TestCmdNameCompletionInGo(t *testing.T) {
+     56│ 	rootCmd := &Command{
+     57│ 		Use: "root",
+     58│ 		Run: emptyRun,
+     59│ 	}
+     60│ 	childCmd1 := &Command{
+     61│ 		Use:   "firstChild",
+     62│ 		Short: "First command",
+     63│ 		Run:   emptyRun,
+     64│ 	}
+     65│ 	childCmd2 := &Command{
+     66│ 		Use: "secondChild",
+     67│ 		Run: emptyRun,
+     68│ 	}
+     69│ 	hiddenCmd := &Command{
+     70│ 		Use:    "testHidden",
+     71│ 		Hidden: true, // Not completed
+     72│ 		Run:    emptyRun,
+     73│ 	}
+     74│ 	deprecatedCmd := &Command{
+     75│ 		Use:        "testDeprecated",
+     76│ 		Deprecated: "deprecated", // Not completed
+     77│ 		Run:        emptyRun,
+     78│ 	}
+     79│ 	aliasedCmd := &Command{
+     80│ 		Use:     "aliased",
+     81│ 		Short:   "A command with aliases",
+     82│ 		Aliases: []string{"testAlias", "testSynonym"}, // Not completed
+     83│ 		Run:     emptyRun,
+    … 83 more lines
+20:10 WAIT still working · waiting for glm-5.3-flash for 37 s
+20:19 READ reading command.go
+    command.go (2073 lines)
+    1062│ func (c *Command) ExecuteContext(ctx context.Context) error {
+    1063│ 	c.ctx = ctx
+    1064│ 	return c.Execute()
+    1065│ }
+    1066│ 
+    1067│ // Execute uses the args (os.Args[1:] by default)
+    1068│ // and run through the command tree finding appropriate matches
+    1069│ // for commands and then corresponding flags.
+    1070│ func (c *Command) Execute() error {
+    1071│ 	_, err := c.ExecuteC()
+    1072│ 	return err
+    1073│ }
+    1074│ 
+    1075│ // ExecuteContextC is the same as ExecuteC(), but sets the ctx on the command.
+    1076│ // Retrieve ctx by calling cmd.Context() inside your *Run lifecycle or ValidArgs
+    1077│ // functions.
+    1078│ func (c *Command) ExecuteContextC(ctx context.Context) (*Command, error) {
+    1079│ 	c.ctx = ctx
+    1080│ 	return c.ExecuteC()
+    1081│ }
+    1082│ 
+    1083│ // ExecuteC executes the command.
+    1084│ func (c *Command) ExecuteC() (cmd *Command, err error) {
+    1085│ 	if c.ctx == nil {
+    1086│ 		c.ctx = context.Background()
+    1087│ 	}
+    1088│ 
+    1089│ 	// Regardless of what command execute is called on, run on Root only
+    1090│ 	if c.HasParent() {
+    … 76 more lines
+20:19 READ reading command.go
+    command.go (2073 lines)
+    700│ 			} else {
+    701│ 				args = args[1:]
+    702│ 				continue
+    703│ 			}
+    704│ 		case s != "" && !strings.HasPrefix(s, "-"):
+    705│ 			commands = append(commands, s)
+    706│ 		}
+    707│ 	}
+    708│ 
+    709│ 	return commands
+    710│ }
+    711│ 
+    712│ // argsMinusFirstX removes only the first x from args.  Otherwise, commands that look like
+    713│ // openshift admin policy add-role-to-user admin my-user, lose the admin argument (arg[4]).
+    714│ // Special care needs to be taken not to remove a flag value.
+    715│ func (c *Command) argsMinusFirstX(args []string, x string) []string {
+    716│ 	if len(args) == 0 {
+    717│ 		return args
+    718│ 	}
+    719│ 	c.mergePersistentFlags()
+    720│ 	flags := c.Flags()
+    721│ 
+    722│ Loop:
+    723│ 	for pos := 0; pos < len(args); pos++ {
+    724│ 		s := args[pos]
+    725│ 		switch {
+    726│ 		case s == "--":
+    727│ 			// -- means we have reached the end of the parseable args. Break out of the loop now.
+    728│ 			break Loop
+    … 33 more lines
+20:19 SEARCH searching "os\.Args"
+    command_test.go:71: pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)
+    command.go:279: // SetArgs sets arguments for the command. It is set to os.Args[1:] by default, if desired, can be overridden
+    command.go:1067: // Execute uses the args (os.Args[1:] by default)
+    command.go:1105: if c.args == nil && filepath.Base(os.Args[0]) != "cobra.test" {
+    command.go:1106: args = os.Args[1:]
+20:50 WAIT still working · waiting for glm-5.3-flash for 36 s
+20:56 READ reading go.mod
+    go.mod (11 lines)
+     1│ module github.com/spf13/cobra
+     2│ 
+     3│ go 1.15
+     4│ 
+     5│ require (
+     6│ 	github.com/cpuguy83/go-md2man/v2 v2.0.6
+     7│ 	github.com/inconshreveable/mousetrap v1.1.0
+     8│ 	github.com/spf13/pflag v1.0.9
+     9│ 	go.yaml.in/yaml/v3 v3.0.4
+    10│ )
+    11│
+20:56 READ reading command_test.go
+    command_test.go (2955 lines)
+    25│ 	"testing"
+    26│ 
+    27│ 	"github.com/spf13/pflag"
+    28│ )
+    29│ 
+    30│ func emptyRun(*Command, []string) {}
+    31│ 
+    32│ func executeCommand(root *Command, args ...string) (output string, err error) {
+    33│ 	_, output, err = executeCommandC(root, args...)
+    34│ 	return output, err
+    35│ }
+    36│ 
+    37│ func executeCommandWithContext(ctx context.Context, root *Command, args ...string) (output string, err error) {
+    38│ 	buf := new(bytes.Buffer)
+    39│ 	root.SetOut(buf)
+    40│ 	root.SetErr(buf)
+    41│ 	root.SetArgs(args)
+    42│ 
+    43│ 	err = root.ExecuteContext(ctx)
+    44│ 
+    45│ 	return buf.String(), err
+    46│ }
+    47│ 
+    48│ func executeCommandC(root *Command, args ...string) (c *Command, output string, err error) {
+    49│ 	buf := new(bytes.Buffer)
+    50│ 	root.SetOut(buf)
+    51│ 	root.SetErr(buf)
+    52│ 	root.SetArgs(args)
+    53│ 
+    … 46 more lines
+20:56 SEARCH searching "TraverseChildren"
+    bash_completions_test.go:261: func TestBashCompletionTraverseChildren(t *testing.T) {
+    bash_completions_test.go:262: c := &Command{Use: "c", Run: emptyRun, TraverseChildren: true}
+    bash_completions_test.go:271: // check that local nonpersistent flag are not set since we have TraverseChildren set to true
+    command_test.go:2323: rootCmd := &Command{Use: "root", TraverseChildren: true}
+    command_test.go:2345: rootCmd := &Command{Use: "root", TraverseChildren: true}
+    command_test.go:2365: rootCmd := &Command{Use: "root", TraverseChildren: true}
+    command_test.go:2383: rootCmd := &Command{Use: "root", TraverseChildren: true}
+    command_test.go:2404: rootCmd := &Command{Use: "root", TraverseChildren: true}
+    command_test.go:2406: subCmd := &Command{Use: "sub", TraverseChildren: true}
+    completions_test.go:212: // Test that sub-command names are completed if a local non-persistent flag is present and TraverseChildren is set to true
+    completions_test.go:213: // set TraverseChildren to true on the root cmd
+    completions_test.go:214: rootCmd.TraverseChildren = true
+    completions_test.go:220: // Reset TraverseChildren for next command
+    completions_test.go:221: rootCmd.TraverseChildren = false
+    completions_test.go:235: // and TraverseChildren is set to true on the root cmd
+    completions_test.go:236: rootCmd.TraverseChildren = true
+    completions_test.go:242: // Reset TraverseChildren for next command
+    completions_test.go:243: rootCmd.TraverseChildren = false
+    completions_test.go:257: // This command should not return a completion since the command line is invalid without TraverseChildren.
+20:56 RUN running `go env GOMODCACHE GOFLAGS && ls $(go en…`
+    $ go env GOMODCACHE GOFLAGS && ls $(go env GOMODCACHE)/github.com/spf13/ 2>/dev/nu…
+    $ go env GOMODCACHE GOFLAGS && ls $(go env GOMODCACHE)/github.com/spf13/ 2>/dev/null
+    [exit code 0]
+    /home/runner/go/pkg/mod
+    
+    pflag@v1.0.9
+20:58 RUN running `grep -n "func (f \*FlagSet) Parse\|func…`
+    $ grep -n "func (f \*FlagSet) Parse\|func (f \*FlagSet) parseArgs" -A 40 /home/run…
+    $ grep -n "func (f \*FlagSet) Parse\|func (f \*FlagSet) parseArgs" -A 40 /home/runner/go/pkg/mod/github.com/spf13/pflag@v1.0.9/flag.go | sed -n '1,80p'
+    [exit code 0]
+    1129:func (f *FlagSet) parseArgs(args []string, fn parseFunc) (err error) {
+    1130-	for len(args) > 0 {
+    1131-		s := args[0]
+    1132-		args = args[1:]
+    1133-		if len(s) == 0 || s[0] != '-' || len(s) == 1 {
+    1134-			if !f.interspersed {
+    1135-				f.args = append(f.args, s)
+    1136-				f.args = append(f.args, args...)
+    1137-				return nil
+    1138-			}
+    1139-			f.args = append(f.args, s)
+    1140-			continue
+    1141-		}
+    1142-
+    1143-		if s[1] == '-' {
+    1144-			if len(s) == 2 { // "--" terminates the flags
+    1145-				f.argsLenAtDash = len(f.args)
+    1146-				f.args = append(f.args, args...)
+    1147-				break
+    1148-			}
+    1149-			args, err = f.parseLongArg(s, args, fn)
+    1150-		} else {
+    1151-			args, err = f.parseShortArg(s, args, fn)
+    1152-		}
+    1153-		if err != nil {
+    1154-			return
+    1155-		}
+    1156-	}
+    … 53 more lines
+21:07 READ reading completions.go
+    completions.go (1022 lines)
+    470│ 				doCompleteFlags(flag)
+    471│ 			})
+    472│ 		}
+    473│ 
+    474│ 		directive = ShellCompDirectiveNoFileComp
+    475│ 		if len(completions) == 1 && strings.HasSuffix(completions[0], "=") {
+    476│ 			// If there is a single completion, the shell usually adds a space
+    477│ 			// after the completion.  We don't want that if the flag ends with an =
+    478│ 			directive = ShellCompDirectiveNoSpace
+    479│ 		}
+    480│ 
+    481│ 		if !finalCmd.DisableFlagParsing {
+    482│ 			// If DisableFlagParsing==false, we have completed the flags as known by Cobra;
+    483│ 			// we can return what we found.
+    484│ 			// If DisableFlagParsing==true, Cobra may not be aware of all flags, so we
+    485│ 			// let the logic continue to see if ValidArgsFunction needs to be called.
+    486│ 			return finalCmd, completions, directive, nil
+    487│ 		}
+    488│ 	} else {
+    489│ 		directive = ShellCompDirectiveDefault
+    490│ 		// check current and parent commands for a custom DefaultShellCompDirective
+    491│ 		for cmd := finalCmd; cmd != nil; cmd = cmd.parent {
+    492│ 			if cmd.CompletionOptions.DefaultShellCompDirective != nil {
+    493│ 				directive = *cmd.CompletionOptions.DefaultShellCompDirective
+    494│ 				break
+    495│ 			}
+    496│ 		}
+    497│ 
+    498│ 		if flag == nil {
+    … 109 more lines
+21:26 EDIT editing completions_test.go
+    @@ -154,6 +154,48 @@
+     	}
+     }
+     
+    +func TestCompletionDoesNotModifyArgs(t *testing.T) {
+    +	rootCmd := &Command{
+    +		Use:              "root",
+    +		TraverseChildren: true,
+    +		Run:              emptyRun,
+    +	}
+    +	subCmd := &Command{
+    +		Use: "sub",
+    +		Run: emptyRun,
+    +	}
+    +	rootCmd.AddCommand(subCmd)
+    +
+    +	buf := new(bytes.Buffer)
+    +	rootCmd.SetOut(buf)
+    +	rootCmd.SetErr(buf)
+    +
+    +	// Simulate the arguments of a real program: os.Args has no spare capacity,
+    +	// so an in-place append during completion would be visible on os.Args itself.
+    +	origArgs := os.Args
+    +	defer func() { os.Args = origArgs }()
+    +	os.Args = []string{"root", ShellCompNoDescRequestCmd, "x"}
+    +
+    +	if _, err := rootCmd.ExecuteC(); err != nil {
+    +		t.Errorf("Unexpected error: %v", err)
+    +	}
+    +
+    +	// Sanity check that the completion logic did run.
+    +	if !strings.Contains(buf.String(), ":4") {
+    +		t.Errorf("Expected completion output with directive 4, got: %q", buf.String())
+    +	}
+    +
+    +	wantArgs := []string{"root", ShellCompNoDescRequestCmd, "x"}
+    +	if len(os.Args) != len(wantArgs) {
+    +		t.Fatalf("Completion changed len(os.Args): got %d, want %d", len(os.Args), len(wantArgs))
+    +	}
+    +	for i := range wantArgs {
+    +		if os.Args[i] != wantArgs[i] {
+    +			t.Errorf("Completion modified os.Args[%d]: got %q, want %q", i, os.Args[i], wantArgs[i])
+    +		}
+    +	}
+    +}
+    +
+     func TestNoCmdNameCompletionInGo(t *testing.T) {
+     	rootCmd := &Command{
+     		Use: "root",
+21:28 RUN running `go test -run TestCompletionDoesNotModif…`
+    $ go test -run TestCompletionDoesNotModifyArgs ./... 2>&1 | head -40
+    $ go test -run TestCompletionDoesNotModifyArgs ./... 2>&1 | head -40
+    [exit code 0]
+    --- FAIL: TestCompletionDoesNotModifyArgs (0.00s)
+        completions_test.go:194: Completion modified os.Args[2]: got "--", want "x"
+    FAIL
+    FAIL	github.com/spf13/cobra	0.003s
+    ok  	github.com/spf13/cobra/doc	0.003s [no tests to run]
+    FAIL
+21:45 TODO 5 items
+    [x] Reproduce: test showing completion corrupts os.Args with TraverseChildren (failing first)
+    [x] Trace the code path that writes "--" into the caller's args
+    [>] Fix so completion never mutates the caller's arguments
+    [x] Add/extend regression test next to existing tests
+    [ ] Run full suite (make richtest) and keep it green
+21:45 EDIT editing completions.go
+    @@ -366,7 +366,12 @@
+     	// if -- was already set or interspersed is false and there is already one arg then
+     	// the extra added -- is counted as arg.
+     	flagCompletion := true
+    -	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
+    +	// finalArgs may share its backing array with the caller's arguments (os.Args),
+    +	// so build a new slice for the extra "--" instead of appending in place.
+    +	finalArgsAndDash := make([]string, 0, len(finalArgs)+1)
+    +	finalArgsAndDash = append(finalArgsAndDash, finalArgs...)
+    +	finalArgsAndDash = append(finalArgsAndDash, "--")
+    +	_ = finalCmd.ParseFlags(finalArgsAndDash)
+     	newArgCount := finalCmd.Flags().NArg()
+     
+     	// Parse the flags early so we can check if required flags are set
+21:48 RUN running `gofmt -l completions.go completions_tes…`
+    $ gofmt -l completions.go completions_test.go; go test -run TestCompletionDoesNotM…
+    $ gofmt -l completions.go completions_test.go; go test -run TestCompletionDoesNotModifyArgs . 2>&1 | head -20
+    [exit code 0]
+    ok  	github.com/spf13/cobra	0.002s
+21:49 SEARCH searching "append\((finalArgs|trimmedArg…"
+    completions.go:372: finalArgsAndDash = append(finalArgsAndDash, finalArgs...)
+    completions.go:373: finalArgsAndDash = append(finalArgsAndDash, "--")
+21:52 RUN running `go install github.com/kyoh86/richgo@lat…`
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/go…
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest && echo TOOLS_OK
+    [exit code 0]
+    go: downloading github.com/kyoh86/richgo v0.3.12
+    go: downloading github.com/mattn/go-isatty v0.0.17
+    go: downloading github.com/kyoh86/xdg v1.2.0
+    go: downloading github.com/morikuni/aec v1.0.0
+    go: downloading github.com/wacul/ptr v1.0.0
+    go: downloading gopkg.in/yaml.v2 v2.4.0
+    go: downloading golang.org/x/sys v0.5.0
+    go: downloading github.com/mitchellh/gox v1.0.1
+    go: downloading github.com/hashicorp/go-version v1.0.0
+    go: downloading github.com/mitchellh/iochan v1.0.0
+    TOOLS_OK
+21:56 RUN running `RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/…`
+    $ RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLO…
+    $ RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest
+    [exit code 0]
+    Makefile:5: "could not find golangci-lint in /home/runner/go/bin/:/opt/hostedtoolcache/Python/3.12.16/x64/bin:/opt/hostedtoolcache/Python/3.12.16/x64:/home/runner/go/bin:/opt/hostedtoolcache/go/1.27.4/x64/bin:/opt/hostedtoolcache/node/22.23.5/x64/bin:/snap/bin:/home/runner/.local/bin:/opt/pipx_bin:/home/runner/.cargo/bin:/home/runner/.config/composer/vendor/bin:/usr/local/.ghcup/bin:/home/runner/…
+    ******************** downloading dependencies ********************
+    go get -v ./...
+    ******************** running tests with kyoh86/richgo ********************
+    richgo test -v ./...
+    [90mSTART| ActiveHelpAlone[0m
+    [32mPASS | ActiveHelpAlone (0.00s)[0m
+    [90mSTART| ActiveHelpWithComps[0m
+    [32mPASS | ActiveHelpWithComps (0.00s)[0m
+    [90mSTART| MultiActiveHelp[0m
+    [32mPASS | MultiActiveHelp (0.00s)[0m
+    [90mSTART| ActiveHelpForFlag[0m
+    [32mPASS | ActiveHelpForFlag (0.00s)[0m
+    [90mSTART| ConfigActiveHelp[0m
+    [32mPASS | ConfigActiveHelp (0.00s)[0m
+    [90mSTART| DisableActiveHelp[0m
+    [32mPASS | DisableActiveHelp (0.00s)[0m
+    [90mSTART| NoArgs[0m
+    [32mPASS | NoArgs (0.00s)[0m
+    [90mSTART| NoArgs_WithArgs[0m
+    [32mPASS | NoArgs_WithArgs (0.00s)[0m
+    [90mSTART| NoArgs_WithValid_WithArgs[0m
+    [32mPASS | NoArgs_WithValid_WithArgs (0.00s)[0m
+    [90mSTART| NoArgs_WithValid_WithInvalidArgs[0m
+    [32mPASS | NoArgs_WithValid_WithInvalidArgs (0.00s)[0m
+    [90mSTART| NoArgs_WithValidOnly_WithInvalidArgs[0m
+    [32mPASS | NoArgs_WithValidOnly_WithInvalidArgs (0.00s)[0m
+    [90mSTART| OnlyValidArgs[0m
+    … 58 more lines
+22:03 RUN running `grep -c "FAIL" .kurultay/tool-output/T1…`
+    $ grep -c "FAIL" .kurultay/tool-output/T1-1-1-run_command.txt; sed -n '360,380p' c…
+    $ grep -c "FAIL" .kurultay/tool-output/T1-1-1-run_command.txt; sed -n '360,380p' completions.go; sed -n '156,200p' completions_test.go; git diff --stat 2>/dev/null || true
+    [exit code 0]
+    grep: .kurultay/tool-output/T1-1-1-run_command.txt: No such file or directory
+    	// remove the flag name argument from the list of finalArgs or else the parsing
+    	// could fail due to an invalid value (incomplete) for the flag.
+    	flag, finalArgs, toComplete, flagErr := checkIfFlagCompletion(finalCmd, finalArgs, toComplete)
+    
+    	// Check if interspersed is false or -- was set on a previous arg.
+    	// This works by counting the arguments. Normally -- is not counted as arg but
+    	// if -- was already set or interspersed is false and there is already one arg then
+    	// the extra added -- is counted as arg.
+    	flagCompletion := true
+    	// finalArgs may share its backing array with the caller's arguments (os.Args),
+    	// so build a new slice for the extra "--" instead of appending in place.
+    	finalArgsAndDash := make([]string, 0, len(finalArgs)+1)
+    	finalArgsAndDash = append(finalArgsAndDash, finalArgs...)
+    	finalArgsAndDash = append(finalArgsAndDash, "--")
+    	_ = finalCmd.ParseFlags(finalArgsAndDash)
+    	newArgCount := finalCmd.Flags().NArg()
+    
+    	// Parse the flags early so we can check if required flags are set
+    	if err = finalCmd.ParseFlags(finalArgs); err != nil {
+    		return finalCmd, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
+    	}
+    
+    func TestCompletionDoesNotModifyArgs(t *testing.T) {
+    	rootCmd := &Command{
+    		Use:              "root",
+    		TraverseChildren: true,
+    		Run:              emptyRun,
+    … 40 more lines
+22:06 RUN running `go vet . ./doc && gofmt -l *.go doc/*.g…`
+    $ go vet . ./doc && gofmt -l *.go doc/*.go && go test ./... 2>&1 | grep -Ev "^(ok|…
+    $ go vet . ./doc && gofmt -l *.go doc/*.go && go test ./... 2>&1 | grep -Ev "^(ok|---)" ; echo "EXIT=$?"
+    [exit code 0]
+    EXIT=1
+22:12 TODO 5 items
+    [x] Reproduce: test showing completion corrupts os.Args with TraverseChildren (failing first)
+    [x] Trace the code path that writes "--" into the caller's args
+    [x] Fix so completion never mutates the caller's arguments
+    [x] Add/extend regression test next to existing tests
+    [x] Run full suite (make richtest) and keep it green
+22:17 OK finishing up
+22:17 OK the agent is done – 2 files changed
+
+## Build & tests – go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest · RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest (0:00) [done]
+22:22 RUN build: go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest – passed in 0.5 s
+    $ go install github.com/kyoh86/richgo@latest && go install github.com/mitchellh/gox@latest
+22:22 RUN test: RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest – passed in 1.7 s
+    $ RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin/:$PATH make richtest && RICHGO_FORCE_COLOR=1 PATH=$HOME/go/bin:$PATH make richtest
+    [32mPASS | GenRSTNoTag (0.00s)[0m
+    [90mSTART| GenRSTTree[0m
+    [32mPASS | GenRSTTree (0.00s)[0m
+    [90mSTART| GenYamlDoc[0m
+    [32mPASS | GenYamlDoc (0.00s)[0m
+    [90mSTART| GenYamlNoTag[0m
+    [32mPASS | GenYamlNoTag (0.00s)[0m
+    [90mSTART| GenYamlTree[0m
+    [32mPASS | GenYamlTree (0.00s)[0m
+    [90mSTART| GenYamlDocRunnable[0m
+    [32mPASS | GenYamlDocRunnable (0.00s)[0m
+    [32mPASS | github.com/spf13/cobra/doc [0m
+
+## Apply – discarded (0:01) [done]
+22:22 WAIT 2 files, +48/-1 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+22:22 WARN discarded – your folder is unchanged

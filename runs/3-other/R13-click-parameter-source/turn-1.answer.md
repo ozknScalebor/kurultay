@@ -1,0 +1,6 @@
+## Report
+
+### Root cause
+`Parameter.handle_parse_result` in `src/click/core.py` recorded the parameter source only *after* the value had been processed: the old code called `ctx.set_parameter_source(self.name, source)` in the arbitration block at the end (previously line 2657), i.e. after `self.process_value(ctx, value)` (type conversion + callbacks). That is why `ctx.get_parameter_source(name)` returned `None` inside `ParamType.convert()` and inside eager callbacks, even though `consume_value(
+
+Fixed the broken build. `src/click/core.py` contained a whole-file merge-conflict block (`<<<<<<< kurultay (this worker)` at line 1, `=======` at 3542, `>>>>>>> current` at 7085) between two nearly identical versions of the module; importing it raised SyntaxError, so pytest exited 4 at conftest load. I extracted both sides, diffed them, and resolved the conflict by keeping the "current" side (3543–7084): it is functionally the worker side plus two comment lines documenting the source-arbitration

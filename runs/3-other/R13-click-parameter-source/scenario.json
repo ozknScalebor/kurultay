@@ -1,0 +1,70 @@
+{
+  "id": "R13-click-parameter-source",
+  "group": "other",
+  "title": "get_parameter_source() is None during type conversion (Python)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-06T23:28:37.712Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-06T23-28-38-1",
+      "text": "ctx.get_parameter_source(name) returns None while a parameter's value is being converted (inside a custom ParamType.convert) and inside eager callbacks, even though the source (DEFAULT, COMMANDLINE, ENVIRONMENT, ...) is already known at that point. Example: an option --default with a custom type whose convert() returns ctx.get_parameter_source(param.name) – invoked without arguments it should report ParameterSource.DEFAULT, not None. Please make the source available during conversion and callbacks, and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "CHANGES.rst",
+            "added": 3,
+            "removed": 0
+          },
+          {
+            "path": "src/click/core.py",
+            "added": 1,
+            "removed": 0
+          },
+          {
+            "path": "tests/test_context.py",
+            "added": 75,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/click-source/click-source/.kurultay/sessions/desktop-2026-12-06T23-28-38-1/changes.diff",
+        "tokens": 5865624,
+        "requests": 112,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 2757,
+      "seconds": 2058.39
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2056798,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/click-source/click-source",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": false,
+    "passed": false,
+    "seconds": 0,
+    "reason": "error: patch failed: src/click/core.py:3540 error: src/click/core.py: patch does not apply",
+    "tail": ""
+  },
+  "seconds": 2059.295
+}
