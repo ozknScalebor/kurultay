@@ -1,5 +1,6 @@
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
+import { inScratchDir } from './scratch.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError, type ChatMessage, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
 import { SkillRegistry, type Skill } from '../skills/skills.js';
@@ -1005,7 +1006,7 @@ export class AgentWorker {
       transcript: this.messages,
       toolSpecs: this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined,
     };
-    this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, ...(res.noChange ? { noChange: true, summary: summary.slice(0, 600) } : {}), steps, files: res.changedFiles.length, models: res.models, skills: res.skills.map((s) => s.name) } });
+    this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, ...(res.noChange ? { noChange: true, summary: summary.slice(0, 600) } : {}), steps, files: res.changedFiles.filter((p) => !inScratchDir(p)).length, models: res.models, skills: res.skills.map((s) => s.name) } });
     return res;
   }
 }

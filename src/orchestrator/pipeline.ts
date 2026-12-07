@@ -253,7 +253,10 @@ function commands(s: Script, vars: Record<string, string>, missing?: Set<string>
     if (!TOOL.test(bare) || unknown.length) continue;
     // the script's own variables it uses are set right before it (on a POSIX shell)
     const pre = shellSet.map((n) => assigned.get(n)!).join(' && ');
-    out.push({ cmd: pre ? `${pre} && ${cmd}` : cmd, ...(cwd ? { cwd, ...(made.has(cwd) ? { made: true } : {}) } : {}) });
+    // `make distcheck` packs a release, then builds and tests it again in a fresh copy (minutes, every
+    // time): a change is checked by the same tests in the build folder already made – `make check`
+    const run = /^(?:[gb]?make|\$\(?MAKE\)?)(?:\s|$)/.test(bare) ? cmd.replace(/(^|\s)distcheck(?=\s|$)/g, '$1check') : cmd;
+    out.push({ cmd: pre ? `${pre} && ${run}` : run, ...(cwd ? { cwd, ...(made.has(cwd) ? { made: true } : {}) } : {}) });
   }
   return out;
 }

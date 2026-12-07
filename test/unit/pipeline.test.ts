@@ -260,6 +260,9 @@ jobs:
   it('GitHub jobs: subshell cd, autotools configure, a folder next to the checkout, script variables, configure is a build step', () => {
     const auto = 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          ./autogen.sh\n          mkdir build\n          (cd build && ../configure)\n      - run: make -C build -j4\n';
     assert.deepEqual(verifyFromPipeline(auto, 'ci.yml', 'linux'), { build: './autogen.sh && mkdir -p build && cd build && ../configure && cd .. && make -C build -j4', test: '', source: 'ci.yml' });
+    // distcheck packs a release and builds it again: the same tests run in the build folder (check)
+    const dist = auto.replace('make -C build -j4', 'make -C build distcheck');
+    assert.deepEqual(verifyFromPipeline(dist, 'ci.yml', 'linux'), { build: './autogen.sh && mkdir -p build && cd build && ../configure', test: 'make -C build check', source: 'ci.yml' });
     // ${{ runner.workspace }}/build is outside the checkout there: a folder inside it here, $GITHUB_WORKSPACE relative to it
     const ws = 'jobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -E make_directory ${{runner.workspace}}/build\n      - name: Build and test\n        working-directory: ${{runner.workspace}}/build\n        run: |\n          threads=`nproc`\n          cmake $GITHUB_WORKSPACE\n          cmake --build . --parallel $threads\n      - working-directory: ${{runner.workspace}}/build\n        run: ctest\n';
     assert.deepEqual(verifyFromPipeline(ws, 'ci.yml', 'linux'), { build: 'mkdir -p build && cd build && cmake .. && threads=`nproc` && cmake --build . --parallel $threads', test: 'mkdir -p build && cd build && ctest', source: 'ci.yml' });

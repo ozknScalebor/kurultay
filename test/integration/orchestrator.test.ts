@@ -334,6 +334,29 @@ describe('Orchestrator', () => {
     assert.match(c.summary, /step limit reached – 3 steps/);
   });
 
+  it('an agent that only wrote throwaway files when its steps ran out: the next one starts from its report and makes the change', async () => {
+    const tasks: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step, q) => {
+        const first = q.messages.find((m) => m.role === 'user')?.content ?? '';
+        if (step === 0) tasks.push(first);
+        if (/An earlier agent ran out of steps/.test(first)) return step === 0 ? call('write_file', { path: 'b.txt', content: 'fixed' }) : call('finish', { summary: 'b.txt written', status: 'done' });
+        if (/step limit is reached: no more tools/.test(lastUser(q.messages))) return { content: 'Cause found: b.txt must say fixed. Not written yet.' };
+        return call('write_file', { path: `.kurultay-scratch/repro${step}.js`, content: 'x' });
+      },
+    };
+    // one model only: the hand-off goes to the same model
+    const { run, root, bus } = await setup(brain, { 'a.txt': 'a' }, { models: ['m1'], cfg: { orchestrator: { maxStepsPerWorker: 3, maxIterations: 1 } } });
+    const report = await run('write b.txt', { mode: 'single' });
+    assert.equal(tasks.length, 2, tasks.join('\n---\n'));
+    assert.match(tasks[1], /Cause found: b\.txt must say fixed/);
+    assert.equal(report.subtasks[0].candidates[0].files, 0, 'throwaway files are not a change');
+    assert.ok(bus.history.some((e) => /no candidate produced changes \(the step limit came first\); retrying with m1/.test(e.message ?? '')));
+    assert.deepEqual(report.changedFiles, ['b.txt']);
+    assert.equal(read(root, 'b.txt'), 'fixed');
+  });
+
   it('with a fifth of its steps left the agent is told to stop exploring and finish', async () => {
     const seen: string[] = [];
     const brain: Brain = {

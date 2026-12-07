@@ -1056,7 +1056,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     const stopped = new Set<string>();
     /** verification already run while the race was on */
     const early = new Map<string, VerifyResult>();
-    const launch = (modelKeys: string[], suffix: string) => {
+    const launch = (modelKeys: string[], suffix: string, note = '') => {
       // race: once one candidate is done, the others get a grace period, then they are stopped
       const race = new AbortController();
       const grace = this.cfg.orchestrator.raceGrace ?? 0.5;
@@ -1091,7 +1091,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
           // a repeated model samples more freely so its candidates differ
           const sample = modelKeys.slice(0, i).filter((k) => k === mk).length;
           const w = new AgentWorker(
-            { id: overlay.id, task: this.workerTask(st, plan, fullTask), acceptance: plan.acceptance, context: contextFor(mk), model: mk, overlay, skills: workerSkills, temperature: sample ? 0.7 : undefined, lateHint },
+            { id: overlay.id, task: `${this.workerTask(st, plan, fullTask)}${note}`, acceptance: plan.acceptance, context: contextFor(mk), model: mk, overlay, skills: workerSkills, temperature: sample ? 0.7 : undefined, lateHint },
             this.router,
             this.cfg,
             { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: workerSignal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint },
@@ -1104,7 +1104,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
             throw e;
           }
           if (race.signal.aborted && !signal?.aborted && result.status !== 'done') stopped.add(overlay.id);
-          if (result.status === 'done' && overlay.ownChanges().length) await firstDone(overlay);
+          if (result.status === 'done' && projectChanges(overlay).length) await firstDone(overlay);
           result.models.forEach((m) => this.used.add(m));
           for (const f of result.failovers) (report.failovers ??= []).push({ worker: overlay.id, ...f });
           this.recordSkills(overlay.id, result, workerSkills.reasons);
@@ -1114,7 +1114,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     };
 
     const ok = (rs: Awaited<ReturnType<typeof launch>>) => rs.filter((r): r is { ok: true; value: Winner } => r.ok).map((r) => r.value);
-    const changed = (rs: Winner[]) => rs.filter((r) => r.result.status !== 'failed' && r.overlay.ownChanges().length > 0);
+    const changed = (rs: Winner[]) => rs.filter((r) => r.result.status !== 'failed' && projectChanges(r.overlay).length > 0);
     let runs: Winner[];
     // Cascade (FrugalGPT / AutoMix): with build/tests the main model tries alone first; a
     // candidate that passes them is the result, the race only starts when it does not.
@@ -1146,26 +1146,31 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       // retry on models that were not tried yet
       const tried = new Set(runs.flatMap((r) => r.result.models).concat(models.map((m) => m.caps.key)));
       this.escalate('no fast candidate produced a change');
-      const others = this.router.pick('coder', Math.max(1, Math.min(2, width)), [...tried]);
-      if (others.length) {
-        this.bus.warn(st.id, `no candidate produced changes; retrying with ${others.map((o) => o.caps.key).join(', ')}`);
-        const again = ok(await launch(others.map((o) => o.caps.key), 'r'));
+      // an agent that ran out of steps before it changed the project hands its findings on: the
+      // next one starts from them instead of the same investigation (on its model, if no other is left)
+      const handoff = runs.filter((r) => r.result.status === 'max_steps' && r.result.summary.trim()).sort((a, b) => b.result.steps - a.result.steps)[0];
+      const others = this.router.pick('coder', Math.max(1, Math.min(2, width)), [...tried]).map((o) => o.caps.key);
+      const next = others.length ? others : handoff ? [handoff.result.finalModel || handoff.result.models[0] || models[0].caps.key] : [];
+      if (next.length) {
+        this.bus.warn(st.id, `no candidate produced changes${handoff ? ' (the step limit came first)' : ''}; retrying with ${next.join(', ')}`);
+        const note = handoff ? `\n\nAn earlier agent ran out of steps before it changed any project file. Its report is below: start from it – check the cause it found against the code and make the change, do not repeat its whole investigation (its throwaway files under ${SCRATCH_DIR}/ are not kept).\n\n${handoff.result.summary.slice(0, 6000)}` : '';
+        const again = ok(await launch(next, 'r', note));
         runs = runs.concat(again);
-        usable = again.filter((r) => r.result.status !== 'failed' && r.overlay.ownChanges().length > 0);
+        usable = changed(again);
       }
     }
     // every model stopped (no answer, no tool calls) after the agent had already changed files:
     // the work is not thrown away – it is offered for the person to check, marked as unfinished
     if (!usable.length && !nothing) {
-      const partial = runs.filter((r) => r.result.status === 'failed' && r.overlay.ownChanges().length > 0).sort((a, b) => b.result.steps - a.result.steps);
+      const partial = runs.filter((r) => r.result.status === 'failed' && projectChanges(r.overlay).length > 0).sort((a, b) => b.result.steps - a.result.steps);
       if (partial.length) {
-        this.bus.warn(st.id, `the agent stopped before it finished (${partial[0].result.summary.split('\n')[0].slice(0, 160)}) – its ${plural(partial[0].overlay.ownChanges().length, 'changed file')} are kept for you to check, not thrown away`);
+        this.bus.warn(st.id, `the agent stopped before it finished (${partial[0].result.summary.split('\n')[0].slice(0, 160)}) – its ${plural(projectChanges(partial[0].overlay).length, 'changed file')} are kept for you to check, not thrown away`);
         report.partial = true;
         usable = [partial[0]];
       }
     }
     for (const r of runs) {
-      report.candidates.push({ worker: r.overlay.id, models: r.result.models, status: stopped.has(r.overlay.id) ? 'stopped (slower)' : r.result.status, files: r.overlay.ownChanges().length, summary: r.result.summary.slice(0, 500) });
+      report.candidates.push({ worker: r.overlay.id, models: r.result.models, status: stopped.has(r.overlay.id) ? 'stopped (slower)' : r.result.status, files: projectChanges(r.overlay).length, summary: r.result.summary.slice(0, 500) });
     }
     if (!usable.length) {
       // a subtask may legitimately need no change (e.g. "verify X") – accept a clean 'done'
@@ -1271,7 +1276,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       for (const f of fr.failovers) (report.failovers ??= []).push({ worker: fixOverlay.id, ...f });
       this.recordSkills(fixOverlay.id, fr, workerSkills.reasons);
       report.fixes++;
-      if (fixOverlay.ownChanges().length === 0) break;
+      if (projectChanges(fixOverlay).length === 0) break;
       const fv = await this.verify(fixOverlay, signal);
       if (!fv.skipped) for (const m of fr.models) this.router.recordOutcome(m, 'coder', fv.ok);
       if (fv.skipped || fv.score >= wv.score) {
@@ -1325,6 +1330,11 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     st.savedAt = new Date().toISOString();
     writeFileSync(join(this.sessionDir, 'session.json'), JSON.stringify(st, null, 1));
   }
+}
+
+/** the files an agent changed in the project – its throwaway files under SCRATCH_DIR are not a change */
+function projectChanges(o: Overlay): string[] {
+  return o.ownChanges().filter((p) => !inScratchDir(p));
 }
 
 function emptyUsage(): RunUsage {
