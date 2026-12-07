@@ -79,6 +79,14 @@ function spilledFile(raw: string, ctx: Pick<ToolContext, 'config'>): string | un
   return /^[\w.-]+$/.test(name) && !name.startsWith('.') ? `${prefix}${name}` : undefined;
 }
 
+/** A command's references to the project folder, pointed at the copy it runs in (`/p/proj/src`, not `/p/project2`). */
+export function intoCopy(cmd: string, root: string, copy: string): string {
+  const r = resolve(root);
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const forms = [...new Set([r, root.replace(/[\\/]+$/, '')])].filter(Boolean).sort((a, b) => b.length - a.length);
+  return cmd.replace(new RegExp(`(${forms.map(esc).join('|')})(?![\\w.-])`, 'g'), () => copy);
+}
+
 /** The saved tool outputs a command names, copied into the folder it runs in. */
 function copySpills(cmd: string, ctx: Pick<ToolContext, 'root' | 'config'>, cwd: string): void {
   const dir = `${ctx.config.stateDir.replace(/\\/g, '/')}/${TOOL_OUTPUT_DIR}/`;
@@ -699,8 +707,11 @@ const TOOLS: Record<string, ToolDef> = {
         ctx.overlay,
         (cwd) => {
           // a command on a saved tool output (grep … .kurultay/tool-output/x.txt): the copy it runs in has it too
-          if (resolve(cwd) !== resolve(ctx.root)) copySpills(cmd, ctx, cwd);
-          return runShell(cmd, cwd, timeout, ctx.signal, shellOpts);
+          if (resolve(cwd) === resolve(ctx.root)) return runShell(cmd, cwd, timeout, ctx.signal, shellOpts);
+          copySpills(cmd, ctx, cwd);
+          // the copy's output shows the project's folder: a command that names it (cd /…/project && make)
+          // runs in the copy too, not on the project itself, where it would bypass the pending changes
+          return runShell(intoCopy(cmd, ctx.root, cwd), cwd, timeout, ctx.signal, shellOpts);
         },
         ctx.signal,
       );
