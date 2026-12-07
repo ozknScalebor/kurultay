@@ -354,10 +354,15 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   if (scrolls) {
     assert.ok((await fromEnd()) < 8, 'following: at the end');
     // the wheel up stops following, back at the end it follows again
-    await log.hover();
-    await w.mouse.wheel(0, -400);
-    await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
     const following = () => w.evaluate(() => document.querySelector('.worklog input[type=checkbox]').checked);
+    // the page may still settle after Apply shows (the result bar, the side panel move the log):
+    // the mouse is put on the log again before each wheel, so the wheel lands on the log
+    for (let i = 0; i < 10 && (await following()); i++) {
+      await log.hover();
+      await w.mouse.wheel(0, -400);
+      await w.waitForTimeout(150);
+    }
+    assert.equal(await following(), false, 'a wheel up on the log stops following');
     for (let i = 0; i < 20 && !(await following()); i++) {
       await w.mouse.wheel(0, 5000);
       await w.waitForTimeout(150);
