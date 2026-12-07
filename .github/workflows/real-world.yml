@@ -3,7 +3,7 @@ name: Real-world problems
 # Real bugs from public repositories (samples/real-world/problems.json), each checked out at the
 # parent of its upstream fix. Kurultay works on each like a user asks it at work: a Task through the
 # desktop app's service, with the first analysis, the build it finds itself and real models (main:
-# the Z.AI GLM key, second and helper on NVIDIA NIM). Its change is then graded on a clean copy with
+# GLM models of the flash class on the user's Z.AI key). Its change is then graded on a clean copy with
 # the upstream fix's own tests, which the agent never sees, and its log is audited.
 #
 # The problems are split in parts that run one after another (one main-model key; a part stays
@@ -50,8 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345
     env:
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      # every model on the user's Z.AI GLM key, flash class – the size of the models a closed network runs
       ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+      BENCH_SECOND_PROVIDER: zai
       ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
       KURULTAY_HOME: ${{ github.workspace }}/.real-world-home
       NO_COLOR: '1'

@@ -24,16 +24,19 @@ export const PROVIDERS = {
   // the user's own Z.AI GLM key: the main model when it is set (Qwen Code gets it too), NIM second.
   // ZAI_BASE_URL: https://api.z.ai/api/paas/v4 (pay as you go, default) or …/api/coding/paas/v4 (Coding Plan)
   zai: { env: 'ZAI_API_KEY', base: process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4', prefer: [/^glm-[5-9][.\d]*-?(flash|turbo|air|fast)/i, /^glm-[5-9]/i, /^glm-4\.[5-9]/i], concurrency: 4, fallbackIds: ['glm-5.4', 'glm-5.3', 'glm-5.2-fast', 'glm-5.2', 'glm-5.1', 'glm-5'] },
-  // BENCH_SECOND_PROVIDER=zai: the second model is another GLM model on the same Z.AI key (the fault
-  // test needs a backup as fast as the main model – the free NIM models answered at 6–20 tok/s)
-  zai2: { env: 'ZAI_API_KEY', base: process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4', prefer: [/^glm-[5-9][.\d]*-?turbo/i, /^glm-[5-9][.\d]*-?(flash|air|fast)/i, /^glm-[5-9]/i], concurrency: 4, differentFrom: 'zai', otherId: true, only: 'zai' },
+  // BENCH_SECOND_PROVIDER=zai: the second model is another flash-class GLM model on the same Z.AI key
+  // (the scenarios and real-world runs: models of the size a closed network runs; the fault test: a
+  // backup as fast as the main model – the free NIM models answered at 6–20 tok/s)
+  zai2: { env: 'ZAI_API_KEY', base: process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4', prefer: [/^glm-[5-9][.\d]*-?(flash|air|fast)/i, /^glm-4\.[5-9]-air/i, /^glm-[5-9][.\d]*-?turbo/i, /^glm-[5-9]/i], concurrency: 4, differentFrom: 'zai', otherId: true, only: 'zai' },
   nvidia: { env: 'NVIDIA_API_KEY', base: 'https://integrate.api.nvidia.com/v1', prefer: [/kimi-k\d/i, /deepseek-v[4-9]/i, /minimax-m\d/i, /glm-[5-9]/i, /qwen3[.\d]*-coder/i, /mistral-large/i, /nemotron-3-ultra/i, /gpt-oss-120b/i, /step-\d/i], concurrency: 8, rpm: 40 },
   // a second NIM model from ANOTHER family than the first (same key; the 40 requests/min are shared)
   nvidia2: { env: 'NVIDIA_API_KEY', base: 'https://integrate.api.nvidia.com/v1', prefer: [/deepseek-v[4-9]/i, /minimax-m\d/i, /glm-[5-9]/i, /qwen3[.\d]*-coder/i, /mistral-large/i, /nemotron-3-ultra/i, /gpt-oss-120b/i, /step-\d/i, /kimi-k\d/i], concurrency: 8, rpm: 40, differentFrom: 'nvidia' },
   mistral: { env: 'MISTRAL_API_KEY', base: 'https://api.mistral.ai/v1', prefer: [/^devstral-medium/i, /^devstral/i, /^codestral-latest$/i, /^mistral-medium-latest$/i, /^mistral-large-latest$/i], concurrency: 1 },
   groq: { env: 'GROQ_API_KEY', base: 'https://api.groq.com/openai/v1', prefer: [/^openai\/gpt-oss-120b$/i], concurrency: 1 },
 };
-const HELPER = { nvidia: [/gpt-oss-20b/i, /nemotron-3\.5-lightning/i, /nemotron-3\.5-bolt/i, /gemma-3-12b-it/i, /llama-3\.1-8b-instruct/i, /phi-4-mini/i], mistral: [/^mistral-small-latest$/i, /^ministral-8b/i], groq: [/^openai\/gpt-oss-20b$/i] };
+// the helper: a small fast model, from the first provider here that has one (Z.AI last: with only a
+// Z.AI key every model is GLM – flash class, like the models of a closed network)
+export const HELPER = { nvidia: [/gpt-oss-20b/i, /nemotron-3\.5-lightning/i, /nemotron-3\.5-bolt/i, /gemma-3-12b-it/i, /llama-3\.1-8b-instruct/i, /phi-4-mini/i], mistral: [/^mistral-small-latest$/i, /^ministral-8b/i], groq: [/^openai\/gpt-oss-20b$/i], zai: [/^glm-[\d.]+-flash$/i, /^glm-[\d.]+-air$/i, /^glm-[\d.]+-(flash|air)/i] };
 
 /** Model family of an id ("moonshotai/kimi-k2.6" → "kimi"). */
 export function family(id) {
@@ -43,7 +46,7 @@ export function family(id) {
 
 /** First id matching the preferences, in preference order (instruct/chat variants, never base/embedding models). */
 export function pick(ids, prefer) {
-  const usable = ids.filter((id) => !/embed|rerank|guard|safety|vision-only|base$|ocr|moderation|tts|whisper|clip|detector|translate|calibration/i.test(id));
+  const usable = ids.filter((id) => !/embed|rerank|guard|safety|vision-only|base$|ocr|moderation|tts|whisper|clip|detector|translate|calibration|legal/i.test(id));
   for (const re of prefer) {
     // newest version first; reasoning-only variants last (slow for an agent loop)
     const slow = (id) => (/thinking|reason/i.test(id) ? 1 : 0);

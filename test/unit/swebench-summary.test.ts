@@ -93,6 +93,13 @@ describe('bench scripts', () => {
     assert.equal(cfg.pick(z.fallbackIds, z.prefer), 'glm-5.2-fast');
     assert.equal(cfg.pick(['glm-5.4', 'glm-5.3-turbo'], z.prefer), 'glm-5.3-turbo');
     assert.equal(cfg.family('glm-5.4'), 'glm');
+    // with only a Z.AI key every model is flash class: a domain model (legal) is never picked; the
+    // second model is another flash/air model, the helper a flash one
+    const zai = 'glm-4.5 glm-4.5-air glm-5-turbo glm-5.3 glm-5.3-flash glm-5.3-flashx glm-5.3-flashx-legal glm-5.4'.split(' ');
+    const z2 = (cfg as unknown as { PROVIDERS: Record<string, { prefer: RegExp[] }> }).PROVIDERS.zai2;
+    assert.equal(cfg.pick(zai, z.prefer), 'glm-5.3-flashx');
+    assert.deepEqual(c2.candidates(zai.filter((id) => id !== 'glm-5.3-flashx'), z2.prefer).slice(0, 3), ['glm-5.3-flash', 'glm-4.5-air', 'glm-5-turbo']);
+    assert.equal(cfg.pick(zai, (cfg as unknown as { HELPER: Record<string, RegExp[]> }).HELPER.zai), 'glm-5.3-flash');
     // the second NIM slot prefers another family
     assert.equal(cfg.pick(['deepseek-ai/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash'], cfg.PROVIDERS.nvidia2.prefer), 'deepseek-ai/deepseek-v4.1-flash');
   });

@@ -38,7 +38,7 @@ runs:
     - name: Build Kurultay
       shell: bash
       run: npm ci && npm run build
-    - name: Models (GLM main, NIM second and helper)
+    - name: Models
       if: inputs.validate != 'true'
       shell: bash
       run: node scripts/bench-config.mjs && node -e "const c=require(process.env.KURULTAY_HOME+'/config.json');console.log(JSON.stringify({main:c.orchestrator.primaryModel,endpoints:c.endpoints.map(e=>e.models),helper:c.helper?.models}))"
