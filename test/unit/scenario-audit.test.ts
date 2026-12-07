@@ -96,6 +96,16 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(stuck, 'repeated calls'), ['warn'], 'twice in a row without a change');
   });
 
+  it('long commands that start alike are told apart by the call fingerprint, the same one is still a repeat', async () => {
+    const a = await load();
+    const long = (call: string) => ev('worker.tool', { tool: 'run_command', args: { command: './autogen.sh > /tmp/a.log 2>&1 && mkdir -p build && cd build && ../configure > /…' }, call });
+    const differ = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [long('aaa'), long('bbb'), long('ccc')], '', '', 'r', 'linux');
+    assert.deepEqual(levels(differ, 'repeated calls'), []);
+    const same = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [long('aaa'), long('aaa'), long('aaa')], '', '', 'r', 'linux');
+    assert.deepEqual(levels(same, 'repeated calls'), ['fail']);
+    assert.match(same.find((x: { check: string }) => x.check === 'repeated calls')?.detail ?? '', /^run_command .*×3$/);
+  });
+
   it('real-world problems: the hidden tests, and the catalog check', async () => {
     const a = await load();
     const solved = a.auditExpect({ expect: { solved: true }, turns: [], grade: { passed: true, changed: true, applied: true, seconds: 12 } });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import { inScratchDir } from './scratch.js';
@@ -855,7 +856,7 @@ export class AgentWorker {
       const results: string[] = [];
       let noteOnce = textNote;
       for (const c of calls) {
-        this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args) } });
+        this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args), call: callKey(c.name, c.args) } });
         const out = await executeTool(c.name, c.args, this.toolCtx);
         if (!out.finished) this.bus?.emitEvent('worker.tool.done', { source: this.spec.id, data: { tool: c.name, error: !!out.isError, output: outputPreview(out.output) } });
         // the list as the tool took it (a rejected one does not count)
@@ -1030,6 +1031,11 @@ export function outputPreview(text: string, maxLines = 30, maxChars = 3000): str
   const lines = text.slice(0, maxChars).split('\n');
   const cut = lines.length > maxLines ? [...lines.slice(0, maxLines), `… ${text.split('\n').length - maxLines} more lines`] : lines;
   return cut.join('\n').trimEnd() + (text.length > maxChars && lines.length <= maxLines ? '\n…' : '');
+}
+
+/** a short fingerprint of the whole call: the logged args are shortened, and two long commands that start alike are not one call */
+function callKey(tool: string, args: Record<string, unknown>): string {
+  return createHash('sha1').update(`${tool}\0${JSON.stringify(args)}`).digest('hex').slice(0, 12);
 }
 
 function summarizeArgs(a: Record<string, unknown>): Record<string, unknown> {

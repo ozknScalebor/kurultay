@@ -84,16 +84,19 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   // (a read or a run again after the agent changed a file is the edit-and-check loop, not a repeat)
   const seen = new Map();
   const counted = new Map();
+  const shown = new Map();
   const EDIT = /^(write_file|edit_file|replace_lines|delete_file|rename_symbol|apply_patch)$/;
   for (const t of tools) {
     const tool = t.data?.tool;
     if (['todo_write', 'finish', 'think'].includes(tool)) continue;
     if (EDIT.test(tool ?? '')) for (const k of [...counted.keys()]) if (k.startsWith(`${t.source}|`)) counted.delete(k);
-    const k = `${t.source}|${tool}|${JSON.stringify(t.data?.args)}`;
+    // the logged args are shortened: the call's fingerprint tells two long commands that start alike apart
+    const k = `${t.source}|${tool}|${t.data?.call ?? JSON.stringify(t.data?.args)}`;
     counted.set(k, (counted.get(k) ?? 0) + 1);
     seen.set(k, Math.max(seen.get(k) ?? 0, counted.get(k)));
+    shown.set(k, `${tool} ${JSON.stringify(t.data?.args).slice(0, 90)}`);
   }
-  const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([k, n]) => `${k.split('|')[1]} ${k.split('|')[2].slice(0, 90)} ×${n}`);
+  const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([k, n]) => `${shown.get(k)} ×${n}`);
   if (repeats.length) add(repeats.some((r) => /×[3-9]|×\d\d/.test(r)) ? 'fail' : 'warn', 'repeated calls', repeats.slice(0, 6).join('; '));
   // failures in a row
   let run = 0;

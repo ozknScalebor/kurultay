@@ -101,6 +101,17 @@ describe('AgentWorker', () => {
     assert.ok(Array.isArray(s.log[0].body.tools));
   });
 
+  it('the step event shortens a long command but keeps a fingerprint of the whole call', async () => {
+    const head = 'echo ' + 'x'.repeat(100);
+    const { make, bus } = await setup([{ id: 'nat', script: (n) => [call('run_command', { command: `${head}; echo one` }), call('run_command', { command: `${head}; echo two` }), call('run_command', { command: `${head}; echo one` }), call('finish', { summary: 'ok' })][n] }]);
+    await make('nat').w.run();
+    const steps = bus.ofType('worker.tool').map((e) => e.data as { args: { command: string }; call: string });
+    assert.equal(steps.length, 4);
+    assert.ok(steps[0].args.command.endsWith('…') && steps[0].args.command === steps[1].args.command, 'the logged command is shortened');
+    assert.notEqual(steps[0].call, steps[1].call);
+    assert.equal(steps[0].call, steps[2].call);
+  });
+
   it('the todo list first: asked for once when the agent has none after its first step; shown live as the tool takes it', async () => {
     let asked = 0;
     const { make, bus } = await setup([
