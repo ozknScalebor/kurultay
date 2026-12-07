@@ -1,0 +1,104 @@
+--- a/cJSON_Utils.c
++++ b/cJSON_Utils.c
+@@ -1380,12 +1380,20 @@
+ 
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, false);
++    /* work on a private copy of the patch: merge_patch frees target, which
++     * may be an ancestor of patch or even contain patch itself */
++    cJSON *patch_copy = cJSON_Duplicate(patch, 1);
++    cJSON *merged = merge_patch(target, patch_copy, false);
++    cJSON_Delete(patch_copy);
++    return merged;
+ }
+ 
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, true);
++    cJSON *patch_copy = cJSON_Duplicate(patch, 1);
++    cJSON *merged = merge_patch(target, patch_copy, true);
++    cJSON_Delete(patch_copy);
++    return merged;
+ }
+ 
+ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
+--- a/tests/misc_utils_tests.c
++++ b/tests/misc_utils_tests.c
+@@ -70,11 +70,76 @@
+     cJSON_Delete(item);
+ }
+ 
++static void cjson_utils_merge_patch_should_accept_subtree_of_target_as_patch(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = NULL;
++    cJSON *merged = NULL;
++    char *printed = NULL;
++
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++
++    /* patch is a subtree of target: cJSONUtils_MergePatch frees target
++     * internally and must not touch the patch afterwards */
++    merged = cJSONUtils_MergePatch(target, patch);
++    TEST_ASSERT_NOT_NULL(merged);
++    printed = cJSON_PrintUnformatted(merged);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++
++    free(printed);
++    cJSON_Delete(merged);
++}
++
++static void cjson_utils_merge_patch_case_sensitive_should_accept_subtree_of_target_as_patch(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":{\"a\":1}}");
++    cJSON *patch = NULL;
++    cJSON *merged = NULL;
++    char *printed = NULL;
++
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++
++    merged = cJSONUtils_MergePatchCaseSensitive(target, patch);
++    TEST_ASSERT_NOT_NULL(merged);
++    printed = cJSON_PrintUnformatted(merged);
++    TEST_ASSERT_EQUAL_STRING("{\"a\":1}", printed);
++
++    free(printed);
++    cJSON_Delete(merged);
++}
++
++static void cjson_utils_merge_patch_should_accept_subtree_of_non_object_target_as_patch(void)
++{
++    cJSON *target = cJSON_Parse("[{\"x\":1}]");
++    cJSON *patch = NULL;
++    cJSON *merged = NULL;
++    char *printed = NULL;
++
++    TEST_ASSERT_NOT_NULL(target);
++    patch = target->child;
++    TEST_ASSERT_NOT_NULL(patch);
++
++    merged = cJSONUtils_MergePatch(target, patch);
++    TEST_ASSERT_NOT_NULL(merged);
++    printed = cJSON_PrintUnformatted(merged);
++    TEST_ASSERT_EQUAL_STRING("{\"x\":1}", printed);
++
++    free(printed);
++    cJSON_Delete(merged);
++}
++
+ int main(void)
+ {
+     UNITY_BEGIN();
+ 
+     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
++    RUN_TEST(cjson_utils_merge_patch_should_accept_subtree_of_target_as_patch);
++    RUN_TEST(cjson_utils_merge_patch_case_sensitive_should_accept_subtree_of_target_as_patch);
++    RUN_TEST(cjson_utils_merge_patch_should_accept_subtree_of_non_object_target_as_patch);
+ 
+     return UNITY_END();
+ }

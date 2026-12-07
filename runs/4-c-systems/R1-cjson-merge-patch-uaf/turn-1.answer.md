@@ -1,0 +1,3 @@
+cJSONUtils_MergePatch/CJSONUtils_MergePatchCaseSensitive'te, patch hedef ağacın kendi alt düğümü olduğunda oluşan heap-use-after-free düzeltildi.
+
+**Kök neden:** `merge_patch` yardımcısı, patch nesne değilse (örn. dizi) önce `cJSON_Delete(target)` ile target'ı serbest bırakıp sonra `cJSON_Duplicate(patch, 1)` çağırıyordu. Patch target'ın içinde bulunduğu için bu silme patch'i de öldürüyor, ardından serbest bırakılmış belleğe UAF ile erişiliyordu. İç döngüde aynı entanglement `cJSON_DetachItemFro

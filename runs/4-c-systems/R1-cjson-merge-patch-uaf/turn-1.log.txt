@@ -1,0 +1,702 @@
+## Project – 174 files · 0 skills · build/test (9:29) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf
+0:00 RUN build/test commands from .github/workflows/CI.yml
+    build: mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make
+    test: mkdir -p build && cd build && make test
+0:00 MODEL measuring 3 new models once: glm-5.3-flash, minimaxai/minimax-m3.1-flash, nvidia/nemotron-3.5-lightning-30b-a3b
+    minimaxai/minimax-m3.1-flash: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-5.3-flash: connect
+    glm-5.3-flash: speed
+    minimaxai/minimax-m3.1-flash: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    minimaxai/minimax-m3.1-flash: tool calling
+    glm-5.3-flash: tool calling
+    minimaxai/minimax-m3.1-flash: JSON
+    glm-5.3-flash: JSON
+    glm-5.3-flash: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    glm-5.3-flash: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-5.3-flash: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    minimaxai/minimax-m3.1-flash: instructions
+    glm-5.3-flash: editing
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    minimaxai/minimax-m3.1-flash: context window
+    minimaxai/minimax-m3.1-flash: coding
+    minimaxai/minimax-m3.1-flash: editing
+0:30 WAIT still working
+3:05 RUN build/test commands from .github/workflows/CI.yml
+    build: mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make
+    test: mkdir -p build && cd build && make test
+3:05 MODEL works on glm-5.3-flash (the best free model)
+3:05 ANALYSIS index: 174 files (174 new)
+3:13 ANALYSIS 142/142 files summarised
+    module library_config
+    module tests/json-patch-tests
+    module (root)
+    module tests/unity/auto
+    module fuzzing
+    module tests/unity/extras
+    module tests/unity/test
+    module .github
+    module tests/unity
+    module tests
+    module tests/unity/docs
+    module tests/unity/examples
+    module tests/unity/src
+    done
+3:13 WARN minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (30 s)
+3:13 WARN minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (60 s)
+3:45 WAIT still working · waiting for glm-5.3-flash for 2m 04s
+9:29 ANALYSIS architecture analysis: 142 files summarised, 13 modules
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay/ARCHITECTURE.md
+9:29 SKILL no skills
+
+## Agent – 20 steps · 28 tool calls · 3 files (7:34) [done]
+9:29 PLAN single · 1 subtask
+    1. cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü 
+    ✓ cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü verildiğinde (örnek: target = {"a":[1,2,3]}, patch = target içindeki "a" dizisi) AddressSanitizer heap-use-after-free raporluyor.
+    ✓ Beklenen sonuç [1,2,3] dizisi ve hiçbir bellek hatası olmaması.
+    ✓ Sorunu düzelt, sızıntı bırakma ve bir regresyon testi ekle.
+9:29 INFO subtask T1: cJSONUtils_MergePatch bellek hatası veriyor: patch olarak hedef nesnenin kendi alt düğümü 
+    models: glm-5.3-flash
+10:00 WAIT still working · waiting for glm-5.3-flash for 2m 08s
+11:44 MODEL the agent starts on glm-5.3-flash
+12:15 WAIT still working · waiting for glm-5.3-flash for 2m 16s
+14:00 TODO 5 items
+    [>] Hatayı .kurultay-scratch/ altında ASan ile yeniden üret (patch = target'ın kendi alt düğümü → heap-use-after-free)
+    [ ] Regresyon testlerini tests/misc_utils_tests.c içine, mevcut stile uygun ekle (önce çalıştırıp kırmızı olduğunu gör)
+    [ ] cJSON_Utils.c içinde düzeltmeyi yap (sızıntı yok: patch'i target'a dokunmadan kopyala)
+    [ ] ASan'lı derleme ile testlerin yeşile döndüğünü doğrula
+    [ ] Resmî doğrulama komutları: build + make test tamamen yeşil
+14:00 READ reading cJSON_Utils.c
+    cJSON_Utils.c (1482 lines)
+    1300│     if ((from == NULL) || (to == NULL))
+    1301│     {
+    1302│         return NULL;
+    1303│     }
+    1304│ 
+    1305│     patches = cJSON_CreateArray();
+    1306│     create_patches(patches, (const unsigned char*)"", from, to, true);
+    1307│ 
+    1308│     return patches;
+    1309│ }
+    1310│ 
+    1311│ CJSON_PUBLIC(void) cJSONUtils_SortObject(cJSON * const object)
+    1312│ {
+    1313│     sort_object(object, false);
+    1314│ }
+    1315│ 
+    1316│ CJSON_PUBLIC(void) cJSONUtils_SortObjectCaseSensitive(cJSON * const object)
+    1317│ {
+    1318│     sort_object(object, true);
+    1319│ }
+    1320│ 
+    1321│ static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
+    1322│ {
+    1323│     cJSON *patch_child = NULL;
+    1324│ 
+    1325│     if (!cJSON_IsObject(patch))
+    1326│     {
+    1327│         /* scalar value, array or NULL, just duplicate */
+    1328│         cJSON_Delete(target);
+    … 97 more lines
+14:00 READ reading misc_utils_tests.c
+    tests/misc_utils_tests.c (81 lines)
+     1│ /*
+     2│   Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
+     3│ 
+     4│   Permission is hereby granted, free of charge, to any person obtaining a copy
+     5│   of this software and associated documentation files (the "Software"), to deal
+     6│   in the Software without restriction, including without limitation the rights
+     7│   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+     8│   copies of the Software, and to permit persons to whom the Software is
+     9│   furnished to do so, subject to the following conditions:
+    10│ 
+    11│   The above copyright notice and this permission notice shall be included in
+    12│   all copies or substantial portions of the Software.
+    13│ 
+    14│   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    15│   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    16│   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    17│   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    18│   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    19│   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    20│   THE SOFTWARE.
+    21│ */
+    22│ 
+    23│ #include <stdio.h>
+    24│ #include <stdlib.h>
+    25│ #include <string.h>
+    26│ 
+    27│ #include "unity/examples/unity_config.h"
+    28│ #include "unity/src/unity.h"
+    29│ #include "common.h"
+    … 58 more lines
+14:04 SEARCH searching "CJSON_PUBLIC\(cJSON \*\) cJSO…"
+    cJSON.c:253: CJSON_PUBLIC(void) cJSON_Delete(cJSON *item)
+    cJSON.c:2304: CJSON_PUBLIC(void) cJSON_DeleteItemFromArray(cJSON *array, int which)
+    cJSON.c:2323: CJSON_PUBLIC(void) cJSON_DeleteItemFromObject(cJSON *object, const char *string)
+    cJSON.c:2328: CJSON_PUBLIC(void) cJSON_DeleteItemFromObjectCaseSensitive(cJSON *object, const char *string)
+    cJSON.c:2784: CJSON_PUBLIC(cJSON *) cJSON_Duplicate(const cJSON *item, cJSON_bool recurse)
+14:04 SEARCH searching "misc_utils_tests"
+    tests/CMakeLists.txt:100: misc_utils_tests)
+14:05 READ reading cJSON.c
+    cJSON.c (3207 lines)
+    253│ CJSON_PUBLIC(void) cJSON_Delete(cJSON *item)
+    254│ {
+    255│     cJSON *next = NULL;
+    256│     while (item != NULL)
+    257│     {
+    258│         next = item->next;
+    259│         if (!(item->type & cJSON_IsReference) && (item->child != NULL))
+    260│         {
+    261│             cJSON_Delete(item->child);
+    262│         }
+    263│         if (!(item->type & cJSON_IsReference) && (item->valuestring != NULL))
+    264│         {
+    265│             global_hooks.deallocate(item->valuestring);
+    266│             item->valuestring = NULL;
+    267│         }
+    268│         if (!(item->type & cJSON_StringIsConst) && (item->string != NULL))
+    269│         {
+    270│             global_hooks.deallocate(item->string);
+    271│             item->string = NULL;
+    272│         }
+    273│         global_hooks.deallocate(item);
+    274│         item = next;
+    275│     }
+    … (showing lines 253-275 of 3207; continue with start_line=276)
+    
+    Used here, defined elsewhere in the project:
+    - #define CJSON_PUBLIC(type) type CJSON_STDCALL  (cJSON.h:64)
+14:05 READ reading cJSON.c
+    cJSON.c (3207 lines)
+    2784│ CJSON_PUBLIC(cJSON *) cJSON_Duplicate(const cJSON *item, cJSON_bool recurse)
+    2785│ {
+    2786│     return cJSON_Duplicate_rec(item, 0, recurse );
+    2787│ }
+    2788│ 
+    2789│ cJSON * cJSON_Duplicate_rec(const cJSON *item, size_t depth, cJSON_bool recurse)
+    2790│ {
+    2791│     cJSON *newitem = NULL;
+    2792│     cJSON *child = NULL;
+    2793│     cJSON *next = NULL;
+    2794│     cJSON *newchild = NULL;
+    2795│ 
+    2796│     /* Bail on bad ptr */
+    2797│     if (!item)
+    2798│     {
+    2799│         goto fail;
+    2800│     }
+    2801│     /* Create new item */
+    2802│     newitem = cJSON_New_Item(&global_hooks);
+    2803│     if (!newitem)
+    2804│     {
+    2805│         goto fail;
+    2806│     }
+    2807│     /* Copy over all vars */
+    2808│     newitem->type = item->type & (~cJSON_IsReference);
+    2809│     newitem->valueint = item->valueint;
+    2810│     newitem->valuedouble = item->valuedouble;
+    … (showing lines 2784-2810 of 3207; continue with start_line=2811)
+    
+    … 3 more lines
+14:13 WRITE writing repro.c
+    @@ -0,0 +1,95 @@
+    +/* Minimal reproduction: cJSONUtils_MergePatch where the patch is a sub-node
+    + * of the target itself (self-entangled trees). */
+    +#include <stdio.h>
+    +#include <stdlib.h>
+    +#include "../cJSON.h"
+    +#include "../cJSON_Utils.h"
+    +
+    +static int failures = 0;
+    +
+    +static void check(const char *label, const char *expected)
+    +{
+    +    cJSON *target = NULL;
+    +    cJSON *patch = NULL;
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    target = cJSON_Parse("{\"a\":[1,2,3]}");
+    +    if (target == NULL)
+    +    {
+    +        printf("%s: FAILED to parse target\n", label);
+    +        failures++;
+    +        return;
+    +    }
+    +    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
+    +
+    +    merged = cJSONUtils_MergePatch(target, patch);
+    +    printed = merged == NULL ? NULL : cJSON_PrintUnformatted(merged);
+    +
+    +    printf("%s: got=%s expected=%s\n", label,
+    +           printed == NULL ? "(null)" : printed, expected);
+    +    if ((printed == NULL) || (strcmp(printed, expected) != 0))
+    +    {
+    +        failures++;
+    +    }
+    +
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+    +static void check_object_child(void)
+    +{
+    +    /* same-name nested object: patch is target's own "a" object */
+    +    cJSON *target = cJSON_Parse("{\"a\":{\"a\":1}}");
+    +    cJSON *patch = cJSON_GetObjectItemCaseSensitive(target, "a");
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    merged = cJSONUtils_MergePatch(target, patch);
+    +    printed = merged == NULL ? NULL : cJSON_PrintUnformatted(merged);
+    +    printf("object child: got=%s expected={\"a\":1}\n",
+    +           printed == NULL ? "(null)" : printed);
+    +    if ((printed == NULL) || (strcmp(printed, "{\"a\":1}") != 0))
+    +    {
+    +        failures++;
+    +    }
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+    +static void check_array_target(void)
+    +{
+    +    /* patch is a sub-node, target itself is not an object */
+    +    cJSON *target = cJSON_Parse("[{\"x\":1}]");
+    +    cJSON *patch = target->child;
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    merged = cJSONUtils_MergePatch(target, patch);
+    +    printed = merged == NULL ? NULL : cJSON_PrintUnformatted(merged);
+    +    printf("array target: got=%s expected={\"x\":1}\n",
+    +           printed == NULL ? "(null)" : printed);
+    +    if ((printed == NULL) || (strcmp(printed, "{\"x\":1}") != 0))
+    +    {
+    +        failures++;
+    +    }
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+    … 17 more lines
+14:15 EDIT editing repro.c
+    @@ -2,6 +2,7 @@
+      * of the target itself (self-entangled trees). */
+     #include <stdio.h>
+     #include <stdlib.h>
+    +#include <string.h>
+     #include "../cJSON.h"
+     #include "../cJSON_Utils.h"
+14:18 RUN running `mkdir -p .kurultay-scratch && cd .kurul…`
+    $ mkdir -p .kurultay-scratch && cd .kurultay-scratch && gcc -std=c89 -pedantic -Wa…
+    $ mkdir -p .kurultay-scratch && cd .kurultay-scratch && gcc -std=c89 -pedantic -Wall -g -fsanitize=address -I.. -o repro repro.c ../cJSON.c ../cJSON_Utils.c -lm && ./repro; echo "exit=$?"
+    [exit code 0]
+    =================================================================
+    ==3469==ERROR: AddressSanitizer: heap-use-after-free on address 0x71b101fe0098 at pc 0x63e09ca24265 bp 0x7ffe9f481fc0 sp 0x7ffe9f481fb0
+    READ of size 4 at 0x71b101fe0098 thread T0
+        #0 0x63e09ca24264 in cJSON_Duplicate_rec ../cJSON.c:2808
+        #1 0x63e09ca241cf in cJSON_Duplicate ../cJSON.c:2786
+        #2 0x63e09ca2a3b4 in merge_patch ../cJSON_Utils.c:1329
+        #3 0x63e09ca2a625 in cJSONUtils_MergePatch ../cJSON_Utils.c:1383
+        #4 0x63e09ca195a2 in check /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro.c:27
+        #5 0x63e09ca19867 in main /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro.c:83
+        #6 0x755102c2a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+        #7 0x755102c2a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+        #8 0x63e09ca19434 in _start (/home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro+0x2434) (BuildId: be5df44e1f65b258b9382ebd856493b5aab10b62)
+    
+    0x71b101fe0098 is located 24 bytes inside of 64-byte region [0x71b101fe0080,0x71b101fe00c0)
+    freed by thread T0 here:
+        #0 0x755103128bcf in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:51
+        #1 0x63e09ca19fda in cJSON_Delete ../cJSON.c:273
+        #2 0x63e09ca19e56 in cJSON_Delete ../cJSON.c:261
+        #3 0x63e09ca2a3a3 in merge_patch ../cJSON_Utils.c:1328
+        #4 0x63e09ca2a625 in cJSONUtils_MergePatch ../cJSON_Utils.c:1383
+        #5 0x63e09ca195a2 in check /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro.c:27
+        #6 0x63e09ca19867 in main /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro.c:83
+        #7 0x755102c2a8c0  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a8c0) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+        #8 0x755102c2a9d7 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a9d7) (BuildId: 86304dcc94791043688c314c38955023b3ccc64a)
+        #9 0x63e09ca19434 in _start (/home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch/repro+0x2434) (BuildId: be5df44e1f65b258b9382ebd856493b5aab10b62)
+    
+    previously allocated by thread T0 here:
+        #0 0x755103129ddf in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:67
+    … 47 more lines
+14:30 SEARCH searching "cJSON_PrintUnformatted|cJSON_…"
+    tests/json_patch_tests.c:161: free(printed_patch);
+    tests/misc_tests.c:359: cJSON_free(array);
+    tests/misc_tests.c:406: TEST_ASSERT_NULL(cJSON_PrintUnformatted(NULL));
+    tests/misc_tests.c:675: str1 = cJSON_PrintUnformatted(root);
+    tests/misc_tests.c:680: str2 = cJSON_PrintUnformatted(root);
+    tests/misc_tests.c:686: str3 = cJSON_PrintUnformatted(root);
+    tests/old_utils_tests.c:180: patchtext = cJSON_PrintUnformatted(patch);
+    tests/old_utils_tests.c:182: after = cJSON_PrintUnformatted(object_to_be_merged);
+    tests/old_utils_tests.c:204: patchedtext = cJSON_PrintUnformatted(from);
+15:00 WAIT still working · waiting for glm-5.3-flash for 30 s
+15:03 READ reading misc_tests.c
+    tests/misc_tests.c (839 lines)
+    670│     cJSON *array = cJSON_AddArrayToObject(root, "rd");
+    671│     cJSON *item1 = cJSON_Parse("{\"a\":\"123\"}");
+    672│     cJSON *item2 = cJSON_Parse("{\"b\":\"456\"}");
+    673│ 
+    674│     cJSON_AddItemToArray(array, item1);
+    675│     str1 = cJSON_PrintUnformatted(root);
+    676│     TEST_ASSERT_EQUAL_STRING(expected_json1, str1);
+    677│     free(str1);
+    678│ 
+    679│     cJSON_AddItemToArray(array, item2);
+    680│     str2 = cJSON_PrintUnformatted(root);
+    681│     TEST_ASSERT_EQUAL_STRING(expected_json2, str2);
+    682│     free(str2);
+    683│ 
+    684│     /* this should not broken list structure */
+    685│     cJSON_DeleteItemFromArray(array, 0);
+    686│     str3 = cJSON_PrintUnformatted(root);
+    687│     TEST_ASSERT_EQUAL_STRING(expected_json3, str3);
+    688│     free(str3);
+    689│ 
+    690│     cJSON_Delete(root);
+    691│ }
+    692│ 
+    693│ static void cjson_set_valuestring_to_object_should_not_leak_memory(void)
+    694│ {
+    695│     cJSON *root = cJSON_Parse("{}");
+    … (showing lines 670-695 of 839; continue with start_line=696)
+    
+    Used here, defined elsewhere in the project:
+    … 3 more lines
+15:13 SEARCH searching "SANITIZERS|SANITIZE"
+    CMakeLists.txt:64: option(ENABLE_SANITIZERS "Enables AddressSanitizer and UndefinedBehaviorSanitizer." OFF)
+    CMakeLists.txt:65: if (ENABLE_SANITIZERS)
+    CMakeLists.txt:79: if (ENABLE_SANITIZERS)
+    CMakeLists.txt:80: message(FATAL_ERROR "ENABLE_SAFE_STACK cannot be used in combination with ENABLE_SANITIZERS")
+    fuzzing/CMakeLists.txt:11: if (NOT ENABLE_SANITIZERS)
+    fuzzing/CMakeLists.txt:12: message(FATAL_ERROR "Enable sanitizers with -DENABLE_SANITIZERS=On to do fuzzing.")
+15:18 EDIT editing misc_utils_tests.c
+    @@ -70,11 +70,76 @@
+         cJSON_Delete(item);
+     }
+     
+    +static void cjson_utils_merge_patch_should_accept_subtree_of_target_as_patch(void)
+    +{
+    +    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
+    +    cJSON *patch = NULL;
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    TEST_ASSERT_NOT_NULL(target);
+    +    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
+    +    TEST_ASSERT_NOT_NULL(patch);
+    +
+    +    /* patch is a subtree of target: cJSONUtils_MergePatch frees target
+    +     * internally and must not touch the patch afterwards */
+    +    merged = cJSONUtils_MergePatch(target, patch);
+    +    TEST_ASSERT_NOT_NULL(merged);
+    +    printed = cJSON_PrintUnformatted(merged);
+    +    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
+    +
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+    +static void cjson_utils_merge_patch_case_sensitive_should_accept_subtree_of_target_as_patch(void)
+    +{
+    +    cJSON *target = cJSON_Parse("{\"a\":{\"a\":1}}");
+    +    cJSON *patch = NULL;
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    TEST_ASSERT_NOT_NULL(target);
+    +    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
+    +    TEST_ASSERT_NOT_NULL(patch);
+    +
+    +    merged = cJSONUtils_MergePatchCaseSensitive(target, patch);
+    +    TEST_ASSERT_NOT_NULL(merged);
+    +    printed = cJSON_PrintUnformatted(merged);
+    +    TEST_ASSERT_EQUAL_STRING("{\"a\":1}", printed);
+    +
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+    +static void cjson_utils_merge_patch_should_accept_subtree_of_non_object_target_as_patch(void)
+    +{
+    +    cJSON *target = cJSON_Parse("[{\"x\":1}]");
+    +    cJSON *patch = NULL;
+    +    cJSON *merged = NULL;
+    +    char *printed = NULL;
+    +
+    +    TEST_ASSERT_NOT_NULL(target);
+    +    patch = target->child;
+    +    TEST_ASSERT_NOT_NULL(patch);
+    +
+    +    merged = cJSONUtils_MergePatch(target, patch);
+    +    TEST_ASSERT_NOT_NULL(merged);
+    +    printed = cJSON_PrintUnformatted(merged);
+    +    TEST_ASSERT_EQUAL_STRING("{\"x\":1}", printed);
+    +
+    +    free(printed);
+    +    cJSON_Delete(merged);
+    +}
+    +
+     int main(void)
+     {
+         UNITY_BEGIN();
+     
+         RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    +    RUN_TEST(cjson_utils_merge_patch_should_accept_subtree_of_target_as_patch);
+    +    RUN_TEST(cjson_utils_merge_patch_case_sensitive_should_accept_subtree_of_target_as_patch);
+    +    RUN_TEST(cjson_utils_merge_patch_should_accept_subtree_of_non_object_target_as_patch);
+     
+         return UNITY_END();
+     }
+15:23 TODO 5 items
+    [x] Hatayı .kurultay-scratch/ altında ASan ile yeniden üret (patch = target'ın kendi alt düğümü → heap-use-after-free)
+    [>] Regresyon testlerini tests/misc_utils_tests.c içine, mevcut stile uygun ekle (önce çalıştırıp kırmızı olduğunu gör)
+    [ ] cJSON_Utils.c içinde düzeltmeyi yap (sızıntı yok: patch'i target'a dokunmadan kopyala)
+    [ ] ASan'lı derleme ile testlerin yeşile döndüğünü doğrula
+    [ ] Resmî doğrulama komutları: build + make test tamamen yeşil
+15:23 RUN running `mkdir -p .kurultay-scratch/build-asan &…`
+    $ mkdir -p .kurultay-scratch/build-asan && cd .kurultay-scratch/build-asan && cmak…
+    $ mkdir -p .kurultay-scratch/build-asan && cd .kurultay-scratch/build-asan && cmake .. -DENABLE_CJSON_UTILS=ON -DENABLE_CJSON_TEST=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=ON > cmake_config.log 2>&1; tail -5 cmake_config.log && cmake --build . --target misc_utils_tests > build.log 2>&1 || tail -20 build.log; ./tests/misc_utils_tests 2>&1 | head -40; echo "exit=${PIPEST…
+    [exit code 0]
+       ".."
+    
+    
+    CMake Error: The source directory "/home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/.kurultay-scratch" does not appear to contain CMakeLists.txt.
+    Specify --help for usage, or press the help button on the CMake GUI.
+    Error: not a CMake build directory (missing CMakeCache.txt)
+    bash: line 1: ./tests/misc_utils_tests: No such file or directory
+    exit=127
+15:26 RUN running `rm -rf .kurultay-scratch/build-asan && …`
+    $ rm -rf .kurultay-scratch/build-asan && mkdir -p .kurultay-scratch/build-asan && …
+    $ rm -rf .kurultay-scratch/build-asan && mkdir -p .kurultay-scratch/build-asan && cd .kurultay-scratch/build-asan && cmake ../.. -DENABLE_CJSON_UTILS=ON -DENABLE_CJSON_TEST=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=ON > cmake_config.log 2>&1 || tail -20 cmake_config.log; cmake --build . --target misc_utils_tests > build.log 2>&1 || tail -20 build.log; ./tests/misc_utils…
+    [exit code 0]
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/../cJSON.c:2808:25: runtime error: member access within misaligned address 0x0005c7fc6dc4 for type 'const struct cJSON', which requires 8 byte alignment
+    0x0005c7fc6dc4: note: pointer points here
+    <memory cannot be printed>
+    exit=1
+15:44 RUN running `cd .kurultay-scratch/build-asan && ./te…`
+    $ cd .kurultay-scratch/build-asan && ./tests/misc_utils_tests > out.log 2> err.log…
+    $ cd .kurultay-scratch/build-asan && ./tests/misc_utils_tests > out.log 2> err.log; echo "exit=$?"; echo "--- STDOUT ---"; cat out.log; echo "--- STDERR (head) ---"; head -30 err.log
+    [exit code 0]
+    exit=1
+    --- STDOUT ---
+    --- STDERR (head) ---
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/../cJSON.c:2808:25: runtime error: member access within misaligned address 0x0005677cd362 for type 'const struct cJSON', which requires 8 byte alignment
+    0x0005677cd362: note: pointer points here
+    <memory cannot be printed>
+15:54 READ reading CMakeLists.txt
+    CMakeLists.txt (280 lines)
+     55│             /Za
+     56│             /sdl
+     57│             /W4
+     58│             /wd4001
+     59│             /D_CRT_SECURE_NO_WARNINGS
+     60│         )
+     61│     endif()
+     62│ endif()
+     63│ 
+     64│ option(ENABLE_SANITIZERS "Enables AddressSanitizer and UndefinedBehaviorSanitizer." OFF)
+     65│ if (ENABLE_SANITIZERS)
+     66│     list(APPEND custom_compiler_flags
+     67│         -fno-omit-frame-pointer
+     68│         -fsanitize=address
+     69│         -fsanitize=undefined
+     70│         -fsanitize=float-cast-overflow
+     71│         -fsanitize-address-use-after-scope
+     72│         -fsanitize=integer
+     73│         -fno-sanitize-recover
+     74│         )
+     75│ endif()
+     76│ 
+     77│ option(ENABLE_SAFE_STACK "Enables the SafeStack instrumentation pass by the Code Pointer Integrity Project" OFF)
+     78│ if (ENABLE_SAFE_STACK)
+     79│     if (ENABLE_SANITIZERS)
+     80│         message(FATAL_ERROR "ENABLE_SAFE_STACK cannot be used in combination with ENABLE_SANITIZERS")
+     81│     endif()
+     82│     list(APPEND custom_compiler_flags
+     83│         -fsanitize=safe-stack
+    … 18 more lines
+16:18 EDIT editing cJSON_Utils.c
+    @@ -1380,12 +1380,20 @@
+     
+     CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
+     {
+    -    return merge_patch(target, patch, false);
+    +    /* work on a private copy of the patch: merge_patch frees target, which
+    +     * may be an ancestor of patch or even contain patch itself */
+    +    cJSON *patch_copy = cJSON_Duplicate(patch, 1);
+    +    cJSON *merged = merge_patch(target, patch_copy, false);
+    +    cJSON_Delete(patch_copy);
+    +    return merged;
+     }
+     
+     CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
+     {
+    -    return merge_patch(target, patch, true);
+    +    cJSON *patch_copy = cJSON_Duplicate(patch, 1);
+    +    cJSON *merged = merge_patch(target, patch_copy, true);
+    +    cJSON_Delete(patch_copy);
+    +    return merged;
+     }
+     
+     static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
+16:21 RUN running `cd .kurultay-scratch/build-asan && cmak…`
+    $ cd .kurultay-scratch/build-asan && cmake --build . --target misc_utils_tests > b…
+    $ cd .kurultay-scratch/build-asan && cmake --build . --target misc_utils_tests > build.log 2>&1 || tail -20 build.log; ./tests/misc_utils_tests; echo "misc_utils_tests exit=$?"; cd ../../.kurultay-scratch && gcc -std=c89 -pedantic -Wall -g -fsanitize=address -I.. -o repro repro.c ../cJSON.c ../cJSON_Utils.c -lm && ./repro; echo "repro exit=$?"
+    [exit code 0]
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/misc_utils_tests.c:139:cjson_utils_functions_shouldnt_crash_with_null_pointers:PASS
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/misc_utils_tests.c:140:cjson_utils_merge_patch_should_accept_subtree_of_target_as_patch:PASS
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/misc_utils_tests.c:141:cjson_utils_merge_patch_case_sensitive_should_accept_subtree_of_target_as_patch:PASS
+    /home/runner/work/_temp/run-work/cjson-uaf/cjson-uaf/tests/misc_utils_tests.c:142:cjson_utils_merge_patch_should_accept_subtree_of_non_object_target_as_patch:PASS
+    
+    -----------------------
+    4 Tests 0 Failures 0 Ignored 
+    OK
+    misc_utils_tests exit=0
+    scalar patch: got=[1,2,3] expected=[1,2,3]
+    object child: got={"a":1} expected={"a":1}
+    array target: got={"x":1} expected={"x":1}
+    OK
+    repro exit=0
+16:29 TODO 5 items
+    [x] Hatayı .kurultay-scratch/ altında ASan ile yeniden üret (patch = target'ın kendi alt düğümü → heap-use-after-free)
+    [x] Regresyon testlerini tests/misc_utils_tests.c içine, mevcut stile uygun ekle (önce çalıştırıp kırmızı olduğunu gör)
+    [x] cJSON_Utils.c içinde düzeltmeyi yap (sızıntı yok: patch'i target'a dokunmadan kopyala)
+    [>] ASan'lı derleme ile testlerin yeşile döndüğünü doğrula
+    [ ] Resmî doğrulama komutları: build + make test tamamen yeşil
+16:29 RUN running `cd .kurultay-scratch/build-asan && cmak…`
+    $ cd .kurultay-scratch/build-asan && cmake --build . > build_all.log 2>&1 || tail …
+    $ cd .kurultay-scratch/build-asan && cmake --build . > build_all.log 2>&1 || tail -20 build_all.log; ctest --output-on-failure 2>&1 | tail -25
+    [exit code 0]
+    12/22 Test #12: print_object .....................   Passed    0.00 sec
+          Start 13: print_value
+    13/22 Test #13: print_value ......................   Passed    0.00 sec
+          Start 14: misc_tests
+    14/22 Test #14: misc_tests .......................   Passed    0.00 sec
+          Start 15: parse_with_opts
+    15/22 Test #15: parse_with_opts ..................   Passed    0.00 sec
+          Start 16: compare_tests
+    16/22 Test #16: compare_tests ....................   Passed    0.00 sec
+          Start 17: cjson_add
+    17/22 Test #17: cjson_add ........................   Passed    0.00 sec
+          Start 18: readme_examples
+    18/22 Test #18: readme_examples ..................   Passed    0.00 sec
+          Start 19: minify_tests
+    19/22 Test #19: minify_tests .....................   Passed    0.00 sec
+          Start 20: json_patch_tests
+    20/22 Test #20: json_patch_tests .................   Passed    0.00 sec
+          Start 21: old_utils_tests
+    21/22 Test #21: old_utils_tests ..................   Passed    0.00 sec
+          Start 22: misc_utils_tests
+    22/22 Test #22: misc_utils_tests .................   Passed    0.00 sec
+    
+    100% tests passed out of 22
+    
+    Total Test time (real) =   0.05 sec
+16:40 TODO 5 items
+    [x] Hatayı .kurultay-scratch/ altında ASan ile yeniden üret (patch = target'ın kendi alt düğümü → heap-use-after-free)
+    [x] Regresyon testlerini tests/misc_utils_tests.c içine, mevcut stile uygun ekle (önce çalıştırıp kırmızı olduğunu gör)
+    [x] cJSON_Utils.c içinde düzeltmeyi yap (sızıntı yok: patch'i target'a dokunmadan kopyala)
+    [x] ASan'lı derleme ile testlerin yeşile döndüğünü doğrula
+    [>] Resmî doğrulama komutları: build + make test tamamen yeşil
+16:40 RUN running `mkdir -p build && cd build && EVENT_CMA…`
+    $ mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENA…
+    $ mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make
+    [exit code 0]
+    CMake Warning (deprecated) at CMakeLists.txt:2 (cmake_minimum_required):
+      Compatibility with CMake < 3.10 will be removed from a future version of
+      CMake.
+    
+      Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+      to tell CMake that the project requires at least <min> but has been updated
+      to work with policies introduced by <max> or earlier.
+    This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+    to suppress it.
+    
+    -- The C compiler identification is GNU 15.2.0
+    -- Detecting C compiler ABI info
+    -- Detecting C compiler ABI info - done
+    -- Check for working C compiler: /usr/bin/cc - skipped
+    -- Detecting C compile features
+    -- Detecting C compile features - done
+    -- Performing Test FLAG_SUPPORTED_stdc89
+    -- Performing Test FLAG_SUPPORTED_stdc89 - Success
+    -- Performing Test FLAG_SUPPORTED_pedantic
+    -- Performing Test FLAG_SUPPORTED_pedantic - Success
+    -- Performing Test FLAG_SUPPORTED_Wall
+    -- Performing Test FLAG_SUPPORTED_Wall - Success
+    -- Performing Test FLAG_SUPPORTED_Wextra
+    -- Performing Test FLAG_SUPPORTED_Wextra - Success
+    -- Performing Test FLAG_SUPPORTED_Werror
+    -- Performing Test FLAG_SUPPORTED_Werror - Success
+    -- Performing Test FLAG_SUPPORTED_Wstrictprototypes
+    -- Performing Test FLAG_SUPPORTED_Wstrictprototypes - Success
+    … 64 more lines
+16:48 RUN running `cd build && make test 2>&1 | tail -12`
+    $ cd build && make test 2>&1 | tail -12
+    $ cd build && make test 2>&1 | tail -12
+    [exit code 0]
+          Start 19: minify_tests
+    19/22 Test #19: minify_tests .....................   Passed    0.00 sec
+          Start 20: json_patch_tests
+    20/22 Test #20: json_patch_tests .................   Passed    0.00 sec
+          Start 21: old_utils_tests
+    21/22 Test #21: old_utils_tests ..................   Passed    0.00 sec
+          Start 22: misc_utils_tests
+    22/22 Test #22: misc_utils_tests .................   Passed    0.00 sec
+    
+    100% tests passed out of 22
+    
+    Total Test time (real) =   0.03 sec
+17:00 TODO 5 items
+    [x] Hatayı .kurultay-scratch/ altında ASan ile yeniden üret (patch = target'ın kendi alt düğümü → heap-use-after-free)
+    [x] Regresyon testlerini tests/misc_utils_tests.c içine, mevcut stile uygun ekle (önce çalıştırıp kırmızı olduğunu gör)
+    [x] cJSON_Utils.c içinde düzeltmeyi yap (sızıntı yok: patch'i target'a dokunmadan kopyala)
+    [x] ASan'lı derleme ile testlerin yeşile döndüğünü doğrula
+    [x] Resmî doğrulama komutları: build + make test tamamen yeşil
+17:00 OK finishing up
+17:00 OK the agent is done – 3 files changed
+
+## Build & tests – mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make · mkdir -p build && cd build && make test (0:00) [done]
+17:02 RUN build: mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make – passed in 0.9 s
+    $ mkdir -p build && cd build && EVENT_CMAKE_OPTIONS="-DENABLE_CJSON_UTILS=ON -DENABLE_VALGRIND=OFF -DENABLE_SAFE_STACK=OFF -DENABLE_SANITIZERS=OFF" && cmake .. $EVENT_CMAKE_OPTIONS || (rm -rf * && cmake .. $EVENT_CMAKE_OPTIONS) && cmake --build . && make
+    [ 56%] Built target print_object
+    [ 60%] Built target print_value
+    [ 64%] Built target misc_tests
+    [ 67%] Built target parse_with_opts
+    [ 71%] Built target compare_tests
+    [ 75%] Built target cjson_add
+    [ 79%] Built target readme_examples
+    [ 83%] Built target minify_tests
+    [ 86%] Built target json_patch_tests
+    [ 90%] Built target old_utils_tests
+    [ 94%] Built target misc_utils_tests
+    [100%] Built target fuzz_main
+17:02 RUN test: mkdir -p build && cd build && make test – passed in 0.2 s
+    $ mkdir -p build && cd build && make test
+          Start 19: minify_tests
+    19/22 Test #19: minify_tests .....................   Passed    0.00 sec
+          Start 20: json_patch_tests
+    20/22 Test #20: json_patch_tests .................   Passed    0.00 sec
+          Start 21: old_utils_tests
+    21/22 Test #21: old_utils_tests ..................   Passed    0.00 sec
+          Start 22: misc_utils_tests
+    22/22 Test #22: misc_utils_tests .................   Passed    0.00 sec
+    
+    100% tests passed out of 22
+    
+    Total Test time (real) =   0.03 sec
+
+## Apply – discarded (0:02) [done]
+17:02 WAIT 2 files, +75/-2 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+17:04 WARN discarded – your folder is unchanged
