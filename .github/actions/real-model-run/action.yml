@@ -32,6 +32,12 @@ inputs:
     description: suffix of the earlier runs to compare with (e.g. -cpp); empty = no comparison
     required: false
     default: ''
+  analysis-cache:
+    description: >-
+      name under which the projects' first analysis is kept between runs (per repository commit, renewed
+      when the analysis code changes); empty = every run analyses each project again
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -42,13 +48,28 @@ runs:
       if: inputs.validate != 'true'
       shell: bash
       run: node scripts/bench-config.mjs && node -e "const c=require(process.env.KURULTAY_HOME+'/config.json');console.log(JSON.stringify({main:c.orchestrator.primaryModel,endpoints:c.endpoints.map(e=>e.models),helper:c.helper?.models}))"
+    # at work a project is analysed once: a problem starts from the analysis an earlier run made
+    - name: Restore the projects' analysis
+      if: inputs.analysis-cache != '' && inputs.validate != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/analysis-cache
+        key: analysis-${{ inputs.analysis-cache }}-${{ hashFiles('src/analyze/**', 'src/index/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: analysis-${{ inputs.analysis-cache }}-${{ hashFiles('src/analyze/**', 'src/index/**') }}-
     - name: Run
       shell: bash
       run: |
         mkdir -p "$KURULTAY_HOME"
         node scripts/scenarios.mjs --catalog "${{ inputs.catalog }}" --out run-out --work "${{ runner.temp }}/run-work" --title "${{ inputs.title }}" \
+          ${{ inputs.analysis-cache != '' && format('--analysis-cache "{0}/analysis-cache"', runner.temp) || '' }} \
           ${{ inputs.validate == 'true' && '--validate' || '' }} ${{ inputs.args }}
         cat run-out/SCENARIOS.md >> "$GITHUB_STEP_SUMMARY" || true
+    - name: Keep the projects' analysis
+      if: always() && inputs.analysis-cache != '' && inputs.validate != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/analysis-cache
+        key: analysis-${{ inputs.analysis-cache }}-${{ hashFiles('src/analyze/**', 'src/index/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Compare with the last run
       if: always() && inputs.compare != ''
       shell: bash

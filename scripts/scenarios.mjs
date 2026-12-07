@@ -4,6 +4,7 @@
 // code the app runs: sessions, Task / Plan / Ask, Implement, Pause, the model tests).
 //
 //   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
+//     [--analysis-cache <dir>]   a project's first analysis kept between runs, per repository commit
 //
 // $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
@@ -25,12 +26,41 @@ function flags(argv) {
 }
 
 /** A folder copied file by file: Node 22's cpSync loses a Windows path with Turkish letters. */
-function copyTree(src, dst) {
+function copyTree(src, dst, skip = []) {
   mkdirSync(dst, { recursive: true });
   for (const e of readdirSync(src, { withFileTypes: true })) {
+    if (skip.includes(e.name)) continue;
     if (e.isDirectory()) copyTree(join(src, e.name), join(dst, e.name));
     else copyFileSync(join(src, e.name), join(dst, e.name));
   }
+}
+
+/**
+ * The project's first analysis, kept between runs (--analysis-cache): at work a project is analysed
+ * once and every later task starts from it, so a problem should not spend its time on it each run.
+ * Kept per repository commit; the sessions of a run and its worktrees are not kept.
+ */
+export function analysisName(p, key) {
+  return p?.repo && p.commit ? safe(`${key}-${p.commit}`) : undefined;
+}
+
+/** A kept analysis into a project that has none yet; true when one was put there. */
+export function restoreAnalysis(cache, project, name) {
+  const src = join(cache, name);
+  const state = join(project, '.kurultay');
+  if (!existsSync(join(src, 'ARCHITECTURE.md')) || existsSync(join(state, 'ARCHITECTURE.md'))) return false;
+  copyTree(src, state);
+  return true;
+}
+
+/** The project's analysis kept for the next run; true when there was one to keep. */
+export function keepAnalysis(cache, project, name) {
+  const state = join(project, '.kurultay');
+  if (!existsSync(join(state, 'ARCHITECTURE.md'))) return false;
+  const dst = join(cache, name);
+  rmSync(dst, { recursive: true, force: true });
+  copyTree(state, dst, ['sessions', 'worktrees']);
+  return true;
 }
 
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
@@ -152,6 +182,7 @@ async function main() {
   const groups = f.group ? String(f.group).split(',') : undefined;
   const skip = f.skip ? String(f.skip).split(',') : [];
   const validate = !!f.validate;
+  const cache = f['analysis-cache'] ? resolve(String(f['analysis-cache'])) : undefined;
   // a catalog check covers the problems graded by tests (a look into a problem has none)
   const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id) && (!validate || s.grade?.run));
   mkdirSync(out, { recursive: true });
@@ -180,6 +211,11 @@ async function main() {
       if (sc.settings) await svc.call('settings.save', { values: sc.settings });
       const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
       rec.project = project;
+      const kept = cache && !validate && !sc.fresh ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
+      if (kept && restoreAnalysis(cache, project, kept)) {
+        rec.analysisKept = true;
+        log(`  the project's analysis from an earlier run (${kept})`);
+      }
       // a project "on the closed network": git may not fetch anything over the network (its
       // submodules cannot be fetched, like at work); file:// stays allowed
       const offline = !!catalog.projects[sc.project]?.offline;
@@ -274,6 +310,14 @@ async function main() {
     } finally {
       if (sc.settings) await svc.call('settings.save', { values: defaults(Object.keys(sc.settings)) }).catch(() => undefined);
       if (!validate) writeFileSync(cfgFile, cfgSaved);
+      const name = cache && !validate && !sc.fresh && rec.project ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
+      if (name) {
+        try {
+          keepAnalysis(cache, rec.project, name);
+        } catch (e) {
+          log(`  the analysis could not be kept: ${e?.message ?? e}`);
+        }
+      }
       await proxy?.close();
       proxy = undefined;
     }

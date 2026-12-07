@@ -91,3 +91,4 @@ jobs:
           validate: ${{ inputs.validate && 'true' || 'false' }}
           # a full part is compared with its last full run (TREND.md, the job summary)
           compare: ${{ !inputs.validate && !inputs.only && format('-{0}', matrix.part) || '' }}
+          analysis-cache: real-world-${{ matrix.part }}
