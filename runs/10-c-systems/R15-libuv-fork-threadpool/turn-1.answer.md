@@ -1,0 +1,3 @@
+Fixed the post-fork threadpool crash and added a test.
+
+Root cause: the threadpool's `pthread_atfork` child handler (`reset_once`, src/threadpool.c) only reset the `uv_once_t` guard. `nthreads`, `threads[]` (stale worker `pthread_t`s), `idle_threads` and `slow_io_work_running` were inherited by the child. When such a child – which never touched the pool – exited, the library-shutdown destructor `uv_library_shutdown` → `uv__threadpool_cleanup` (src/uv-common.c:573, src/threadpool.c:167) saw `nthr

@@ -1,0 +1,339 @@
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -1429,7 +1429,9 @@
+     for (i = 0; i < count; /*empty*/) {
+       struct mmsghdr m[20];
+       unsigned int n;
++      unsigned int i0;
+ 
++      i0 = i;
+       for (n = 0; i < count && n < ARRAY_SIZE(m); i++, n++)
+         if ((r = uv__udp_prep_pkt(&m[n].msg_hdr, bufs[i], nbufs[i], addrs[i])))
+           goto exit;
+@@ -1446,7 +1448,10 @@
+         goto exit;
+ 
+       nsent += r;
+-      i += r;
++      /* Resume at the first datagram that sendmmsg did not send so
++       * that the datagrams that were sent form a prefix of the input.
++       */
++      i = i0 + r;
+     }
+ 
+     goto exit;
+--- a/test/test-list.h
++++ b/test/test-list.h
+@@ -225,6 +225,8 @@
+ TEST_DECLARE   (udp_send_fail_nbufs)
+ TEST_DECLARE   (udp_sendmmsg_error)
+ TEST_DECLARE   (udp_try_send)
++TEST_DECLARE   (udp_try_send2_many)
++TEST_DECLARE   (udp_try_send2_partial_send)
+ TEST_DECLARE   (pipe_bind_error_addrinuse)
+ TEST_DECLARE   (pipe_bind_error_addrinuse_pending_instances)
+ TEST_DECLARE   (pipe_bind_error_addrnotavail)
+@@ -910,6 +912,8 @@
+   TEST_ENTRY  (udp_send_fail_nbufs)
+   TEST_ENTRY  (udp_sendmmsg_error)
+   TEST_ENTRY  (udp_try_send)
++  TEST_ENTRY  (udp_try_send2_many)
++  TEST_ENTRY  (udp_try_send2_partial_send)
+   TEST_ENTRY  (udp_recv_in_a_row)
+   TEST_ENTRY  (udp_reuseport)
+ 
+--- a/test/test-udp-try-send.c
++++ b/test/test-udp-try-send.c
+@@ -1,10 +1,10 @@
+ /* Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+  *
+  * Permission is hereby granted, free of charge, to any person obtaining a copy
+- * of this software and associated documentation files (the "Software"), to
+- * deal in the Software without restriction, including without limitation the
+- * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+- * sell copies of the Software, and to permit persons to whom the Software is
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
+  * furnished to do so, subject to the following conditions:
+  *
+  * The above copyright notice and this permission notice shall be included in
+@@ -14,9 +14,9 @@
+  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+- * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+- * IN THE SOFTWARE.
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++ * THE SOFTWARE.
+  */
+ 
+ #include "uv.h"
+@@ -29,6 +29,7 @@
+ 
+ static uv_udp_t server;
+ static uv_udp_t client;
++static uv_timer_t timer;
+ 
+ static int sv_recv_cb_called;
+ 
+@@ -53,6 +54,13 @@
+ }
+ 
+ 
++static void timer_close_cb(uv_handle_t* handle) {
++  ASSERT_PTR_EQ(handle, (uv_handle_t*) &timer);
++  ASSERT(uv_is_closing(handle));
++  close_cb_called++;
++}
++
++
+ static void sv_recv_cb(uv_udp_t* handle,
+                        ssize_t nread,
+                        const uv_buf_t* rcvbuf,
+@@ -126,6 +134,242 @@
+   ASSERT_EQ(2, close_cb_called);
+   ASSERT_EQ(3, sv_recv_cb_called);
+ 
++  ASSERT_OK(client.send_queue_size);
++  ASSERT_OK(server.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
++
++
++/* Sending a few hundred datagrams in one call must send them all and
++ * report exactly that count.
++ */
++#define NUM_MANY 256
++
++static char big_slab[64 * 1024];
++
++static int many_recv_cb_called;
++
++
++static void many_alloc_cb(uv_handle_t* handle,
++                          size_t suggested_size,
++                          uv_buf_t* buf) {
++  ASSERT_LE(suggested_size, sizeof(big_slab));
++  buf->base = big_slab;
++  buf->len = sizeof(big_slab);
++}
++
++
++static void many_recv_cb(uv_udp_t* handle,
++                         ssize_t nread,
++                         const uv_buf_t* rcvbuf,
++                         const struct sockaddr* addr,
++                         unsigned flags) {
++  if (nread == 0) {
++    ASSERT_NULL(addr);
++    return;
++  }
++
++  ASSERT_EQ(4, nread);
++  ASSERT_NOT_NULL(addr);
++  ASSERT_MEM_EQ(rcvbuf->base, "HELO", 4);
++
++  many_recv_cb_called++;
++
++  if (many_recv_cb_called == NUM_MANY) {
++    uv_close((uv_handle_t*) handle, close_cb);
++    uv_close((uv_handle_t*) &client, close_cb);
++    uv_close((uv_handle_t*) &timer, timer_close_cb);
++  }
++}
++
++
++static void many_timer_cb(uv_timer_t* t) {
++  /* All datagrams should have been received well before this fires. */
++  ASSERT_EQ(NUM_MANY, many_recv_cb_called);
++  uv_close((uv_handle_t*) &server, close_cb);
++  uv_close((uv_handle_t*) &client, close_cb);
++  uv_close((uv_handle_t*) t, timer_close_cb);
++}
++
++
++TEST_IMPL(udp_try_send2_many) {
++  struct sockaddr_in addr;
++  struct sockaddr_in bind_addr;
++  static char buffer[NUM_MANY][4];
++  uv_buf_t bufs[NUM_MANY];
++  uv_buf_t* bufs2[NUM_MANY];
++  unsigned int nbufs[NUM_MANY];
++  struct sockaddr* addrs[NUM_MANY];
++  int sndbuf;
++  int rcvbuf;
++  int i;
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &server));
++  ASSERT_OK(uv_udp_bind(&server, (const struct sockaddr*) &addr, 0));
++  /* Make sure the receive queue does not force any datagrams to be dropped. */
++  rcvbuf = 1024 * 1024;
++  ASSERT_OK(uv_recv_buffer_size((uv_handle_t*) &server, &rcvbuf));
++  ASSERT_OK(uv_udp_recv_start(&server, many_alloc_cb, many_recv_cb));
++
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", 0, &bind_addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &client));
++  ASSERT_OK(uv_udp_bind(&client, (const struct sockaddr*) &bind_addr, 0));
++  sndbuf = 1024 * 1024;
++  ASSERT_OK(uv_send_buffer_size((uv_handle_t*) &client, &sndbuf));
++
++  for (i = 0; i < NUM_MANY; i++) {
++    bufs[i] = uv_buf_init(buffer[i], sizeof(buffer[i]));
++    memcpy(buffer[i], "HELO", 4);
++    bufs2[i] = &bufs[i];
++    nbufs[i] = 1;
++    addrs[i] = (struct sockaddr*) &addr;
++  }
++
++  ASSERT_EQ(NUM_MANY,
++            uv_udp_try_send2(&client, NUM_MANY, bufs2, nbufs, addrs,
++                             /*flags*/0));
++
++  ASSERT_OK(uv_timer_init(uv_default_loop(), &timer));
++  ASSERT_OK(uv_timer_start(&timer, many_timer_cb, 500, 0));
++
++  ASSERT_OK(uv_run(uv_default_loop(), UV_RUN_DEFAULT));
++
++  ASSERT_EQ(NUM_MANY, many_recv_cb_called);
++  ASSERT_EQ(3, close_cb_called);
++  ASSERT_OK(client.send_queue_size);
++  ASSERT_OK(server.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
++
++
++/* A datagram that fails to send must abort the call after the datagrams that
++ * precede it: the return value is the length of the prefix that was sent and
++ * the receiver must observe exactly that prefix, in order.
++ */
++#define NUM_TOTAL 300
++#define NUM_BAD   1
++
++static char payload[NUM_TOTAL][4];
++static uv_buf_t payload_bufs[NUM_TOTAL];
++
++static int partial_recv_cb_called;
++
++
++static void partial_alloc_cb(uv_handle_t* handle,
++                             size_t suggested_size,
++                             uv_buf_t* buf) {
++  ASSERT_LE(suggested_size, sizeof(big_slab));
++  buf->base = big_slab;
++  buf->len = sizeof(big_slab);
++}
++
++
++static void partial_recv_cb(uv_udp_t* handle,
++                            ssize_t nread,
++                            const uv_buf_t* rcvbuf,
++                            const struct sockaddr* addr,
++                            unsigned flags) {
++  int index;
++
++  if (nread == 0) {
++    ASSERT_NULL(addr);
++    return;
++  }
++
++  ASSERT_EQ(4, nread);
++  ASSERT_NOT_NULL(addr);
++
++  /* The payload of datagram i encodes i as a big-endian integer, so the
++   * datagrams must arrive in the order in which they were passed to
++   * uv_udp_try_send2.
++   */
++  index = ((unsigned char) rcvbuf->base[0] << 24) |
++          ((unsigned char) rcvbuf->base[1] << 16) |
++          ((unsigned char) rcvbuf->base[2] << 8) |
++          (unsigned char) rcvbuf->base[3];
++  ASSERT_EQ(partial_recv_cb_called, index);
++
++  partial_recv_cb_called++;
++}
++
++
++static void partial_timer_cb(uv_timer_t* t) {
++  /* Exactly the first two datagrams of the input must have been received:
++   * the prefix sent by the partial send, then the follow-up send.
++   */
++  ASSERT_EQ(2, partial_recv_cb_called);
++  uv_close((uv_handle_t*) &server, close_cb);
++  uv_close((uv_handle_t*) &client, close_cb);
++  uv_close((uv_handle_t*) t, timer_close_cb);
++}
++
++
++TEST_IMPL(udp_try_send2_partial_send) {
++  struct sockaddr_in addr;
++  struct sockaddr_in bind_addr;
++  uv_buf_t bad_buf;
++  uv_buf_t* bufs[NUM_TOTAL];
++  static unsigned int nbufs[NUM_TOTAL];
++  static struct sockaddr* addrs[NUM_TOTAL];
++  int i;
++
++  for (i = 0; i < NUM_TOTAL; i++) {
++    payload[i][0] = (char) (i >> 24);
++    payload[i][1] = (char) (i >> 16);
++    payload[i][2] = (char) (i >> 8);
++    payload[i][3] = (char) i;
++    payload_bufs[i] = uv_buf_init(payload[i], sizeof(payload[i]));
++    bufs[i] = &payload_bufs[i];
++    nbufs[i] = 1;
++    addrs[i] = (struct sockaddr*) &addr;
++  }
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &server));
++  ASSERT_OK(uv_udp_bind(&server, (const struct sockaddr*) &addr, 0));
++  ASSERT_OK(uv_udp_recv_start(&server, partial_alloc_cb, partial_recv_cb));
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", 0, &bind_addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &client));
++  ASSERT_OK(uv_udp_bind(&client, (const struct sockaddr*) &bind_addr, 0));
++
++  /* A datagram that cannot be sent (bigger than the maximum UDP payload). */
++  bad_buf = uv_buf_init(big_slab, sizeof(big_slab));
++
++  /* Failing to send the first datagram is reported as an error, not a count. */
++  bufs[0] = &bad_buf;
++  ASSERT_EQ(UV_EMSGSIZE,
++            uv_udp_try_send2(&client, NUM_TOTAL, bufs, nbufs, addrs,
++                             /*flags*/0));
++
++  /* Sending stops at the first datagram that cannot be sent. */
++  bufs[0] = &payload_bufs[0];
++  bufs[1] = &bad_buf;
++  ASSERT_EQ(NUM_BAD,
++            uv_udp_try_send2(&client, NUM_TOTAL, bufs, nbufs, addrs,
++                             /*flags*/0));
++
++  /* The datagram after the failed one must not have been sent with the
++   * partial send: send it now with a single-datagram call, so that the
++   * receiver observes exactly the first two datagrams of the input, in
++   * order.
++   */
++  bufs[0] = &payload_bufs[1];
++  ASSERT_EQ(1, uv_udp_try_send2(&client, 1, bufs, nbufs, addrs, /*flags*/0));
++
++  ASSERT_OK(uv_timer_init(uv_default_loop(), &timer));
++  ASSERT_OK(uv_timer_start(&timer, partial_timer_cb, 500, 0));
++
++  ASSERT_OK(uv_run(uv_default_loop(), UV_RUN_DEFAULT));
++
++  ASSERT_EQ(2, partial_recv_cb_called);
++  ASSERT_EQ(3, close_cb_called);
+   ASSERT_OK(client.send_queue_size);
+   ASSERT_OK(server.send_queue_size);
+ 

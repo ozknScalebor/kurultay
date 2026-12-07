@@ -1,0 +1,93 @@
+{
+  "summary": "2 scenarios: 2 pass, 0 warn, 0 fail · solved (hidden tests): 2/2",
+  "results": [
+    {
+      "id": "R14-libuv-udp-batch-send",
+      "title": "UDP batch send skips datagrams (C, networking)",
+      "platform": "linux",
+      "seconds": 1548.699,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (13 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/unix/udp.c",
+            "test/test-list.h",
+            "test/test-udp-try-send.c"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1532.785
+        }
+      ]
+    },
+    {
+      "id": "R15-libuv-fork-threadpool",
+      "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+      "platform": "linux",
+      "seconds": 680.226,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "3 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (12 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/threadpool.c",
+            "test/test-fork.c",
+            "test/test-list.h"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 666.221
+        }
+      ]
+    }
+  ]
+}
