@@ -649,10 +649,11 @@ describe('Orchestrator', () => {
         return { hangMs: 2000 };
       },
     };
-    const { run, root } = await setup(brain, { 'a.txt': 'orig' }, { models: ['solo'] });
+    const { run, root, bus } = await setup(brain, { 'a.txt': 'orig' }, { models: ['solo', 'other'] });
     const t0 = Date.now();
     const report = await run('slow task', { mode: 'single', signal: ctrl.signal }).catch((e: Error) => e);
     assert.ok(Date.now() - t0 < 2500, 'abort is prompt');
+    assert.ok(!bus.history.some((e) => /retrying with/.test(e.message ?? '')), 'a stopped run starts no other agent');
     if (!(report instanceof Error)) assert.notEqual(report.status, 'completed');
     assert.equal(read(root, 'a.txt'), 'orig');
     assert.ok(!existsSync(join(root, '.kurultay', 'journal.json')));

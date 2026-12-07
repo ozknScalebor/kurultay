@@ -1142,7 +1142,8 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     // is believed: no retry on other models – they would find the same, one after another
     const nothing = runs.find((r) => r.result.status === 'done' && r.result.noChange);
     if (!usable.length && nothing) this.bus.info(st.id, `nothing to change: ${nothing.result.summary.split('\n')[0].slice(0, 200)}`);
-    if (!usable.length && !nothing) {
+    // a stopped run (the person, or its time budget) starts no other agent: it would stop at once
+    if (!usable.length && !nothing && !signal?.aborted) {
       // retry on models that were not tried yet
       const tried = new Set(runs.flatMap((r) => r.result.models).concat(models.map((m) => m.caps.key)));
       this.escalate('no fast candidate produced a change');
