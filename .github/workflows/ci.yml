@@ -299,7 +299,7 @@ jobs:
 
   # 6d) real-model scenarios (samples/scenarios/scenarios.json): requests and projects like the ones
   #     the app meets at work, driven through the desktop app's service with real models (main: the
-  #     GLM flash-class models on the user's Z.AI key); every log is audited. Only for a release or
+  #     an older GLM model on the user's Z.AI key, second and helper on NVIDIA NIM); every log is audited. Only for a release or
   #     when asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
   scenarios:
     name: Scenarios with real models (${{ matrix.job }})
@@ -324,9 +324,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
     env:
-      # every model on the user's Z.AI GLM key, flash class – the size of the models a closed network runs
+      # main: an older GLM model on the user's Z.AI key (the size a closed network runs); second and helper on NVIDIA NIM
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-      BENCH_SECOND_PROVIDER: zai
       ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
       KURULTAY_HOME: ${{ github.workspace }}/.scenario-home
       NO_COLOR: '1'

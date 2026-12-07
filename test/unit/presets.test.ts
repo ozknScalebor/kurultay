@@ -63,10 +63,12 @@ describe('edit formats', () => {
 describe('quick structured answers: thinking off for plans and localisation', () => {
   it('sends the switch only where it is safe and useful', () => {
     const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://e/v1' }], models: { 'qwen3-32b-keep@e': { thinking: true } } });
-    const r = routerFor(cfg, [caps('Qwen3.8-Flash-Next-FP8', 'e'), caps('gpt-oss-120b', 'e'), caps('llama3', 'e'), caps('mystery', 'e', { thinking: true }), caps('qwen3-32b-keep', 'e'), caps('qwen3:14b', 'e')]);
+    const r = routerFor(cfg, [caps('Qwen3.8-Flash-Next-FP8', 'e'), caps('gpt-oss-120b', 'e'), caps('llama3', 'e'), caps('mystery', 'e', { thinking: true }), caps('qwen3-32b-keep', 'e'), caps('qwen3:14b', 'e'), caps('glm-4.5-air', 'e')]);
     const g = (k: string) => r.get(k)!;
     assert.deepEqual(r.quickThinking(g('Qwen3.8-Flash-Next-FP8@e'), { messages: [], purpose: 'plan.draft' }), { chat_template_kwargs: { enable_thinking: false } });
     assert.deepEqual(r.quickThinking(g('mystery@e'), { messages: [], purpose: 'localize.files' }), { chat_template_kwargs: { enable_thinking: false } }, 'probe saw reasoning output');
+    // GLM's own API reads `thinking`, its chat template on vLLM / SGLang the template switch
+    assert.deepEqual(r.quickThinking(g('glm-4.5-air@e'), { messages: [], purpose: 'localize.elements' }), { chat_template_kwargs: { enable_thinking: false }, thinking: { type: 'disabled' } });
     assert.deepEqual(r.quickThinking(g('gpt-oss-120b@e'), { messages: [], purpose: 'summary.file' }), { reasoning_effort: 'low' });
     assert.equal(r.quickThinking(g('llama3@e'), { messages: [], purpose: 'plan.draft' }), undefined, 'not a reasoning model');
     assert.equal(r.quickThinking(g('Qwen3.8-Flash-Next-FP8@e'), { messages: [], purpose: 'council.review' }), undefined, 'reviews keep thinking');

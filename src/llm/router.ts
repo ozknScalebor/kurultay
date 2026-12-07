@@ -390,7 +390,8 @@ export class Router {
   /**
    * Request fields that switch hidden reasoning off for a short structured answer.
    * `chat_template_kwargs.enable_thinking` is read by the Qwen3 / GLM chat templates in
-   * vLLM, SGLang and llama.cpp (llama-server); `reasoning_effort` by gpt-oss. Servers or
+   * vLLM, SGLang and llama.cpp (llama-server); `thinking.type` by GLM's own API (Z.AI,
+   * BigModel); `reasoning_effort` by gpt-oss. Servers or
    * templates that do not know them ignore them; a server that rejects them is
    * remembered and asked without them.
    */
@@ -399,8 +400,9 @@ export class Router {
     if (!QUICK_PURPOSE.test(req.purpose ?? '')) return undefined;
     const id = h.caps.model.toLowerCase();
     if (/gpt-?oss/.test(id)) return { reasoning_effort: 'low' };
-    if (!h.caps.thinking && !/qwen-?3|qwq|glm-?4\.[5-9]|deepseek-?(r1|v3\.[1-9])|thinking|reason/.test(id)) return undefined;
-    return { chat_template_kwargs: { enable_thinking: false } };
+    const glm = /glm-?(4\.[5-9]|[5-9])/.test(id);
+    if (!h.caps.thinking && !glm && !/qwen-?3|qwq|deepseek-?(r1|v3\.[1-9])|thinking|reason/.test(id)) return undefined;
+    return glm ? { chat_template_kwargs: { enable_thinking: false }, thinking: { type: 'disabled' } } : { chat_template_kwargs: { enable_thinking: false } };
   }
 
   /** Timeouts for one model: model override > endpoint > llm defaults; first-token grows with the prompt. */
@@ -619,7 +621,7 @@ export class Router {
           continue;
         }
         // server rejected the switch that turns thinking off → remember and retry with thinking
-        if (err.kind === 'bad_request' && !h.thinkOffRejected && this.quickThinking(h, req) && /chat_template_kwargs|enable_thinking|reasoning_effort|unrecognized|unknown|extra/i.test(err.message)) {
+        if (err.kind === 'bad_request' && !h.thinkOffRejected && this.quickThinking(h, req) && /chat_template_kwargs|thinking|reasoning_effort|unrecognized|unknown|extra/i.test(err.message)) {
           h.thinkOffRejected = true;
           this.bus?.info('router', `${h.caps.key} rejects chat_template_kwargs; structured answers keep thinking`);
           attempt--;

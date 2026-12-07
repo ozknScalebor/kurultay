@@ -90,14 +90,16 @@ describe('bench scripts', () => {
     assert.equal((await c2.ping('b', 'k', 'm', 1000, async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); })).error, 'no answer in time');
     // Z.AI: the known ids when /models is not available, a fast variant first
     const z = (cfg as unknown as { PROVIDERS: Record<string, { prefer: RegExp[]; fallbackIds: string[] }> }).PROVIDERS.zai;
-    assert.equal(cfg.pick(z.fallbackIds, z.prefer), 'glm-5.2-fast');
+    // the main model: an older GLM model of the size a closed network runs, its thinking can be switched off
+    assert.equal(cfg.pick(z.fallbackIds, z.prefer), 'glm-4.5-air');
     assert.equal(cfg.pick(['glm-5.4', 'glm-5.3-turbo'], z.prefer), 'glm-5.3-turbo');
+    assert.equal(cfg.pick(['glm-4.5', 'glm-4.7', 'glm-5.3-flash'], z.prefer), 'glm-4.7');
     assert.equal(cfg.family('glm-5.4'), 'glm');
     // with only a Z.AI key every model is flash class: a domain model (legal) is never picked; the
     // second model is another flash/air model, the helper a flash one
     const zai = 'glm-4.5 glm-4.5-air glm-5-turbo glm-5.3 glm-5.3-flash glm-5.3-flashx glm-5.3-flashx-legal glm-5.4'.split(' ');
     const z2 = (cfg as unknown as { PROVIDERS: Record<string, { prefer: RegExp[] }> }).PROVIDERS.zai2;
-    assert.equal(cfg.pick(zai, z.prefer), 'glm-5.3-flashx');
+    assert.equal(cfg.pick(zai, z.prefer), 'glm-4.5-air');
     assert.deepEqual(c2.candidates(zai.filter((id) => id !== 'glm-5.3-flashx'), z2.prefer).slice(0, 3), ['glm-5.3-flash', 'glm-4.5-air', 'glm-5-turbo']);
     assert.equal(cfg.pick(zai, (cfg as unknown as { HELPER: Record<string, RegExp[]> }).HELPER.zai), 'glm-5.3-flash');
     // the second NIM slot prefers another family

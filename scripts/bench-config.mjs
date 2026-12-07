@@ -22,8 +22,10 @@ import { join } from 'node:path';
 
 export const PROVIDERS = {
   // the user's own Z.AI GLM key: the main model when it is set (Qwen Code gets it too), NIM second.
+  // An older GLM model first (4.5 air …): the size of the models a closed network runs, and its
+  // thinking can be switched off for short answers (5.3 flash always thinks).
   // ZAI_BASE_URL: https://api.z.ai/api/paas/v4 (pay as you go, default) or …/api/coding/paas/v4 (Coding Plan)
-  zai: { env: 'ZAI_API_KEY', base: process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4', prefer: [/^glm-[5-9][.\d]*-?(flash|turbo|air|fast)/i, /^glm-[5-9]/i, /^glm-4\.[5-9]/i], concurrency: 4, fallbackIds: ['glm-5.4', 'glm-5.3', 'glm-5.2-fast', 'glm-5.2', 'glm-5.1', 'glm-5'] },
+  zai: { env: 'ZAI_API_KEY', base: process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4', prefer: [/^glm-4\.[5-9]-?(air|flash)/i, /^glm-4\.[5-9]$/i, /^glm-[5-9][.\d]*-?(flash|turbo|air|fast)/i, /^glm-[5-9]/i], concurrency: 4, fallbackIds: ['glm-4.5-air', 'glm-5.4', 'glm-5.3', 'glm-5.2-fast', 'glm-5.2', 'glm-5.1', 'glm-5'] },
   // BENCH_SECOND_PROVIDER=zai: the second model is another flash-class GLM model on the same Z.AI key
   // (the scenarios and real-world runs: models of the size a closed network runs; the fault test: a
   // backup as fast as the main model – the free NIM models answered at 6–20 tok/s)
