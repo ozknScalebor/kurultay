@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { after, describe, it } from 'node:test';
 import { toTextProtocol } from '../../src/agent/worker.js';
 import { ConfigError, parseConfig, validateConfig } from '../../src/config.js';
@@ -61,6 +62,29 @@ describe('request watchdog', () => {
     // first-token/idle clocks do not apply to non-streaming requests (the whole answer arrives at once)
     const ns = await client(s.url).chat('blocking', { ...PING, stream: false, firstTokenTimeoutMs: 10, idleTimeoutMs: 10 });
     assert.equal(ns.content, 'PONG');
+  });
+
+  it('keep-alive comments and empty chunks are not an answer: the first-token and silence clocks still fire', async () => {
+    // a busy server holds the stream open while the model never answers (seen on a free endpoint:
+    // a request waited 10 minutes for the total limit)
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n');
+      const tick = setInterval(() => res.write(': keep-alive\n\ndata: {"choices":[{"delta":{"content":""}}]}\n\n'), 30);
+      res.on('close', () => clearInterval(tick));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+    try {
+      const t0 = Date.now();
+      const e = await fail(client(url).chat('busy', { ...PING, firstTokenTimeoutMs: 300, idleTimeoutMs: 300, timeoutMs: 60_000 }));
+      assert.equal(e.kind, 'timeout');
+      assert.match(e.message, /no first token/);
+      assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it('keeps user aborts distinct from timeouts', async () => {

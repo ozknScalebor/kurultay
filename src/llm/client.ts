@@ -147,7 +147,7 @@ export class Watchdog {
     return this.ctrl.signal;
   }
 
-  /** call on every received chunk */
+  /** call on every received token (content, reasoning or a tool call) */
   activity(): void {
     if (this.fired) return;
     if (!this.started) {
@@ -323,7 +323,13 @@ export async function readStream(
     const choice = chunk.choices?.[0];
     if (!choice) return;
     const d = choice.delta ?? {};
-    if (d.content || d.reasoning_content || d.reasoning || d.tool_calls?.length) recordTokens(model);
+    if (d.content || d.reasoning_content || d.reasoning || d.tool_calls?.length) {
+      recordTokens(model);
+      // only tokens keep a request alive: a server that holds the stream open with keep-alive
+      // comments or empty chunks while the model never answers is cut by the first-token and
+      // silence clocks, not left running until the total limit
+      onActivity?.();
+    }
     const r = d.reasoning_content ?? d.reasoning;
     if (r) {
       if (ttft < 0) ttft = Date.now() - started;
@@ -354,7 +360,6 @@ export async function readStream(
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      onActivity?.();
       buffer += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buffer.indexOf('\n')) >= 0) {
