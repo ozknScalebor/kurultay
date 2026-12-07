@@ -1,0 +1,3 @@
+Fixed the legacy behaviour where Gson conflated the JSON string "null" with a JSON null when deserializing java.net.URI and java.net.URL.
+
+Change (gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java): removed the `if (nextString.equals("null")) return null;` special case from both the `URL` and the `URI` built-in adapters. JSON null (`JsonToken.NULL`) is still handled by the existing `in.nextNull()` branch, so a real JSON null still deserializes to Java null; a JSON string "null"

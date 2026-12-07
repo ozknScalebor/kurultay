@@ -1,0 +1,69 @@
+{
+  "id": "R8-jackson-feed-boundary",
+  "group": "java-libraries",
+  "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T05:25:35.303Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T05-25-46-1",
+      "text": "Asenkron (non-blocking) JSON parser, girdi parça parça beslendiğinde geçersiz JSON'u kabul ediyor: {\"a\":} ya da {\"a\":1,} tek seferde verilince hata veriyor ama besleme ':' veya ',' karakterinden hemen sonra bitip '}' bir sonraki parçada gelirse (ya da araya boşluk/yorum girerse) parser nesneyi sorunsuz kapatıyor. '}' bir ':' ya da nesne içindeki ','dan hemen sonra, parçaların nereden bölündüğünden bağımsız olarak reddedilmeli; ALLOW_TRAILING_COMMA açıkken ',' sonrası '}' ise kabul edilmeye devam etmeli. Düzelt ve test ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "release-notes/VERSION",
+            "added": 4,
+            "removed": 0
+          },
+          {
+            "path": "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "added": 14,
+            "removed": 1
+          },
+          {
+            "path": "src/test/java/tools/jackson/core/unittest/json/async/AsyncObjectEndMarkerSplitTest.java",
+            "added": 264,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/jackson-1831/jackson-1831/.kurultay/sessions/desktop-2026-12-07T05-25-46-1/changes.diff",
+        "tokens": 2963275,
+        "requests": 44,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1726,
+      "seconds": 1574.327
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1583998,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/jackson-1831/jackson-1831",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 10,
+    "tail": ""
+  },
+  "seconds": 1596.109
+}

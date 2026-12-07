@@ -1,0 +1,268 @@
+{
+  "summary": "6 scenarios: 4 pass, 1 warn, 1 fail · solved (hidden tests): 5/6",
+  "results": [
+    {
+      "id": "I2-jsoup-shared-list-cause",
+      "title": "Look into: why does empty() change an empty element? (no change)",
+      "platform": "linux",
+      "seconds": 200.038,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "cause found",
+          "detail": "the answer names the cause the upstream fix removed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "planned",
+          "files": [],
+          "model": "glm-5.3-flash",
+          "seconds": 200.032
+        }
+      ]
+    },
+    {
+      "id": "R10-jsoup-shared-empty-list",
+      "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
+      "platform": "linux",
+      "seconds": 1098.686,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (9 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/main/java/org/jsoup/nodes/Element.java",
+            "src/test/java/org/jsoup/nodes/ElementTest.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1058.24
+        }
+      ]
+    },
+    {
+      "id": "R11-commons-lang-null-map-entries",
+      "title": "NPE in multiline recursive toString for null map entries (Java)",
+      "platform": "linux",
+      "seconds": 2023.785,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (12 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/changes/changes.xml",
+            "src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java",
+            "src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java",
+            "src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1978.374
+        }
+      ]
+    },
+    {
+      "id": "R7-jackson-async-keyword",
+      "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+      "platform": "linux",
+      "seconds": 1974.378,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "3 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "todo list",
+          "detail": "none of 6 items done at the end"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the upstream tests fail with the agent's change – exit 1"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordTerminationTest.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1930.32
+        }
+      ]
+    },
+    {
+      "id": "R8-jackson-feed-boundary",
+      "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
+      "platform": "linux",
+      "seconds": 1596.109,
+      "solved": true,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (10 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "release-notes/VERSION",
+            "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncObjectEndMarkerSplitTest.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1574.327
+        }
+      ]
+    },
+    {
+      "id": "R9-gson-uri-null",
+      "title": "The string \"null\" becomes a null URI/URL (Java, data loss)",
+      "platform": "linux",
+      "seconds": 1139.134,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (18 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java",
+            "gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1054.207
+        }
+      ]
+    }
+  ]
+}

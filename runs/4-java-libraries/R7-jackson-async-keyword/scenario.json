@@ -1,0 +1,65 @@
+{
+  "id": "R7-jackson-async-keyword",
+  "group": "java-libraries",
+  "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-07T04:52:40.924Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-07T04-53-15-1",
+      "text": "The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'. For \"true[1]\", \"null[]\" or \"false{}\" at the root, the blocking parser returns VALUE_TRUE / VALUE_NULL / VALUE_FALSE and then the structure, while the async parser fails on the whole token as unrecognized. Inside a container (\"[true[1]]\") the blocking parser reports \"was expecting comma to separate Array entries\"; the async parser reports something else. The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS. A multi-byte UTF-8 character right after a keyword must not end it (the error stays \"Unrecognized token 'true'\"). Make the async parser behave like the blocking one, whatever the feed chunk size, and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "added": 18,
+            "removed": 7
+          },
+          {
+            "path": "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordTerminationTest.java",
+            "added": 158,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/jackson-1849/jackson-1849/.kurultay/sessions/desktop-2026-12-07T04-53-15-1/changes.diff",
+        "tokens": 3014134,
+        "requests": 43,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1333,
+      "seconds": 1930.32
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1962825,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/jackson-1849/jackson-1849",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": false,
+    "seconds": 10,
+    "reason": "exit 1",
+    "tail": "[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.030 s <<< FAILURE! -- in tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test\n[ERROR] tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii -- Time elapsed: 0.005 s <<< FAILURE!\norg.opentest4j.AssertionFailedError: \nExpected an exception with one of substrings ([Unrecognized token 'true':]): got one with message \"Unrecognized token 'trueￃﾩ': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]\"\n\tat org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)\n\tat org.junit.jupiter.api@6.0.3/org.junit.jupiter.api.Assertions.fail(Assertions.java:143)\n\tat tools.jackson.core.unittest/tools.jackson.core.unittest.testutil.JacksonTestUtilBase.verifyException(JacksonTestUtilBase.java:102)\n\tat tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:119)\n\tat tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test._verifyFails(AsyncKeywordTerminator1849Test.java:104)\n\tat tools.jackson.core.unittest/tools.jackson.core.unittest.json.async.AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii(AsyncKeywordTerminator1849Test.java:62)\n\n[ERROR] Failures: \n[ERROR]   AsyncKeywordTerminator1849Test.keywordFollowedByNonAscii:62->_verifyFails:104->_verifyFails:119->JacksonTestUtilBase.verifyException:102 Expected an exception with one of substrings ([Unrecognized token 'true':]): got one with message \"Unrecognized token 'trueￃﾩ': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]\"\n[ERROR] Tests run: 10, Failures: 1, Errors: 0, Skipped: 0\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project jackson-core: There are test failures.\n[ERROR] \n[ERROR] See /home/runner/work/_temp/run-work/grade-R7-jackson-async-keyword-agent/target/surefire-reports for the individual test results.\n[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\n\n"
+  },
+  "seconds": 1974.378
+}

@@ -1,0 +1,3 @@
+Fixed LANG-1840: ReflectionToStringBuilder with MultilineRecursiveToStringStyle threw a NullPointerException on a Map field containing a null key or null value.
+
+Root cause: ToStringStyle.appendDetail(StringBuffer, String, Map) (src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1626) passes each entry key/value to appendInternal → appendDetail(StringBuffer, String, Object); the MultilineRecursiveToStringStyle override (MultilineRecursiveToStringStyle.java:153) dereferenced value.

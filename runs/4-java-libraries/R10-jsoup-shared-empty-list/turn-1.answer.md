@@ -1,0 +1,3 @@
+Element.empty() artık zaten boş olan çocuk listesini değiştirmiyor.
+
+Hata: Element yapıcısı `childNodes` alanını, çocuksuz tüm elementlerin paylaştığı statik `EmptyNodeList` ile başlatıyor (Element.java:87). `Element.empty()` ise `childNodes.clear()`'ı koşulsuz çağırıyordu; `ArrayList.clear()` boş liste üzerinde bile `modCount`'u artırdığı için çocuksuz bir elementte `empty()` (ve onu kullanan `text(String)`/`html(String)`) paylaşılan boş listenin modCount'unu artırıyor, böylece aynı listeyi kul

@@ -1,0 +1,311 @@
+--- a/release-notes/VERSION
++++ b/release-notes/VERSION
+@@ -32,6 +32,10 @@
+  (fix by @barthollomew)
+ #1837: `maxStringLength` not enforced by `JsonParser.getStringCharacters()`
+  (contributed by @ubeddulla)
++#1831: Non-blocking parser accepts `{"a":}` (missing value) and `{"a":1,}`
++  (trailing comma without `ALLOW_TRAILING_COMMA`) when input is split after
++  the colon or comma (or separated by white space/comment), unlike parsing
++  in a single chunk
+ 
+ 3.3.1 (not yet released)
+ 
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -560,7 +560,14 @@
+         _updateTokenLocation();
+         if (ch != INT_QUOTE) {
+             if (ch == INT_RCURLY) {
+-                return _closeObjectScope();
++                // 07-Dec-2026: valid end-marker only for empty Object; if we
++                // resumed after consuming the entry separator comma it is a
++                // trailing-comma case instead, needing ALLOW_TRAILING_COMMA
++                // (as handled by _startNameAfterComma())
++                if ((_majorState != MAJOR_OBJECT_PROPERTY_NEXT)
++                        || ((_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) != 0)) {
++                    return _closeObjectScope();
++                }
+             }
+             return _handleOddName(ch);
+         }
+@@ -699,6 +706,12 @@
+         case '{':
+             return _startObjectScope();
+         case INT_RCURLY:
++            // 07-Dec-2026: a value is required here, so '}' may not close the
++            // enclosing Object (regardless of allowed trailing commas); for
++            // root-level content _closeObjectScope() reports mismatched marker
++            if (_streamReadContext.inObject()) {
++                break;
++            }
+             return _closeObjectScope();
+         default:
+         }
+--- /dev/null
++++ b/src/test/java/tools/jackson/core/unittest/json/async/AsyncObjectEndMarkerSplitTest.java
+@@ -0,0 +1,264 @@
++package tools.jackson.core.unittest.json.async;
++
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.EnumSet;
++import java.util.List;
++
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.MethodSource;
++
++import tools.jackson.core.JacksonException;
++import tools.jackson.core.JsonToken;
++import tools.jackson.core.json.JsonFactory;
++import tools.jackson.core.json.JsonFactoryBuilder;
++import tools.jackson.core.json.JsonReadFeature;
++import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++/**
++ * Tests for {@code '}'} appearing where a value (after colon) or a property
++ * name (after entry separator comma) is expected in an Object, when the
++ * non-blocking input is split at chunk boundaries — or when white space or
++ * comments separate the marker — to ensure split parsing behaves like
++ * parsing the whole document in one chunk.
++ */
++public class AsyncObjectEndMarkerSplitTest extends AsyncMissingValuesInObjectTest
++{
++    public static Collection<EnumSet<JsonReadFeature>> getTestCases()
++    {
++        return AsyncMissingValuesInObjectTest.getTestCases();
++    }
++
++    /*
++    /**********************************************************************
++    /* Missing value after colon: '{"a":}' must always fail
++    /**********************************************************************
++     */
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectMissingValueAfterColonSplitChunks(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        String json = "{\"a\":}";
++
++        for (int bytesPerRead : new int[] { 3, 5, 7 }) {
++            try (AsyncReaderWrapper p = createParser(factory, json, bytesPerRead)) {
++                assertEquals(JsonToken.START_OBJECT, p.nextToken());
++                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                try {
++                    JsonToken t = p.nextToken();
++                    fail("Should not pass, got: " + t + " for doc: " + json + ", bytesPerRead: " + bytesPerRead);
++                } catch (JacksonException e) {
++                    verifyException(e, "Unexpected character ('}'");
++                }
++            }
++        }
++    }
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectMissingValueAfterColonWithWhiteSpacesSplitChunks(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        String json = "{\"a\":   }";
++
++        try (AsyncReaderWrapper p = createParser(factory, json, 3)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            try {
++                JsonToken t = p.nextToken();
++                fail("Should not pass, got: " + t + " for doc: " + json);
++            } catch (JacksonException e) {
++                verifyException(e, "Unexpected character ('}'");
++            }
++        }
++    }
++
++    public void objectMissingValueAfterColonWithCommentSplitChunks() throws Exception {
++        // trailing comma does not help; a value is required after colon
++        JsonFactoryBuilder b = JsonFactory.builder()
++                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
++                .enable(JsonReadFeature.ALLOW_TRAILING_COMMA);
++        String json = "{\"a\": /*comment*/ }";
++
++        try (AsyncReaderWrapper p = createParser(b.build(), json, 3)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            try {
++                JsonToken t = p.nextToken();
++                fail("Should not pass, got: " + t + " for doc: " + json);
++            } catch (JacksonException e) {
++                verifyException(e, "Unexpected character ('}'");
++            }
++        }
++    }
++
++    /*
++    /**********************************************************************
++    /* Trailing comma: '{"a":1,}' requires ALLOW_TRAILING_COMMA
++    /**********************************************************************
++     */
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectTrailingCommaSplitChunks(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        String json = "{\"a\":1,}";
++
++        for (int bytesPerRead : new int[] { 3, 5, 7 }) {
++            try (AsyncReaderWrapper p = createParser(factory, json, bytesPerRead)) {
++                assertEquals(JsonToken.START_OBJECT, p.nextToken());
++                assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                if (features.contains(JsonReadFeature.ALLOW_TRAILING_COMMA)) {
++                    assertToken(JsonToken.END_OBJECT, p.nextToken());
++                    assertEnd(p);
++                } else {
++                    try {
++                        JsonToken t = p.nextToken();
++                        fail("Should not pass, got: " + t + " for doc: " + json
++                                + ", bytesPerRead: " + bytesPerRead);
++                    } catch (JacksonException e) {
++                        verifyException(e, "Unexpected character ('}'");
++                    }
++                }
++            }
++        }
++    }
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectTrailingCommaWithWhiteSpacesSplitChunks(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        String json = "{\"a\":1,  }";
++
++        try (AsyncReaderWrapper p = createParser(factory, json, 3)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++            if (features.contains(JsonReadFeature.ALLOW_TRAILING_COMMA)) {
++                assertToken(JsonToken.END_OBJECT, p.nextToken());
++                assertEnd(p);
++            } else {
++                try {
++                    JsonToken t = p.nextToken();
++                    fail("Should not pass, got: " + t + " for doc: " + json);
++                } catch (JacksonException e) {
++                    verifyException(e, "Unexpected character ('}'");
++                }
++            }
++        }
++    }
++
++    public void objectTrailingCommaWithCommentSplitChunks() throws Exception {
++        String json = "{\"a\":1, /*comment*/}";
++
++        // First: without ALLOW_TRAILING_COMMA must fail
++        try (AsyncReaderWrapper p = createParser(JsonFactory.builder()
++                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS).build(), json, 7)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++            try {
++                JsonToken t = p.nextToken();
++                fail("Should not pass, got: " + t + " for doc: " + json);
++            } catch (JacksonException e) {
++                verifyException(e, "Unexpected character ('}'");
++            }
++        }
++
++        // and then with it, comment split across chunks, must succeed
++        try (AsyncReaderWrapper p = createParser(JsonFactory.builder()
++                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
++                .enable(JsonReadFeature.ALLOW_TRAILING_COMMA).build(), json, 10)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++            assertToken(JsonToken.END_OBJECT, p.nextToken());
++            assertEnd(p);
++        }
++    }
++
++    /*
++    /**********************************************************************
++    /* Valid documents must still parse when split
++    /**********************************************************************
++     */
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectEndMarkerSplitChunksOk(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++
++        for (String json : new String[] { "{\"a\":1}", "{ }", "{}" }) {
++            boolean hasEntry = (json.length() > 3);
++            for (int bytesPerRead : new int[] { 1, 3, 5 }) {
++                try (AsyncReaderWrapper p = createParser(factory, json, bytesPerRead)) {
++                    assertEquals(JsonToken.START_OBJECT, p.nextToken());
++                    if (hasEntry) {
++                        assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                        assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                    }
++                    assertToken(JsonToken.END_OBJECT, p.nextToken());
++                    assertEnd(p);
++                }
++            }
++        }
++    }
++
++    /*
++    /**********************************************************************
++    /* Same for the ByteBuffer-backed non-blocking parser
++    /**********************************************************************
++     */
++
++    public void objectMissingValueAfterColonSplitChunksByteBuffer() throws Exception {
++        String json = "{\"a\":}";
++
++        try (AsyncReaderWrapper p = createByteBufferParser(JsonFactory.builder().build(), json, 3)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            try {
++                JsonToken t = p.nextToken();
++                fail("Should not pass, got: " + t + " for doc: " + json);
++            } catch (JacksonException e) {
++                verifyException(e, "Unexpected character ('}'");
++            }
++        }
++    }
++
++    public void objectTrailingCommaSplitChunksByteBuffer() throws Exception {
++        String json = "{\"a\":1,}";
++        JsonFactory f = JsonFactory.builder()
++                .enable(JsonReadFeature.ALLOW_TRAILING_COMMA).build();
++
++        try (AsyncReaderWrapper p = createByteBufferParser(f, json, 3)) {
++            assertEquals(JsonToken.START_OBJECT, p.nextToken());
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++            assertToken(JsonToken.END_OBJECT, p.nextToken());
++            assertEnd(p);
++        }
++    }
++
++    /*
++    /**********************************************************************
++    /* Internal helpers
++    /**********************************************************************
++     */
++
++    private void assertEnd(AsyncReaderWrapper p) {
++        JsonToken next = p.nextToken();
++        assertNull(next, "expected end of stream but found " + next);
++    }
++
++    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int bytesPerRead) {
++        return asyncForBytes(f, bytesPerRead, _jsonDoc(doc), 0);
++    }
++
++    private AsyncReaderWrapper createByteBufferParser(JsonFactory f, String doc, int bytesPerRead)
++            throws JacksonException {
++        return asyncForByteBuffer(f, bytesPerRead, _jsonDoc(doc), 0);
++    }
++}
