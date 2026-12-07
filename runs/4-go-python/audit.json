@@ -1,0 +1,132 @@
+{
+  "summary": "3 scenarios: 2 pass, 1 warn, 0 fail · solved (hidden tests): 3/3",
+  "results": [
+    {
+      "id": "I3-cobra-os-args-cause",
+      "title": "Look into: who changes os.Args? (no change)",
+      "platform": "linux",
+      "seconds": 298.062,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "cause found",
+          "detail": "the answer names the cause the upstream fix removed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "planned",
+          "files": [],
+          "model": "glm-5.3-flash",
+          "seconds": 298.057
+        }
+      ]
+    },
+    {
+      "id": "R12-cobra-os-args",
+      "title": "Shell completion corrupts os.Args (Go, slice aliasing)",
+      "platform": "linux",
+      "seconds": 2129.591,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (2 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "completions.go",
+            "completions_test.go"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 2126.418
+        }
+      ]
+    },
+    {
+      "id": "R13-click-parameter-source",
+      "title": "get_parameter_source() is None during type conversion (Python)",
+      "platform": "linux",
+      "seconds": 1158.396,
+      "solved": true,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"python -m pytest tests/test_context.py tests/test_defaults.py tests/test_optio ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (6 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "CHANGES.rst",
+            "docs/commands-and-groups.md",
+            "src/click/core.py",
+            "tests/test_context.py"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 1152.218
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+Fixed the bug where shell completion corrupted the caller's os.Args, and added a regression test.
+
+Root cause: in `getCompletions` (completions.go), `Traverse`/`Find` return `finalArgs` as reslices of the args passed to `Execute()` — ultimately `os.Args[1:]` when `TraverseChildren` is enabled, reslicing preserves spare capacity of the original backing array. The probe parse at completions.go:369, `finalCmd.ParseFlags(append(finalArgs, "--"))`, then wrote the extra `"--"` in place into that share

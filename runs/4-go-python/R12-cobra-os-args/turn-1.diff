@@ -1,0 +1,54 @@
+--- a/completions.go
++++ b/completions.go
+@@ -366,7 +366,9 @@
+ 	// if -- was already set or interspersed is false and there is already one arg then
+ 	// the extra added -- is counted as arg.
+ 	flagCompletion := true
+-	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
++	// Append to a copy of finalArgs so that, when finalArgs has spare capacity,
++	// the extra "--" does not overwrite an argument of the caller's slice (os.Args).
++	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+ 	newArgCount := finalCmd.Flags().NArg()
+ 
+ 	// Parse the flags early so we can check if required flags are set
+--- a/completions_test.go
++++ b/completions_test.go
+@@ -4072,3 +4072,38 @@
+ 		})
+ 	}
+ }
++
++// TestCompletionDoesNotModifyCallerArgs ensures that doing completion does not
++// modify the args given to Execute(), which in a real program is the program's
++// os.Args.
++func TestCompletionDoesNotModifyCallerArgs(t *testing.T) {
++	for _, compRequestCmd := range []string{ShellCompRequestCmd, ShellCompNoDescRequestCmd} {
++		t.Run(compRequestCmd, func(t *testing.T) {
++			childCmd := &Command{
++				Use: "child",
++				Run: emptyRun,
++			}
++
++			rootCmd := &Command{
++				Use:              "root",
++				Run:              emptyRun,
++				TraverseChildren: true,
++			}
++			rootCmd.AddCommand(childCmd)
++
++			// Simulate the program's os.Args: it starts with the program name and
++			// os.Args[1:] has no spare capacity, just like the real thing.
++			progArgs := []string{"prog", compRequestCmd, "child", "x"}
++			rootCmd.SetArgs(progArgs[1:])
++
++			if _, err := rootCmd.ExecuteC(); err != nil {
++				t.Errorf("Unexpected error: %v", err)
++			}
++
++			want := strings.Join([]string{"prog", compRequestCmd, "child", "x"}, " ")
++			if got := strings.Join(progArgs, " "); got != want {
++				t.Errorf("Completion modified the caller's args: got %q, want %q", got, want)
++			}
++		})
++	}
++}
