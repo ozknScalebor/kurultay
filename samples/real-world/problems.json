@@ -200,7 +200,7 @@
     {
      "send": "fmt::format(\"{:.20e}\", std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73)) yanlış basamaklar yazıyor; printf(\"%.20Le\") 9.99999999999999999958e-04 veriyor. Kodu değiştirme: hatanın kök nedenini bul – hangi dosyada, hangi fonksiyonda, hangi koşul yüzünden – ve nasıl düzeltilmesi gerektiğini anlat.",
      "mode": "plan",
-     "maxMinutes": 60
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -422,7 +422,7 @@
     {
      "send": "Çocuğu olmayan yeni bir jsoup Element'inde empty() çağırınca childNodes listesinin modCount'u artıyor. Kodu değiştirme: bunun kök nedenini bul (hangi sınıf/metot, neden başka elementleri de etkileyebilir) ve düzeltmenin nasıl olması gerektiğini anlat.",
      "mode": "plan",
-     "maxMinutes": 60
+     "maxMinutes": 40
     }
    ],
    "grade": {
@@ -502,7 +502,7 @@
     {
      "send": "Our CLI's os.Args changes after shell completion runs (TraverseChildren is on): one element becomes \"--\". Don't change any code: find the root cause – which file and function, and why it happens – and say how it should be fixed.",
      "mode": "plan",
-     "maxMinutes": 60
+     "maxMinutes": 40
     }
    ],
    "grade": {
