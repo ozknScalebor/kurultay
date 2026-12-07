@@ -1,0 +1,3 @@
+Sorun: cJSONUtils_MergePatch'e patch olarak hedef nesnenin kendi alt düğümü verildiğinde `merge_patch` önce `cJSON_Delete(target)` ile hedefi (dolayısıyla patch'i) serbest bırakıyor, sonra `cJSON_Duplicate(patch, 1)` ile serbest bırakılmış düğümden okuyordu (ASan heap-use-after-free, cJSON_Utils.c eski 1328-1329 satırları). Patch bir nesne olduğu ve target içinde kaldığı durumda ise aynı düğümler iki ağaca bağlanıp içerik bozuluyordu.
+
+Düzeltme (cJSON_Utils.c): patch mutasyona uğramadan önce bir

@@ -1,0 +1,160 @@
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -1430,8 +1430,11 @@
+       struct mmsghdr m[20];
+       unsigned int n;
+ 
+-      for (n = 0; i < count && n < ARRAY_SIZE(m); i++, n++)
+-        if ((r = uv__udp_prep_pkt(&m[n].msg_hdr, bufs[i], nbufs[i], addrs[i])))
++      for (n = 0; i + n < count && n < ARRAY_SIZE(m); n++)
++        if ((r = uv__udp_prep_pkt(&m[n].msg_hdr,
++                                  bufs[i + n],
++                                  nbufs[i + n],
++                                  addrs[i + n])))
+           goto exit;
+ 
+       do
+--- a/test/test-list.h
++++ b/test/test-list.h
+@@ -225,6 +225,7 @@
+ TEST_DECLARE   (udp_send_fail_nbufs)
+ TEST_DECLARE   (udp_sendmmsg_error)
+ TEST_DECLARE   (udp_try_send)
++TEST_DECLARE   (udp_try_send2_many)
+ TEST_DECLARE   (pipe_bind_error_addrinuse)
+ TEST_DECLARE   (pipe_bind_error_addrinuse_pending_instances)
+ TEST_DECLARE   (pipe_bind_error_addrnotavail)
+@@ -910,6 +911,7 @@
+   TEST_ENTRY  (udp_send_fail_nbufs)
+   TEST_ENTRY  (udp_sendmmsg_error)
+   TEST_ENTRY  (udp_try_send)
++  TEST_ENTRY  (udp_try_send2_many)
+   TEST_ENTRY  (udp_recv_in_a_row)
+   TEST_ENTRY  (udp_reuseport)
+ 
+--- a/test/test-udp-try-send.c
++++ b/test/test-udp-try-send.c
+@@ -27,8 +27,13 @@
+ #define CHECK_HANDLE(handle) \
+   ASSERT_NE((uv_udp_t*)(handle) == &server || (uv_udp_t*)(handle) == &client, 0)
+ 
++#define NUM_MESSAGES 63
++#define MESSAGE_SIZE 4
++
+ static uv_udp_t server;
+ static uv_udp_t client;
++static uv_timer_t timeout_timer;
++static char message_bufs[NUM_MESSAGES][MESSAGE_SIZE];
+ 
+ static int sv_recv_cb_called;
+ 
+@@ -80,6 +85,40 @@
+ }
+ 
+ 
++static void timeout2_cb(uv_timer_t* timer) {
++  ASSERT_PTR_EQ(timer, &timeout_timer);
++  ASSERT_LT(sv_recv_cb_called, NUM_MESSAGES);
++  uv_close((uv_handle_t*) &server, close_cb);
++  uv_close((uv_handle_t*) &client, close_cb);
++}
++
++
++static void sv_recv2_cb(uv_udp_t* handle,
++                        ssize_t nread,
++                        const uv_buf_t* rcvbuf,
++                        const struct sockaddr* addr,
++                        unsigned flags) {
++  if (nread < 0) {
++    ASSERT_EQ(nread, UV_EAGAIN);
++    return;
++  }
++
++  ASSERT_EQ(MESSAGE_SIZE, nread);
++  ASSERT_NOT_NULL(addr);
++  ASSERT_PTR_EQ(handle, &server);
++
++  ASSERT_MEM_EQ(rcvbuf->base, message_bufs[sv_recv_cb_called], MESSAGE_SIZE);
++
++  sv_recv_cb_called++;
++
++  if (sv_recv_cb_called == NUM_MESSAGES) {
++    uv_timer_stop(&timeout_timer);
++    uv_close((uv_handle_t*) handle, close_cb);
++    uv_close((uv_handle_t*) &client, close_cb);
++  }
++}
++
++
+ TEST_IMPL(udp_try_send) {
+   struct sockaddr_in addr;
+   static char buffer[64 * 1024];
+@@ -126,6 +165,68 @@
+   ASSERT_EQ(2, close_cb_called);
+   ASSERT_EQ(3, sv_recv_cb_called);
+ 
++  ASSERT_OK(client.send_queue_size);
++  ASSERT_OK(server.send_queue_size);
++
++  MAKE_VALGRIND_HAPPY(uv_default_loop());
++  return 0;
++}
++
++
++TEST_IMPL(udp_try_send2_many) {
++  static uv_buf_t send_bufs[NUM_MESSAGES];
++  static uv_buf_t* bufs[NUM_MESSAGES];
++  static unsigned int nbufs[NUM_MESSAGES];
++  static struct sockaddr* addrs[NUM_MESSAGES];
++  struct sockaddr_in addr;
++  uv_loop_t* loop;
++  int send_buffer_size;
++  unsigned int i;
++  unsigned int sent;
++  int r;
++
++  ASSERT_OK(uv_ip4_addr("0.0.0.0", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &server));
++  ASSERT_OK(uv_udp_bind(&server, (const struct sockaddr*) &addr, 0));
++  ASSERT_OK(uv_udp_recv_start(&server, alloc_cb, sv_recv2_cb));
++  ASSERT_OK(uv_ip4_addr("127.0.0.1", TEST_PORT, &addr));
++  ASSERT_OK(uv_udp_init(uv_default_loop(), &client));
++  ASSERT_OK(uv_udp_connect(&client, (const struct sockaddr*) &addr));
++
++  loop = uv_default_loop();
++  ASSERT_OK(uv_timer_init(loop, &timeout_timer));
++  ASSERT_OK(uv_timer_start(&timeout_timer, timeout2_cb, 5000, 0));
++
++  /* Force sendmmsg to split the batch into multiple full-size batches. */
++  send_buffer_size = NUM_MESSAGES * MESSAGE_SIZE;
++  ASSERT_OK(uv_send_buffer_size((uv_handle_t*) &client, &send_buffer_size));
++
++  for (i = 0; i < NUM_MESSAGES; i++) {
++    ASSERT_LT(snprintf(message_bufs[i], sizeof(message_bufs[i]), "%03u", i),
++              MESSAGE_SIZE);
++    send_bufs[i] = uv_buf_init(message_bufs[i], MESSAGE_SIZE);
++    bufs[i] = &send_bufs[i];
++    nbufs[i] = 1;
++  }
++
++  sent = 0;
++  while (sent < NUM_MESSAGES && sv_recv_cb_called < NUM_MESSAGES) {
++    r = uv_udp_try_send2(&client,
++                         NUM_MESSAGES - sent,
++                         &bufs[sent],
++                         &nbufs[sent],
++                         &addrs[sent],
++                         0);
++    ASSERT(r >= 1 || (r == UV_EAGAIN && sent > 0));
++    if (r > 0)
++      sent += (unsigned int) r;
++    uv_run(loop, UV_RUN_NOWAIT);
++  }
++
++  ASSERT_OK(uv_run(loop, UV_RUN_DEFAULT));
++
++  ASSERT_EQ(NUM_MESSAGES, sv_recv_cb_called);
++  ASSERT_EQ(2, close_cb_called);
+   ASSERT_OK(client.send_queue_size);
+   ASSERT_OK(server.send_queue_size);
+ 

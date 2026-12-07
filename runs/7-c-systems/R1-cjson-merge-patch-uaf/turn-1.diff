@@ -1,0 +1,101 @@
+--- a/cJSON_Utils.c
++++ b/cJSON_Utils.c
+@@ -1378,14 +1378,33 @@
+     return target;
+ }
+ 
++/* merge_patch deletes parts of the target while reading the patch, so a patch
++ * that is part of the target tree has to be merged from a private copy. */
++static cJSON *merge_patch_with_copy(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
++{
++    cJSON *patch_copy = cJSON_Duplicate(patch, 1);
++    cJSON *merged = NULL;
++
++    if (patch_copy == NULL)
++    {
++        cJSON_Delete(target);
++        return NULL;
++    }
++
++    merged = merge_patch(target, patch_copy, case_sensitive);
++    cJSON_Delete(patch_copy);
++
++    return merged;
++}
++
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, false);
++    return merge_patch_with_copy(target, patch, false);
+ }
+ 
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, true);
++    return merge_patch_with_copy(target, patch, true);
+ }
+ 
+ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
+--- a/tests/misc_utils_tests.c
++++ b/tests/misc_utils_tests.c
+@@ -70,11 +70,60 @@
+     cJSON_Delete(item);
+ }
+ 
++static void cjson_utils_merge_patch_should_accept_patch_from_target_tree(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = cJSON_GetObjectItem(target, "a");
++    char *printed = NULL;
++
++    /* the patch is consumed together with the target tree, only the result may be used afterwards */
++    target = cJSONUtils_MergePatch(target, patch);
++    printed = cJSON_PrintUnformatted(target);
++
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++
++    free(printed);
++    cJSON_Delete(target);
++}
++
++static void cjson_utils_merge_patch_case_sensitive_should_accept_patch_from_target_tree(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":[1,2,3]}");
++    cJSON *patch = cJSON_GetObjectItem(target, "a");
++    char *printed = NULL;
++
++    target = cJSONUtils_MergePatchCaseSensitive(target, patch);
++    printed = cJSON_PrintUnformatted(target);
++
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++
++    free(printed);
++    cJSON_Delete(target);
++}
++
++static void cjson_utils_merge_patch_should_accept_nested_patch_from_target_tree(void)
++{
++    cJSON *target = cJSON_Parse("{\"a\":{\"b\":[1,2]},\"c\":3}");
++    cJSON *patch = cJSON_GetObjectItem(cJSON_GetObjectItem(target, "a"), "b");
++    char *printed = NULL;
++
++    target = cJSONUtils_MergePatch(target, patch);
++    printed = cJSON_PrintUnformatted(target);
++
++    TEST_ASSERT_EQUAL_STRING("[1,2]", printed);
++
++    free(printed);
++    cJSON_Delete(target);
++}
++
+ int main(void)
+ {
+     UNITY_BEGIN();
+ 
+     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
++    RUN_TEST(cjson_utils_merge_patch_should_accept_patch_from_target_tree);
++    RUN_TEST(cjson_utils_merge_patch_case_sensitive_should_accept_patch_from_target_tree);
++    RUN_TEST(cjson_utils_merge_patch_should_accept_nested_patch_from_target_tree);
+ 
+     return UNITY_END();
+ }
