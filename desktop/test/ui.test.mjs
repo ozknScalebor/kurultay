@@ -504,7 +504,11 @@ test('a new session from the sidebar, stopped while it works', async () => {
   await w.getByRole('button', { name: 'Send' }).click();
   const stop = w.getByRole('button', { name: 'Stop' });
   await stop.waitFor({ timeout: 30_000 });
-  await stop.click();
+  // the mock run can end between seeing Stop and clicking it (Stop is hidden then): the states below
+  // cover that, so a click that finds no visible Stop any more is not a failure
+  await stop.click({ timeout: 5_000 }).catch(async (e) => {
+    if (await stop.isVisible()) throw e;
+  });
   await w.locator('.sessionhead .pill', { hasText: /Stopped|Done|Waiting/ }).waitFor({ timeout: 60_000 });
   const label = await w.locator('.sessionhead .pill').textContent();
   if (/Waiting/.test(label)) {

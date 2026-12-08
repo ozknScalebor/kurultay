@@ -305,6 +305,9 @@ jobs:
     name: Scenarios with real models (${{ matrix.job }})
     # after the pre-release (or by hand: Run workflow › scenarios)
     needs: [release]
+    # the logs go to the branch scenario-logs (the workflow's default is read-only: they were refused)
+    permissions:
+      contents: write
     if: >-
       always() && (needs.release.result == 'success' ||
       (github.event_name == 'workflow_dispatch' && inputs.scenarios && needs.release.result == 'skipped'))
