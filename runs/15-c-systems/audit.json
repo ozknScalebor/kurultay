@@ -1,0 +1,118 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail · solved (hidden tests): 3/3",
+  "results": [
+    {
+      "id": "R1-cjson-merge-patch-uaf",
+      "title": "Use-after-free in JSON merge patch (C, AddressSanitizer)",
+      "platform": "linux",
+      "seconds": 1381.002,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (12 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "cJSON_Utils.c",
+            "tests/old_utils_tests.c"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1368.249
+        }
+      ]
+    },
+    {
+      "id": "R14-libuv-udp-batch-send",
+      "title": "UDP batch send skips datagrams (C, networking)",
+      "platform": "linux",
+      "seconds": 941.273,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (16 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/unix/udp.c",
+            "test/test-list.h",
+            "test/test-udp-try-send.c"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 924.223
+        }
+      ]
+    },
+    {
+      "id": "R15-libuv-fork-threadpool",
+      "title": "Forked child crashes at exit joining the parent's threads (C, fork + threads)",
+      "platform": "linux",
+      "seconds": 544.978,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/threadpool.c",
+            "test/test-fork.c",
+            "test/test-list.h"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 528.131
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+--- a/cJSON_Utils.c
++++ b/cJSON_Utils.c
+@@ -1378,14 +1378,63 @@
+     return target;
+ }
+ 
++static cJSON_bool is_item_in_tree(const cJSON * const tree, const cJSON * const item)
++{
++    cJSON *child = NULL;
++
++    if ((tree == NULL) || (item == NULL))
++    {
++        return false;
++    }
++
++    if (tree == item)
++    {
++        return true;
++    }
++
++    child = tree->child;
++    while (child != NULL)
++    {
++        if (is_item_in_tree(child, item))
++        {
++            return true;
++        }
++        child = child->next;
++    }
++
++    return false;
++}
++
++static cJSON *merge_patch_without_aliasing(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
++{
++    cJSON *patch_copy = NULL;
++    cJSON *merged = NULL;
++
++    if (!is_item_in_tree(target, patch))
++    {
++        return merge_patch(target, patch, case_sensitive);
++    }
++
++    /* merge_patch deletes parts of target and the patch might be one of them, so work on a copy */
++    patch_copy = cJSON_Duplicate(patch, 1);
++    if (patch_copy == NULL)
++    {
++        return NULL;
++    }
++    merged = merge_patch(target, patch_copy, case_sensitive);
++    cJSON_Delete(patch_copy);
++
++    return merged;
++}
++
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, false);
++    return merge_patch_without_aliasing(target, patch, false);
+ }
+ 
+ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
+ {
+-    return merge_patch(target, patch, true);
++    return merge_patch_without_aliasing(target, patch, true);
+ }
+ 
+ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
+--- a/tests/old_utils_tests.c
++++ b/tests/old_utils_tests.c
+@@ -189,6 +189,61 @@
+     }
+ }
+ 
++static void aliasing_merge_tests(void)
++{
++    cJSON *target = NULL;
++    cJSON *patch = NULL;
++    char *printed = NULL;
++
++    printf("JSON Merge Patch tests with aliasing patch\n");
++
++    /* the patch is an item of the target */
++    target = cJSON_Parse("{\"a\":[1,2,3]}");
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItem(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++    target = cJSONUtils_MergePatch(target, patch);
++    TEST_ASSERT_NOT_NULL(target);
++    printed = cJSON_PrintUnformatted(target);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++    free(printed);
++    cJSON_Delete(target);
++
++    /* the patch is a child deeper down in the target */
++    target = cJSON_Parse("{\"a\":{\"b\":{\"c\":1}}}");
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItem(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++    target = cJSONUtils_MergePatch(target, patch);
++    TEST_ASSERT_NOT_NULL(target);
++    printed = cJSON_PrintUnformatted(target);
++    TEST_ASSERT_EQUAL_STRING("{\"a\":{\"b\":{\"c\":1}},\"b\":{\"c\":1}}", printed);
++    free(printed);
++    cJSON_Delete(target);
++
++    /* the patch is the target itself */
++    target = cJSON_Parse("{\"a\":1}");
++    TEST_ASSERT_NOT_NULL(target);
++    target = cJSONUtils_MergePatch(target, target);
++    TEST_ASSERT_NOT_NULL(target);
++    printed = cJSON_PrintUnformatted(target);
++    TEST_ASSERT_EQUAL_STRING("{\"a\":1}", printed);
++    free(printed);
++    cJSON_Delete(target);
++
++    /* the same holds for the case sensitive version */
++    target = cJSON_Parse("{\"a\":[1,2,3]}");
++    TEST_ASSERT_NOT_NULL(target);
++    patch = cJSON_GetObjectItemCaseSensitive(target, "a");
++    TEST_ASSERT_NOT_NULL(patch);
++    target = cJSONUtils_MergePatchCaseSensitive(target, patch);
++    TEST_ASSERT_NOT_NULL(target);
++    printed = cJSON_PrintUnformatted(target);
++    TEST_ASSERT_EQUAL_STRING("[1,2,3]", printed);
++    free(printed);
++    cJSON_Delete(target);
++}
++
+ static void generate_merge_tests(void)
+ {
+     size_t i = 0;
+@@ -219,6 +274,7 @@
+     RUN_TEST(misc_tests);
+     RUN_TEST(sort_tests);
+     RUN_TEST(merge_tests);
++    RUN_TEST(aliasing_merge_tests);
+     RUN_TEST(generate_merge_tests);
+ 
+     return UNITY_END();

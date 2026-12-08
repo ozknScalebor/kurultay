@@ -1,0 +1,3 @@
+Fixed the post-fork crash/hang in the libuv threadpool and added a regression test.
+
+Root cause: `init_once()` (src/threadpool.c) registers a `pthread_atfork` child handler, `reset_once()`, which resets the `uv_once` guard so a *using* child re-creates the pool. But it left the inherited globals `threads`/`nthreads` pointing at the parent's worker `pthread_t`s, which don't exist in the child. A child that never touches the pool therefore hit `uv__threadpool_cleanup()` (via `uv_library_shutdown()
