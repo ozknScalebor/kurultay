@@ -250,7 +250,9 @@ async function checkC(path: string, ext: string, overlay: Overlay, materializer:
       try {
         for (let round = 0; ; round++) {
           const allArgs = stubbed ? [...args.slice(0, -2), `-I${stubDir}`, ...args.slice(-2)] : args;
-          const r = await runShell([cmd, ...allArgs].map(shellQuote).join(' '), dir, 30_000, signal);
+          // a compiler's first run can be slow (Windows: g++ cold, the virus scanner reading cc1plus –
+          // 30 s ran out on CI for a five-line header): a timeout means "not checked", so allow a minute
+          const r = await runShell([cmd, ...allArgs].map(shellQuote).join(' '), dir, 60_000, signal);
           if (r.timedOut) return { checked: false, errors: [] };
           const output = materializer.rewriteOutput(r.output);
           // gcc: "fatal error: x.h: No such file or directory", clang: "fatal error: 'x.h' file not found"

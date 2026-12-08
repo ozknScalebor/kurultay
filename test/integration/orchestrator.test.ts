@@ -416,7 +416,9 @@ describe('Orchestrator', () => {
         if (id !== 'T1') return undefined;
         seen[step] = lastUser(q.messages);
         if (/minutes of this run are used\. Stop exploring/.test(seen[step])) return call('finish', { summary: 'done in time', status: 'done' });
-        return call('run_command', { command: `node -e "setTimeout(() => console.log(${step}), 900)"` });
+        // short steps (a fifth of a second): the note is read at most one step after the meter posts
+        // it, well before the budget runs out a meter tick later
+        return { ...call('grep', { pattern: `x${step}` }), delayMs: 200 };
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
