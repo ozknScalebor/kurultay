@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.3.9
 
-- The analysis no longer waits for a model far slower than the others: a model outside the speed band (`orchestrator.speedBand`, 3× slower than the role's best) gets no file summaries, module summaries, architecture drafts or flow pages while the faster models answer – it only takes work they failed. Before, the few batches it took held the whole analysis up (a 112-file project: 41 minutes instead of about 2). Every role ranks such a model last.
+Also brings the changes of v0.3.8, which stayed a pre-release (no step limit for the agent, progress notes, the task's requirements kept on the todo list – see below).
+
+- The analysis no longer waits for a model far slower than the others: a model outside the speed band (`orchestrator.speedBand`: 3× slower than the role's best and at least 10 s longer on a typical answer) gets no file summaries, module summaries, architecture drafts or flow pages while the faster models answer – it only takes work they failed. Before, the few batches it took held the whole analysis up (a 112-file project: 41 minutes instead of about 2). Every role ranks such a model last.
 - Desktop: answers, plans, messages, Jira descriptions and skill previews are shown as formatted text – headings, lists, tables, quotes – and their code blocks are coloured by language, with a copy button. Diffs and the edits in the work log are coloured too.
 - Desktop: Ask, Plan and Task of a session share one history – a question can follow a change and a task can build on an answer. The newest turns are passed in full, older ones as one line each, within 15 % of the model's context window; a change not applied is marked as such.
 
