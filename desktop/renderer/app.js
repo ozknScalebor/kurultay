@@ -1,6 +1,8 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
+import { highlight, inline, langLabel, langOfPath, parseJira, parseMarkdown } from './markup.js';
+
 const api = window.kurultay;
 
 async function call(method, params = {}) {
@@ -414,6 +416,19 @@ function lineClass(l) {
   if (l.startsWith('@@')) return 'ln hunk';
   return 'ln';
 }
+/**
+ * The lines of a step. An edit's diff (a step with @@ lines) is coloured in the language of the file
+ * the step names; a link opens in the browser (the click handler of the page).
+ */
+function logLines(l) {
+  const file = /[\w./\\-]+\.[A-Za-z0-9]+\b/.exec(l.what ?? '')?.[0];
+  const lang = file && l.logs.some((g) => g.startsWith('@@')) ? langOfPath(file) : '';
+  return l.logs.map((g) => {
+    const cls = lineClass(g);
+    if (lang && /^[+\- ]/.test(g) && !/^(\+\+\+|---)/.test(g)) return h('div', { class: `${cls} code` }, h('span', { class: 'dm' }, g.slice(0, 1)), tokensEl(highlight(g.slice(1), lang)));
+    return h('div', { class: cls }, /^https?:\/\/\S+$/.test(g) ? h('a', { href: g }, g) : g);
+  });
+}
 const TAG = { pend: 'NEXT', ok: 'DONE', fail: 'FAILED' };
 const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', warn: '!', next: '○' };
 const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', warn: 'not run', next: 'not started' };
@@ -560,8 +575,7 @@ function workLog(maxHeight, opts = {}) {
             h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
               h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what),
                 l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: () => api.openExternal(l.link) }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null),
-              // a link in the log opens in the browser (the click handler of the page)
-              l.logs.map((g) => h('div', { class: lineClass(g) }, /^https?:\/\/\S+$/.test(g) ? h('a', { href: g }, g) : g)),
+              logLines(l),
             ),
           ),
         );
@@ -598,12 +612,86 @@ const fmtStatus = (s) => {
   return { done: ['Done', 's-done'], failed: ['Failed', 's-failed'], stopped: ['Stopped', 's-stopped'] }[s.status] ?? [s.status, 's-waiting'];
 };
 
+// ---------- formatted text: Markdown, Jira markup, coloured code ----------
+
+/** Code as coloured spans (text nodes only – nothing of it is read as HTML). */
+function tokensEl(tokens) {
+  return tokens.map((t) => (t.c ? h('span', { class: `tk-${t.c}` }, t.v) : document.createTextNode(t.v)));
+}
+
+async function copyText(text, btn) {
+  // through the app (the system clipboard), like Copy log
+  await api.copy(text);
+  if (btn) {
+    btn.textContent = 'Copied';
+    setTimeout(() => (btn.textContent = 'Copy'), 1200);
+  }
+}
+
+/** A code block: its language and Copy on top, the code coloured below. */
+function codeBlock(code, lang) {
+  const copy = h('button', { type: 'button', class: 'cbcopy', 'aria-label': 'Copy the code', onclick: (e) => copyText(code, e.currentTarget) }, 'Copy');
+  return h('div', { class: 'cb', 'data-lang': lang || 'text' }, h('div', { class: 'cbh' }, h('span', {}, langLabel(lang) || 'Text'), copy), h('pre', {}, tokensEl(highlight(code, lang))));
+}
+
+/** Inline parts (bold, code, links …); a mention (@kurultay{…}) is marked as a whole, its link included. */
+function inlineEl(text, mention) {
+  const parts = (t) => inline(t).map((p) => {
+    if (p.k === 'code') return h('code', {}, p.v);
+    if (p.k === 'b') return h('b', {}, p.v);
+    if (p.k === 'i') return h('i', {}, p.v);
+    if (p.k === 'a') return h('a', { href: p.href, title: p.href }, p.v);
+    return document.createTextNode(p.v);
+  });
+  if (!mention) return parts(text);
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(mentionRe(mention))) {
+    out.push(...parts(text.slice(last, m.index)), h('span', { class: 'mention' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  return [...out, ...parts(text.slice(last))];
+}
+
+/** Blocks of parseMarkdown / parseJira as elements. */
+function blocksEl(blocks, mention) {
+  return blocks.map((b) => {
+    if (b.k === 'h') return h(`h${Math.min(6, b.level + 2)}`, { class: 'mdh' }, inlineEl(b.text, mention));
+    if (b.k === 'p') return h('p', {}, inlineEl(b.text, mention));
+    if (b.k === 'code') return codeBlock(b.code, b.lang);
+    if (b.k === 'quote') return h('blockquote', {}, inlineEl(b.text, mention));
+    if (b.k === 'hr') return h('hr');
+    if (b.k === 'ul' || b.k === 'ol') return h(b.k, {}, b.items.map((it) => h('li', { style: it.depth ? `margin-left:${it.depth * 18}px` : undefined }, inlineEl(it.text, mention))));
+    if (b.k === 'table') return h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, b.head.map((c) => h('th', {}, inlineEl(c, mention))))), h('tbody', {}, b.rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, inlineEl(c, mention))))))));
+    if (b.k === 'meta') return b.rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'meta' }, h('tbody', {}, b.rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))))) : null;
+    return null;
+  });
+}
+
+/** Markdown text (an answer, a plan, a message, a SKILL.md) as formatted elements. */
+function markdownEl(text, cls = 'md') {
+  return h('div', { class: cls }, blocksEl(parseMarkdown(text)));
+}
+
 function renderAnswer(text) {
-  // code blocks as such, the rest as it is
-  const box = h('div', { class: 'answer' });
-  const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
-  parts.forEach((p, i) => box.append(i % 2 ? h('pre', {}, p) : document.createTextNode(p)));
-  return box;
+  return markdownEl(text, 'answer md');
+}
+
+/** One line of a diff: its +/− kept, the code after it coloured in the file's language. */
+function diffLine(line, lang) {
+  const kind = line.startsWith('+++') || line.startsWith('---') ? 'file' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : 'ctx';
+  if (kind === 'file' || kind === 'hunk' || !lang || !line) return h('div', { class: `dl ${kind}` }, line || ' ');
+  return h('div', { class: `dl ${kind}` }, h('span', { class: 'dm' }, line.slice(0, 1)), tokensEl(highlight(line.slice(1), lang)));
+}
+
+/** A whole diff: the language of each file from its +++ line. */
+function diffEl(diff) {
+  let lang = '';
+  return diff.split('\n').map((l) => {
+    const f = /^\+\+\+ (?:b\/)?(\S+)/.exec(l) ?? /^diff --git a\/\S+ b\/(\S+)/.exec(l);
+    if (f) lang = langOfPath(f[1]);
+    return diffLine(l, lang);
+  });
 }
 
 function sessionScreen(id, projectArg, opts = {}) {
@@ -774,7 +862,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
       h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Changes' },
         h('header', {}, h('b', {}, 'Changes'), h('button', { class: 'btn small', onclick: close }, 'Close')),
-        h('pre', { class: 'mono' }, diff ? diff.split('\n').map((l) => h('div', { class: lineClass(l).replace('ln', '') || undefined, style: l.startsWith('+') && !l.startsWith('+++') ? 'color:var(--green)' : l.startsWith('-') && !l.startsWith('---') ? 'color:var(--red)' : l.startsWith('@@') ? 'color:var(--blue)' : '' }, l || ' ')) : 'No changes.'),
+        h('pre', { class: 'mono diff' }, diff ? diffEl(diff) : 'No changes.'),
       ),
     );
     document.body.append(back);
@@ -815,7 +903,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       // a question has no stages: only its answer (or that it is being read); a plan has its stages, its plan and Implement
       const q = t.mode === 'question';
       const label = `${q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task'}${t.autoMode ? ' · sent as a task' : ''}`;
-      return h('div', { class: 'turn', 'data-turn': t.id }, h('div', { class: 'bubble' }, t.text), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -1012,17 +1100,9 @@ function jiraScreen() {
   return { el, refresh: (topic) => (topic === 'jira' || topic === 'status' ? refresh() : undefined) };
 }
 
-function highlightMention(text, mention) {
-  const out = h('div', { class: 'desc' });
-  const re = new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi');
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    out.append(text.slice(last, m.index));
-    out.append(h('span', { class: 'mention' }, m[0]));
-    last = m.index + m[0].length;
-  }
-  out.append(text.slice(last));
-  return out;
+/** The mention of Kurultay in an issue (@kurultay, with its {…} or (…) options). */
+function mentionRe(mention) {
+  return new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi');
 }
 
 function issueScreen(key) {
@@ -1092,7 +1172,7 @@ function issueScreen(key) {
     } else set(logcol, h('div', { class: 'empty' }, 'Kurultay has not worked on this issue yet. ', d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'));
     set(aside,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
-      h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), highlightMention(d.issue.description || '(no description)', mention), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
       todoSection(d.todos, d.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
@@ -1210,7 +1290,7 @@ function askScreen(id) {
     modelBtn.value = chosen;
     sendBtn.disabled = !!t.running;
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn' },
-      h('div', { class: 'bubble' }, x.q),
+      markdownEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode' }, x.model) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
       x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …') : null)));
     turns.scrollTop = turns.scrollHeight;
@@ -1655,6 +1735,16 @@ function skillsScreen(arg) {
     const text = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
     if (body !== null && body !== undefined) text.value = body;
     else call('skills.new', { name: 'new-skill' }).then((r) => (text.value = r.body)).catch(() => undefined);
+    // Preview: the SKILL.md as it reads (front matter as a table, the code coloured); Edit goes back
+    const preview = h('div', { class: 'md skillpreview', hidden: true, 'aria-label': 'Preview' });
+    const previewBtn = h('button', { type: 'button', class: 'btn small', 'aria-pressed': 'false', onclick: () => {
+      const on = preview.hidden;
+      if (on) set(preview, blocksEl(parseMarkdown(text.value)));
+      preview.hidden = !on;
+      text.hidden = on;
+      previewBtn.textContent = on ? 'Edit' : 'Preview';
+      previewBtn.setAttribute('aria-pressed', String(on));
+    } }, 'Preview');
     // keywords only matter for a general skill: one with a step tag is given at its step anyway
     const kwRow = h('div', { class: 'srow', hidden: tag !== 'general' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Loaded when the task mentions'), kw);
     titleEl.textContent = isNew ? 'New skill' : k.name;
@@ -1665,7 +1755,7 @@ function skillsScreen(arg) {
       h('div', { class: 'srow' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Applies to'), where, h('span', { class: 'muted', style: 'font-size:12px' }, 'every project, one project or a Jira repository')),
       h('div', { class: 'checks' }, h('label', {}, enabled, 'Enabled'), h('label', {}, always, 'Load it in every task (always)')),
       kwRow,
-      h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), text,
+      h('div', { class: 'srow' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'SKILL.md'), h('span', { class: 'grow' }), previewBtn), text, preview,
       ro ? null : h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end' },
         isNew ? h('a', { class: 'btn small', href: '#/skills' }, 'Cancel') : h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
           if (!(await ask(`Delete the skill "${k.name}"?`, h('p', {}, 'Its folder is removed.'), { ok: 'Delete', danger: true }))) return;

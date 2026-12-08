@@ -55,7 +55,7 @@ function remote() {
 async function fakeServers() {
   const comments = [];
   const issues = [
-    { key: 'ABC-7', fields: { summary: 'Implement clamp', description: `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
+    { key: 'ABC-7', fields: { summary: 'Implement clamp', description: `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}\n{code:javascript}\nclamp(5, 0, 10) === 5\n{code}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
     { key: 'ABC-9', fields: { summary: 'Second issue', description: `Something else @kurultay{repo:${pathToFileURL(bare).href}}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
   ];
   const server = createServer(async (req, res) => {
@@ -403,6 +403,8 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await shot('06-waiting-for-apply');
   await w.getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
+  // the changed line is tinted, the code in it coloured as JavaScript (from the file's name)
+  assert.ok((await w.locator('.diff .dl.add .tk-k', { hasText: 'return' }).count()) >= 1);
   await shot('07-diff');
   await w.getByRole('button', { name: 'Close' }).click();
   assert.equal(await w.getByRole('dialog').count(), 0);
@@ -421,9 +423,16 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
 
 test('the same session: a question, then a task that is discarded', async () => {
   await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
-  await w.getByLabel('Task or question').fill('Where is clamp defined?');
+  await w.getByLabel('Task or question').fill('Where is clamp defined? It is called like this:\n```js\nclamp(5, 0, 10)\n```');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
+  // code pasted into the message is shown coloured, with its language and Copy
+  const pasted = w.locator('.bubble .cb[data-lang="js"]').last();
+  await pasted.waitFor();
+  assert.deepEqual(await pasted.locator('.tk-n').allTextContents(), ['5', '0', '10']);
+  assert.equal(await pasted.locator('.cbh span').textContent(), 'JavaScript');
+  await pasted.getByRole('button', { name: 'Copy the code' }).click();
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'clamp(5, 0, 10)');
   writeFileSync(join(project, 'src/mathutil.js'), TODO);
   await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task' }).click();
   await w.getByLabel('Task or question').fill('Implement clamp once more');
@@ -441,7 +450,9 @@ test('plan mode: a plan, nothing changed; Implement works it through as a task',
   await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Plan' }).click();
   await w.getByLabel('Task or question').fill('Fix clamp so it keeps the value within min and max');
   await w.getByRole('button', { name: 'Send' }).click();
-  await w.locator('.turn').last().locator('.answer', { hasText: '## Steps' }).waitFor({ timeout: 60_000 });
+  // the plan's Markdown is formatted: its headings and numbered steps
+  await w.locator('.turn').last().locator('.answer h4', { hasText: 'Steps' }).waitFor({ timeout: 60_000 });
+  assert.equal(await w.locator('.turn').last().locator('.answer ol li').count(), 2);
   const turn = w.locator('.turn').nth((await w.locator('.turn').count()) - 1);
   assert.equal(await turn.locator('.meta .mode').first().textContent(), 'Plan');
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'a plan changes nothing');
@@ -550,6 +561,8 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   assert.equal(await w.locator('.worklog .stage.folded').count(), 0);
   assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
   assert.match(await w.locator('.mention').textContent(), /^@kurultay\{repo:file:.*,target_branch:main\}$/);
+  // Jira's {code:javascript} block in the description is coloured
+  assert.deepEqual(await w.locator('.desc .cb[data-lang="js"] .tk-n').allTextContents(), ['5', '0', '10', '5']);
   assert.ok(fake.comments.some((c) => /merge request/.test(c)));
   await shot('11-jira-issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
@@ -625,6 +638,12 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   const md = w.getByLabel('SKILL.md');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="SKILL.md"]').value.includes('description'));
   await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
+  // Preview shows the SKILL.md as it reads: the front matter as a table; Edit goes back to the text
+  await w.getByRole('button', { name: 'Preview', exact: true }).click();
+  await w.locator('.skillpreview table.meta td', { hasText: 'How commit messages are written' }).waitFor();
+  assert.equal(await md.isVisible(), false);
+  await w.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.equal(await md.isVisible(), true);
   // keywords are asked only for a general skill
   await w.getByLabel('Keywords', { exact: true }).fill('commit, message');
   await w.getByRole('radio', { name: 'Deliver' }).click();
