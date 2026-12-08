@@ -1,0 +1,3 @@
+ctx.get_parameter_source(name) now returns the already-known source during type conversion and parameter callbacks instead of None.
+
+Change (src/click/core.py, Parameter.handle_parse_result): after consume_value determines the value and its ParameterSource, the source is registered on the context (ctx.set_parameter_source) before process_value runs, so ParamType.convert, type casting, and parameter callbacks (including eager ones) can observe it. The previous state is restored in a finally block

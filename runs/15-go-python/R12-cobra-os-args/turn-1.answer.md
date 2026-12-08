@@ -1,0 +1,3 @@
+Fixed the os.Args corruption in shell completion and added a regression test.
+
+Root cause: in `getCompletions` (completions.go), the arg-counting trick `_ = finalCmd.ParseFlags(append(finalArgs, "--"))` used a plain `append`. With `TraverseChildren` enabled, `finalArgs` comes from `Command.Traverse`, which returns `args[i+1:]` — a sub-slice sharing the caller's backing array (`os.Args[1:]`). When `append` had spare capacity, it wrote the extra `"--"` element in place, so a program running e.g. `

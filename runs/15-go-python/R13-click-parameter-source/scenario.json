@@ -1,0 +1,75 @@
+{
+  "id": "R13-click-parameter-source",
+  "group": "go-python",
+  "title": "get_parameter_source() is None during type conversion (Python)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T22:45:21.178Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T22-45-21-1",
+      "text": "ctx.get_parameter_source(name) returns None while a parameter's value is being converted (inside a custom ParamType.convert) and inside eager callbacks, even though the source (DEFAULT, COMMANDLINE, ENVIRONMENT, ...) is already known at that point. Example: an option --default with a custom type whose convert() returns ctx.get_parameter_source(param.name) – invoked without arguments it should report ParameterSource.DEFAULT, not None. Please make the source available during conversion and callbacks, and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "CHANGES.rst",
+            "added": 3,
+            "removed": 0
+          },
+          {
+            "path": "docs/commands-and-groups.md",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "src/click/core.py",
+            "added": 12,
+            "removed": 1
+          },
+          {
+            "path": "tests/test_context.py",
+            "added": 89,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/click-source/click-source/.kurultay/sessions/desktop-2026-12-08T22-45-21-1/changes.diff",
+        "tokens": 2974061,
+        "requests": 47,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1011,
+      "seconds": 598.13
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 596651,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/click-source/click-source",
+  "analysisKept": true,
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 5,
+    "tail": "........................................................................ [ 10%]\n........................................................................ [ 21%]\n........................................................................ [ 31%]\n........................................................................ [ 42%]\n........................................................................ [ 52%]\n........................................................................ [ 63%]\n........................................................................ [ 73%]\n........................................................................ [ 84%]\n........................................................................ [ 95%]\n..................................                                       [100%]\n682 passed in 0.66s\n"
+  },
+  "seconds": 603.636
+}

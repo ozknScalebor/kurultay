@@ -1,0 +1,152 @@
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -8,6 +8,9 @@
+ -   Zsh completion scripts parse correctly on Windows. :issue:`3277`
+ -   Shell completion of `Choice` `Enum` values produces a valid completion
+     result. :issue:`3015`
++-   :meth:`Context.get_parameter_source` returns the source of a value while
++    it is converted by the parameter type and while parameter callbacks run,
++    instead of ``None``.
+ 
+ 
+ Version 8.4.0
+--- a/docs/commands-and-groups.md
++++ b/docs/commands-and-groups.md
+@@ -403,7 +403,9 @@
+ value, or {attr}`Context.default_map`. The
+ {meth}`Context.get_parameter_source` method can be used to find this
+ out. It will return a member of the {class}`~click.core.ParameterSource`
+-enum.
++enum. The source is available while the value is being converted by the
++parameter's type and while parameter callbacks run, so they can tell how
++the value they are processing was provided.
+ 
+ ```{eval-rst}
+ .. click:example::
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2625,7 +2625,13 @@
+                 )
+                 echo(style(message, fg="red"), err=True)
+ 
+-            # Process the value through the parameter's type.
++            # Register the source on the context while the value is converted
++            # and the callback runs, so they can observe where it came from.
++            # The previous state is restored afterwards because the slot
++            # arbitration below decides which source is kept.
++            previous_source = ctx.get_parameter_source(self.name)
++            ctx.set_parameter_source(self.name, source)
++
+             try:
+                 value = self.process_value(ctx, value)
+             except Exception:
+@@ -2635,6 +2641,11 @@
+                 # value is incompatible with the parameter type, so we reset the value
+                 # to UNSET, which will be interpreted as a missing value.
+                 value = UNSET
++            finally:
++                if previous_source is None:
++                    ctx._parameter_source.pop(self.name, None)
++                else:
++                    ctx.set_parameter_source(self.name, previous_source)
+ 
+         # Arbitrate the slot when several parameters target the same variable
+         # name (feature-switch groups). See: https://github.com/pallets/click/issues/3403
+--- a/tests/test_context.py
++++ b/tests/test_context.py
+@@ -774,6 +774,95 @@
+     assert rv.return_value == expect
+ 
+ 
++@pytest.mark.parametrize(
++    ("option_args", "invoke_args", "expect"),
++    [
++        pytest.param({}, {}, ParameterSource.DEFAULT, id="default"),
++        pytest.param(
++            {},
++            {"default_map": {"default": 1}},
++            ParameterSource.DEFAULT_MAP,
++            id="default_map",
++        ),
++        pytest.param(
++            {},
++            {"args": ["-d", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline short",
++        ),
++        pytest.param(
++            {},
++            {"args": ["--default", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline long",
++        ),
++        pytest.param(
++            {},
++            {"auto_envvar_prefix": "TEST", "env": {"TEST_DEFAULT": "1"}},
++            ParameterSource.ENVIRONMENT,
++            id="environment auto",
++        ),
++    ],
++)
++def test_parameter_source_during_conversion(runner, option_args, invoke_args, expect):
++    class SourceType(click.types.StringParamType):
++        def convert(self, value, param, ctx):
++            return ctx.get_parameter_source(param.name)
++
++    @click.command()
++    @click.option("-d", "--default", default=1, type=SourceType(), **option_args)
++    def cli(default):
++        return default
++
++    rv = runner.invoke(cli, standalone_mode=False, **invoke_args)
++    assert not rv.exception
++    assert rv.return_value == expect
++
++
++def test_parameter_source_during_eager_callback(runner):
++    sources = []
++
++    def callback(ctx, param, value):
++        sources.append(ctx.get_parameter_source(param.name))
++        return value
++
++    @click.command()
++    @click.option("--option", default=1, is_eager=True, callback=callback)
++    @click.pass_context
++    def cli(ctx, option):
++        sources.append(ctx.get_parameter_source("option"))
++        return option
++
++    rv = runner.invoke(cli, [], standalone_mode=False)
++    assert not rv.exception
++    assert sources == [ParameterSource.DEFAULT, ParameterSource.DEFAULT]
++
++
++def test_parameter_source_during_conversion_is_restored(runner):
++    """The source registered during conversion does not leak into the slot
++    arbitration for another parameter sharing the same name.
++    """
++
++    class SourceType(click.types.StringParamType):
++        def convert(self, value, param, ctx):
++            return ctx.get_parameter_source(param.name)
++
++    @click.command()
++    @click.option("-a", "--from-a", "opt", default="a", type=SourceType())
++    @click.option("-b", "--from-b", "opt", default="b", type=SourceType())
++    @click.pass_context
++    def cli(ctx, opt):
++        return ctx.get_parameter_source("opt")
++
++    rv = runner.invoke(cli, ["-b", "cli"], standalone_mode=False)
++    assert not rv.exception
++    assert rv.return_value == ParameterSource.COMMANDLINE
++
++    rv = runner.invoke(cli, [], standalone_mode=False)
++    assert not rv.exception
++    assert rv.return_value == ParameterSource.DEFAULT
++
++
+ def test_propagate_opt_prefixes():
+     parent = click.Context(click.Command("test"))
+     parent._opt_prefixes = {"-", "--", "!"}

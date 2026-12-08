@@ -1,0 +1,64 @@
+--- a/completions.go
++++ b/completions.go
+@@ -365,8 +365,11 @@
+ 	// This works by counting the arguments. Normally -- is not counted as arg but
+ 	// if -- was already set or interspersed is false and there is already one arg then
+ 	// the extra added -- is counted as arg.
++	// The full slice expression makes append() copy finalArgs into a new backing
++	// array instead of possibly overwriting the caller's arguments (os.Args),
++	// which finalArgs may be a sub-slice of.
+ 	flagCompletion := true
+-	_ = finalCmd.ParseFlags(append(finalArgs, "--"))
++	_ = finalCmd.ParseFlags(append(finalArgs[:len(finalArgs):len(finalArgs)], "--"))
+ 	newArgCount := finalCmd.Flags().NArg()
+ 
+ 	// Parse the flags early so we can check if required flags are set
+--- a/completions_test.go
++++ b/completions_test.go
+@@ -4072,3 +4072,46 @@
+ 		})
+ 	}
+ }
++
++func TestCompletionDoesNotModifyProgramArgs(t *testing.T) {
++	// The completion request is invoked as `prog __completeNoDesc x <TAB>`: the
++	// arguments given to the root command are a sub-slice of the program's
++	// os.Args and therefore share its backing array.
++	osArgs := []string{"prog", ShellCompNoDescRequestCmd, "x", ""}
++
++	rootCmd := &Command{
++		Use:              "root",
++		TraverseChildren: true,
++		Run:              emptyRun,
++		ValidArgsFunction: func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
++			return []string{"arg1", "arg2"}, ShellCompDirectiveNoFileComp
++		},
++	}
++
++	buf := new(bytes.Buffer)
++	rootCmd.SetOut(buf)
++	rootCmd.SetErr(buf)
++	rootCmd.SetArgs(osArgs[1:])
++
++	if err := rootCmd.Execute(); err != nil {
++		t.Errorf("Unexpected error: %v", err)
++	}
++
++	expectedArgs := []string{"prog", ShellCompNoDescRequestCmd, "x", ""}
++	for i := range expectedArgs {
++		if osArgs[i] != expectedArgs[i] {
++			t.Errorf("Completion modified the program's args; expected %v, got %v", expectedArgs, osArgs)
++			break
++		}
++	}
++
++	expected := strings.Join([]string{
++		"arg1",
++		"arg2",
++		":4",
++		"Completion ended with directive: ShellCompDirectiveNoFileComp", ""}, "\n")
++
++	if output := buf.String(); output != expected {
++		t.Errorf("expected: %q, got: %q", expected, output)
++	}
++}

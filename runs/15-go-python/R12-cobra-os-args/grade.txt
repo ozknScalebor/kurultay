@@ -1,0 +1,10 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 2
+}
+
+ok  	github.com/spf13/cobra	0.428s
+ok  	github.com/spf13/cobra/doc	0.004s
