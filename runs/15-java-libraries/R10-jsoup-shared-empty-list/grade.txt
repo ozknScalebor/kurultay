@@ -1,0 +1,8 @@
+{
+  "mode": "agent",
+  "changed": true,
+  "applied": true,
+  "passed": true,
+  "seconds": 15
+}
+

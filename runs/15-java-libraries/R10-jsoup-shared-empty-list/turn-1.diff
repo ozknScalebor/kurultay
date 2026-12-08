@@ -1,0 +1,49 @@
+--- a/src/main/java/org/jsoup/nodes/Element.java
++++ b/src/main/java/org/jsoup/nodes/Element.java
+@@ -1063,8 +1063,10 @@
+      */
+     @Override
+     public Element empty() {
+-        // Detach each of the children -> parent links:
+         int size = childNodes.size();
++        if (size == 0)
++            return this; // already empty; don't modify the backing list (it may be the shared, empty list)
++        // Detach each of the children -> parent links:
+         for (int i = 0; i < size; i++)
+             childNodes.get(i).parentNode = null;
+         childNodes.clear();
+--- a/src/test/java/org/jsoup/nodes/ElementTest.java
++++ b/src/test/java/org/jsoup/nodes/ElementTest.java
+@@ -3279,6 +3279,32 @@
+         assertEquals(p, p.childNode(0).parentNode()); // TextNode "One" still has parent p, as detachment is only on div element
+     }
+ 
++    @Test void emptyOnChildlessElementDoesNotModifySharedEmptyList() {
++        Element childless = new Element("div");
++        Element otherChildless = new Element("div");
++        assertSame(childless.childNodes, otherChildless.childNodes); // both use the shared empty backing list
++
++        int modCount = childless.childNodes.modCount();
++        childless.empty();
++
++        assertSame(childless.childNodes, otherChildless.childNodes);
++        assertEquals(modCount, otherChildless.childNodes.modCount()); // the shared list must not be modified
++        assertFalse(childless.hasChildNodes());
++        assertEquals(0, childless.childNodeSize());
++    }
++
++    @Test void emptyDoesNotModifyAlreadyEmptyOwnChildList() {
++        Element div = Jsoup.parse("<div>Text</div>").expectFirst("div");
++        div.childNode(0).remove(); // leaves div with its own backing list, now empty
++        assertTrue(div.hasChildNodes());
++
++        int modCount = div.childNodes.modCount();
++        div.empty();
++        assertEquals(modCount, div.childNodes.modCount()); // an already empty list must not be modified
++        assertTrue(div.hasChildNodes());
++        assertEquals(0, div.childNodeSize());
++    }
++
+     @Test void emptyAndAddPreviousChild() {
+         String html = "<div><p>One<p>Two<p>Three</div>";
+         Document doc = Jsoup.parse(html);

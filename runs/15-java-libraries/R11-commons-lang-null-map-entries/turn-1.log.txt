@@ -1,0 +1,857 @@
+## Project – 720 files · 0 skills · build/test (0:09) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/commons-lang-1840/commons-lang-1840
+0:00 RUN build/test commands from .github/workflows/maven.yml
+    build: mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 ANALYSIS index: 720 files
+0:02 ANALYSIS 6/6 files summarised
+    done
+0:09 SKILL no skills
+
+## Agent – 32 steps · 42 tool calls · 4 files (22:41) [done]
+0:09 PLAN single · 1 subtask
+    1. ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerExcepti
+    ✓ ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerException when an object has a Map field that contains a null key or a null value (LANG-1840).
+    ✓ RecursiveToStringStyle handles the same object fine.
+    ✓ Expected: the map is printed like other values, with null shown as "null" (for example {null=b} or {a=null, c=d} in the multi-line layout).
+    ✓ Please fix it and add tests.
+0:09 INFO subtask T1: ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerExcepti
+    models: glm-4.5-air
+0:15 MODEL the agent starts on glm-4.5-air
+0:19 TODO 4 items
+    [>] Reproduce NPE: ReflectionToStringBuilder + MultilineRecursiveToStringStyle with Map field containing null key/value
+    [ ] Verify RecursiveToStringStyle handles the same object fine (baseline)
+    [ ] Fix so the map prints like other values with null shown as "null" ({null=b}, {a=null, c=d})
+    [ ] Add project tests and run verification build
+0:19 READ reading MultilineRecursiveToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java (218 lines)
+      1│ /*
+      2│  * Licensed to the Apache Software Foundation (ASF) under one or more
+      3│  * contributor license agreements.  See the NOTICE file distributed with
+      4│  * this work for additional information regarding copyright ownership.
+      5│  * The ASF licenses this file to You under the Apache License, Version 2.0
+      6│  * (the "License"); you may not use this file except in compliance with
+      7│  * the License.  You may obtain a copy of the License at
+      8│  *
+      9│  *      https://www.apache.org/licenses/LICENSE-2.0
+     10│  *
+     11│  * Unless required by applicable law or agreed to in writing, software
+     12│  * distributed under the License is distributed on an "AS IS" BASIS,
+     13│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     14│  * See the License for the specific language governing permissions and
+     15│  * limitations under the License.
+     16│  */
+     17│ 
+     18│ package org.apache.commons.lang3.builder;
+     19│ 
+     20│ import org.apache.commons.lang3.ClassUtils;
+     21│ import org.apache.commons.lang3.StringUtils;
+     22│ 
+     23│ /**
+     24│  * Works with {@link ToStringBuilder} to create a "deep" {@code toString}.
+     25│  * But instead a single line like the {@link RecursiveToStringStyle} this creates a multiline String
+     26│  * similar to the {@link ToStringStyle#MULTI_LINE_STYLE}.
+     27│  *
+     28│  * <p>
+     29│  * To use this class write code as follows:
+    … 194 more lines
+0:19 READ reading RecursiveToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/RecursiveToStringStyle.java (231 lines)
+      1│ /*
+      2│  * Licensed to the Apache Software Foundation (ASF) under one or more
+      3│  * contributor license agreements.  See the NOTICE file distributed with
+      4│  * this work for additional information regarding copyright ownership.
+      5│  * The ASF licenses this file to You under the Apache License, Version 2.0
+      6│  * (the "License"); you may not use this file except in compliance with
+      7│  * the License.  You may obtain a copy of the License at
+      8│  *
+      9│  *      https://www.apache.org/licenses/LICENSE-2.0
+     10│  *
+     11│  * Unless required by applicable law or agreed to in writing, software
+     12│  * distributed under the License is distributed on an "AS IS" BASIS,
+     13│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     14│  * See the License for the specific language governing permissions and
+     15│  * limitations under the License.
+     16│  */
+     17│ package org.apache.commons.lang3.builder;
+     18│ 
+     19│ import java.util.Collection;
+     20│ import java.util.concurrent.atomic.AtomicBoolean;
+     21│ import java.util.function.Supplier;
+     22│ 
+     23│ import org.apache.commons.lang3.ClassUtils;
+     24│ import org.apache.commons.lang3.mutable.MutableBoolean;
+     25│ 
+     26│ /**
+     27│  * Works with {@link ToStringBuilder} to create a "deep" {@code toString}.
+     28│  * <p>
+     29│  * To use this class write code as follows:
+    … 207 more lines
+0:44 SEARCH searching "Map<?, ?>|instanceof Map|appe…"
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:218: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Collection<?> coll) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:232: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Map<?, ?> map) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1466: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Collection<?> coll) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1626: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Map<?, ?> map) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1806: } else if (value instanceof Map<?, ?>) {
+0:44 SEARCH searching "Map"
+    src/test/java/org/apache/commons/lang3/builder/DefaultToStringStyleTest.java:115: void testMap() {
+    src/test/java/org/apache/commons/lang3/builder/DefaultToStringStyleTest.java:116: assertEquals(baseStr + "[a=<size=0>]", new ToStringBuilder(base).append("a", Collections.emptyMap(), false).toString());
+    src/test/java/org/apache/commons/lang3/builder/DefaultToStringStyleTest.java:117: assertEquals(baseStr + "[a={}]", new ToStringBuilder(base).append("a", Collections.emptyMap(), true).toString());
+    src/test/java/org/apache/commons/lang3/builder/DefaultToStringStyleTest.java:118: assertEquals(baseStr + "[a=<size=1>]", new ToStringBuilder(base).append("a", Collections.singletonMap("k", "v"), false).toString());
+    src/test/java/org/apache/commons/lang3/builder/DefaultToStringStyleTest.java:119: assertEquals(baseStr + "[a={k=v}]", new ToStringBuilder(base).append("a", Collections.singletonMap("k", "v"), true).toString());
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderNoForceTest.java:20: import java.util.HashMap;
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderNoForceTest.java:38: void testReflectionOnCustomHashMap() {
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderNoForceTest.java:39: assertFalseIfAccessible(EqualsBuilder.reflectionEquals(new TestHashMap(1, new HashMap<>()), new TestHashMap(1, new HashMap<>())));
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderNoForceTest.java:40: assertFalseIfAccessible(EqualsBuilder.reflectionEquals(new TestHashMap(1, new HashMap<>()), new TestHashMap(2, new HashMap<>())));
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderTest.java:30: import java.util.HashMap;
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderTest.java:32: import java.util.Map;
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderTest.java:123: static class TestHashMap extends HashMap<String, String> {
+    src/test/java/org/apache/commons/lang3/builder/EqualsBuilderTest.java:129: TestHashMap(final in
+    
+    … [14146 characters not shown] …
+    
+    3/builder/ToStringBuilderCycleTest.java:340: map.put("shared", shared);
+    src/test/java/org/apache/commons/lang3/builder/ToStringBuilderCycleTest.java:342: // The array -> list -> map -> array cycle closes with an identity reference, not another expansion.
+    src/test/java/org/apache/commons/lang3/builder/ToStringBuilderTest.java:26: import java.util.HashMap;
+    src/test/java/org/apache/commons/lang3/builder/ToStringBuilderTest.java:739: assertEquals(baseStr + "[a=<size=0>]", new ToStringBuilder(base).append("a", new HashMap<>(), false).toString());
+    src/test/java/org/apache/commons/lang3/builder/ToStringBuilderTest.java:740: assertEquals(baseStr + "[a={}]", new ToStringBuilder(base).append("a", new HashMap<>(), true).toString());
+    src/test/java/org/apache/commons/lang3/builder/ToStringBuilderTest.java:767: assertEquals(baseStr + "[a=<size=0>]", new ToStringBuilder(base).append("a", new HashMap<>(), false).build());
+    src/test/java/org/apache/commons/lang3/build
+    …
+0:46 READ reading ToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java (2615 lines)
+    200│         @Override
+    201│         public void append(final StringBuffer buffer, final String fieldName, final Object[] array, final Boolean fullDetail) {
+    202│             checkAppendInput(fieldName, fullDetail);
+    203│             super.append(buffer, fieldName, array, fullDetail);
+    204│         }
+    205│ 
+    206│         @Override
+    207│         public void append(final StringBuffer buffer, final String fieldName, final short[] array, final Boolean fullDetail) {
+    208│             checkAppendInput(fieldName, fullDetail);
+    209│             super.append(buffer, fieldName, array, fullDetail);
+    210│         }
+    211│ 
+    212│         @Override
+    213│         protected void appendDetail(final StringBuffer buffer, final String fieldName, final char value) {
+    214│             appendValueAsString(buffer, String.valueOf(value));
+    215│         }
+    216│ 
+    217│         @Override
+    218│         protected void appendDetail(final StringBuffer buffer, final String fieldName, final Collection<?> coll) {
+    219│             if (coll != null && !coll.isEmpty()) {
+    220│                 buffer.append(getArrayStart());
+    221│                 int i = 0;
+    222│                 for (final Object item : coll) {
+    223│                     appendDetail(buffer, fieldName, i++, item);
+    224│                 }
+    225│                 buffer.append(getArrayEnd());
+    226│                 return;
+    227│             }
+    228│             buffer.append(coll);
+    … 40 more lines
+0:46 READ reading ToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java (2615 lines)
+    1450│         for (int i = 0; i < array.length; i++) {
+    1451│             if (i > 0) {
+    1452│                 buffer.append(getArraySeparator());
+    1453│             }
+    1454│             appendDetail(buffer, fieldName, array[i]);
+    1455│         }
+    1456│         buffer.append(getArrayEnd());
+    1457│     }
+    1458│ 
+    1459│     /**
+    1460│      * Appends to the {@code toString} a {@link Collection}.
+    1461│      *
+    1462│      * @param buffer    The {@link StringBuffer} to populate.
+    1463│      * @param fieldName The field name, typically not used as already appended.
+    1464│      * @param coll      The {@link Collection} to add to the {@code toString}, not {@code null}.
+    1465│      */
+    1466│     protected void appendDetail(final StringBuffer buffer, final String fieldName, final Collection<?> coll) {
+    1467│         buffer.append('['); // backward compatibility
+    1468│         boolean first = true;
+    1469│         for (final Object item : coll) {
+    1470│             if (!first) {
+    1471│                 buffer.append(", "); // backward compatibility
+    1472│             }
+    1473│             first = false;
+    1474│             if (item == null) {
+    1475│                 appendNullText(buffer, fieldName);
+    1476│             } else {
+    1477│                 appendInternal(buffer, fieldName, item, true);
+    1478│             }
+    … 16 more lines
+0:48 SEARCH searching "fieldName, final Map|fieldNam…"
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:29: import java.util.Map.Entry;
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:232: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Map<?, ?> map) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:236: for (final Entry<?, ?> entry : map.entrySet()) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1626: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Map<?, ?> map) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:1629: for (final Map.Entry<?, ?> item : map.entrySet()) {
+0:51 READ reading ToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java (2615 lines)
+    1770│     }
+    1771│ 
+    1772│     /**
+    1773│      * Appends to the {@code toString} an {@link Object}, correctly interpreting its type.
+    1774│      *
+    1775│      * <p>
+    1776│      * This method performs the main lookup by Class type to correctly route arrays, {@link Collection}s, {@link Map}s and {@link Objects} to the appropriate
+    1777│      * method.
+    1778│      * </p>
+    1779│      *
+    1780│      * <p>
+    1781│      * Either detail or summary views can be specified.
+    1782│      * </p>
+    1783│      *
+    1784│      * <p>
+    1785│      * If a cycle is detected, an object will be appended with the {@code Object.toString()} format.
+    1786│      * </p>
+    1787│      *
+    1788│      * @param buffer    The {@link StringBuffer} to populate.
+    1789│      * @param fieldName The field name, typically not used as already appended.
+    1790│      * @param value     The value to add to the {@code toString}, not {@code null}.
+    1791│      * @param detail    output detail or not.
+    1792│      */
+    1793│     protected void appendInternal(final StringBuffer buffer, final String fieldName, final Object value, final boolean detail) {
+    1794│         if (isRegistered(value) && !(value instanceof Number || value instanceof Boolean || value instanceof Character)) {
+    1795│             appendCyclicObject(buffer, fieldName, value);
+    1796│             return;
+    1797│         }
+    1798│         register(value);
+    … 42 more lines
+1:10 SEARCH searching "final Map|class .*Style|priva…"
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:62: * public class MyStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:76: public abstract class ToStringStyle implements Serializable {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:82: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:85: private static final class DefaultToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:118: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:124: private static final class JsonToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:232: protected void appendDetail(final StringBuffer buffer, final String fieldName, final Map<?, ?> map) {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:336: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:339: private static final class MultiLineToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:371: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:374: private static final class NoClassNameToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:404: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:407: private static final class NoFieldNameToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:436: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:439: private static final class ShortPrefixToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:469: * This is an inner class rather than using {@link StandardToStringStyle} to ensure its immutability.
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:472: private static final class SimpleToStringStyle extends ToStringStyle {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:565: private static final class VisitedReference extends WeakReference<Object> {
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:723: final Map<StringBuffer, Traversal> direct = DIRECT_TRAVERSALS.get();
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java:768: final M
+    …
+1:12 READ reading ToStringStyle.java
+    src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java (2615 lines)
+    1590│     /**
+    1591│      * Appends to the {@code toString} a {@code long} value.
+    1592│      *
+    1593│      * @param buffer    The {@link StringBuffer} to populate.
+    1594│      * @param fieldName The field name, typically not used as already appended.
+    1595│      * @param value     The value to add to the {@code toString}.
+    1596│      */
+    1597│     protected void appendDetail(final StringBuffer buffer, final String fieldName, final long value) {
+    1598│         buffer.append(value);
+    1599│     }
+    1600│ 
+    1601│     /**
+    1602│      * Appends to the {@code toString} the detail of a {@code long} array.
+    1603│      *
+    1604│      * @param buffer    The {@link StringBuffer} to populate.
+    1605│      * @param fieldName The field name, typically not used as already appended.
+    1606│      * @param array     The array to add to the {@code toString}, not {@code null}.
+    1607│      */
+    1608│     protected void appendDetail(final StringBuffer buffer, final String fieldName, final long[] array) {
+    1609│         buffer.append(getArrayStart());
+    1610│         for (int i = 0; i < array.length; i++) {
+    1611│             if (i > 0) {
+    1612│                 buffer.append(getArraySeparator());
+    1613│             }
+    1614│             appendDetail(buffer, fieldName, array[i]);
+    1615│         }
+    1616│         buffer.append(getArrayEnd());
+    1617│     }
+    1618│ 
+    … 68 more lines
+1:32 SEARCH browsing src/test/java/org/apache/commons/lang3/builder
+    AbstractBuilderTest.java
+    AbstractReflectionSetAccessibleTest.java
+    AbstractReflectionTest.java
+    CompareToBuilderNoForceTest.java
+    CompareToBuilderTest.java
+    ConversionTest.java
+    DefaultToStringStyleTest.java
+    DiffBuilderNoForceTest.java
+    DiffBuilderObjectTest.java
+    DiffBuilderTest.java
+    DiffResultTest.java
+    DiffTest.java
+    EqualsBuilderNoForceTest.java
+    EqualsBuilderReflectionEqualsCycleTest.java
+    EqualsBuilderReflectJreImplementationNoForceTest.java
+    EqualsBuilderReflectJreImplementationTest.java
+    EqualsBuilderTest.java
+    HashCodeBuilderAndEqualsBuilderTest.java
+    HashCodeBuilderCycleTest.java
+    HashCodeBuilderTest.java
+    IDKeyTest.java
+    JsonToStringStyleNoForceTest.java
+    JsonToStringStyleTest.java
+    MultilineRecursiveToStringStyleNoForceTest.java
+    MultilineRecursiveToStringStyleTest.java
+    MultiLineToStringStyleTest.java
+    NoClassNameToStringStyleTest.java
+    NoFieldNamesToStringStyleTest.java
+    RecursiveToStringStyleNoForceTest.java
+    RecursiveToStringStyleTest.java
+    … 31 more lines
+1:32 RUN running `ls target/classes 2>/dev/null | head -3…`
+    $ ls target/classes 2>/dev/null | head -3; ls .kurultay-scratch 2>/dev/null; java …
+    $ ls target/classes 2>/dev/null | head -3; ls .kurultay-scratch 2>/dev/null; java -version 2>&1 | head -2
+    [exit code 0]
+    META-INF
+    org
+    org
+    openjdk version "21.0.13.1" 2026-11-17 LTS
+    OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+1:36 READ reading MultilineRecursiveToStringStyleTest.java
+    src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java (310 lines)
+      1│ /*
+      2│  * Licensed to the Apache Software Foundation (ASF) under one or more
+      3│  * contributor license agreements.  See the NOTICE file distributed with
+      4│  * this work for additional information regarding copyright ownership.
+      5│  * The ASF licenses this file to You under the Apache License, Version 2.0
+      6│  * (the "License"); you may not use this file except in compliance with
+      7│  * the License.  You may obtain a copy of the License at
+      8│  *
+      9│  *      https://www.apache.org/licenses/LICENSE-2.0
+     10│  *
+     11│  * Unless required by applicable law or agreed to in writing, software
+     12│  * distributed under the License is distributed on an "AS IS" BASIS,
+     13│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     14│  * See the License for the specific language governing permissions and
+     15│  * limitations under the License.
+     16│  */
+     17│ 
+     18│ package org.apache.commons.lang3.builder;
+     19│ 
+     20│ import static org.junit.jupiter.api.Assertions.assertEquals;
+     21│ 
+     22│ import java.util.ArrayList;
+     23│ import java.util.List;
+     24│ 
+     25│ import org.junit.jupiter.api.Test;
+     26│ 
+     27│ /**
+     28│  */
+     29│ class MultilineRecursiveToStringStyleTest extends AbstractBuilderTest {
+    … 284 more lines
+1:44 WRITE writing Lang1840Repro.java
+    @@ -0,0 +1,46 @@
+    +import java.util.HashMap;
+    +import java.util.Map;
+    +
+    +import org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle;
+    +import org.apache.commons.lang3.builder.RecursiveToStringStyle;
+    +import org.apache.commons.lang3.builder.ReflectionToStringBuilder;
+    +
+    +/**
+    + * Reproduction of LANG-1840: ReflectionToStringBuilder with
+    + * MultilineRecursiveToStringStyle throws a NullPointerException when a Map
+    + * field contains a null key or a null value.
+    + */
+    +public class Lang1840Repro {
+    +
+    +    static class Holder {
+    +        Map<String, String> map;
+    +    }
+    +
+    +    public static void main(final String[] args) {
+    +        final Holder nullKeyHolder = new Holder();
+    +        nullKeyHolder.map = new HashMap<>();
+    +        nullKeyHolder.map.put(null, "b");
+    +
+    +        final Holder nullValueHolder = new Holder();
+    +        nullValueHolder.map = new HashMap<>();
+    +        nullValueHolder.map.put("a", null);
+    +        nullValueHolder.map.put("c", "d");
+    +
+    +        try {
+    +            new ReflectionToStringBuilder(nullKeyHolder, new MultilineRecursiveToStringStyle()).toString();
+    +            System.out.println("MULTILINE null key : OK");
+    +        } catch (final RuntimeException e) {
+    +            System.out.println("MULTILINE null key : " + e);
+    +        }
+    +
+    +        try {
+    +            new ReflectionToStringBuilder(nullValueHolder, new MultilineRecursiveToStringStyle()).toString();
+    +            System.out.println("MULTILINE null value: OK");
+    +        } catch (final RuntimeException e) {
+    +            System.out.println("MULTILINE null value: " + e);
+    +        }
+    +
+    +        System.out.println("RECURSIVE null key : " + new ReflectionToStringBuilder(nullKeyHolder, new RecursiveToStringStyle()).toString());
+    +        System.out.println("RECURSIVE null value: " + new ReflectionToStringBuilder(nullValueHolder, new RecursiveToStringStyle()).toString());
+    +    }
+    +}
+1:45 RUN running `find target/classes/org/apache/commons/…`
+    $ find target/classes/org/apache/commons/lang3/builder -name "MultilineRecursiveTo…
+    $ find target/classes/org/apache/commons/lang3/builder -name "MultilineRecursiveToStringStyle*.class" -newer src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java | wc -l
+    [exit code 0]
+    0
+1:48 RUN running `ls target/classes/org/apache/commons/la…`
+    $ ls target/classes/org/apache/commons/lang3/builder/ 2>/dev/null | head -5; echo …
+    $ ls target/classes/org/apache/commons/lang3/builder/ 2>/dev/null | head -5; echo "---"; find target/classes -name "MultilineRecursiveToStringStyle*.class" | head -3
+    [exit code 0]
+    AbstractReflection$AbstractBuilder.class
+    AbstractReflection.class
+    AbstractSupplier.class
+    Builder.class
+    CompareToBuilder$1.class
+    ---
+    target/classes/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.class
+1:52 RUN running `mvn --errors --batch-mode --no-transfer…`
+    $ mvn --errors --batch-mode --no-transfer-progress -DskipTests -Dcheckstyle.skip -…
+    $ mvn --errors --batch-mode --no-transfer-progress -DskipTests -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djacoco.skip -Dmaven.javadoc.skip compile 2>&1 | tail -5 && javac -cp target/classes -d .kurultay-scratch/classes .kurultay-scratch/Lang1840Repro.java && java -cp target/classes:.kurultay-scratch/classes Lang1840Repro
+    [exit code 0]
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  12.595 s
+    [INFO] Finished at: 2026-12-08T22:07:14Z
+    [INFO] ------------------------------------------------------------------------
+    MULTILINE null key : java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+    MULTILINE null value: java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+    RECURSIVE null key : Lang1840Repro$Holder@6b884d57[map={null=b}]
+    RECURSIVE null value: Lang1840Repro$Holder@6d311334[map={a=null, c=d}]
+2:13 TODO 4 items
+    [x] Reproduce NPE: ReflectionToStringBuilder + MultilineRecursiveToStringStyle with Map field containing null key/value
+    [x] Verify RecursiveToStringStyle handles the same object fine (baseline)
+    [>] Fix so the map prints like other values with null shown as "null" ({null=b}, {a=null, c=d})
+    [ ] Add project tests and run verification build
+2:13 EDIT editing MultilineRecursiveToStringStyle.java
+    @@ -151,7 +151,7 @@
+     
+         @Override
+         public void appendDetail(final StringBuffer buffer, final String fieldName, final Object value) {
+    -        if (!ClassUtils.isPrimitiveWrapper(value.getClass()) && !String.class.equals(value.getClass())
+    +        if (value != null && !ClassUtils.isPrimitiveWrapper(value.getClass()) && !String.class.equals(value.getClass())
+                     && accept(value.getClass())) {
+                 spaces += INDENT;
+                 resetIndent();
+2:19 RUN running `javac -cp target/classes -d .kurultay-s…`
+    $ javac -cp target/classes -d .kurultay-scratch/classes src/main/java/org/apache/c…
+    $ javac -cp target/classes -d .kurultay-scratch/classes src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java 2>/dev/null; javac -cp target/classes -d .kurultay-scratch/classes .kurultay-scratch/Lang1840Repro.java && java -cp target/classes:.kurultay-scratch/classes Lang1840Repro
+    [exit code 0]
+    MULTILINE null key : java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+    MULTILINE null value: java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "value" is null
+    RECURSIVE null key : Lang1840Repro$Holder@6b884d57[map={null=b}]
+    RECURSIVE null value: Lang1840Repro$Holder@6d311334[map={a=null, c=d}]
+2:23 RUN running `mvn --errors --batch-mode --no-transfer…`
+    $ mvn --errors --batch-mode --no-transfer-progress -DskipTests -Dcheckstyle.skip -…
+    $ mvn --errors --batch-mode --no-transfer-progress -DskipTests -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djacoco.skip -Dmaven.javadoc.skip compile 2>&1 | tail -3 && java -cp target/classes:.kurultay-scratch/classes Lang1840Repro
+    [exit code 0]
+    [INFO] Total time:  12.412 s
+    [INFO] Finished at: 2026-12-08T22:07:46Z
+    [INFO] ------------------------------------------------------------------------
+    MULTILINE null key : OK
+    MULTILINE null value: OK
+    RECURSIVE null key : Lang1840Repro$Holder@6b884d57[map={null=b}]
+    RECURSIVE null value: Lang1840Repro$Holder@7cca494b[map={a=null, c=d}]
+2:45 WRITE writing Lang1840Output.java
+    @@ -0,0 +1,33 @@
+    +import java.util.HashMap;
+    +import java.util.LinkedHashMap;
+    +import java.util.Map;
+    +
+    +import org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle;
+    +import org.apache.commons.lang3.builder.RecursiveToStringStyle;
+    +import org.apache.commons.lang3.builder.ReflectionToStringBuilder;
+    +
+    +/** Prints the exact layout produced after the LANG-1840 fix. */
+    +public class Lang1840Output {
+    +
+    +    static class Holder {
+    +        Map<String, String> map;
+    +    }
+    +
+    +    public static void main(final String[] args) {
+    +        final Holder nullKeyHolder = new Holder();
+    +        nullKeyHolder.map = new HashMap<>();
+    +        nullKeyHolder.map.put(null, "b");
+    +        System.out.println("=== MULTILINE, null key ===");
+    +        System.out.println(new ReflectionToStringBuilder(nullKeyHolder, new MultilineRecursiveToStringStyle()).toString());
+    +
+    +        final Holder nullValueHolder = new Holder();
+    +        nullValueHolder.map = new LinkedHashMap<>();
+    +        nullValueHolder.map.put("a", null);
+    +        nullValueHolder.map.put("c", "d");
+    +        System.out.println("=== MULTILINE, null value ===");
+    +        System.out.println(new ReflectionToStringBuilder(nullValueHolder, new MultilineRecursiveToStringStyle()).toString());
+    +
+    +        System.out.println("=== RECURSIVE, null key ===");
+    +        System.out.println(new ReflectionToStringBuilder(nullKeyHolder, new RecursiveToStringStyle()).toString());
+    +    }
+    +}
+2:48 RUN running `javac -cp target/classes -d .kurultay-s…`
+    $ javac -cp target/classes -d .kurultay-scratch/classes .kurultay-scratch/Lang1840…
+    $ javac -cp target/classes -d .kurultay-scratch/classes .kurultay-scratch/Lang1840Output.java && java -cp target/classes:.kurultay-scratch/classes Lang1840Output | cat -A | sed 's/\$$//'
+    [exit code 0]
+    === MULTILINE, null key ===
+    Lang1840Output$Holder@6b884d57[
+      map={null=b}
+    ]
+    === MULTILINE, null value ===
+    Lang1840Output$Holder@7cca494b[
+      map={a=null,
+       c=d}
+    ]
+    === RECURSIVE, null key ===
+    Lang1840Output$Holder@6b884d57[map={null=b}]
+2:57 RUN running `cat > .kurultay-scratch/Lang1840Compare…`
+    $ cat > .kurultay-scratch/Lang1840Compare.java <<'EOF'
+    import java.util.LinkedHash…
+    $ cat > .kurultay-scratch/Lang1840Compare.java <<'EOF'
+    import java.util.LinkedHashMap;
+    import java.util.Map;
+    import org.apache.commons.lang3.builder.MultilineRecursiveToStringStyle;
+    import org.apache.commons.lang3.builder.ReflectionToStringBuilder;
+    
+    public class Lang1840Compare {
+        static class Holder {
+            Map<String, String> map;
+        }
+        public static void main(final String[] args) {
+            final Holder h = new Holder();
+            h.map = new LinkedHashMap<>();
+            h.map.put("a", "b");
+            h.map.put("c", "d");
+            System.out.println(new ReflectionToStringBuilder(h, new MultilineRecursiveToStringStyle()).toString());
+        }
+    }
+    EOF
+    javac -cp target/classes -d .kurultay-scratch/classes .kurultay-scratch/Lang1840Compare.java && java -cp target/classes:.kurultay-scratch/classes Lang1840Compare
+    [exit code 0]
+    Lang1840Compare$Holder@6b884d57[
+      map={a=b,
+       c=d}
+    ]
+3:03 READ reading RecursiveToStringStyleTest.java
+    src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java (284 lines)
+      1│ /*
+      2│  * Licensed to the Apache Software Foundation (ASF) under one or more
+      3│  * contributor license agreements.  See the NOTICE file distributed with
+      4│  * this work for additional information regarding copyright ownership.
+      5│  * The ASF licenses this file to You under the Apache License, Version 2.0
+      6│  * (the "License"); you may not use this file except in compliance with
+      7│  * the License.  You may obtain a copy of the License at
+      8│  *
+      9│  *      https://www.apache.org/licenses/LICENSE-2.0
+     10│  *
+     11│  * Unless required by applicable law or agreed to in writing, software
+     12│  * distributed under the License is distributed on an "AS IS" BASIS,
+     13│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     14│  * See the License for the specific language governing permissions and
+     15│  * limitations under the License.
+     16│  */
+     17│ package org.apache.commons.lang3.builder;
+     18│ 
+     19│ import static org.junit.jupiter.api.Assertions.assertEquals;
+     20│ import static org.junit.jupiter.api.Assertions.assertTrue;
+     21│ 
+     22│ import java.math.BigDecimal;
+     23│ import java.math.BigInteger;
+     24│ import java.util.ArrayList;
+     25│ import java.util.Collections;
+     26│ import java.util.HashMap;
+     27│ import java.util.List;
+     28│ import java.util.concurrent.atomic.AtomicBoolean;
+     29│ import java.util.concurrent.atomic.AtomicInteger;
+    … 255 more lines
+3:18 READ reading AbstractBuilderTest.java
+    src/test/java/org/apache/commons/lang3/builder/AbstractBuilderTest.java (72 lines)
+     1│ /*
+     2│  * Licensed to the Apache Software Foundation (ASF) under one or more
+     3│  * contributor license agreements.  See the NOTICE file distributed with
+     4│  * this work for additional information regarding copyright ownership.
+     5│  * The ASF licenses this file to You under the Apache License, Version 2.0
+     6│  * (the "License"); you may not use this file except in compliance with
+     7│  * the License.  You may obtain a copy of the License at
+     8│  *
+     9│  *      http://www.apache.org/licenses/LICENSE-2.0
+    10│  *
+    11│  * Unless required by applicable law or agreed to in writing, software
+    12│  * distributed under the License is distributed on an "AS IS" BASIS,
+    13│  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    14│  * See the License for the specific language governing permissions and
+    15│  * limitations under the License.
+    16│  */
+    17│ 
+    18│ package org.apache.commons.lang3.builder;
+    19│ 
+    20│ import static org.junit.jupiter.api.Assertions.assertEquals;
+    21│ import static org.junit.jupiter.api.Assertions.assertNotEquals;
+    22│ 
+    23│ import java.util.Objects;
+    24│ import java.util.function.Supplier;
+    25│ 
+    26│ import org.apache.commons.lang3.AbstractLangTest;
+    27│ 
+    28│ /**
+    29│  * Helps test this package.
+    … 46 more lines
+3:27 EDIT editing MultilineRecursiveToStringStyleTest.java
+    @@ -20,7 +20,9 @@
+     import static org.junit.jupiter.api.Assertions.assertEquals;
+     
+     import java.util.ArrayList;
+    +import java.util.LinkedHashMap;
+     import java.util.List;
+    +import java.util.Map;
+     
+     import org.junit.jupiter.api.Test;
+3:29 EDIT editing MultilineRecursiveToStringStyleTest.java
+    @@ -60,6 +60,10 @@
+             }
+         }
+     
+    +    static class Holder {
+    +        Map<String, String> map;
+    +    }
+    +
+         static class Transaction {
+             double amount;
+             String date;
+3:35 EDIT editing MultilineRecursiveToStringStyleTest.java
+    @@ -308,6 +308,27 @@
+             assertEquals(exp, toString(stringArray));
+         }
+     
+    +    @Test
+    +    public void testLANG1840() {
+    +        final Holder nullKeyHolder = new Holder();
+    +        nullKeyHolder.map = new LinkedHashMap<>();
+    +        nullKeyHolder.map.put(null, "b");
+    +        String exp = getClassPrefix(nullKeyHolder) + "[" + LS
+    +                + "  map={null=b}" + LS
+    +                + "]";
+    +        assertEqualsIfAccessible(exp, toString(nullKeyHolder));
+    +
+    +        final Holder nullValueHolder = new Holder();
+    +        nullValueHolder.map = new LinkedHashMap<>();
+    +        nullValueHolder.map.put("a", null);
+    +        nullValueHolder.map.put("c", "d");
+    +        exp = getClassPrefix(nullValueHolder) + "[" + LS
+    +                + "  map={a=null," + LS
+    +                + "   c=d}" + LS
+    +                + "]";
+    +        assertEqualsIfAccessible(exp, toString(nullValueHolder));
+    +    }
+    +
+         private String toString(final Object object) {
+             return new ReflectionToStringBuilder(object, new MultilineRecursiveToStringStyle()).toString();
+         }
+3:41 EDIT editing RecursiveToStringStyleTest.java
+    @@ -24,7 +24,9 @@
+     import java.util.ArrayList;
+     import java.util.Collections;
+     import java.util.HashMap;
+    +import java.util.LinkedHashMap;
+     import java.util.List;
+    +import java.util.Map;
+     import java.util.concurrent.atomic.AtomicBoolean;
+     import java.util.concurrent.atomic.AtomicInteger;
+     import java.util.concurrent.atomic.AtomicLong;
+3:43 EDIT editing RecursiveToStringStyleTest.java
+    @@ -79,6 +79,14 @@
+             Job job;
+         }
+     
+    +    static class MapHolder {
+    +
+    +        /**
+    +         * Test Map field.
+    +         */
+    +        Map<String, String> map;
+    +    }
+    +
+         private final Integer base = Integer.valueOf(5);
+     
+         private final String baseStr = base.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(base));
+3:49 EDIT editing RecursiveToStringStyleTest.java
+    @@ -167,6 +167,20 @@
+             assertEquals(baseStr + "[<null>]", new ToStringBuilder(base).append((Object) array).toString());
+         }
+     
+    +    @Test
+    +    void testMapWithNullKeyAndValue() {
+    +        final MapHolder holder = new MapHolder();
+    +        final String holderStr = holder.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(holder));
+    +        final ReflectionToStringBuilder builder = new ReflectionToStringBuilder(holder, new RecursiveToStringStyle());
+    +        holder.map = new LinkedHashMap<>();
+    +        holder.map.put(null, "b");
+    +        assertEquals(holderStr + "[map={null=b}]", builder.toString());
+    +        holder.map = new LinkedHashMap<>();
+    +        holder.map.put("a", null);
+    +        holder.map.put("c", "d");
+    +        assertEquals(holderStr + "[map={a=null, c=d}]", builder.toString());
+    +    }
+    +
+         /**
+          * With an output-length limit configured, nested objects past the limit are elided with a
+          * clear truncation marker.
+3:53 READ reading changes.xml
+    src/changes/changes.xml (2249 lines)
+    44│     <title>Apache Commons Lang Release Notes</title>
+    45│   </properties>
+    46│   <body>
+    47│   <release version="3.22.1" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
+    48│     <!-- FIX -->
+    49│     <action                   type="fix" dev="ggregory" due-to="maria-zortea">Javadoc: Use DiffBuilder.builder() in nested diff example.</action>
+    50│     <action                   type="fix" dev="ggregory" due-to="Gary Gregory">Javadoc fixes: DiffBuilder, ReflectionDiffBuilder, TimedSemaphore.</action>
+    51│     <action                   type="fix" dev="ggregory" due-to="Gary Gregory, gaurav kumar pandey">Fix null parameter-type array handling in MethodUtils and ConstructorUtils lookups, including varargs matching and overload comparison.</action>
+    52│     <action                   type="fix" dev="ggregory" due-to="Gary Gregory, Amar Ghugare">[LANG-1425] Clarify DateUtils millisecond parsing (#1871).</action>
+    … (showing lines 44-52 of 2249; continue with start_line=53)
+    
+    Used here, defined elsewhere in the project:
+    - public static <T> Builder<T> builder()  (src/main/java/org/apache/commons/lang3/AppendableJoiner.java:172)
+    - public DiffResult<NestedTypeTestClass> diff(final NestedTypeTestClass obj)  (src/test/java/org/apache/commons/lang3/builder/DiffBuilderTest.java:46)
+    - public static String varargs(final Number... values)  (src/test/java/org/apache/commons/lang3/reflect/MethodUtilsTest.java:236)
+    - public interface This<K, V>  (src/test/java/org/apache/commons/lang3/reflect/TypeUtilsTest.java:478)
+    - public class DiffBuilder<T> implements Builder<DiffResult<T>>  (src/main/java/org/apache/commons/lang3/builder/DiffBuilder.java:75)
+    - public class TimedSemaphore  (src/main/java/org/apache/commons/lang3/concurrent/TimedSemaphore.java:119)
+    - public class MethodUtils  (src/main/java/org/apache/commons/lang3/reflect/MethodUtils.java:70)
+    - public class ConstructorUtils  (src/main/java/org/apache/commons/lang3/reflect/ConstructorUtils.java:42)
+3:53 INFO 25 steps in 4 min (15 reads/searches, 9 edits, 8 commands) – told where its steps went
+3:57 EDIT editing changes.xml
+    @@ -46,6 +46,7 @@
+       <body>
+       <release version="3.22.1" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
+         <!-- FIX -->
+    +    <action                   type="fix" dev="ggregory" issue="LANG-1840">Fix NullPointerException in MultilineRecursiveToStringStyle when a Map contains a null key or a null value; the map is now printed like other values with "null".</action>
+         <action                   type="fix" dev="ggregory" due-to="maria-zortea">Javadoc: Use DiffBuilder.builder() in nested diff example.</action>
+         <action                   type="fix" dev="ggregory" due-to="Gary Gregory">Javadoc fixes: DiffBuilder, ReflectionDiffBuilder, TimedSemaphore.</action>
+         <action                   type="fix" dev="ggregory" due-to="Gary Gregory, gaurav kumar pandey">Fix null parameter-type array handling in MethodUtils and ConstructorUtils lookups, including varargs matching and overload comparison.</action>
+3:59 RUN running `mvn --errors --batch-mode --no-transfer…`
+    $ mvn --errors --batch-mode --no-transfer-progress -Dcheckstyle.skip -Dpmd.skip -D…
+    $ mvn --errors --batch-mode --no-transfer-progress -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djacoco.skip -Dmaven.javadoc.skip -Dtest='MultilineRecursiveToStringStyleTest,RecursiveToStringStyleTest,MultilineRecursiveToStringStyleNoForceTest,RecursiveToStringStyleNoForceTest,ToStringBuilderTraversalTest,ToStringBuilderCycleTest' -DfailIfNoTests=false test 2>&1 | grep -E "Tests run|ERROR|BUILD"…
+    [exit code 0]
+    [ERROR] Tests run: 17, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.152 s <<< FAILURE! -- in org.apache.commons.lang3.builder.RecursiveToStringStyleTest
+    [ERROR] org.apache.commons.lang3.builder.RecursiveToStringStyleTest.testMapWithNullKeyAndValue -- Time elapsed: 0.006 s <<< FAILURE!
+    [INFO] Tests run: 83, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.364 s -- in org.apache.commons.lang3.builder.ToStringBuilderTraversalTest
+    [INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.036 s -- in org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleNoForceTest
+    [INFO] Tests run: 66, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.330 s -- in org.apache.commons.lang3.builder.ToStringBuilderCycleTest
+    [ERROR] Tests run: 17, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.032 s <<< FAILURE! -- in org.apache.commons.lang3.builder.RecursiveToStringStyleNoForceTest
+    [ERROR] org.apache.commons.lang3.builder.RecursiveToStringStyleNoForceTest.testMapWithNullKeyAndValue -- Time elapsed: 0.002 s <<< FAILURE!
+    [INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.019 s -- in org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest
+    [ERROR] Failures: 
+    [ERROR]   RecursiveToStringStyleNoForceTest>RecursiveToStringStyleTest.testMapWithNullKeyAndValue:177 expected: <org.apache.commons.lang3.builder.RecursiveToStringStyleTest$MapHolder@5403799b[map={null=b}]> but was: <org.apache.commons.lang3.builder.RecursiveToStringStyleTest$MapHolder@5403799b[map=<null>]>
+    [ERROR]   RecursiveToStringStyleTest.testMapWithNullKeyAndValue:181 expected: <org.apache.commons.lang3.builder.RecursiveToStringStyleTest$MapHolder@7b4c50bc[map={a=null, c=d}]> but was: <org.apache.commons.lang3.builder.RecursiveToStringStyleTest$MapHolder@7b4c50bc[map={null=b}]map={a=null, c=d}]>
+    [ERROR] Tests run: 213, Failures: 2, Errors: 0, Skipped: 0
+    [INFO] BUILD FAILURE
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test (default-test) on project commons-lang3: There are test failures.
+    [ERROR] 
+    [ERROR] See /home/runner/work/_temp/run-work/commons-lang-1840/commons-lang-1840/target/surefire-reports for the individual test results.
+    [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+4:32 WAIT still working · waiting for glm-4.5-air for 16 s
+4:45 EDIT editing RecursiveToStringStyleTest.java
+    @@ -171,14 +171,16 @@
+         void testMapWithNullKeyAndValue() {
+             final MapHolder holder = new MapHolder();
+             final String holderStr = holder.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(holder));
+    -        final ReflectionToStringBuilder builder = new ReflectionToStringBuilder(holder, new RecursiveToStringStyle());
+             holder.map = new LinkedHashMap<>();
+             holder.map.put(null, "b");
+    -        assertEquals(holderStr + "[map={null=b}]", builder.toString());
+    +        final boolean forceAccessible = new ReflectionToStringBuilder(holder, new RecursiveToStringStyle()).isForceAccessible();
+    +        String expected = forceAccessible ? holderStr + "[map={null=b}]" : holderStr + "[map=<null>]";
+    +        assertEquals(expected, new ReflectionToStringBuilder(holder, new RecursiveToStringStyle()).toString());
+             holder.map = new LinkedHashMap<>();
+             holder.map.put("a", null);
+             holder.map.put("c", "d");
+    -        assertEquals(holderStr + "[map={a=null, c=d}]", builder.toString());
+    +        expected = forceAccessible ? holderStr + "[map={a=null, c=d}]" : holderStr + "[map=<null>]";
+    +        assertEquals(expected, new ReflectionToStringBuilder(holder, new RecursiveToStringStyle()).toString());
+         }
+     
+         /**
+4:52 RUN running `mvn --errors --batch-mode --no-transfer…`
+    $ mvn --errors --batch-mode --no-transfer-progress -Dcheckstyle.skip -Dpmd.skip -D…
+    $ mvn --errors --batch-mode --no-transfer-progress -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip -Djacoco.skip -Dmaven.javadoc.skip -Dtest='MultilineRecursiveToStringStyleTest,RecursiveToStringStyleTest,MultilineRecursiveToStringStyleNoForceTest,RecursiveToStringStyleNoForceTest' -DfailIfNoTests=false test 2>&1 | grep -E "Tests run|BUILD" | head -10
+    [exit code 0]
+    [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.220 s -- in org.apache.commons.lang3.builder.RecursiveToStringStyleTest
+    [INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.096 s -- in org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleNoForceTest
+    [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.064 s -- in org.apache.commons.lang3.builder.RecursiveToStringStyleNoForceTest
+    [INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.048 s -- in org.apache.commons.lang3.builder.MultilineRecursiveToStringStyleTest
+    [INFO] Tests run: 64, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+5:27 WAIT still working
+5:34 RUN running `mvn --errors --show-version --batch-mod…`
+    $ mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all 2>…
+    $ mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all 2>&1 | grep -E "Tests run: [0-9]+, Failures|BUILD|ERROR" | head -15
+    [exit code 0]
+    [INFO] Tests run: 34, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.310 s -- in org.apache.commons.lang3.util.IterableStringTokenizerTest
+    [WARNING] Tests run: 44, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.150 s -- in org.apache.commons.lang3.util.FluentBitSetTest
+    [INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.068 s -- in org.apache.commons.lang3.util.FluentBitSetReadObjectTest
+    [INFO] Tests run: 55, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.148 s -- in org.apache.commons.lang3.ConversionTest
+    [INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.050 s -- in org.apache.commons.lang3.ArrayUtilsGetDimensionsTest
+    [INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in org.apache.commons.lang3.external.AnnotationEqualsTest
+    [INFO] Tests run: 37, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in org.apache.commons.lang3.ArrayUtilsRemoveTest
+    [INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.071 s -- in org.apache.commons.lang3.time.FastTimeZoneTest
+    [INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.113 s -- in org.apache.commons.lang3.time.FastDateFormatTest
+    [INFO] Tests run: 1086, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.597 s -- in org.apache.commons.lang3.time.FastDateParserJava15BugTest
+    [WARNING] Tests run: 2155, Failures: 0, Errors: 0, Skipped: 8, Time elapsed: 94.85 s -- in org.apache.commons.lang3.time.FastDateParser_TimeZoneStrategyTest
+    [INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.028 s -- in org.apache.commons.lang3.time.TimeZonesGmtTest
+    [WARNING] Tests run: 1252, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 1.080 s -- in org.apache.commons.lang3.time.FastDatePrinterTest
+    [INFO] Tests run: 10112, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.980 s -- in org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest
+    [INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in org.apache.commons.lang3.time.GmtTimeZoneTest
+6:07 WAIT still working
+11:04 RUN running `mvn --batch-mode --no-transfer-progress…`
+    $ mvn --batch-mode --no-transfer-progress -Ddoclint=all 2>&1 | tail -12
+    $ mvn --batch-mode --no-transfer-progress -Ddoclint=all 2>&1 | tail -12
+    [exit code 0]
+    [INFO] 
+    [INFO] <<< javadoc:3.11.2:javadoc (default-cli) < generate-sources @ commons-lang3 <<<
+    [INFO] 
+    [INFO] 
+    [INFO] --- javadoc:3.11.2:javadoc (default-cli) @ commons-lang3 ---
+    [INFO] Skipping javadoc generation, everything is up to date.
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  03:55 min
+    [INFO] Finished at: 2026-12-08T22:20:10Z
+    [INFO] ------------------------------------------------------------------------
+11:37 WAIT still working · waiting for glm-4.5-air for 6 s
+15:10 TODO 4 items
+    [x] Reproduce NPE: ReflectionToStringBuilder + MultilineRecursiveToStringStyle with Map field containing null key/value
+    [x] Verify RecursiveToStringStyle handles the same object fine (baseline)
+    [x] Fix so the map prints like other values with null shown as "null" ({null=b}, {a=null, c=d})
+    [x] Add project tests and run verification build
+15:10 OK finishing up
+15:10 OK the agent is done – 4 files changed
+15:42 WAIT still working
+
+## Build & tests – mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all (0:00) [done]
+22:50 RUN build: mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all – passed in 228.5 s
+    $ mvn --errors --show-version --batch-mode --no-transfer-progress -Ddoclint=all
+    [INFO] 
+    [INFO] <<< javadoc:3.11.2:javadoc (default-cli) < generate-sources @ commons-lang3 <<<
+    [INFO] 
+    [INFO] 
+    [INFO] --- javadoc:3.11.2:javadoc (default-cli) @ commons-lang3 ---
+    [INFO] Skipping javadoc generation, everything is up to date.
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  03:46 min
+    [INFO] Finished at: 2026-12-08T22:27:58Z
+    [INFO] ------------------------------------------------------------------------
+
+## Apply – discarded (0:00) [done]
+22:50 WAIT 4 files, +55/-1 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+22:50 WARN discarded – your folder is unchanged

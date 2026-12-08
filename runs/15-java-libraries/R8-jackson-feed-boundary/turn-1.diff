@@ -1,0 +1,210 @@
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -560,7 +560,13 @@
+         _updateTokenLocation();
+         if (ch != INT_QUOTE) {
+             if (ch == INT_RCURLY) {
+-                return _closeObjectScope();
++                // '}' may only close Object before first entry (or, with
++                // ALLOW_TRAILING_COMMA, right after a comma): otherwise
++                // it must be reported as missing/unexpected name
++                if ((_majorState != MAJOR_OBJECT_PROPERTY_NEXT)
++                        || ((_formatReadFeatures & FEAT_MASK_TRAILING_COMMA) != 0)) {
++                    return _closeObjectScope();
++                }
+             }
+             return _handleOddName(ch);
+         }
+@@ -699,6 +705,11 @@
+         case '{':
+             return _startObjectScope();
+         case INT_RCURLY:
++            // '}' may not occur where a value is required (right after
++            // colon within Object): report it like any other invalid value
++            if (_majorState == MAJOR_OBJECT_VALUE) {
++                return _startUnexpectedValue(false, ch);
++            }
+             return _closeObjectScope();
+         default:
+         }
+--- /dev/null
++++ b/src/test/java/tools/jackson/core/unittest/json/async/AsyncObjectEndAfterSeparatorTest.java
+@@ -0,0 +1,178 @@
++package tools.jackson.core.unittest.json.async;
++
++import java.util.stream.Stream;
++
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.MethodSource;
++
++import tools.jackson.core.JsonToken;
++import tools.jackson.core.exc.StreamReadException;
++import tools.jackson.core.json.JsonFactory;
++import tools.jackson.core.json.JsonFactoryBuilder;
++import tools.jackson.core.json.JsonReadFeature;
++import tools.jackson.core.unittest.async.AsyncTestBase;
++import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++/**
++ * Tests for cases where {@code '}' follows a colon or a comma within an Object,
++ * and the non-blocking parser is fed input in chunks: end marker must be
++ * rejected regardless of where input is split (and still accepted, after
++ * comma, if {@code ALLOW_TRAILING_COMMA} is enabled).
++ */
++public class AsyncObjectEndAfterSeparatorTest extends AsyncTestBase
++{
++    private final JsonFactory factory = JsonFactory.builder().build();
++    private final JsonFactory trailingCommasFactory = JsonFactory.builder()
++            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
++            .build();
++    private final JsonFactory commentsFactory = JsonFactory.builder()
++            .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
++            .build();
++
++    public static Stream<Integer> bytesPerFeed() {
++        return Stream.of(1, 2, 3, 4, 5, 6, 7, 8, 9);
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterColon(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":}";
++
++        try (AsyncReaderWrapper p = asyncForBytes(factory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterColonViaSpace(int bytesPerFeed) throws Exception {
++        String json = "{\"a\": }";
++
++        try (AsyncReaderWrapper p = asyncForBytes(factory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterColonViaComment(int bytesPerFeed) throws Exception {
++        String json = "{\"a\": /* comment */ }";
++
++        try (AsyncReaderWrapper p = asyncForBytes(commentsFactory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterComma(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":1,}";
++
++        try (AsyncReaderWrapper p = asyncForBytes(factory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterCommaViaSpace(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":1, }";
++
++        try (AsyncReaderWrapper p = asyncForBytes(factory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectEndAfterCommaViaComment(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":1, /* comment */ }";
++
++        try (AsyncReaderWrapper p = asyncForBytes(commentsFactory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++
++            assertUnexpected(p, '}');
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectTrailingCommaAccepted(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":1,}";
++
++        try (AsyncReaderWrapper p = asyncForBytes(trailingCommasFactory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++
++            assertToken(JsonToken.END_OBJECT, p.nextToken());
++            assertEnd(p);
++        }
++    }
++
++    @MethodSource("bytesPerFeed")
++    @ParameterizedTest(name = "Bytes per feed: {0}")
++    void objectTrailingCommaAcceptedViaSpace(int bytesPerFeed) throws Exception {
++        String json = "{\"a\":1, }";
++
++        try (AsyncReaderWrapper p = asyncForBytes(trailingCommasFactory, bytesPerFeed, _jsonDoc(json), 0)) {
++            assertToken(JsonToken.START_OBJECT, p.nextToken());
++
++            assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++            assertEquals("a", p.currentText());
++            assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++
++            assertToken(JsonToken.END_OBJECT, p.nextToken());
++            assertEnd(p);
++        }
++    }
++
++    private void assertEnd(AsyncReaderWrapper p) {
++        JsonToken next = p.nextToken();
++        assertNull(next, "expected end of stream but found " + next);
++    }
++
++    private void assertUnexpected(AsyncReaderWrapper p, char c) {
++        try {
++            JsonToken t = p.nextToken();
++            fail("No exception thrown; got token " + t);
++        } catch (StreamReadException e) {
++            verifyException(e, String.format("Unexpected character ('%s' (code %d))", c, (int) c));
++        }
++    }
++}

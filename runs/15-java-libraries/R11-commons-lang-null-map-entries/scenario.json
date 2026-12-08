@@ -1,0 +1,75 @@
+{
+  "id": "R11-commons-lang-null-map-entries",
+  "group": "java-libraries",
+  "title": "NPE in multiline recursive toString for null map entries (Java)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T22:04:17.861Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T22-05-09-1",
+      "text": "ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws a NullPointerException when an object has a Map field that contains a null key or a null value (LANG-1840). RecursiveToStringStyle handles the same object fine. Expected: the map is printed like other values, with null shown as \"null\" (for example {null=b} or {a=null, c=d} in the multi-line layout). Please fix it and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "src/changes/changes.xml",
+            "added": 1,
+            "removed": 0
+          },
+          {
+            "path": "src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java",
+            "added": 27,
+            "removed": 0
+          },
+          {
+            "path": "src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java",
+            "added": 26,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/commons-lang-1840/commons-lang-1840/.kurultay/sessions/desktop-2026-12-08T22-05-09-1/changes.diff",
+        "tokens": 1625913,
+        "requests": 34,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 765,
+      "seconds": 1372.146
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1421309,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/commons-lang-1840/commons-lang-1840",
+  "analysisKept": true,
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 21,
+    "tail": ""
+  },
+  "seconds": 1446.102
+}

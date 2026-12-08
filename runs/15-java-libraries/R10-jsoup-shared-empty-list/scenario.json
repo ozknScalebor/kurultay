@@ -1,0 +1,64 @@
+{
+  "id": "R10-jsoup-shared-empty-list",
+  "group": "java-libraries",
+  "title": "Element.empty() modifies a shared empty child list (Java, shared state)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T21:52:36.385Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T21-53-22-1",
+      "text": "Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor. Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor. Zaten boş olan bir liste empty() ile değişmemeli. Düzelt ve test ekle.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "src/main/java/org/jsoup/nodes/Element.java",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "src/test/java/org/jsoup/nodes/ElementTest.java",
+            "added": 26,
+            "removed": 0
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/.kurultay/sessions/desktop-2026-12-08T21-53-22-1/changes.diff",
+        "tokens": 739452,
+        "requests": 19,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 991,
+      "seconds": 518.123
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 561798,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty",
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 15,
+    "tail": ""
+  },
+  "seconds": 578.864
+}

@@ -1,0 +1,271 @@
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -1331,12 +1331,19 @@
+                 _pending32 = matched;
+                 return _updateTokenToNA();
+             }
+-            int ch = getByteFromBuffer(_inputPtr);
++            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+             if (matched == end) { // need to verify trailing separator
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                     return _valueComplete(result);
+                 }
+-                break;
++                // 07-Dec-2026: As with blocking parsers, structural characters
++                //    like '[', '{' or ':' do NOT indicate a mangled token (that
++                //    would be identifier characters, or multi-byte UTF-8 lead
++                //    bytes): token is complete, trailing content handled elsewhere
++                if (ch >= 0x80 || Character.isJavaIdentifierPart((char) ch)) {
++                    break;
++                }
++                return _valueComplete(result);
+             }
+             if (ch != expToken.charAt(matched)) {
+                 break;
+@@ -1371,12 +1378,19 @@
+                 _minorState = MINOR_VALUE_TOKEN_NON_STD;
+                 return _updateTokenToNA();
+             }
+-            int ch = getByteFromBuffer(_inputPtr);
++            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+             if (matched == end) { // need to verify trailing separator
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                     return _valueNonStdNumberComplete(type);
+                 }
+-                break;
++                // 07-Dec-2026: Same rule as for keyword tokens in
++                //    `_finishKeywordToken()`: structural characters like '[', '{'
++                //    do not indicate a mangled token; identifier characters (and
++                //    multi-byte UTF-8 lead bytes) do
++                if (ch >= 0x80 || Character.isJavaIdentifierPart((char) ch)) {
++                    break;
++                }
++                return _valueNonStdNumberComplete(type);
+             }
+             if (ch != expToken.charAt(matched)) {
+                 break;
+@@ -1408,6 +1422,11 @@
+ // !!! TODO: Decode UTF-8 characters properly...
+ //            char c = (char) _decodeCharForError(i);
+ 
++            // 07-Dec-2026: multi-byte UTF-8 character: do not add (as mojibake) to
++            //    reported token; like blocking parsers, report token as matched so far
++            if (i < 0) {
++                return _reportErrorToken(_textBuffer.contentsAsString());
++            }
+             char ch = (char) i;
+             if (Character.isJavaIdentifierPart(ch)) {
+                 // 11-Jan-2016, tatu: note: we will fully consume the character,
+--- /dev/null
++++ b/src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordFollowedByStructureTest.java
+@@ -0,0 +1,210 @@
++package tools.jackson.core.unittest.json.async;
++
++import org.junit.jupiter.api.Test;
++
++import tools.jackson.core.JsonToken;
++import tools.jackson.core.exc.StreamReadException;
++import tools.jackson.core.json.JsonFactory;
++import tools.jackson.core.json.JsonReadFeature;
++import tools.jackson.core.unittest.async.AsyncTestBase;
++import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.junit.jupiter.api.Assertions.fail;
++
++// 07-Dec-2026: Async parser used to fail on keyword literals ('null', 'true',
++// 'false', NaN, Infinity) immediately followed by structural start characters
++// ('[' or '{'), reporting them as unrecognized tokens; blocking parsers accept
++// the keyword and leave trailing content to regular structural validation (only
++// identifier characters, and multi-byte UTF-8 lead bytes, indicate a mangled
++// token). Tests verify same behavior regardless of feed chunk size.
++class AsyncKeywordFollowedByStructureTest extends AsyncTestBase
++{
++    private final JsonFactory JSON_F = newStreamFactory();
++
++    private final JsonFactory NON_STD_F = JsonFactory.builder()
++            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
++            .build();
++
++    private final static int[] CHUNK_SIZES = new int[] { 1, 2, 3, 5, 999 };
++
++    private final static String EXP_COMMA = "was expecting comma to separate Array entries";
++
++    @Test
++    void keywordFollowedByStructureAtRoot() throws Exception
++    {
++        _verifyTokens(JSON_F, "true[1]",
++                JsonToken.VALUE_TRUE,
++                JsonToken.START_ARRAY,
++                JsonToken.VALUE_NUMBER_INT,
++                JsonToken.END_ARRAY);
++        _verifyTokens(JSON_F, "null[]",
++                JsonToken.VALUE_NULL,
++                JsonToken.START_ARRAY,
++                JsonToken.END_ARRAY);
++        _verifyTokens(JSON_F, "false{}",
++                JsonToken.VALUE_FALSE,
++                JsonToken.START_OBJECT,
++                JsonToken.END_OBJECT);
++    }
++
++    @Test
++    void keywordFollowedByArrayWithIntAtRoot() throws Exception
++    {
++        for (int chunk : CHUNK_SIZES) {
++            try (AsyncReaderWrapper p = asyncForBytes(JSON_F, chunk, _jsonDoc("true[1]"), 1)) {
++                assertToken(JsonToken.VALUE_TRUE, p.nextToken());
++                assertToken(JsonToken.START_ARRAY, p.nextToken());
++                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                assertEquals(1, p.getIntValue());
++                assertToken(JsonToken.END_ARRAY, p.nextToken());
++                assertNull(p.nextToken());
++            }
++            try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F, chunk, _jsonDoc("true[1]"), 1)) {
++                assertToken(JsonToken.VALUE_TRUE, p.nextToken());
++                assertToken(JsonToken.START_ARRAY, p.nextToken());
++                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                assertEquals(1, p.getIntValue());
++                assertToken(JsonToken.END_ARRAY, p.nextToken());
++                assertNull(p.nextToken());
++            }
++        }
++    }
++
++    @Test
++    void keywordFollowedByStructureInsideArray() throws Exception
++    {
++        _verifyExpectingCommaError(JSON_F, "[true[1]]", JsonToken.VALUE_TRUE);
++        _verifyExpectingCommaError(JSON_F, "[null[]]", JsonToken.VALUE_NULL);
++        _verifyExpectingCommaError(JSON_F, "[false{}]", JsonToken.VALUE_FALSE);
++    }
++
++    @Test
++    void nonStdNumberFollowedByStructureAtRoot() throws Exception
++    {
++        _verifyTokens(NON_STD_F, "NaN[1]",
++                JsonToken.VALUE_NUMBER_FLOAT,
++                JsonToken.START_ARRAY,
++                JsonToken.VALUE_NUMBER_INT,
++                JsonToken.END_ARRAY);
++        _verifyTokens(NON_STD_F, "Infinity[]",
++                JsonToken.VALUE_NUMBER_FLOAT,
++                JsonToken.START_ARRAY,
++                JsonToken.END_ARRAY);
++    }
++
++    @Test
++    void nonStdNumberFollowedByStructureInsideArray() throws Exception
++    {
++        _verifyExpectingCommaError(NON_STD_F, "[NaN[1]]", JsonToken.VALUE_NUMBER_FLOAT);
++        _verifyExpectingCommaError(NON_STD_F, "[Infinity[]]", JsonToken.VALUE_NUMBER_FLOAT);
++    }
++
++    // without the feature, same documents still fail, like they do for
++    // blocking parsers
++    @Test
++    void nonStdNumberWithoutFeatureStillFails() throws Exception
++    {
++        for (int chunk : CHUNK_SIZES) {
++            try (AsyncReaderWrapper p = asyncForBytes(JSON_F, chunk, _jsonDoc("NaN[1]"), 1)) {
++                p.nextToken();
++                fail("expected an exception for NaN without ALLOW_NON_NUMERIC_NUMBERS");
++            } catch (StreamReadException e) {
++                verifyException(e, "Non-standard token 'NaN'");
++            }
++        }
++    }
++
++    // multi-byte UTF-8 characters right after a keyword are not separators:
++    // token is mangled, reported as unrecognized
++    @Test
++    void keywordFollowedByMultiByteChar() throws Exception
++    {
++        _verifyUnrecognizedToken("true\u00e9", "Unrecognized token 'true'");
++        _verifyUnrecognizedToken("null\u00e9", "Unrecognized token 'null'");
++        _verifyUnrecognizedToken("false\u20ac", "Unrecognized token 'false'");
++    }
++
++    // identifier characters right after a keyword still fail, including the
++    // trailing character(s) in the reported token
++    @Test
++    void keywordFollowedByIdentifierChar() throws Exception
++    {
++        _verifyUnrecognizedToken("truely", "Unrecognized token 'truely'");
++        _verifyUnrecognizedToken("true1", "Unrecognized token 'true1'");
++        _verifyUnrecognizedToken("nulla", "Unrecognized token 'nulla'");
++    }
++
++    private void _verifyTokens(JsonFactory f, String doc, JsonToken... expected) throws Exception
++    {
++        for (int chunk : CHUNK_SIZES) {
++            try (AsyncReaderWrapper p = asyncForBytes(f, chunk, _jsonDoc(doc), 1)) {
++                _verifyTokens(doc, chunk, p, expected);
++            }
++            try (AsyncReaderWrapper p = asyncForByteBuffer(f, chunk, _jsonDoc(doc), 1)) {
++                _verifyTokens(doc, chunk, p, expected);
++            }
++        }
++    }
++
++    private void _verifyTokens(String doc, int chunk, AsyncReaderWrapper p,
++            JsonToken... expected) throws Exception
++    {
++        for (JsonToken expToken : expected) {
++            assertToken(expToken, p.nextToken());
++        }
++        assertNull(p.nextToken());
++        assertTrue(p.isClosed(), "parser not closed for doc ["+doc+"], chunk "+chunk);
++    }
++
++    private void _verifyExpectingCommaError(JsonFactory f, String doc, JsonToken keywordToken) throws Exception
++    {
++        for (int chunk : CHUNK_SIZES) {
++            try (AsyncReaderWrapper p = asyncForBytes(f, chunk, _jsonDoc(doc), 1)) {
++                assertToken(JsonToken.START_ARRAY, p.nextToken());
++                assertToken(keywordToken, p.nextToken());
++                p.nextToken();
++                fail("expected an exception for doc ["+doc+"], chunk "+chunk);
++            } catch (StreamReadException e) {
++                verifyException(e, EXP_COMMA);
++            }
++            try (AsyncReaderWrapper p = asyncForByteBuffer(f, chunk, _jsonDoc(doc), 1)) {
++                assertToken(JsonToken.START_ARRAY, p.nextToken());
++                assertToken(keywordToken, p.nextToken());
++                p.nextToken();
++                fail("expected an exception for doc ["+doc+"], chunk "+chunk);
++            } catch (StreamReadException e) {
++                verifyException(e, EXP_COMMA);
++            }
++        }
++    }
++
++    private void _verifyUnrecognizedToken(String doc, String expPrefix) throws Exception
++    {
++        for (int chunk : CHUNK_SIZES) {
++            try (AsyncReaderWrapper p = asyncForBytes(JSON_F, chunk, _jsonDoc(doc), 1)) {
++                p.nextToken();
++                fail("expected an exception for doc ["+doc+"], chunk "+chunk);
++            } catch (StreamReadException e) {
++                _verifyMessagePrefix(doc, chunk, e, expPrefix);
++            }
++            try (AsyncReaderWrapper p = asyncForByteBuffer(JSON_F, chunk, _jsonDoc(doc), 1)) {
++                p.nextToken();
++                fail("expected an exception for doc ["+doc+"], chunk "+chunk);
++            } catch (StreamReadException e) {
++                _verifyMessagePrefix(doc, chunk, e, expPrefix);
++            }
++        }
++    }
++
++    private void _verifyMessagePrefix(String doc, int chunk, StreamReadException e,
++            String expPrefix)
++    {
++        // pin the exact prefix: multi-byte characters right after the keyword
++        // are not to be included in the reported token
++        assertTrue(e.getMessage().startsWith(expPrefix + ":"),
++                "unexpected message ["+e.getMessage()+"] for doc ["+doc+"], chunk "+chunk);
++    }
++}

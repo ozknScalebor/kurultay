@@ -1,0 +1,608 @@
+## Project – 219 files · 0 skills · build/test (3:00) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn -X compile -B --file pom.xml
+    test: mvn -X verify -B --file pom.xml
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 ANALYSIS index: 219 files (219 new)
+0:02 ANALYSIS 210/210 files summarised
+    module .github/workflows
+    module (root)
+    module .github
+    module src/main/java11
+    module src/test/resources
+    module src/test/java11
+    module src/test/java
+    module src/main/java
+    done
+0:33 WARN minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (30 s)
+1:05 WAIT still working · waiting for glm-4.5-air for 16 s
+3:00 ANALYSIS architecture analysis: 210 files summarised, 8 modules
+    /home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/.kurultay/ARCHITECTURE.md
+3:00 SKILL no skills
+
+## Agent – 17 steps · 25 tool calls · 2 files (5:34) [done]
+3:00 PLAN single · 1 subtask
+    1. Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocu
+    ✓ Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor.
+    ✓ Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor.
+    ✓ Zaten boş olan bir liste empty() ile değişmemeli.
+    ✓ Düzelt ve test ekle.
+3:00 INFO subtask T1: Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocu
+    models: glm-4.5-air
+3:05 MODEL the agent starts on glm-4.5-air
+3:10 TODO 4 items
+    [>] Element.empty() boş elementte bile childNodes'un modCount'unu artırıyor – tekrarlayan (repro) failing test yaz
+    [ ] Paylaşılan EmptyNodeList üzerinden diğer elementlere/iterator'lara sızmayı doğrulayan test ekle
+    [ ] Zaten boş listede empty() hiçbir değişiklik yapmamalı – düzeltme
+    [ ] mvn verify ile tüm süiti çalıştır, geçtiğini doğrula
+3:10 SEARCH searching "EmptyNodeList"
+    src/main/java/org/jsoup/nodes/Element.java:52: private static final NodeList EmptyNodeList = new NodeList(0);
+    src/main/java/org/jsoup/nodes/Element.java:87: childNodes = EmptyNodeList;
+    src/main/java/org/jsoup/nodes/Element.java:108: return childNodes != EmptyNodeList;
+    src/main/java/org/jsoup/nodes/Element.java:112: if (childNodes == EmptyNodeList) {
+3:12 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+     40│ import static org.jsoup.parser.Parser.NamespaceHtml;
+     41│ import static org.jsoup.parser.TokenQueue.escapeCssIdentifier;
+     42│ import static org.jsoup.select.Selector.evaluatorOf;
+     43│ 
+     44│ /**
+     45│  An HTML Element consists of a tag name, attributes, and child nodes (including text nodes and other elements).
+     46│  Case-insensitive name lookups and name trimming use ASCII rules.
+     47│  <p>
+     48│  From an Element, you can extract data, traverse the node graph, and manipulate the HTML.
+     49│ */
+     50│ public class Element extends Node implements Iterable<Element> {
+     51│     private static final List<Element> EmptyChildren = Collections.emptyList();
+     52│     private static final NodeList EmptyNodeList = new NodeList(0);
+     53│     static final String BaseUriKey = Attributes.internalKey("baseUri");
+     54│     Tag tag;
+     55│     NodeList childNodes;
+     56│     @Nullable Attributes attributes; // field is nullable but all methods for attributes are non-null
+     57│ 
+     58│     /**
+     59│      * Create a new, standalone element, in the specified namespace.
+     60│      * @param tag tag name
+     61│      * @param namespace namespace for this element
+     62│      */
+     63│     public Element(String tag, String namespace) {
+     64│         this(Tag.valueOf(tag, namespace, ParseSettings.preserveCase), null);
+     65│     }
+     66│ 
+     67│     /**
+     68│      * Create a new, standalone element, in the HTML namespace.
+    … 73 more lines
+3:12 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+    1040│      * @return this element, for chaining
+    1041│      * @see #before(String)
+    1042│      */
+    1043│     @Override
+    1044│     public Element after(String html) {
+    1045│         return (Element) super.after(html);
+    1046│     }
+    1047│ 
+    1048│     /**
+    1049│      * Insert the specified node into the DOM after this node (as a following sibling).
+    1050│      * @param node to add after this element
+    1051│      * @return this element, for chaining
+    1052│      * @see #before(Node)
+    1053│      */
+    1054│     @Override
+    1055│     public Element after(Node node) {
+    1056│         return (Element) super.after(node);
+    1057│     }
+    1058│ 
+    1059│     /**
+    1060│      * Remove all the element's child nodes. Any attributes are left as-is. Each child node has its parent set to
+    1061│      * {@code null}.
+    1062│      * @return this element
+    1063│      */
+    1064│     @Override
+    1065│     public Element empty() {
+    1066│         // Detach each of the children -> parent links:
+    1067│         int size = childNodes.size();
+    1068│         for (int i = 0; i < size; i++)
+    … 26 more lines
+3:35 SEARCH searching "incrementMod|modCount\(\)|chi…"
+    src/main/java/org/jsoup/nodes/Element.java:430: if (modCount != null && modCount == childNodes.modCount())
+    src/main/java/org/jsoup/nodes/Element.java:442: userData.put(childElsMod, childNodes.modCount());
+    src/main/java/org/jsoup/nodes/Element.java:1070: childNodes.clear();
+    src/main/java/org/jsoup/nodes/Element.java:2186: int modCount() {
+    src/main/java/org/jsoup/nodes/Element.java:2190: void incrementMod() {
+    src/main/java/org/jsoup/nodes/Node.java:586: parent.childNodes.incrementMod(); // as mod count not changed in set(), requires explicit update, to invalidate the child element cache
+3:35 SEARCH searching "childNodes|iterator|childNode…"
+    src/main/java/org/jsoup/nodes/Node.java:204: Iterator<Attribute> it = attributes().iterator();
+    src/main/java/org/jsoup/nodes/Node.java:285: public List<Node> childNodes() {
+    src/main/java/org/jsoup/nodes/Node.java:286: if (childNodeSize() == 0)
+    src/main/java/org/jsoup/nodes/Node.java:300: public List<Node> childNodesCopy() {
+    src/main/java/org/jsoup/nodes/Node.java:313: public abstract int childNodeSize();
+    src/main/java/org/jsoup/nodes/Node.java:315: protected Node[] childNodesAsArray() {
+    src/main/java/org/jsoup/nodes/Node.java:512: parentNode.addChildren(siblingIndex(), this.childNodesAsArray());
+    src/main/java/org/jsoup/nodes/Node.java:557: if (child.childNodeSize() == 0) return;
+    src/main/java/org/jsoup/nodes/Node.java:586: parent.childNodes.incrementMod(); // as mod count not changed in set(), requires explicit update, to invalidate the child element cache
+    src/main/java/org/jsoup/nodes/Node.java:628: if (firstParent != null && firstParent.childNodeSize() == children.length) {
+    src/main/java/org/jsoup/nodes/Node.java:663: Retrieves this node's sibling nodes. Similar to {@link #childNodes() node.parent.childNodes()}, but does not
+    src/main/java/org/jsoup/nodes/Node.java:718: if (parentNode != null && !parentNode.childNodes.validChildren)
+    src/main/java/org/jsoup/nodes/Node.java:737: if (childNodeSize() == 0) return null;
+    src/main/java/org/jsoup/nodes/Node.java:749: final int size = childNodeSize();
+    src/main/java/org/jsoup/nodes/Node.java:1037: final int size = currParent.childNodeSize();
+    src/main/java/org/jsoup/nodes/Node.java:1039: final List<Node> childNodes = currParent.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:1040: Node childClone = childNodes.get(i).doClone(currParent);
+    src/main/java/org/jsoup/nodes/Node.java:1041: childNodes.set(i, childClone);
+3:37 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    275│      */
+    276│     public Node childNode(int index) {
+    277│         return ensureChildNodes().get(index);
+    278│     }
+    279│ 
+    280│     /**
+    281│      Get this node's children. Presented as an unmodifiable list: new children can not be added, but the child nodes
+    282│      themselves can be manipulated.
+    283│      @return list of children. If no children, returns an empty list.
+    284│      */
+    285│     public List<Node> childNodes() {
+    286│         if (childNodeSize() == 0)
+    287│             return EmptyNodes;
+    288│ 
+    289│         List<Node> children = ensureChildNodes();
+    290│         List<Node> rewrap = new ArrayList<>(children.size()); // wrapped so that looping and moving will not throw a CME as the source changes
+    291│         rewrap.addAll(children);
+    292│         return Collections.unmodifiableList(rewrap);
+    293│     }
+    294│ 
+    295│     /**
+    296│      * Returns a deep copy of this node's children. Changes made to these nodes will not be reflected in the original
+    297│      * nodes
+    298│      * @return a deep copy of this node's children
+    299│      */
+    300│     public List<Node> childNodesCopy() {
+    301│         final List<Node> nodes = ensureChildNodes();
+    302│         final ArrayList<Node> children = new ArrayList<>(nodes.size());
+    303│         for (Node node : nodes) {
+    … 33 more lines
+3:37 READ reading Element.java
+    src/main/java/org/jsoup/nodes/Element.java (2211 lines)
+    400│     /**
+    401│      * Maintains a shadow copy of this element's child elements. If the nodelist is changed, this cache is invalidated.
+    402│      * @return a list of child elements
+    403│      */
+    404│     List<Element> childElementsList() {
+    405│         if (childNodeSize() == 0) return EmptyChildren; // short circuit creating empty
+    406│         // set atomically, so works in multi-thread. Calling methods look like reads, so should be thread-safe
+    407│         synchronized (childNodes) { // sync vs re-entrant lock, to save another field
+    408│             List<Element> children = cachedChildren();
+    409│             if (children == null) {
+    410│                 children = filterNodes(Element.class);
+    411│                 stashChildren(children);
+    412│             }
+    413│             return children;
+    414│         }
+    415│     }
+    416│ 
+    417│     private static final String childElsKey = "jsoup.childEls";
+    418│     private static final String childElsMod = "jsoup.childElsMod";
+    419│ 
+    420│     /** returns the cached child els, if they exist, and the modcount of our childnodes matches the stashed modcount */
+    421│     @SuppressWarnings("unchecked")
+    422│     @Nullable List<Element> cachedChildren() {
+    423│         if (attributes == null || !attributes.hasUserData()) return null; // don't create empty userdata
+    424│         Map<String, Object> userData = attributes.userData();
+    425│         WeakReference<List<Element>> ref = (WeakReference<List<Element>>) userData.get(childElsKey);
+    426│         if (ref != null) {
+    427│             List<Element> els = ref.get();
+    428│             if (els != null) {
+    … 53 more lines
+4:03 SEARCH searching "\.empty\(\)|ensureChildNodes\…"
+    src/main/java/org/jsoup/nodes/Element.java:111: @Override protected List<Node> ensureChildNodes() {
+    src/main/java/org/jsoup/nodes/Element.java:818: ensureChildNodes();
+    src/main/java/org/jsoup/nodes/LeafNode.java:135: protected List<Node> ensureChildNodes() {
+    src/main/java/org/jsoup/nodes/Node.java:268: protected abstract List<Node> ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:277: return ensureChildNodes().get(index);
+    src/main/java/org/jsoup/nodes/Node.java:289: List<Node> children = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:301: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:316: return ensureChildNodes().toArray(new Node[0]);
+    src/main/java/org/jsoup/nodes/Node.java:582: ensureChildNodes().set(index, in);
+    src/main/java/org/jsoup/nodes/Node.java:593: ensureChildNodes().remove(out.siblingIndex);
+    src/main/java/org/jsoup/nodes/Node.java:595: ensureChildNodes().remove(out); // iterates, but potentially not every one
+    src/main/java/org/jsoup/nodes/Node.java:605: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:622: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:630: final List<Node> firstParentNodes = firstParent.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:640: firstParent.empty();
+    src/main/java/org/jsoup/nodes/Node.java:671: List<Node> nodes = parentNode.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:687: final List<Node> siblings = parentNode.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:706: return parentNode.ensureChildNodes().get(siblingIndex-1);
+    src/main/java/org/jsoup/nodes/Node.java:738: return ensureChildNodes().get(0);
+    src/main/java/org/jsoup/nodes/Node.java:751: List<Node> children = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:1039: final List<Node> childNodes = currParent.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:1081: docClone.ensureChildNodes().add(clone);
+    src/main/java/org/jsoup/select/Elements.java:456: * <code>doc.select("p").empty();</code><br>
+    src/main/java/org/jsoup/select/Elements.java:464: element.empty();
+4:03 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    560│             Validate.isFalse(ancestor == child, CycleError);
+    561│     }
+    562│ 
+    563│     /** Checks every child before reparenting any of them. */
+    564│     private void validateChildren(Node[] children) {
+    565│         Validate.notNull(children);
+    566│         for (Node child : children) {
+    567│             Validate.notNull(child, "Array must not contain any null objects");
+    568│             validateChild(child);
+    569│         }
+    570│     }
+    571│ 
+    572│     protected void replaceChild(Node out, Node in) {
+    573│         Validate.isTrue(out.parentNode == this);
+    574│         Validate.notNull(in);
+    575│         if (out == in) return; // no-op self replacement
+    576│ 
+    577│         Element parent = (Element) this;
+    578│         validateChild(in);
+    579│         in.setParentNodeUnchecked(parent);
+    580│ 
+    581│         final int index = out.siblingIndex();
+    582│         ensureChildNodes().set(index, in);
+    583│         in.setSiblingIndex(index);
+    584│         out.parentNode = null;
+    585│ 
+    586│         parent.childNodes.incrementMod(); // as mod count not changed in set(), requires explicit update, to invalidate the child element cache
+    587│     }
+    588│ 
+    … 23 more lines
+4:20 SEARCH searching "modCount|childNodes|\.empty\(…"
+    src/test/java/org/jsoup/nodes/ElementIT.java:30: List<Node> childNodes = doc.body().childNodes();
+    src/test/java/org/jsoup/nodes/ElementIT.java:31: wrapper.insertChildren(0, childNodes);
+    src/test/java/org/jsoup/nodes/ElementIT.java:34: assertEquals(rows, wrapper.childNodes.size());
+    src/test/java/org/jsoup/nodes/ElementIT.java:35: assertEquals(rows, childNodes.size()); // child nodes is a wrapper, so still there
+    src/test/java/org/jsoup/nodes/ElementIT.java:36: assertEquals(0, doc.body().childNodes().size()); // but on a fresh look, all gone
+    src/test/java/org/jsoup/nodes/ElementIT.java:38: doc.body().empty().appendChild(wrapper);
+    src/test/java/org/jsoup/nodes/ElementIT.java:63: assertEquals(2, wrapper.childNodes.size());
+    src/test/java/org/jsoup/nodes/ElementIT.java:65: List<Node> childNodes = doc.body().childNodes();
+    src/test/java/org/jsoup/nodes/ElementIT.java:66: wrapper.insertChildren(1, childNodes);
+    src/test/java/org/jsoup/nodes/ElementIT.java:69: assertEquals(rows + 2, wrapper.childNodes.size());
+    src/test/java/org/jsoup/nodes/ElementIT.java:70: assertEquals(rows, childNodes.size()); // child nodes is a wrapper, so still there
+    src/test/java/org/jsoup/nodes/ElementIT.java:71: assertEquals(0, doc.body().childNodes().size()); // but on a fresh look, all gone
+    src/test/java/org/jsoup/nodes/ElementIT.java:73: doc.body().empty().appendChild(wrapper);
+    src/test/java/org/jsoup/nodes/ElementTest.java:1339: List<Node> children = div1.childNodes();
+    src/test/java/org/jsoup/nodes/ElementTest.java:1344: assertEquals(4, children.size()); // children is NOT backed by div1.childNodes but a wrapper, so should still be 4 (but re-parented)
+    src/test/java/org/jsoup/nodes/ElementTest.java:1355: List<Node> children = div1.childNodes();
+    src/test/java/org/jsoup/nodes/ElementTest.java:1833: assertEquals(3, div.childNodes().size());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1834: assertEquals("Three", div.childNodes().get(2).outerHtml());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1840: assertEquals(1, span.childNodes().size());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1841: assertEquals("Four", span.childNodes().get(0).outerHtml());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1844: assertEquals(0, foo.childNodes().size());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1846: assertEquals(0, img.childNodes().size());
+    src/test/java/org/jsoup/nodes/ElementTest.java:1855: List<Node> nodes = div.childNodes();
+    src/test/java/org/jsoup/nodes/ElementTest.java:2460: b.insertChildren(-1, a.childNodes());
+    src/test/java/org/jsoup/nodes/ElementTest.java:2473: b.insertChildren(-1, a.childNodes());
+    src/test/java/org/jsoup/nodes/ElementTest.java:2486: b.appendChildren(a.childNodes());
+    src/test/java/org/jsoup/nodes/ElementTest.java:2499: b.prependChildren(a.childNodes());
+    src/test/java/org/jsoup/nodes/ElementTest.java:2514: for (Node node : a.childNodes()) {
+    src/test/java/org/jsoup/nodes/ElementTest.java:2543: public void childNodesAccessorDoesNotVivify() {
+    src/test/java/or
+    …
+4:20 SEARCH searching "Node parentNode|Node\[\] chil…"
+    src/main/java/org/jsoup/nodes/Node.java:27: static final List<Node> EmptyNodes = Collections.emptyList();
+    src/main/java/org/jsoup/nodes/Node.java:35: protected Node() {
+    src/main/java/org/jsoup/nodes/Node.java:98: protected abstract boolean hasAttributes();
+    src/main/java/org/jsoup/nodes/Node.java:226: protected abstract void doSetBaseUri(String baseUri);
+    src/main/java/org/jsoup/nodes/Node.java:268: protected abstract List<Node> ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:285: public List<Node> childNodes() {
+    src/main/java/org/jsoup/nodes/Node.java:289: List<Node> children = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:290: List<Node> rewrap = new ArrayList<>(children.size()); // wrapped so that looping and moving will not throw a CME as the source changes
+    src/main/java/org/jsoup/nodes/Node.java:300: public List<Node> childNodesCopy() {
+    src/main/java/org/jsoup/nodes/Node.java:301: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:302: final ArrayList<Node> children = new ArrayList<>(nodes.size());
+    src/main/java/org/jsoup/nodes/Node.java:315: protected Node[] childNodesAsArray() {
+    src/main/java/org/jsoup/nodes/Node.java:349: public @Nullable final Node parentNode() {
+    src/main/java/org/jsoup/nodes/Node.java:447: List<Node> nodes = NodeUtils.parser(this).parseFragmentInput(html, context, baseUri());
+    src/main/java/org/jsoup/nodes/Node.java:466: List<Node> wrapChildren = NodeUtils.parser(this).parseFragmentInput(html, context, baseUri());
+    src/main/java/org/jsoup/nodes/Node.java:538: protected void setParentNode(Node parentNode) {
+    src/main/java/org/jsoup/nodes/Node.java:572: protected void replaceChild(Node out, Node in) {
+    src/main/java/org/jsoup/nodes/Node.java:589: protected void removeChild(Node out) {
+    src/main/java/org/jsoup/nodes/Node.java:601: protected void addChildren(Node... children) {
+    src/main/java/org/jsoup/nodes/Node.java:605: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:616: protected void addChildren(int index, Node... children) {
+    src/main/java/org/jsoup/nodes/Node.java:622: final List<Node> nodes = ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:630: final List<Node> firstParentNodes = firstParent.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:658: protected void reparentChild(Node child) {
+    src/main/java/org/jsoup/nodes/Node.java:667: public List<Node> siblingNodes() {
+    src/main/java/org/jsoup/nodes/Node.java:671: List<Node> nodes = parentNode.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:672: List<Node> siblings = new ArrayList<>(nodes.size() - 1);
+    src/main/java/org/jsoup/nodes/Node.java:687: final List<Node> siblings = parentNode.ensureChildNodes();
+    src/main/java/org/jsoup/nodes/Node.java:724: protected void setSiblingIndex(int siblingIndex) {
+    src/main/java/org/jsoup/nodes/Node.java:751: List<Node> children = ensureChildNodes();
+    … 4 more lines
+4:20 READ reading Node.java
+    src/main/java/org/jsoup/nodes/Node.java (1088 lines)
+    601│     protected void addChildren(Node... children) {
+    602│         //most used. short circuit addChildren(int), which hits reindex children and array copy
+    603│         validateChildren(children);
+    604│ 
+    605│         final List<Node> nodes = ensureChildNodes();
+    606│         assert this instanceof Element;
+    607│         Element parent = (Element) this;
+    608│ 
+    609│         for (Node child: children) {
+    610│             child.setParentNodeUnchecked(parent);
+    611│             nodes.add(child);
+    612│             child.setSiblingIndex(nodes.size()-1);
+    613│         }
+    614│     }
+    615│ 
+    616│     protected void addChildren(int index, Node... children) {
+    617│         // todo clean up all these and use the list, not the var array. just need to be careful when iterating the incoming (as we are removing as we go)
+    618│         Validate.notNull(children);
+    619│         if (children.length == 0) return;
+    620│         validateChildren(children);
+    621│ 
+    622│         final List<Node> nodes = ensureChildNodes();
+    623│         assert this instanceof Element;
+    624│         Element parent = (Element) this;
+    625│ 
+    626│         // fast path - if used as a wrap (index=0, children = child[0].parent.children - do inplace
+    627│         final Node firstParent = children[0].parent();
+    628│         if (firstParent != null && firstParent.childNodeSize() == children.length) {
+    629│             boolean sameList = true;
+    … 42 more lines
+4:30 READ reading ElementTest.java
+    src/test/java/org/jsoup/nodes/ElementTest.java (3608 lines)
+    3255│             "    <p style=\"display:inline;\">A</p>\n" +
+    3256│             "    <p style=\"display:inline;\">B</p>\n" +
+    3257│             "   </td>\n" +
+    3258│             "  </tr>\n" +
+    3259│             " </tbody>\n" +
+    3260│             "</table>", out);
+    3261│     }
+    3262│ 
+    3263│     @Test void emptyDetachesChildren() {
+    3264│         String html = "<div><p>One<p>Two</p>Three</div>";
+    3265│         Document doc = Jsoup.parse(html);
+    3266│         Element div = doc.expectFirst("div");
+    3267│         assertEquals(3, div.childNodeSize());
+    3268│ 
+    3269│         List<Node> childNodes = div.childNodes();
+    3270│ 
+    3271│         div.empty();
+    3272│         assertEquals(0, div.childNodeSize());
+    3273│         assertEquals(3, childNodes.size()); // copied before removing
+    3274│         for (Node childNode : childNodes) {
+    3275│             assertNull(childNode.parentNode);
+    3276│         }
+    3277│ 
+    3278│         Element p = (Element) childNodes.get(0);
+    3279│         assertEquals(p, p.childNode(0).parentNode()); // TextNode "One" still has parent p, as detachment is only on div element
+    3280│     }
+    3281│ 
+    3282│     @Test void emptyAndAddPreviousChild() {
+    3283│         String html = "<div><p>One<p>Two<p>Three</div>";
+    … 38 more lines
+4:42 READ reading ElementTest.java
+    src/test/java/org/jsoup/nodes/ElementTest.java (3608 lines)
+     1│ package org.jsoup.nodes;
+     2│ 
+     3│ import org.jsoup.Jsoup;
+     4│ import org.jsoup.TextUtil;
+     5│ import org.jsoup.helper.ValidationException;
+     6│ import org.jsoup.internal.StringUtil;
+     7│ import org.jsoup.parser.ParseSettings;
+     8│ import org.jsoup.parser.Parser;
+     9│ import org.jsoup.parser.Tag;
+    10│ import org.jsoup.parser.TagSet;
+    11│ import org.jsoup.select.Elements;
+    12│ import org.jsoup.select.Evaluator;
+    13│ import org.jsoup.select.NodeFilter;
+    14│ import org.jsoup.select.NodeVisitor;
+    15│ import org.jsoup.select.QueryParser;
+    16│ import org.junit.jupiter.api.Test;
+    17│ import org.junit.jupiter.params.ParameterizedTest;
+    18│ import org.junit.jupiter.params.provider.Arguments;
+    19│ import org.junit.jupiter.params.provider.MethodSource;
+    20│ import org.junit.jupiter.params.provider.ValueSource;
+    21│ 
+    22│ import java.nio.charset.StandardCharsets;
+    23│ import java.util.ArrayList;
+    24│ import java.util.Collection;
+    25│ import java.util.HashSet;
+    26│ import java.util.Iterator;
+    27│ import java.util.LinkedHashSet;
+    28│ import java.util.List;
+    29│ import java.util.Map;
+    … 42 more lines
+4:52 EDIT editing ElementTest.java
+    @@ -3279,6 +3279,32 @@
+             assertEquals(p, p.childNode(0).parentNode()); // TextNode "One" still has parent p, as detachment is only on div element
+         }
+     
+    +    @Test void emptyOnChildlessElementDoesNotModifySharedEmptyList() {
+    +        Element childless = new Element("div");
+    +        Element otherChildless = new Element("div");
+    +        assertSame(childless.childNodes, otherChildless.childNodes); // both use the shared empty backing list
+    +
+    +        int modCount = childless.childNodes.modCount();
+    +        childless.empty();
+    +
+    +        assertSame(childless.childNodes, otherChildless.childNodes);
+    +        assertEquals(modCount, otherChildless.childNodes.modCount()); // the shared list must not be modified
+    +        assertFalse(childless.hasChildNodes());
+    +        assertEquals(0, childless.childNodeSize());
+    +    }
+    +
+    +    @Test void emptyDoesNotModifyAlreadyEmptyOwnChildList() {
+    +        Element div = Jsoup.parse("<div>Text</div>").expectFirst("div");
+    +        div.childNode(0).remove(); // leaves div with its own backing list, now empty
+    +        assertTrue(div.hasChildNodes());
+    +
+    +        int modCount = div.childNodes.modCount();
+    +        div.empty();
+    +        assertEquals(modCount, div.childNodes.modCount()); // an already empty list must not be modified
+    +        assertTrue(div.hasChildNodes());
+    +        assertEquals(0, div.childNodeSize());
+    +    }
+    +
+         @Test void emptyAndAddPreviousChild() {
+             String html = "<div><p>One<p>Two<p>Three</div>";
+             Document doc = Jsoup.parse(html);
+4:58 RUN running `mvn test -B --file pom.xml -Dtest='Elem…`
+    $ mvn test -B --file pom.xml -Dtest='ElementTest#emptyOnChildlessElementDoesNotMod…
+    $ mvn test -B --file pom.xml -Dtest='ElementTest#emptyOnChildlessElementDoesNotModifySharedEmptyList+emptyDoesNotModifyAlreadyEmptyOwnChildList' -DfailIfNoTests=false 2>&1 | tail -60
+    [exit code 0]
+    [INFO] --- surefire:3.6.0:test (default-test) @ jsoup ---
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    [INFO] Running org.jsoup.nodes.ElementTest
+    [ERROR] Tests run: 2, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 0.120 s <<< FAILURE! -- in org.jsoup.nodes.ElementTest
+    [ERROR] org.jsoup.nodes.ElementTest.emptyOnChildlessElementDoesNotModifySharedEmptyList -- Time elapsed: 0.047 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: expected: <0> but was: <1>
+    	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+    	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+    	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+    	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+    	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+    	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+    	at org.jsoup.nodes.ElementTest.emptyOnChildlessElementDoesNotModifySharedEmptyList(ElementTest.java:3291)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+    
+    [ERROR] org.jsoup.nodes.ElementTest.emptyDoesNotModifyAlreadyEmptyOwnChildList -- Time elapsed: 0.046 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: expected: <2> but was: <3>
+    	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+    	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+    	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+    	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+    	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+    … 33 more lines
+5:14 EDIT editing Element.java
+    @@ -1063,8 +1063,10 @@
+          */
+         @Override
+         public Element empty() {
+    -        // Detach each of the children -> parent links:
+             int size = childNodes.size();
+    +        if (size == 0)
+    +            return this; // already empty; don't modify the backing list (it may be the shared, empty list)
+    +        // Detach each of the children -> parent links:
+             for (int i = 0; i < size; i++)
+                 childNodes.get(i).parentNode = null;
+             childNodes.clear();
+5:29 RUN running `mvn test -B --file pom.xml -Dtest='Elem…`
+    $ mvn test -B --file pom.xml -Dtest='ElementTest#emptyOnChildlessElementDoesNotMod…
+    $ mvn test -B --file pom.xml -Dtest='ElementTest#emptyOnChildlessElementDoesNotModifySharedEmptyList+emptyDoesNotModifyAlreadyEmptyOwnChildList+emptyDetachesChildren+emptyAndAddPreviousChild+emptyAndAddPreviousDescendant' -DfailIfNoTests=false 2>&1 | tail -20
+    [exit code 0]
+    [INFO] 
+    [INFO] --- surefire:3.6.0:test (default-test) @ jsoup ---
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    [INFO] Running org.jsoup.nodes.ElementTest
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.240 s -- in org.jsoup.nodes.ElementTest
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  17.960 s
+    [INFO] Finished at: 2026-12-08T21:59:12Z
+    [INFO] ------------------------------------------------------------------------
+5:50 TODO 4 items
+    [x] Element.empty() boş elementte bile childNodes'un modCount'unu artırıyor – repro failing test yazıldı ve görüldü
+    [x] Paylaşılan EmptyNodeList üzerinden diğer elementlere sızmayı doğrulayan test ekle
+    [>] Zaten boş listede empty() hiçbir değişiklik yapmamalı – erken dönüş düzeltmesi uygulandı
+    [ ] mvn verify ile tüm süiti çalıştır, geçtiğini doğrula
+5:54 RUN running `mvn -X verify -B --file pom.xml 2>&1 | …`
+    $ mvn -X verify -B --file pom.xml 2>&1 | grep -E "Tests run|BUILD|ERROR|WARN|anima…
+    $ mvn -X verify -B --file pom.xml 2>&1 | grep -E "Tests run|BUILD|ERROR|WARN|animal|Animal|japicmp|FAIL" | tail -60
+    [exit code 0]
+    [INFO] Tests run: 63, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.120 s -- in org.jsoup.safety.CleanerTest
+    [INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in org.jsoup.safety.SafelistTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in org.jsoup.SerializationExceptionTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in org.jsoup.select.NodesTest
+    [INFO] Tests run: 57, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.035 s -- in org.jsoup.select.ElementsTest
+    [INFO] Tests run: 44, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.017 s -- in org.jsoup.select.EvaluatorTest
+    [INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.020 s -- in org.jsoup.select.QueryParserTest
+    [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.040 s -- in org.jsoup.select.CssTest
+    [INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.033 s -- in org.jsoup.select.TraversorTest
+    [INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.011 s -- in org.jsoup.select.StructuralEvaluatorTest
+    [INFO] Tests run: 166, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.141 s -- in org.jsoup.select.SelectorTest
+    [INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.056 s -- in org.jsoup.select.XpathTest
+    [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.088 s -- in org.jsoup.internal.ControllableInputStreamTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in org.jsoup.internal.SoftPoolTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in org.jsoup.internal.NamespaceBindingsTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in org.jsoup.internal.QuietAppendableTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in org.jsoup.internal.NormalizerTest
+    [INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in org.jsoup.internal.StringUtilTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in org.jsoup.internal.ReaderTest
+    [INFO] Tests run: 159, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.019 s -- in org.jsoup.integration.FuzzFixesTest
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.068 s -- in org.jsoup.integration.HttpClientSessionTest
+    [INFO] Tests run: 99, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.290 s -- in org.jsoup.integration.HttpClientConnectTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in org.jsoup.integration.SafelistExtensionTest
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.018 s -- in org.jsoup.integration.net
+    …
+6:25 WAIT still working · waiting for glm-4.5-air for 4 s
+6:54 TODO 4 items
+    [x] Element.empty() boş elementte bile childNodes'un modCount'unu artırıyor – repro failing test yazıldı ve görüldü
+    [x] Paylaşılan EmptyNodeList üzerinden diğer elementlere sızmayı doğrulayan test ekle
+    [x] Zaten boş listede empty() hiçbir değişiklik yapmamalı – erken dönüş düzeltmesi uygulandı, testler geçti
+    [x] mvn -X verify ile tüm süit çalıştırıldı: BUILD SUCCESS, 2334 unit + 55 IT testi 0 hata
+7:00 OK finishing up
+    ! Not finished: 4 item(s) of your todo list are still open:
+    ! - [pending] R1: Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor.
+    ! - [pending] R2: Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor.
+    ! - [pending] R3: Zaten boş olan bir liste empty() ile değişmemeli.
+    ! - [pending] R4: Düzelt ve test ekle.
+    ! Implement and test them, or mark them "dropped" with a reason (todo_write), then call finish again.
+7:05 TODO 4 items
+    [x] Element.empty() bir elementin çocukları hiç yokken bile çocuk listesini değiştiriyor: çocuğu olmayan yeni bir Element'te empty() çağrılınca childNodes listesinin değişiklik sayacı (modCount) artıyor.
+    [x] Bu liste çocuğu olmayan elementler arasında paylaşılan boş bir nesne olabildiği için bu, diğer elementleri ve iterator'ları da etkiliyor.
+    [x] Zaten boş olan bir liste empty() ile değişmemeli.
+    [x] Düzelt ve test ekle.
+7:09 OK finishing up
+7:09 OK the agent is done – 2 files changed
+7:40 WAIT still working
+
+## Build & tests – mvn -X compile -B --file pom.xml · mvn -X verify -B --file pom.xml (0:00) [done]
+8:34 RUN build: mvn -X compile -B --file pom.xml – passed in 3.7 s
+    $ mvn -X compile -B --file pom.xml
+    [DEBUG] No signature errors
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  2.224 s
+    [INFO] Finished at: 2026-12-08T22:01:15Z
+    [INFO] ------------------------------------------------------------------------
+    [DEBUG] Shutting down adapter factory; available factories [file-lock, rwlock-local, semaphore-local, noop]; available name mappers [discriminating, file-gaecv, file-gav, file-hgaecv, file-hgav, file-static, gaecv, gav, static]
+    [DEBUG] Shutting down 'file-lock' factory
+    [DEBUG] Shutting down 'rwlock-local' factory
+    [DEBUG] Shutting down 'semaphore-local' factory
+    [DEBUG] Shutting down 'noop' factory
+8:34 RUN test: mvn -X verify -B --file pom.xml – passed in 40.5 s
+    $ mvn -X verify -B --file pom.xml
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Nodes.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Nodes.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/QueryParser$ComplexSelector.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/QueryParser$ComplexSelector.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/QueryParser$SelectorGroup.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/QueryParser$SelectorGroup.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/QueryParser.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/QueryParser.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Selector$SelectorParseException.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Selector$SelectorParseException.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/Selector.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/Selector.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$Ancestor.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$Ancestor.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$ImmediateParentRun.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$ImmediateParentRun.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$ImmediatePreviousSibling.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$ImmediatePreviousSibling.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$Is.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$Is.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$Not.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$Not.class
+    [DEBUG] visitClassFile(): path=org/jsoup/select/StructuralEvaluator$PreviousSibling.class resource=/home/runner/work/_temp/run-work/jsoup-empty/jsoup-empty/target/classes/org/jsoup/select/StructuralEvaluator$PreviousSibling.class
+
+## Apply – discarded (0:02) [done]
+8:34 WAIT 2 files, +29/-1 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+8:36 WARN discarded – your folder is unchanged
