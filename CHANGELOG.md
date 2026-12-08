@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.8
+
+- No step limit for the agent by default (`orchestrator.maxStepsPerWorker`, 0 = none; a limit can still be set). A step was a poor measure – reading a file and a long build cost the same – and a large task was cut off while most of its time was left. A stuck agent is still stopped by the loop checks: the same call with the same result again, A-B-A-B alternation, failed calls in a row, repeated text. If you saved *Steps per agent* in the settings before, set it to 0 for no limit.
+- The agent knows how its work goes: every 25 steps it hears how long it has worked and where its steps went (reads and searches, edits, commands) – with no change yet, to decide on it now; with mostly reading, to stop reading again and finish its open items. At 80 % of the run's time budget (`orchestrator.maxMinutes`) every agent is told to finish what it has and check it.
+- `explore` is offered where it helps: the progress notes, the reminder after many reads and the instructions point questions that need many files to it (one step for the agent, the reading stays out of its context); up to 8 questions per agent.
+- The requirements of a task stay on the agent's todo list (ids R1, R2 …): a list it writes without them keeps them, and a step of its own sent under a requirement's id is renumbered (S1, S2 …) instead of ticking the requirement off. A case a requirement names in passing ("or with a comment between") is checked with a test like the rest.
+- An agent stopped at a step limit you set, with requirements of the task still unchecked, gets one more round on top of its change that checks exactly those.
+- The syntax check after an edit waits up to a minute for the compiler: a slow first compiler run (Windows) is no longer taken as "not checked".
+
 ## v0.3.7
 
 - Git submodules are checked first: the analysis reads `.gitmodules`, fetches the missing ones (each from the repository that owns it) and says nothing when that works. What stays missing is written in the architecture summary and told to the agent, so it does not look for that code or repair a build that cannot run. On a project opened by hand the desktop asks whether to go on; a Jira issue goes on with a note. Works the same on Windows, Linux and macOS.
