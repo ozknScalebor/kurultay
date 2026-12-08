@@ -1,0 +1,4 @@
+{"ts":1796737195353,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","attempt":1,"prompt":1613,"window":202752,"maxTokens":32768}}
+{"ts":1796737200050,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","ms":4697,"in":1538,"out":331,"finish":"stop","window":202752}}
+{"ts":1796737200440,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask","attempt":1,"prompt":10568,"window":202752,"maxTokens":32768}}
+{"ts":1796737225878,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask","ms":25438,"in":10319,"out":2537,"finish":"stop","window":202752}}

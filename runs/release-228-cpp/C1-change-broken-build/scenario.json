@@ -1,0 +1,77 @@
+{
+  "id": "C1-change-broken-build",
+  "group": "cpp",
+  "title": "A change where the build cannot run (submodules missing)",
+  "expect": {
+    "mode": "task",
+    "asked": true,
+    "envNote": true,
+    "changes": {
+      "include": [
+        "button"
+      ]
+    },
+    "noRepair": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T13:20:44.344Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T13-20-44-1",
+      "text": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "include/nanogui/button.h",
+            "added": 9,
+            "removed": 0
+          },
+          {
+            "path": "python/button.cpp",
+            "added": 2,
+            "removed": 0
+          },
+          {
+            "path": "python/py_doc.h",
+            "added": 4,
+            "removed": 0
+          },
+          {
+            "path": "src/button.cpp",
+            "added": 7,
+            "removed": 4
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/nanogui/nanogui/.kurultay/sessions/desktop-2026-12-08T13-20-44-1/changes.diff",
+        "tokens": 3394553,
+        "requests": 43,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1746,
+      "seconds": 1082.223
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2592,
+      "what": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+    },
+    {
+      "at": 1080810,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 1082.814
+}

@@ -1,0 +1,98 @@
+--- a/include/nanogui/button.h
++++ b/include/nanogui/button.h
+@@ -84,6 +84,12 @@
+     /// Sets the flags of this Button (see \ref nanogui::Button::Flags for options).
+     void setFlags(int buttonFlags) { mFlags = buttonFlags; }
+ 
++    /// The corner radius of this Button (``-1``: use \ref nanogui::Theme::mButtonCornerRadius).
++    int cornerRadius() const { return mCornerRadius; }
++
++    /// Sets the corner radius of this Button (``-1``: use \ref nanogui::Theme::mButtonCornerRadius).
++    void setCornerRadius(int cornerRadius) { mCornerRadius = cornerRadius; }
++
+     /// The position of the icon for this Button.
+     IconPosition iconPosition() const { return mIconPosition; }
+ 
+@@ -160,6 +166,9 @@
+ 
+     /// The color of the caption text of this Button.
+     Color mTextColor;
++
++    /// The corner radius of this Button (``-1``: use \ref nanogui::Theme::mButtonCornerRadius).
++    int mCornerRadius;
+ 
+     /// The callback issued for all types of buttons.
+     std::function<void()> mCallback;
+--- a/python/button.cpp
++++ b/python/button.cpp
+@@ -22,6 +22,8 @@
+         .def("setIcon", &Button::setIcon, D(Button, setIcon))
+         .def("flags", &Button::flags, D(Button, flags))
+         .def("setFlags", &Button::setFlags, D(Button, setFlags))
++        .def("cornerRadius", &Button::cornerRadius, D(Button, cornerRadius))
++        .def("setCornerRadius", &Button::setCornerRadius, D(Button, setCornerRadius))
+         .def("iconPosition", &Button::iconPosition, D(Button, iconPosition))
+         .def("setIconPosition", &Button::setIconPosition, D(Button, setIconPosition))
+         .def("pushed", &Button::pushed, D(Button, pushed))
+--- a/python/py_doc.h
++++ b/python/py_doc.h
+@@ -427,6 +427,8 @@
+ 
+ static const char *__doc_nanogui_Button_caption = R"doc(Returns the caption of this Button.)doc";
+ 
++static const char *__doc_nanogui_Button_cornerRadius = R"doc(The corner radius of this Button (``-1``: use nanogui.Theme.mButtonCornerRadius).)doc";
++
+ static const char *__doc_nanogui_Button_changeCallback = R"doc(The current callback to execute (for toggle buttons).)doc";
+ 
+ static const char *__doc_nanogui_Button_draw = R"doc(Responsible for drawing the Button.)doc";
+@@ -514,6 +516,8 @@
+ static const char *__doc_nanogui_Button_setCallback = R"doc(Set the push callback (for any type of button).)doc";
+ 
+ static const char *__doc_nanogui_Button_setCaption = R"doc(Sets the caption of this Button.)doc";
++
++static const char *__doc_nanogui_Button_setCornerRadius = R"doc(Sets the corner radius of this Button (``-1``: use nanogui.Theme.mButtonCornerRadius).)doc";
+ 
+ static const char *__doc_nanogui_Button_setChangeCallback = R"doc(Set the change callback (for toggle buttons).)doc";
+ 
+--- a/src/button.cpp
++++ b/src/button.cpp
+@@ -20,7 +20,7 @@
+     : Widget(parent), mCaption(caption), mIcon(icon),
+       mIconPosition(IconPosition::LeftCentered), mPushed(false),
+       mFlags(NormalButton), mBackgroundColor(Color(0, 0)),
+-      mTextColor(Color(0, 0)) { }
++      mTextColor(Color(0, 0)), mCornerRadius(-1) { }
+ 
+ Vector2i Button::preferredSize(NVGcontext *ctx) const {
+     int fontSize = mFontSize == -1 ? mTheme->mButtonFontSize : mFontSize;
+@@ -117,10 +117,13 @@
+         gradBot = mTheme->mButtonGradientBotFocused;
+     }
+ 
++    int cornerRadius = mCornerRadius == -1 ? mTheme->mButtonCornerRadius
++                                           : mCornerRadius;
++
+     nvgBeginPath(ctx);
+ 
+     nvgRoundedRect(ctx, mPos.x() + 1, mPos.y() + 1.0f, mSize.x() - 2,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius - 1);
++                   mSize.y() - 2, cornerRadius - 1);
+ 
+     if (mBackgroundColor.w() != 0) {
+         nvgFillColor(ctx, Color(mBackgroundColor.head<3>(), 1.f));
+@@ -142,13 +145,13 @@
+     nvgBeginPath(ctx);
+     nvgStrokeWidth(ctx, 1.0f);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + (mPushed ? 0.5f : 1.5f), mSize.x() - 1,
+-                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), mTheme->mButtonCornerRadius);
++                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), cornerRadius);
+     nvgStrokeColor(ctx, mTheme->mBorderLight);
+     nvgStroke(ctx);
+ 
+     nvgBeginPath(ctx);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + 0.5f, mSize.x() - 1,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius);
++                   mSize.y() - 2, cornerRadius);
+     nvgStrokeColor(ctx, mTheme->mBorderDark);
+     nvgStroke(ctx);
+ 
