@@ -89,6 +89,11 @@ const CIRCUIT_COOLDOWN_MS = 30_000;
  * backoff, circuit breaker, role/load-aware model selection and automatic
  * fallback to other models (or waiting for recovery when all are down).
  */
+/** the answer length the speed band measures the difference on (the probe's msPerToken uses it too) */
+const TYPICAL_ANSWER_TOKENS = 800;
+/** a model is only out of the speed band when it takes this much longer on a typical answer */
+const BAND_MIN_GAP_MS = 10_000;
+
 export class Router {
   readonly models = new Map<string, ModelHandle>();
   private readonly endpointSlots = new Map<string, Semaphore>();
@@ -306,10 +311,15 @@ export class Router {
     return (allowed.length ? allowed : list).sort((a, b) => this.score(b, role, false) - this.score(a, role, false))[0];
   }
 
+  /**
+   * Within the band: not `speedBand` times slower than `ref`, or the difference is too small to
+   * matter – under BAND_MIN_GAP_MS on a typical answer (milliseconds of jitter on a fast local
+   * server make no model slow).
+   */
   private within(h: ModelHandle, ref: ModelHandle | undefined): boolean {
     const a = this.msPerToken(h);
     const b = ref && this.msPerToken(ref);
-    return !a || !b || a <= this.speedBand * b;
+    return !a || !b || a <= this.speedBand * b || (a - b) * TYPICAL_ANSWER_TOKENS < BAND_MIN_GAP_MS;
   }
 
   /** May this model take work of this role? (rolesOnly restricts it to its pinned roles) */

@@ -177,6 +177,13 @@ describe('Router – speed band', () => {
     assert.equal(r.inSpeedBand(r.get('slow@b')!, 'summarizer'), false);
   });
 
+  it('does not call a model slow over milliseconds (a fast local server)', () => {
+    const cfg = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1' }, { name: 'b', baseUrl: 'http://127.0.0.1:2/v1' }] });
+    const r = routerFor(cfg, [caps('quick', 'a', { tokensPerSec: 12_000, ttftMs: 1 }), caps('jitter', 'b', { tokensPerSec: 5000, ttftMs: 60 })]);
+    assert.equal(r.inSpeedBand(r.get('jitter@b')!, 'summarizer'), true);
+    assert.equal(r.pick('summarizer', 2).length, 2);
+  });
+
   it('judges by the live speed once a model has answered a few requests', () => {
     const cfg = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1' }] });
     const r = routerFor(cfg, [caps('fast', 'a', fastCaps), caps('slow', 'a', slowCaps)]);
