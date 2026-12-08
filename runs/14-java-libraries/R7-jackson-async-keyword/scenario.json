@@ -1,0 +1,75 @@
+{
+  "id": "R7-jackson-async-keyword",
+  "group": "java-libraries",
+  "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+  "expect": {
+    "mode": "task",
+    "solved": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T07:02:31.794Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T07-03-08-1",
+      "text": "The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'. For \"true[1]\", \"null[]\" or \"false{}\" at the root, the blocking parser returns VALUE_TRUE / VALUE_NULL / VALUE_FALSE and then the structure, while the async parser fails on the whole token as unrecognized. Inside a container (\"[true[1]]\") the blocking parser reports \"was expecting comma to separate Array entries\"; the async parser reports something else. The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS. A multi-byte UTF-8 character right after a keyword must not end it (the error stays \"Unrecognized token 'true'\"). Make the async parser behave like the blocking one, whatever the feed chunk size, and add tests.",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "added": 62,
+            "removed": 8
+          },
+          {
+            "path": "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordFollowedByStartMarkerTest.java",
+            "added": 175,
+            "removed": 0
+          },
+          {
+            "path": "src/test/java/tools/jackson/core/unittest/json/async/AsyncParserInvalidKeywordsTest.java",
+            "added": 12,
+            "removed": 3
+          },
+          {
+            "path": "src/test/java/tools/jackson/core/unittest/json/async/AsyncParserRootToken1506Test.java",
+            "added": 12,
+            "removed": 3
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/jackson-1849/jackson-1849/.kurultay/sessions/desktop-2026-12-08T07-03-08-1/changes.diff",
+        "tokens": 5445925,
+        "requests": 71,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 1643,
+      "seconds": 2096.811
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2131681,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/jackson-1849/jackson-1849",
+  "analysisKept": true,
+  "architecture": true,
+  "grade": {
+    "mode": "agent",
+    "changed": true,
+    "applied": true,
+    "passed": true,
+    "seconds": 11,
+    "tail": ""
+  },
+  "seconds": 2145.853
+}

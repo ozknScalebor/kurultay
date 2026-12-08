@@ -1,0 +1,44 @@
+{
+  "summary": "1 scenarios: 1 pass, 0 warn, 0 fail · solved (hidden tests): 1/1",
+  "results": [
+    {
+      "id": "R7-jackson-async-keyword",
+      "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+      "platform": "linux",
+      "seconds": 2145.853,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (11 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordFollowedByStartMarkerTest.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncParserInvalidKeywordsTest.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncParserRootToken1506Test.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 2096.811
+        }
+      ]
+    }
+  ]
+}
