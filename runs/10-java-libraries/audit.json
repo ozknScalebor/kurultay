@@ -1,0 +1,137 @@
+{
+  "summary": "3 scenarios: 1 pass, 0 warn, 2 fail · solved (hidden tests): 1/3",
+  "results": [
+    {
+      "id": "R11-commons-lang-null-map-entries",
+      "title": "NPE in multiline recursive toString for null map entries (Java)",
+      "platform": "linux",
+      "seconds": 1497.934,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/changes/changes.xml",
+            "src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java",
+            "src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java",
+            "src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1446.632
+        }
+      ]
+    },
+    {
+      "id": "R7-jackson-async-keyword",
+      "title": "Non-blocking JSON parser: keyword followed by '[' or '{' (Java, state machine)",
+      "platform": "linux",
+      "seconds": 2012.196,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "2 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the upstream tests fail with the agent's change – exit 1"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordStructuralSuffixTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1972.571
+        }
+      ]
+    },
+    {
+      "id": "R8-jackson-feed-boundary",
+      "title": "Non-blocking JSON parser accepts '}' after ':' at a feed boundary (Java)",
+      "platform": "linux",
+      "seconds": 1351.94,
+      "solved": false,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden tests",
+          "detail": "the upstream tests fail with the agent's change – exit 1"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java",
+            "src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java",
+            "src/test/java/tools/jackson/core/unittest/json/async/AsyncMissingValuesInObjectTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1328.369
+        }
+      ]
+    }
+  ]
+}

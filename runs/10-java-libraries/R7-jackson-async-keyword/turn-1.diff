@@ -1,0 +1,213 @@
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -1331,11 +1331,18 @@
+                 _pending32 = matched;
+                 return _updateTokenToNA();
+             }
+-            int ch = getByteFromBuffer(_inputPtr);
++            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+             if (matched == end) { // need to verify trailing separator
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
+                     return _valueComplete(result);
+                 }
++                // 25-Nov-2026, tatu: Structural characters like "[", "{" (as well as
++                //   ':', '"', ',') end the token, as they do with blocking parsers;
++                //   only single-byte "word" characters (and multi-byte UTF-8 characters)
++                //   continue the (invalid) token
++                if (ch < 0x80 && !Character.isJavaIdentifierPart((char) ch)) {
++                    return _valueComplete(result);
++                }
+                 break;
+             }
+             if (ch != expToken.charAt(matched)) {
+@@ -1371,9 +1378,16 @@
+                 _minorState = MINOR_VALUE_TOKEN_NON_STD;
+                 return _updateTokenToNA();
+             }
+-            int ch = getByteFromBuffer(_inputPtr);
++            int ch = getByteFromBuffer(_inputPtr) & 0xFF;
+             if (matched == end) { // need to verify trailing separator
+                 if (ch < INT_0 || (ch | 0x20) == INT_RCURLY) { //  < '0' || ~ '}]' expected/allowed chars
++                    return _valueNonStdNumberComplete(type);
++                }
++                // 25-Nov-2026, tatu: Structural characters like "[", "{" (as well as
++                //   ':', '"', ',') end the token, as they do with blocking parsers;
++                //   only single-byte "word" characters (and multi-byte UTF-8 characters)
++                //   continue the (invalid) token
++                if (ch < 0x80 && !Character.isJavaIdentifierPart((char) ch)) {
+                     return _valueNonStdNumberComplete(type);
+                 }
+                 break;
+--- /dev/null
++++ b/src/test/java/tools/jackson/core/unittest/json/async/AsyncKeywordStructuralSuffixTest.java
+@@ -0,0 +1,170 @@
++package tools.jackson.core.unittest.json.async;
++
++import org.junit.jupiter.api.Test;
++
++import tools.jackson.core.JsonToken;
++import tools.jackson.core.exc.StreamReadException;
++import tools.jackson.core.json.JsonFactory;
++import tools.jackson.core.json.JsonReadFeature;
++import tools.jackson.core.unittest.async.AsyncTestBase;
++import tools.jackson.core.unittest.testutil.AsyncReaderWrapper;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.junit.jupiter.api.Assertions.fail;
++
++/**
++ * Tests for handling of a keyword literal ("true"/"false"/"null", as well as
++ * "NaN"/"Infinity" when allowed) that is immediately followed by a structural
++ * character like "[" or "{": as with blocking parsers, such a character must
++ * end the keyword instead of failing the whole token as unrecognized.
++ */
++class AsyncKeywordStructuralSuffixTest extends AsyncTestBase
++{
++    private final JsonFactory DEFAULT_F = newStreamFactory();
++
++    private final JsonFactory NONSTD_F = JsonFactory.builder()
++            .enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
++            .build();
++
++    private final static int[] BYTES_PER_READ = { 1, 2, 3, 5, 99 };
++
++    @Test
++    void keywordThenStructuralAtRoot() throws Exception
++    {
++        for (boolean bb : new boolean[] { false, true }) {
++            for (int readBytes : BYTES_PER_READ) {
++                _verifyKeywordThenArray(DEFAULT_F, "true[1]", readBytes, bb);
++                _verifyKeywordThenArray(DEFAULT_F, "null[]", readBytes, bb);
++                _verifyKeywordThenArray(DEFAULT_F, "false{}", readBytes, bb);
++            }
++        }
++    }
++
++    @Test
++    void keywordThenStructuralInsideArray() throws Exception
++    {
++        // As with blocking parsers, "[true[1]]" gets VALUE_TRUE, and then the
++        // missing comma is reported on the following token
++        for (boolean bb : new boolean[] { false, true }) {
++            for (int readBytes : BYTES_PER_READ) {
++                try (AsyncReaderWrapper p = createParser(DEFAULT_F, "[true[1]]", readBytes, bb)) {
++                    assertToken(JsonToken.START_ARRAY, p.nextToken());
++                    assertToken(JsonToken.VALUE_TRUE, p.nextToken());
++                    p.nextToken();
++                    fail("Expected an exception for missing comma");
++                } catch (StreamReadException e) {
++                    verifyException(e, "was expecting comma to separate Array entries");
++                }
++            }
++        }
++    }
++
++    @Test
++    void keywordThenStructuralInsideObject() throws Exception
++    {
++        for (boolean bb : new boolean[] { false, true }) {
++            for (int readBytes : BYTES_PER_READ) {
++                try (AsyncReaderWrapper p = createParser(DEFAULT_F, "{ \"a\":false{} }", readBytes, bb)) {
++                    assertToken(JsonToken.START_OBJECT, p.nextToken());
++                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                    assertToken(JsonToken.VALUE_FALSE, p.nextToken());
++                    p.nextToken();
++                    fail("Expected an exception for missing comma");
++                } catch (StreamReadException e) {
++                    verifyException(e, "was expecting comma to separate Object entries");
++                }
++            }
++        }
++    }
++
++    @Test
++    void nonStdNumberThenStructuralAtRoot() throws Exception
++    {
++        for (boolean bb : new boolean[] { false, true }) {
++            for (int readBytes : BYTES_PER_READ) {
++                _verifyNonStdTokenThenArray(NONSTD_F, "NaN[1]", false, readBytes, bb);
++                _verifyNonStdTokenThenArray(NONSTD_F, "Infinity[]", true, readBytes, bb);
++                _verifyNonStdTokenThenArray(NONSTD_F, "-Infinity[]", true, readBytes, bb);
++            }
++        }
++    }
++
++    // Multi-byte UTF-8 character right after keyword must not end the token:
++    // it is invalid content, and error must remain the "Unrecognized token" one
++    @Test
++    void multiByteCharAfterKeywordDoesNotEndToken() throws Exception
++    {
++        for (boolean bb : new boolean[] { false, true }) {
++            for (int readBytes : BYTES_PER_READ) {
++                _verifyUnrecognizedToken(DEFAULT_F, "true\u00e9 ", readBytes, bb);
++                _verifyUnrecognizedToken(DEFAULT_F, "[true\u00e9 ]", readBytes, bb);
++                _verifyUnrecognizedToken(DEFAULT_F, "NaN\u00e9 ", readBytes, bb);
++            }
++        }
++    }
++
++    private void _verifyKeywordThenArray(JsonFactory f, String doc, int readBytes,
++            boolean byteBuffer) throws Exception
++    {
++        final JsonToken keywordToken;
++        switch (doc.charAt(0)) {
++        case 't': keywordToken = JsonToken.VALUE_TRUE; break;
++        case 'n': keywordToken = JsonToken.VALUE_NULL; break;
++        default:  keywordToken = JsonToken.VALUE_FALSE; break;
++        }
++        try (AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer)) {
++            assertToken(keywordToken, p.nextToken());
++            assertToken(doc.endsWith("{}") ? JsonToken.START_OBJECT : JsonToken.START_ARRAY,
++                    p.nextToken());
++            if (doc.startsWith("true")) {
++                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                assertEquals(1, p.getIntValue());
++            }
++            assertToken(doc.endsWith("{}") ? JsonToken.END_OBJECT : JsonToken.END_ARRAY,
++                    p.nextToken());
++        }
++    }
++
++    private void _verifyNonStdTokenThenArray(JsonFactory f, String doc, boolean infinite,
++            int readBytes, boolean byteBuffer) throws Exception
++    {
++        try (AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer)) {
++            assertToken(JsonToken.VALUE_NUMBER_FLOAT, p.nextToken());
++            if (infinite) {
++                assertTrue(Double.isInfinite(p.getDoubleValue()));
++            } else {
++                assertTrue(Double.isNaN(p.getDoubleValue()));
++            }
++            assertToken(JsonToken.START_ARRAY, p.nextToken());
++            if (doc.startsWith("NaN")) {
++                assertToken(JsonToken.VALUE_NUMBER_INT, p.nextToken());
++                assertEquals(1, p.getIntValue());
++            }
++            assertToken(JsonToken.END_ARRAY, p.nextToken());
++        }
++    }
++
++    private void _verifyUnrecognizedToken(JsonFactory f, String doc, int readBytes,
++            boolean byteBuffer) throws Exception
++    {
++        try (AsyncReaderWrapper p = createParser(f, doc, readBytes, byteBuffer)) {
++            if (doc.startsWith("[")) {
++                assertToken(JsonToken.START_ARRAY, p.nextToken());
++            }
++            p.nextToken();
++            fail("Expected an exception for unrecognized token; got "
++                    + p.currentToken() + " text=" + p.currentText());
++        } catch (StreamReadException e) {
++            verifyException(e, "Unrecognized token '");
++        }
++    }
++
++    private AsyncReaderWrapper createParser(JsonFactory f, String doc, int readBytes,
++            boolean byteBuffer) throws Exception
++    {
++        byte[] bytes = _jsonDoc(doc);
++        return byteBuffer ? asyncForByteBuffer(f, readBytes, bytes, 1)
++                : asyncForBytes(f, readBytes, bytes, 1);
++    }
++}

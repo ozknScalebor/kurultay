@@ -1,0 +1,3 @@
+Fixed the async (non-blocking) JSON parser rejecting a keyword literal immediately followed by '[' or '{', and added tests.
+
+Root cause (src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java): the shared keyword-token finishers `_finishKeywordToken` (~line 1324, used for true/false/null) and `_finishNonStdToken` (~line 1369, used for NaN/Infinity) read the byte after the matched keyword with `getByteFromBuffer(...)`, which returns a *signed* byte, and completed the token

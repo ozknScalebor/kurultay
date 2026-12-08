@@ -1,0 +1,227 @@
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingJsonParserBase.java
+@@ -98,6 +98,12 @@
+     protected final static int MINOR_VALUE_EXPECTING_COMMA = 13;
+     protected final static int MINOR_VALUE_EXPECTING_COLON = 14;
+     protected final static int MINOR_VALUE_WS_AFTER_COMMA = 15;
++    // like MINOR_VALUE_LEADING_WS, but after Object colon (expecting value): '}' is
++    // never allowed here, so cannot resume via {@link #MINOR_VALUE_LEADING_WS}
++    protected final static int MINOR_VALUE_WS_AFTER_COLON = 20;
++    // like MINOR_PROPERTY_LEADING_WS, but after comma separating Object entries:
++    // '}' only allowed if ALLOW_TRAILING_COMMA enabled
++    protected final static int MINOR_PROPERTY_WS_AFTER_COMMA = 21;
+ 
+     protected final static int MINOR_VALUE_TOKEN_NULL = 16;
+     protected final static int MINOR_VALUE_TOKEN_TRUE = 17;
+--- a/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
++++ b/src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java
+@@ -221,6 +221,8 @@
+             return _startName(getNextUnsignedByteFromBuffer());
+         case MINOR_PROPERTY_LEADING_COMMA:
+             return _startNameAfterComma(getNextUnsignedByteFromBuffer());
++        case MINOR_PROPERTY_WS_AFTER_COMMA:
++            return _startNameAfterCommaWS(getNextUnsignedByteFromBuffer());
+ 
+         // Property name states
+         case MINOR_PROPERTY_NAME:
+@@ -236,6 +238,8 @@
+ 
+         case MINOR_VALUE_LEADING_WS:
+             return _startValue(getNextUnsignedByteFromBuffer());
++        case MINOR_VALUE_WS_AFTER_COLON:
++            return _startValueAfterColon(getNextUnsignedByteFromBuffer());
+         case MINOR_VALUE_WS_AFTER_COMMA:
+             return _startValueAfterComma(getNextUnsignedByteFromBuffer());
+         case MINOR_VALUE_EXPECTING_COMMA:
+@@ -362,8 +366,10 @@
+         // Between tokens within Object/Array: reports missing close marker
+         case MINOR_PROPERTY_LEADING_WS:
+         case MINOR_PROPERTY_LEADING_COMMA:
++        case MINOR_PROPERTY_WS_AFTER_COMMA:
+         case MINOR_VALUE_EXPECTING_COMMA:
+         case MINOR_VALUE_EXPECTING_COLON:
++        case MINOR_VALUE_WS_AFTER_COLON:
+         case MINOR_VALUE_WS_AFTER_COMMA:
+             return _eofAsNextToken();
+         case MINOR_PROPERTY_NAME:
+@@ -598,15 +604,21 @@
+         }
+         int ptr = _inputPtr;
+         if (ptr >= _inputEnd) {
+-            _minorState = MINOR_PROPERTY_LEADING_WS;
++            _minorState = MINOR_PROPERTY_WS_AFTER_COMMA;
+             return _updateTokenToNA();
+         }
+         ch = getByteFromBuffer(ptr) & 0xFF;
+         _inputPtr = ptr+1;
++        return _startNameAfterCommaWS(ch);
++    }
++
++    private final JsonToken _startNameAfterCommaWS(int ch) throws JacksonException
++    {
++        // First: any leading white space?
+         if (ch <= 0x0020) {
+             ch = _skipWS(ch);
+             if (ch <= 0) {
+-                _minorState = MINOR_PROPERTY_LEADING_WS;
++                _minorState = MINOR_PROPERTY_WS_AFTER_COMMA;
+                 return _currToken;
+             }
+         }
+@@ -830,15 +842,23 @@
+         }
+         int ptr = _inputPtr;
+         if (ptr >= _inputEnd) {
+-            _minorState = MINOR_VALUE_LEADING_WS;
++            _minorState = MINOR_VALUE_WS_AFTER_COLON;
+             return _updateTokenToNA();
+         }
+         ch = getByteFromBuffer(ptr) & 0xFF;
+         _inputPtr = ptr+1;
++        return _startValueAfterColon(ch);
++    }
++
++    // like `_startValueAfterComma()`, but for value following colon: '}' is never
++    // valid here (unlike ']' and ',' which may be "missing values")
++    private final JsonToken _startValueAfterColon(int ch) throws JacksonException
++    {
++        // First: any leading white space?
+         if (ch <= 0x0020) {
+             ch = _skipWS(ch); // will skip through all available ws (and comments)
+             if (ch <= 0) {
+-                _minorState = MINOR_VALUE_LEADING_WS;
++                _minorState = MINOR_VALUE_WS_AFTER_COLON;
+                 return _currToken;
+             }
+         }
+@@ -848,7 +868,7 @@
+         }
+         switch (ch) {
+         case '#':
+-            return _finishHashComment(MINOR_VALUE_LEADING_WS);
++            return _finishHashComment(MINOR_VALUE_WS_AFTER_COLON);
+         case '+':
+             return _startPositiveNumber();
+         case '-':
+@@ -856,7 +876,7 @@
+         case '.': // [core#611], [core#1746]
+             return _startValueWithPeriod();
+         case '/':
+-            return _startSlashComment(MINOR_VALUE_LEADING_WS);
++            return _startSlashComment(MINOR_VALUE_WS_AFTER_COLON);
+ 
+         // Should we have separate handling for plus? Although
+         // it is not allowed per se, it may be erroneously used,
+@@ -1224,6 +1244,8 @@
+             return _startName(ch);
+         case MINOR_PROPERTY_LEADING_COMMA:
+             return _startNameAfterComma(ch);
++        case MINOR_PROPERTY_WS_AFTER_COMMA:
++            return _startNameAfterCommaWS(ch);
+         case MINOR_VALUE_LEADING_WS:
+             return _startValue(ch);
+         case MINOR_VALUE_EXPECTING_COMMA:
+@@ -1230,6 +1252,8 @@
+             return _startValueExpectComma(ch);
+         case MINOR_VALUE_EXPECTING_COLON:
+             return _startValueExpectColon(ch);
++        case MINOR_VALUE_WS_AFTER_COLON:
++            return _startValueAfterColon(ch);
+         case MINOR_VALUE_WS_AFTER_COMMA:
+             return _startValueAfterComma(ch);
+         default:
+--- a/src/test/java/tools/jackson/core/unittest/json/async/AsyncMissingValuesInObjectTest.java
++++ b/src/test/java/tools/jackson/core/unittest/json/async/AsyncMissingValuesInObjectTest.java
+@@ -2,6 +2,7 @@
+ 
+ import java.util.*;
+ 
++import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.params.ParameterizedTest;
+ import org.junit.jupiter.params.provider.MethodSource;
+ 
+@@ -143,6 +144,71 @@
+       }
+   }
+ 
++    // For [core#1815]-style chunked-input regression: '}' following a colon (or the
++    // comma between entries) must be rejected no matter where input chunks end;
++    // one byte per chunk puts a chunk boundary after every ':' and ','
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectMissingValueAfterColonChunked(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        for (String json : new String[] { "{\"a\":}", "{\"a\": }", "{\"a\":\n}" }) {
++            for (int bytesPerRead : new int[] { 1, 3, 99 }) {
++                try (AsyncReaderWrapper p = createParser(factory, json, bytesPerRead)) {
++                    assertToken(JsonToken.START_OBJECT, p.nextToken());
++                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                    assertEquals("a", p.currentText());
++                    assertUnexpected(p, '}');
++                }
++            }
++        }
++  }
++
++    @MethodSource("getTestCases")
++    @ParameterizedTest(name = "Features {0}")
++    void objectTrailingCommaChunked(Collection<JsonReadFeature> features) throws Exception {
++        initAsyncMissingValuesInObjectTest(features);
++        for (String json : new String[] { "{\"a\": true,}", "{\"a\": true, }", "{\"a\": true,\n}" }) {
++            for (int bytesPerRead : new int[] { 1, 3, 99 }) {
++                try (AsyncReaderWrapper p = createParser(factory, json, bytesPerRead)) {
++                    assertToken(JsonToken.START_OBJECT, p.nextToken());
++                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                    assertEquals("a", p.currentText());
++                    assertToken(JsonToken.VALUE_TRUE, p.nextToken());
++                    if (features.contains(JsonReadFeature.ALLOW_TRAILING_COMMA)) {
++                        assertToken(JsonToken.END_OBJECT, p.nextToken());
++                        assertEnd(p);
++                    } else {
++                        assertUnexpected(p, '}');
++                    }
++                }
++            }
++        }
++  }
++
++    @Test
++    void objectEndMarkerAfterCommentChunked() throws Exception {
++        JsonFactory f = JsonFactory.builder()
++                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
++                .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
++                .build();
++        for (String json : new String[] { "{\"a\": /* comment*/}", "{\"a\": true, /* comment*/}" }) {
++            for (int bytesPerRead : new int[] { 1, 3, 99 }) {
++                try (AsyncReaderWrapper p = createParser(f, json, bytesPerRead)) {
++                    assertToken(JsonToken.START_OBJECT, p.nextToken());
++                    assertToken(JsonToken.PROPERTY_NAME, p.nextToken());
++                    assertEquals("a", p.currentText());
++                    if (json.contains(",")) {
++                        assertToken(JsonToken.VALUE_TRUE, p.nextToken());
++                        assertToken(JsonToken.END_OBJECT, p.nextToken());
++                        assertEnd(p);
++                    } else {
++                        assertUnexpected(p, '}');
++                    }
++                }
++            }
++        }
++  }
++
+   private void assertEnd(AsyncReaderWrapper p) {
+       JsonToken next = p.nextToken();
+       assertNull(next, "expected end of stream but found " + next);
+@@ -159,7 +225,11 @@
+ 
+   private AsyncReaderWrapper createParser(JsonFactory f, String doc)
+   {
+-      int bytesPerRead = 3; // should vary but...
++      return createParser(f, doc, 3); // should vary but...
++  }
++
++  private AsyncReaderWrapper createParser(JsonFactory f, String doc, int bytesPerRead)
++  {
+       AsyncReaderWrapper p = asyncForBytes(f, bytesPerRead, _jsonDoc(doc), 0);
+       return p;
+   }

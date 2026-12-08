@@ -1,0 +1,138 @@
+--- a/src/changes/changes.xml
++++ b/src/changes/changes.xml
+@@ -46,6 +46,7 @@
+   <body>
+   <release version="3.22.1" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
+     <!-- FIX -->
++    <action                   type="fix" dev="ggregory" due-to="Gary Gregory" issue="LANG-1840">ReflectionToStringBuilder with MultilineRecursiveToStringStyle throws NullPointerException for a Map field holding a null key or null value.</action>
+     <action                   type="fix" dev="ggregory" due-to="maria-zortea">Javadoc: Use DiffBuilder.builder() in nested diff example.</action>
+     <action                   type="fix" dev="ggregory" due-to="Gary Gregory">Javadoc fixes: DiffBuilder, ReflectionDiffBuilder, TimedSemaphore.</action>
+     <action                   type="fix" dev="ggregory" due-to="Gary Gregory, gaurav kumar pandey">Fix null parameter-type array handling in MethodUtils and ConstructorUtils lookups, including varargs matching and overload comparison.</action>
+--- a/src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java
++++ b/src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java
+@@ -151,7 +151,7 @@
+ 
+     @Override
+     public void appendDetail(final StringBuffer buffer, final String fieldName, final Object value) {
+-        if (!ClassUtils.isPrimitiveWrapper(value.getClass()) && !String.class.equals(value.getClass())
++        if (value != null && !ClassUtils.isPrimitiveWrapper(value.getClass()) && !String.class.equals(value.getClass())
+                 && accept(value.getClass())) {
+             spaces += INDENT;
+             resetIndent();
+--- a/src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java
++++ b/src/test/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyleTest.java
+@@ -20,7 +20,9 @@
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ 
+ import java.util.ArrayList;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ 
+ import org.junit.jupiter.api.Test;
+ 
+@@ -80,6 +82,10 @@
+         String[] stringArray;
+     }
+ 
++    static class WithMap {
++        Map<String, String> map;
++    }
++
+     private enum WithArraysTestType {
+         NONE, BOOLEAN, BYTE, CHAR, DOUBLE, FLOAT, INT, LONG, SHORT, STRING
+     }
+@@ -300,6 +306,43 @@
+                 + "  }" + LS
+                 + "]";
+         assertEquals(exp, toString(stringArray));
++    }
++
++    @Test
++    void testMapNullKey() {
++        final WithMap bean = new WithMap();
++        bean.map = new LinkedHashMap<>();
++        bean.map.put(null, "b");
++        final String exp = getClassPrefix(bean) + "[" + LS
++                + "  map={null=b}" + LS
++                + "]";
++        assertEqualsIfAccessible(exp, toString(bean));
++    }
++
++    @Test
++    void testMapNullKeyAndNullValue() {
++        final WithMap bean = new WithMap();
++        bean.map = new LinkedHashMap<>();
++        bean.map.put(null, "b");
++        bean.map.put("a", null);
++        bean.map.put("c", "d");
++        final String exp = getClassPrefix(bean) + "[" + LS
++                + "  map={null=b," + LS
++                + "   a=null," + LS
++                + "   c=d}" + LS
++                + "]";
++        assertEqualsIfAccessible(exp, toString(bean));
++    }
++
++    @Test
++    void testMapNullValue() {
++        final WithMap bean = new WithMap();
++        bean.map = new LinkedHashMap<>();
++        bean.map.put("a", null);
++        final String exp = getClassPrefix(bean) + "[" + LS
++                + "  map={a=null}" + LS
++                + "]";
++        assertEqualsIfAccessible(exp, toString(bean));
+     }
+ 
+     private String toString(final Object object) {
+--- a/src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java
++++ b/src/test/java/org/apache/commons/lang3/builder/RecursiveToStringStyleTest.java
+@@ -24,7 +24,9 @@
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.HashMap;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.concurrent.atomic.AtomicLong;
+@@ -77,6 +79,14 @@
+         Job job;
+     }
+ 
++    static class WithMap {
++
++        /**
++         * Test Map field.
++         */
++        Map<String, String> map;
++    }
++
+     private final Integer base = Integer.valueOf(5);
+ 
+     private final String baseStr = base.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(base));
+@@ -170,6 +180,22 @@
+         final String s = new ToStringBuilder(base, RecursiveToStringStyle.builder().setMaxOutputLength(200).get()).append("g", list, true).toString();
+         assertTrue(s.contains("...<truncated>"), "Truncation marker expected: " + s);
+         assertTrue(s.length() < 10_000, "Output must be throttled, was " + s.length());
++    }
++
++    /**
++     * A {@link Map} field holding a {@code null} key or a {@code null} value must be rendered like any other value, with {@code null} shown as "null".
++     */
++    @Test
++    void testMapWithNullKeyAndNullValue() {
++        final WithMap bean = new WithMap();
++        bean.map = new LinkedHashMap<>();
++        bean.map.put(null, "b");
++        bean.map.put("a", null);
++        bean.map.put("c", "d");
++        final String beanStr = bean.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(bean));
++        final ReflectionToStringBuilder builder = new ReflectionToStringBuilder(bean, new RecursiveToStringStyle());
++        final String expected = beanStr + (builder.isForceAccessible() ? "[map={null=b, a=null, c=d}]" : "[map=<null>]");
++        assertEquals(expected, builder.toString());
+     }
+ 
+     @Test
