@@ -50,7 +50,8 @@ const NOW = '\n\nNow:\n';
 
 /** A request with what was done before it in the same session (the agent sees both). */
 export function withHistory(history: string[], request: string): string {
-  return history.length ? `Earlier in this session:\n${history.join('\n')}${NOW}${request}` : request;
+  // the marker that starts the request must not appear in what came before it
+  return history.length ? `Earlier in this session:\n${history.join('\n').replaceAll(NOW, '\n\nNow (then):\n')}${NOW}${request}` : request;
 }
 
 const APPROVED = '\n\n# APPROVED PLAN';

@@ -25,6 +25,7 @@ import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { withHistory } from '../orchestrator/planner.js';
+import { sessionHistory } from './history.js';
 import { requestKind } from '../orchestrator/request-kind.js';
 import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
@@ -922,12 +923,19 @@ export class DesktopService extends EventEmitter {
     }
   }
 
+  /**
+   * What happened before the current turn of a session – every mode alike: a task sees the answers
+   * and plans before it, a question the tasks. A sixth of the model's context window at most.
+   */
+  private earlierOf(s: SessionData, app: App): string {
+    const window = app.router.pick('coder', 1)[0]?.caps.contextWindow ?? 32_768;
+    return sessionHistory(s.turns.slice(0, -1), Math.floor(window * 0.15));
+  }
+
   /** The task text of a turn: what was done before in this session, then the new request. */
-  private taskOf(s: SessionData, text: string): string {
-    const before = s.turns.slice(0, -1).filter((t) => t.result);
-    if (!before.length) return text;
-    const lines = before.slice(-6).map((t) => `- ${t.mode === 'question' ? 'Question' : t.mode === 'plan' ? 'Plan' : 'Task'}: ${t.text.split('\n')[0].slice(0, 200)} → ${t.mode === 'plan' ? `planned${t.implemented ? ', implemented' : ''}` : t.mode === 'question' ? (t.answer ?? '').slice(0, 300).replace(/\s+/g, ' ') : `${t.result?.status}${t.result?.files.length ? ` (${t.result.files.map((f) => f.path).join(', ')})` : ''}${t.result?.applied === false ? ', not applied' : ''}`}`);
-    return withHistory(lines, text);
+  private taskOf(s: SessionData, text: string, app: App): string {
+    const earlier = this.earlierOf(s, app);
+    return earlier ? withHistory([earlier], text) : text;
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
@@ -1011,8 +1019,9 @@ export class DesktopService extends EventEmitter {
         // a question only reads the project and answers: no analysis, build or apply
         log.end('project', 'done', plural(index.files.length, 'file'));
         log.begin('agent', 'question');
-        const history = s.turns.filter((x) => x.mode === 'question' && x.answer).map((x) => ({ question: x.text, answer: x.answer! }));
-        const r = await askProject(app, index, t.text, { history, signal: ctl.signal });
+        // the follow-up words of the last turns help the search; the whole session is the context
+        const history = s.turns.slice(0, -1).filter((x) => x.result || x.answer).map((x) => ({ question: x.text, answer: x.answer ?? '' }));
+        const r = await askProject(app, index, t.text, { history, earlier: this.earlierOf(s, app), signal: ctl.signal });
         t.answer = r.answer;
         log.step('ok', `answered by ${r.members.map(short).join(', ')}${r.chair ? ` (merged by ${short(r.chair)})` : ''}`, [], { stage: 'agent' });
         for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a question');
@@ -1052,7 +1061,7 @@ export class DesktopService extends EventEmitter {
       if (t.mode === 'plan') {
         // a plan only reads the project and writes how the task would be done: nothing changes
         log.begin('agent', 'plan');
-        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}` });
+        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text, app), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}` });
         if (!r.plan) throw new Error(`no plan came back (${r.status}${r.error ? `: ${r.error}` : ''})`);
         t.answer = r.plan;
         log.step('ok', 'the plan is ready – nothing in the project was changed', [], { stage: 'agent' });
@@ -1063,7 +1072,7 @@ export class DesktopService extends EventEmitter {
         return;
       }
       app.config.orchestrator.confirmMerge = true;
-      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text), {
+      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text, app), {
         signal: ctl.signal,
         // a build skill written while the task runs counts from the next build on
         beforeVerify: () => void applyPipelineVerify(root, app.config, app.stateDir, bus),

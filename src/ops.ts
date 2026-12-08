@@ -18,7 +18,8 @@ export async function askProject(
   app: App,
   index: ProjectIndex,
   question: string,
-  opts: { members?: number; history?: AskTurn[]; signal?: AbortSignal } = {},
+  /** earlier: what happened before in the session (every mode), in place of the question/answer history */
+  opts: { members?: number; history?: AskTurn[]; earlier?: string; signal?: AbortSignal } = {},
 ): Promise<{ answer: string; members: string[]; chair?: string }> {
   const arch = join(app.stateDir, 'ARCHITECTURE.md');
   const notes = join(app.stateDir, 'PROJECT_NOTES.md');
@@ -37,7 +38,11 @@ export async function askProject(
     existsSync(notes) ? `# PROJECT NOTES\n${readFileSync(notes, 'utf8')}` : '',
     `# REPO MAP\n${index.repoMap(1500, { files: hits.map((h) => h.path), identifiers: focus.identifiers })}`,
     `# RELEVANT CODE\n${hits.map((h) => `## ${h.path}:${h.startLine}-${h.endLine}\n${h.text}`).join('\n\n')}`,
-    recent.length ? `# EARLIER IN THIS CONVERSATION\n${recent.map((t) => `Q: ${t.question}\nA: ${t.answer.slice(0, 1500)}`).join('\n\n')}` : '',
+    opts.earlier
+      ? `# EARLIER IN THIS SESSION (questions, plans and tasks before this question; a change marked NOT applied is not in the files above)\n${opts.earlier}`
+      : recent.length
+        ? `# EARLIER IN THIS CONVERSATION\n${recent.map((t) => `Q: ${t.question}\nA: ${t.answer.slice(0, 1500)}`).join('\n\n')}`
+        : '',
   ]
     .filter(Boolean)
     .join('\n\n');
