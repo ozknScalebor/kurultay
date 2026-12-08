@@ -1,0 +1,43 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-08T14:21:06.193Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T14-21-07-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 2807,
+      "seconds": 305.198
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 3143,
+      "what": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "architecture": true,
+  "seconds": 306.34
+}
