@@ -1,0 +1,67 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-08T12:18:07.995Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.007,
+      "stopLatency": 0.007,
+      "at": "2026-12-08T12:18:07.995Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 815,
+          "tokensPerSec": 146.4,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ]
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": false,
+          "error": "aborted",
+          "notes": [
+            "unreachable: aborted"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 214,
+          "tokensPerSec": 119,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 8192,
+          "notes": [
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ]
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.007
+}
