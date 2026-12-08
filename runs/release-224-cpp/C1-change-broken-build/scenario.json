@@ -1,0 +1,51 @@
+{
+  "id": "C1-change-broken-build",
+  "group": "cpp",
+  "title": "A change where the build cannot run (submodules missing)",
+  "expect": {
+    "mode": "task",
+    "asked": true,
+    "envNote": true,
+    "changes": {
+      "include": [
+        "button"
+      ]
+    },
+    "noRepair": true
+  },
+  "platform": "linux",
+  "started": "2026-12-08T09:48:32.572Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-08T09-48-32-1",
+      "text": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "files": [],
+        "status": "stopped",
+        "error": "stopped by you"
+      },
+      "hasAnswer": false,
+      "events": 599,
+      "seconds": 2705.436
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2422,
+      "what": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+    },
+    {
+      "at": 2700854,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 2705.857
+}
