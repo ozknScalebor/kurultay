@@ -1,0 +1,247 @@
+--- a/include/yaml-cpp/node/detail/node_data.h
++++ b/include/yaml-cpp/node/detail/node_data.h
+@@ -18,6 +18,7 @@
+ 
+ #include <list>
+ #include <map>
++#include <memory>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -93,9 +94,32 @@
+   static const std::string& empty_scalar();
+ 
+  private:
+-  void compute_seq_size() const;
+-  void compute_map_size() const;
++  class KeyIndex {
++   public:
++    // The hash index only pays off once a map holds more keys than this;
++    // smaller maps use the linear scan over the ordered key list.
++    static const std::size_t kMinSizeForKeyIndex = 16;
+ 
++    KeyIndex() : m_keys{}, m_buckets{} {}
++    KeyIndex(const KeyIndex&) = delete;
++    KeyIndex& operator=(const KeyIndex&) = delete;
++
++    bool has(const node& key, bool& found) const;
++    void add(const node& key);
++    void clear();
++    bool empty() const { return m_keys.empty(); }
++
++   private:
++    std::vector<const node*> m_keys;
++    std::vector<std::vector<const node*>> m_buckets;
++  };
++
++  KeyIndex& mutable_key_index() const {
++    if (!m_keyIndex)
++      m_keyIndex.reset(new KeyIndex());
++    return *m_keyIndex;
++  }
++
+   void reset_sequence();
+   void reset_map();
+ 
+@@ -106,6 +130,9 @@
+   template <typename T>
+   static node& convert_to_node(const T& rhs, shared_memory_holder pMemory);
+ 
++  void compute_seq_size() const;
++  void compute_map_size() const;
++
+  private:
+   bool m_isDefined;
+   Mark m_mark;
+@@ -129,6 +156,10 @@
+   using kv_pair = std::pair<node*, node*>;
+   using kv_pairs = std::list<kv_pair>;
+   mutable kv_pairs m_undefinedPairs;
++
++  // Duplicate-key lookup index.  Allocated on first use and owned through a
++  // pointer so that the memory layout of node_data itself stays unchanged.
++  mutable std::unique_ptr<KeyIndex> m_keyIndex;
+ };
+ }
+ }
+--- a/src/node_data.cpp
++++ b/src/node_data.cpp
+@@ -1,8 +1,12 @@
+ #include <algorithm>
+ #include <cassert>
++#include <functional>
+ #include <iterator>
+ #include <new>
+ #include <sstream>
++#include <string>
++#include <utility>
++#include <vector>
+ 
+ #include "yaml-cpp/exceptions.h"
+ #include "yaml-cpp/node/detail/memory.h"
+@@ -281,13 +285,74 @@
+ void node_data::reset_map() {
+   m_map.clear();
+   m_undefinedPairs.clear();
++  if (m_keyIndex)
++    m_keyIndex->clear();
+ }
+ 
++namespace {
++// The per-map key index buckets keys by the hash of their scalar; equality
++// between keys is still decided by scalar comparison, but only within a
++// bucket instead of over the whole map.
++const std::size_t numBucketsForKeyIndex = 1009;
++
++std::size_t KeyHash(const node& key) {
++  return std::hash<std::string>()(key.scalar());
++}
++}  // namespace
++
++bool node_data::KeyIndex::has(const node& key, bool& found) const {
++  found = false;
++  if (m_buckets.empty())
++    return false;
++
++  const std::vector<const node*>& bucket =
++      m_buckets[KeyHash(key) % numBucketsForKeyIndex];
++  for (std::size_t i = 0; i < bucket.size(); i++) {
++    if (bucket[i]->scalar() == key.scalar()) {
++      found = true;
++      break;
++    }
++  }
++  return true;
++}
++
++void node_data::KeyIndex::add(const node& key) {
++  m_keys.push_back(&key);
++  if (m_keys.size() <= kMinSizeForKeyIndex) {
++    if (m_keys.size() == kMinSizeForKeyIndex) {
++      m_buckets.resize(numBucketsForKeyIndex);
++      for (const node* existing : m_keys)
++        m_buckets[KeyHash(*existing) % numBucketsForKeyIndex].push_back(
++            existing);
++    }
++    return;
++  }
++
++  m_buckets[KeyHash(key) % numBucketsForKeyIndex].push_back(&key);
++}
++
++void node_data::KeyIndex::clear() {
++  m_keys.clear();
++  m_buckets.clear();
++}
++
+ void node_data::insert_map_pair(node& key, node& value, bool force) {
+-  if (!force && !key.scalar().empty())
+-    for (const auto& mapEntry : m_map)
+-      if (mapEntry.first->scalar() == key.scalar())
+-        throw NonUniqueMapKey(m_mark, key);
++  if (!force && !key.scalar().empty()) {
++    bool found = false;
++    KeyIndex& index = mutable_key_index();
++    if (!index.has(key, found)) {
++      for (const auto& mapEntry : m_map) {
++        if (mapEntry.first->scalar() == key.scalar()) {
++          found = true;
++          break;
++        }
++      }
++    }
++    if (found)
++      throw NonUniqueMapKey(m_mark, key);
++  }
++
++  mutable_key_index().add(key);
+ 
+   m_map.emplace_back(&key, &value);
+ 
+--- a/test/integration/load_node_test.cpp
++++ b/test/integration/load_node_test.cpp
+@@ -1,5 +1,6 @@
+ #include "yaml-cpp/yaml.h"  // IWYU pragma: keep
+ 
++#include <chrono>
+ #include <sstream>
+ #include <string>
+ 
+@@ -545,6 +546,77 @@
+ 
+ TEST(LoadNodeTest, NonUniqueMapKey) {
+   EXPECT_THROW(Load("{a: A, b: B, a: A}"), NonUniqueMapKey);
++}
++
++TEST(LoadNodeTest, NonUniqueMapKeyInBlockMap) {
++  EXPECT_THROW(Load("x: 1\ny: 2\nx: 3\n"), NonUniqueMapKey);
++}
++
++TEST(LoadNodeTest, NonUniqueMapKeyMark) {
++  // The exception is reported at the location of the map that holds the
++  // repeated key.
++  try {
++    Load("first:\n  a: 1\n  a: 2\n");
++    FAIL() << "Expected NonUniqueMapKey";
++  } catch (const NonUniqueMapKey& e) {
++    EXPECT_EQ(2, e.mark.line + 1);
++    EXPECT_EQ(3, e.mark.column + 1);
++    EXPECT_EQ("map keys must be unique", e.msg);
++  }
++}
++
++TEST(LoadNodeTest, DuplicateKeysInSeparateMapsAreAllowed) {
++  Node node = Load("outer:\n  a: 1\ninner:\n  a: 2\n");
++  EXPECT_EQ(1, node["outer"]["a"].as<int>());
++  EXPECT_EQ(2, node["inner"]["a"].as<int>());
++}
++
++TEST(LoadNodeTest, EmptyKeysAreNotCheckedForUniqueness) {
++  Node node = Load("{: 1, : 2}");
++  EXPECT_EQ(2, node.size());
++}
++
++TEST(LoadNodeTest, MapKeepsInsertionOrder) {
++  std::string input;
++  for (int i = 0; i < 40; ++i) {
++    input += "key" + std::to_string(i) + ": " + std::to_string(i) + "\n";
++  }
++  Node node = Load(input);
++  ASSERT_EQ(40u, node.size());
++  int expected = 0;
++  for (const_iterator it = node.begin(); it != node.end(); ++it) {
++    EXPECT_EQ("key" + std::to_string(expected), it->first.as<std::string>());
++    EXPECT_EQ(expected, it->second.as<int>());
++    ++expected;
++  }
++}
++
++TEST(LoadNodeTest, DuplicateKeyAfterForceInsert) {
++  Node node;
++  node["a"] = 1;
++  node.force_insert("a", 2);
++  EXPECT_EQ(2, node.size());
++  // Cloning re-inserts both pairs and still detects the repeated key.
++  EXPECT_THROW(Clone(node), NonUniqueMapKey);
++}
++
++TEST(LoadNodeTest, LargeFlatMapLoadsQuickly) {
++  // Regression check: duplicate-key detection used to rescan every stored
++  // key per insertion, which made flat maps quadratic in the number of keys.
++  std::string input;
++  const int numKeys = 50000;
++  input.reserve(numKeys * 14);
++  for (int i = 0; i < numKeys; ++i) {
++    input += "key" + std::to_string(i) + ": " + std::to_string(i) + "\n";
++  }
++
++  auto start = std::chrono::steady_clock::now();
++  Node node = Load(input);
++  auto elapsed = std::chrono::steady_clock::now() - start;
++
++  ASSERT_EQ(static_cast<std::size_t>(numKeys), node.size());
++  EXPECT_EQ(numKeys - 1, node["key" + std::to_string(numKeys - 1)].as<int>());
++  EXPECT_LT(elapsed, std::chrono::seconds(5));
+ }
+ 
+ TEST(LoadNodeTest, RootBlockScalarColumnZero) {

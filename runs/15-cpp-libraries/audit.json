@@ -1,0 +1,206 @@
+{
+  "summary": "5 scenarios: 5 pass, 0 warn, 0 fail · solved (hidden tests): 5/5",
+  "results": [
+    {
+      "id": "I1-fmt-precision-cause",
+      "title": "Look into: why are these long double digits wrong? (no change)",
+      "platform": "linux",
+      "seconds": 426.809,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "cause found",
+          "detail": "the answer names the cause the upstream fix removed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "planned",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 426.135
+        }
+      ]
+    },
+    {
+      "id": "R2-fmt-long-double-precision",
+      "title": "Wrong digits for long double values just below a power of 10 (C++, Dragon4)",
+      "platform": "linux",
+      "seconds": 846.613,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (37 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "ChangeLog.md",
+            "include/fmt/format.h",
+            "test/format-test.cc"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 808.17
+        }
+      ]
+    },
+    {
+      "id": "R3-spdlog-hourly-rotation",
+      "title": "Hourly log rotation follows the wall clock, not the message time (C++)",
+      "platform": "linux",
+      "seconds": 1215.49,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (150 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/spdlog/sinks/hourly_file_sink.h",
+            "tests/CMakeLists.txt",
+            "tests/test_hourly_logger.cpp"
+          ],
+          "model": "nvidia/nemotron-3-ultra-550b-a55b",
+          "seconds": 1064.165
+        }
+      ]
+    },
+    {
+      "id": "R4-cli11-locale",
+      "title": "Option values depend on the global C++ locale (decimal comma)",
+      "platform": "linux",
+      "seconds": 979.632,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (168 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/CLI/TypeTools.hpp",
+            "include/CLI/impl/StringTools_inl.hpp",
+            "include/CLI/impl/TypeTools_inl.hpp",
+            "tests/NumericTypeTest.cpp",
+            "tests/app_helper.hpp",
+            "tests/catch.hpp",
+            "tests/localeTest.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 810.157
+        }
+      ]
+    },
+    {
+      "id": "R6-yaml-cpp-large-map",
+      "title": "Loading a map with 200 000 keys takes minutes (C++, complexity, ABI)",
+      "platform": "linux",
+      "seconds": 806.408,
+      "solved": true,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (84 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "passed",
+          "files": [
+            "include/yaml-cpp/node/detail/node_data.h",
+            "src/node_data.cpp",
+            "test/integration/load_node_test.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 721.531
+        }
+      ]
+    }
+  ]
+}

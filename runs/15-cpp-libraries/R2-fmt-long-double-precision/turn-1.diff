@@ -1,0 +1,65 @@
+--- a/ChangeLog.md
++++ b/ChangeLog.md
+@@ -69,6 +69,12 @@
+ - Fixed a minor formatting issue in the documentation
+   (https://github.com/fmtlib/fmt/pull/4826). Thanks @brooklynwidz.
+ 
++- Fixed printing of wrong digits for floating-point values just below a power
++  of 10 (e.g. `long double` `9.99999999999999999958e-04`) when an explicit
++  precision is given: the dragon4 exponent fixup incorrectly kept the estimated
++  decimal exponent when the value rounded up to that power within its rounding
++  interval.
++
+ # 12.2.1 - 2026-11-07
+ 
+ - Fixed a heap buffer overflow on 32-bit targets when the size of a formatting
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -3254,7 +3254,13 @@
+   if (!upper) upper = &lower;
+   bool shortest = num_digits < 0;
+   if ((flags & dragon::fixup) != 0) {
+-    if (add_compare(numerator, *upper, denominator) + even <= 0) {
++    // exp10 needs to be decremented when value < pow(10, exp10); otherwise the
++    // digits would start with a spurious zero. For the shortest representation
++    // value can also round up to pow(10, exp10), in which case exp10 is kept
++    // because the digit generation below produces that rounded-up value.
++    bool round_up_to_pow10 =
++        shortest && add_compare(numerator, *upper, denominator) + even > 0;
++    if (!round_up_to_pow10 && compare(numerator, denominator) < 0) {
+       --exp10;
+       numerator *= 10;
+       if (num_digits < 0) {
+--- a/test/format-test.cc
++++ b/test/format-test.cc
+@@ -1870,6 +1870,30 @@
+   }
+ }
+ 
++// Values just below a power of 10 exercise the exponent fixup in the dragon4
++// path: with a precision the digits must represent the value itself instead of
++// rounding up as for the shortest representation.
++TEST(format_test, format_long_double_precision) {
++  if (std::numeric_limits<long double>::digits != 64) return;
++
++  auto ld = std::ldexp(static_cast<long double>(0x83126e978d4fdf3bULL), -73);
++  EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999958e-04");
++  EXPECT_EQ(fmt::format("{:.20f}", ld), "0.00100000000000000000");
++  EXPECT_EQ(fmt::format("{}", ld), "0.001");
++
++  ld = std::ldexp(static_cast<long double>(0xe596b7b0c643c719ULL), 79);
++  EXPECT_EQ(fmt::format("{:.0f}", ld),
++            "9999999999999999999741184793924429452148736");
++  EXPECT_EQ(fmt::format("{:.19e}", ld), "9.9999999999999999997e+42");
++  EXPECT_EQ(fmt::format("{:.21g}", ld), "9.99999999999999999974e+42");
++  EXPECT_EQ(fmt::format("{}", ld), "1e+43");
++
++  ld = std::ldexp(static_cast<long double>(0xffffffffffffffffULL), -64);
++  EXPECT_EQ(fmt::format("{:.20e}", ld), "9.99999999999999999946e-01");
++  EXPECT_EQ(fmt::format("{:.0f}", ld), "1");
++  EXPECT_EQ(fmt::format("{}", ld), "0.99999999999999999995");
++}
++
+ TEST(format_test, format_char) {
+   const char types[] = "cbBdoxX";
+   check_unknown_types('a', types, "char");

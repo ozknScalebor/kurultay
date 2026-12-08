@@ -1,0 +1,3 @@
+Fixed wrong digits when formatting floating-point values just below a power of 10 with an explicit precision (e.g. `fmt::format("{:.20e}", ld)` on 80-bit `long double`).
+
+**Root cause**: in `format_dragon` (include/fmt/format.h), the exponent fixup only decremented `exp10` when the value, rounded by its *upper* boundary (M⁺), could not reach `10^exp10`. For values just below `10^exp10` whose upper boundary crosses it, the fixup didn't fire, so the requested digit count was generated from a ratio

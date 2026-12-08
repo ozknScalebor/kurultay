@@ -1,0 +1,314 @@
+--- a/include/CLI/TypeTools.hpp
++++ b/include/CLI/TypeTools.hpp
+@@ -12,6 +12,7 @@
+ #include <algorithm>
+ #include <cctype>
+ #include <cerrno>
++#include <clocale>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstdlib>
+@@ -18,6 +19,7 @@
+ #include <exception>
+ #include <iomanip>
+ #include <limits>
++#include <locale>
+ #include <memory>
+ #include <sstream>
+ #include <string>
+@@ -252,6 +254,7 @@
+ template <typename T, enable_if_t<is_istreamable<T>::value, detail::enabler> = detail::dummy>
+ bool from_stream(const std::string &istring, T &obj) {
+     std::istringstream is;
++    is.imbue(std::locale::classic());
+     is.str(istring);
+     is >> obj;
+     return !is.fail() && !is.rdbuf()->in_avail();
+@@ -358,6 +361,7 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::ostringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<typename std::decay<T>::type>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -369,6 +373,7 @@
+                       detail::enabler> = detail::dummy>
+ std::string to_string(T &&value) {
+     std::stringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << value;
+     return stream.str();
+ }
+@@ -490,6 +495,7 @@
+ template <typename T, enable_if_t<std::is_floating_point<T>::value, detail::enabler> = detail::dummy>
+ std::string value_string(const T &value) {
+     std::ostringstream stream;
++    stream.imbue(std::locale::classic());
+     stream << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
+     return stream.str();
+ }
+@@ -965,6 +971,16 @@
+ 
+ // Lexical cast
+ 
++/// Runs a conversion function with LC_NUMERIC set to the classic C locale, so that numeric parsing (strtod and
++/// friends) is independent of any locale the host application may have installed
++template <typename F> auto with_classic_numeric_locale(F &&func) -> decltype(func()) {
++    const std::string saved_locale(std::setlocale(LC_NUMERIC, nullptr));
++    std::setlocale(LC_NUMERIC, "C");
++    auto result = func();
++    std::setlocale(LC_NUMERIC, saved_locale.c_str());
++    return result;
++}
++
+ /// Convert to an unsigned integral
+ template <typename T, enable_if_t<std::is_unsigned<T>::value, detail::enabler> = detail::dummy>
+ bool integral_conversion(const std::string &input, T &output) noexcept {
+@@ -1174,7 +1190,11 @@
+         return false;
+     }
+     char *val = nullptr;
+-    auto output_ld = std::strtold(input.c_str(), &val);
++    // numeric option values are always in the classic C locale ("." as the decimal separator) even if the host
++    // application has installed a different global locale
++    auto output_ld = detail::with_classic_numeric_locale([&input, &val]() {
++        return std::strtold(input.c_str(), &val);
++    });
+     // strtold performs no conversion (and leaves val == start) for inputs like whitespace-only strings;
+     // treat that as a failure rather than reporting a successful conversion to 0
+     if(val == input.c_str()) {
+--- a/include/CLI/impl/StringTools_inl.hpp
++++ b/include/CLI/impl/StringTools_inl.hpp
+@@ -146,8 +146,12 @@
+ CLI11_INLINE std::string get_group_separators() {
+     std::string separators{"_'"};
+ #if CLI11_HAS_RTTI != 0
+-    char group_separator = std::use_facet<std::numpunct<char>>(std::locale()).thousands_sep();
+-    separators.push_back(group_separator);
++    const std::locale &loc = std::locale();
++    char group_separator = std::use_facet<std::numpunct<char>>(loc).thousands_sep();
++    // '.' and the locale decimal separator are decimal points, never group separators
++    if(group_separator != '.' && group_separator != std::use_facet<std::numpunct<char>>(loc).decimal_point()) {
++        separators.push_back(group_separator);
++    }
+ #endif
+     return separators;
+ }
+--- a/include/CLI/impl/TypeTools_inl.hpp
++++ b/include/CLI/impl/TypeTools_inl.hpp
+@@ -18,6 +18,7 @@
+ #include <cstdint>
+ #include <cstdlib>
+ #include <limits>
++#include <locale>
+ #include <sstream>
+ #include <string>
+ #include <utility>
+@@ -122,6 +123,7 @@
+         }
+     } else {
+         std::ostringstream out;
++        out.imbue(std::locale::classic());
+         out.precision(16);
+         out << val;
+         output = out.str();
+--- a/tests/NumericTypeTest.cpp
++++ b/tests/NumericTypeTest.cpp
+@@ -125,6 +125,7 @@
+     {"-6.626e-34", -6.626e-34},
+     {"224_617.445_991", 224617.445991},
+     {"224'617.445'991", 224617.445991},
++    {"1,234.56", 1234.56},
+     {"inf", std::numeric_limits<double>::infinity()},
+     {"+inf", std::numeric_limits<double>::infinity()},
+     {"-inf", -std::numeric_limits<double>::infinity()},
+@@ -173,6 +174,7 @@
+     {"0755", 0755},
+     {"995862_262", 995862262},
+     {"995862262", 995862262},
++    {"995,862,262", 995862262},
+     {"-995862275", -995862275},
+     {"\t-995862275\t", -995862275},
+     {"-995'862'275", -995862275},
+--- a/tests/app_helper.hpp
++++ b/tests/app_helper.hpp
+@@ -80,6 +80,24 @@
+ inline std::string from_u8string(const char8_t *s) { return std::string(reinterpret_cast<const char *>(s)); }
+ #endif
+ 
++/// Restores the previous global C++ locale (and the matching C locale) on destruction, even if a test throws
++class LocaleGuard {
++  public:
++    LocaleGuard() : loc_(std::locale()) {}
++    ~LocaleGuard() {
++        try {
++            std::locale::global(loc_);
++            std::setlocale(LC_ALL, "");
++        } catch(...) {  // NOLINT
++        }
++    }
++    LocaleGuard(const LocaleGuard &) = delete;
++    LocaleGuard &operator=(const LocaleGuard &) = delete;
++
++  private:
++    std::locale loc_;
++};
++
+ inline void check_identical_files(const char *path1, const char *path2) {
+     std::string err1 = CLI::ExistingFile(path1);
+     if(!err1.empty()) {
+--- a/tests/catch.hpp
++++ b/tests/catch.hpp
+@@ -21,6 +21,7 @@
+ using Catch::Approx;                  // NOLINT(google-global-names-in-headers)
+ using Catch::Generators::from_range;  // NOLINT(google-global-names-in-headers)
+ using Catch::Matchers::Equals;        // NOLINT(google-global-names-in-headers)
++using Catch::Matchers::WithinAbs;     // NOLINT(google-global-names-in-headers)
+ using Catch::Matchers::WithinRel;     // NOLINT(google-global-names-in-headers)
+ 
+ inline auto Contains(const std::string &x) { return Catch::Matchers::ContainsSubstring(x); }
+@@ -30,6 +31,7 @@
+ #include <new>
+ 
+ using Catch::Equals;              // NOLINT(google-global-names-in-headers)
++using Catch::WithinAbs;           // NOLINT(google-global-names-in-headers)
+ using Catch::WithinRel;           // NOLINT(google-global-names-in-headers)
+ using Catch::Matchers::Contains;  // NOLINT(google-global-names-in-headers)
+ 
+--- a/tests/localeTest.cpp
++++ b/tests/localeTest.cpp
+@@ -7,6 +7,7 @@
+ #include "app_helper.hpp"
+ 
+ #include <complex>
++#include <clocale>
+ #include <cstdint>
+ #include <iomanip>
+ #include <iostream>
+@@ -23,9 +24,17 @@
+     std::string do_grouping() const override { return "\2"; }  // Group digits in sets of 2
+ };
+ 
++// Custom facet that switches the decimal separator to a comma (like the German or Turkish locale)
++class CommaDecimalSeparator : public std::numpunct<char> {
++  public:
++    char do_decimal_point() const override { return ','; }
++};
++
+ #if CLI11_HAS_RTTI != 0
+ // derived from https://github.com/CLIUtils/CLI11/pull/1160
+ TEST_CASE_METHOD(TApp, "locale", "[separators]") {
++    LocaleGuard localeGuard;
++
+     std::locale customLocale(std::locale::classic(), new CustomThousandsSeparator);
+     std::locale::global(customLocale);  // Set as the default system-wide locale
+ 
+@@ -43,5 +52,107 @@
+     CHECK(foo == 1234567);
+     CHECK(bar == 2345678);
+     CHECK_THAT(qux, Catch::Matchers::WithinAbs(3456.78, 0.01));
++    // CLI11 numeric values are always generated with a '.' decimal separator, independent of the active locale
++    CHECK(app.get_option("FOO")->get_default_str() == "1234567");
++    CHECK(app.get_option("BAR")->get_default_str() == "2345678");
++    CHECK(app.get_option("QUX")->get_default_str().find(',') == std::string::npos);
++    CHECK(app.get_option("QUX")->get_default_str().find("3456.78") == 0U);
++}
++#endif
++
++#if CLI11_HAS_RTTI != 0
++TEST_CASE_METHOD(TApp, "localeCommaDecimalSeparator", "[separators]") {
++    LocaleGuard localeGuard;
++
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    std::cout.imbue(std::locale());
++
++    double val{0.0};
++    app.add_option("--val", val, "some val")->capture_default_str()->multi_option_policy(CLI::MultiOptionPolicy::Sum);
++    args = {"--val=1.25", "--val=2.5"};
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, WithinAbs(3.75, 0.000001));
++    // the summed result must be usable again (parseable back) and use '.' as the decimal separator
++    REQUIRE(app["--val"]->reduced_results().size() == 1U);
++    CHECK(app["--val"]->reduced_results()[0] == "3.75");
++    CHECK(app["--val"]->get_default_str() == "0");
++}
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalSeparatorSimpleOption", "[separators]") {
++    LocaleGuard localeGuard;
++
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    std::cout.imbue(std::locale());
++
++    float simple{0.0F};
++    double dval{0.0};
++    int ival{0};
++    app.add_option("--float", simple, "float option")->default_val(3.45f);
++    app.add_option("--double", dval, "double option")->capture_default_str();
++    app.add_option("--int", ival, "int option")->default_val(1234567);
++    args = {"--float=1.25", "--double=-2.5", "--int=99"};
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(simple, WithinAbs(1.25, 0.00001));
++    CHECK_THAT(dval, WithinAbs(-2.5, 0.000001));
++    CHECK(ival == 99);
++    // '.' is never treated as a digit group separator, so it stays a decimal separator
++    CHECK(app["--double"]->get_default_str() == "0");
++    // a config file generated with an active comma decimal locale still uses '.'
++    std::string config = app.config_to_str(true, false);
++    CHECK(config.find("float=1.25") != std::string::npos);
++    CHECK(config.find("double=-2.5") != std::string::npos);
++    CHECK(config.find("int=99") != std::string::npos);
++    CHECK(config.find("1,25") == std::string::npos);
++    CHECK(config.find("-2,5") == std::string::npos);
++}
++
++TEST_CASE_METHOD(TApp, "localeCommaDecimalSeparatorGroupSeparator", "[separators]") {
++    LocaleGuard localeGuard;
++
++    std::locale::global(std::locale(std::locale::classic(), new CommaDecimalSeparator));
++    std::cout.imbue(std::locale());
++
++    double dval{0.0};
++    std::int64_t ival{0};
++    app.add_option("--double", dval, "double option");
++    app.add_option("--int", ival, "int option");
++    // '_' and "'" stay usable as digit group separators, ',' and '.' never get stripped
++    args = {"--double=2_500.25", "--int=1'000"};
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(dval, WithinAbs(2500.25, 0.000001));
++    CHECK(ival == 1000);
++}
++
++TEST_CASE_METHOD(TApp, "localeNamedCommaDecimalSeparator", "[separators]") {
++    LocaleGuard localeGuard;
++
++    // named locales also switch the C locale, which affects strtod and friends
++    const char *localeName = nullptr;
++    for(const char *candidate : {"de_DE.UTF-8", "de_DE.utf8", "tr_TR.UTF-8", "C.UTF-8"}) {
++        try {
++            std::locale testLocale(candidate);
++            localeName = candidate;
++            break;
++        } catch(...) {  // NOLINT
++        }
++    }
++    if(localeName == nullptr) {
++        // no suitable named locale available on this system
++        return;
++    }
++    std::locale::global(std::locale(std::locale(localeName), new CommaDecimalSeparator));
++    std::setlocale(LC_ALL, localeName);
++    std::cout.imbue(std::locale());
++
++    double val{0.0};
++    app.add_option("--val", val, "some val")->multi_option_policy(CLI::MultiOptionPolicy::Sum);
++    args = {"--val=1.25", "--val=2.5"};
++
++    CHECK_NOTHROW(run());
++    CHECK_THAT(val, WithinAbs(3.75, 0.000001));
++    CHECK(app["--val"]->reduced_results()[0] == "3.75");
+ }
+ #endif
