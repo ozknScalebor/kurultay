@@ -1,0 +1,3 @@
+Made `ctx.get_parameter_source(name)` visible while a parameter's value is being converted and inside parameter callbacks (including eager ones), instead of returning `None`.
+
+**Change (src/click/core.py, `Parameter.handle_parse_result`):** the source computed by `consume_value` (COMMANDLINE / ENVIRONMENT / DEFAULT_MAP / DEFAULT / PROMPT) is now recorded on the context *before* `process_value` runs, so a custom `ParamType.convert` (via `type_cast_value`) and parameter callbacks can observe it wi

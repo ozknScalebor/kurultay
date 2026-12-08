@@ -1,0 +1,1058 @@
+## Project – 126 files · 0 skills · build/test (14:31) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/click-source/click-source
+0:00 RUN build/test commands from pyproject.toml
+    test: python -m pytest -q
+0:00 MODEL measuring 3 new models once: glm-4.5-air, moonshotai/kimi-k3.1-pro, nvidia/nemotron-3.5-lightning-30b-a3b
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    moonshotai/kimi-k3.1-pro: connect
+    glm-4.5-air: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-4.5-air: speed
+    glm-4.5-air: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-4.5-air: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    glm-4.5-air: instructions
+    glm-4.5-air: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    glm-4.5-air: coding
+    moonshotai/kimi-k3.1-pro: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    glm-4.5-air: editing
+    moonshotai/kimi-k3.1-pro: tool calling
+    moonshotai/kimi-k3.1-pro: JSON
+    moonshotai/kimi-k3.1-pro: instructions
+    moonshotai/kimi-k3.1-pro: context window
+    moonshotai/kimi-k3.1-pro: coding
+    moonshotai/kimi-k3.1-pro: editing
+0:30 WAIT still working
+7:45 RUN build/test commands from pyproject.toml
+    test: python -m pytest -q
+7:45 MODEL works on glm-4.5-air (the best free model)
+7:45 ANALYSIS index: 126 files (126 new)
+7:49 ANALYSIS 115/115 files summarised
+    module .github
+    module (root)
+    module docs
+    module .devcontainer
+    module src
+    module tests
+    module examples
+    done
+8:20 WAIT still working · waiting for glm-4.5-air for 40 s
+14:31 ANALYSIS architecture analysis: 115 files summarised, 7 modules
+    /home/runner/work/_temp/run-work/click-source/click-source/.kurultay/ARCHITECTURE.md
+14:31 SKILL no skills
+
+## Agent – 33 steps · 47 tool calls · 4 files (6:13) [done]
+14:31 PLAN single · 1 subtask
+    1. ctx.get_parameter_source(name) returns None while a parameter's value is being converted (
+    ✓ ctx.get_parameter_source(name) returns None while a parameter's value is being converted (inside a custom ParamType.convert) and inside eager callbacks, even though the source (DEFAULT, COMMANDLINE, ENVIRONMENT, ...) is already known at that point.
+    ✓ Example: an option --default with a custom type whose convert() returns ctx.get_parameter_source(param.name) – invoked without arguments it should report ParameterSource.DEFAULT, not None.
+    ✓ Please make the source available during conversion and callbacks, and add tests.
+14:31 INFO subtask T1: ctx.get_parameter_source(name) returns None while a parameter's value is being converted (
+    models: glm-4.5-air
+14:36 MODEL the agent starts on glm-4.5-air
+15:10 WAIT still working · waiting for glm-4.5-air for 49 s
+15:30 TODO 3 items
+    [>] Make ctx.get_parameter_source(name) return the already-known source during value conversion (custom ParamType.convert) and during callbacks (including eager callbacks)
+    [ ] Cover the documented example: option --default with custom type whose convert() reports ParameterSource.DEFAULT when invoked without arguments
+    [ ] Add tests next to existing parameter-source tests; run python -m pytest -q and keep suite green
+15:30 READ reading core.py
+    src/click/core.py (3536 lines)
+    2270│ 
+    2271│     @property
+    2272│     def human_readable_name(self) -> str:
+    2273│         """Returns the human readable name of this parameter.  This is the
+    2274│         same as the name for options, but the metavar for arguments.
+    2275│         """
+    2276│         return self.name
+    2277│ 
+    2278│     def make_metavar(self, ctx: Context) -> str:
+    2279│         if self.metavar is not None:
+    2280│             return self.metavar
+    2281│ 
+    2282│         metavar = self.type.get_metavar(param=self, ctx=ctx)
+    2283│ 
+    2284│         if metavar is None:
+    2285│             metavar = self.type.name.upper()
+    2286│ 
+    2287│         if self.nargs != 1:
+    2288│             metavar += "..."
+    2289│ 
+    2290│         return metavar
+    2291│ 
+    2292│     @t.overload
+    2293│     def get_default(
+    2294│         self, ctx: Context, call: t.Literal[True] = True
+    2295│     ) -> t.Any | None: ...
+    2296│ 
+    2297│     @t.overload
+    2298│     def get_default(
+    … 110 more lines
+15:30 READ reading core.py
+    src/click/core.py (3536 lines)
+    2400│                 # This should only happen when passing in args manually,
+    2401│                 # the parser should construct an iterable when parsing
+    2402│                 # the command line.
+    2403│                 raise BadParameter(
+    2404│                     _("Value must be an iterable."), ctx=ctx, param=self
+    2405│                 ) from None
+    2406│ 
+    2407│         # Define the conversion function based on nargs and type.
+    2408│ 
+    2409│         if self.nargs == 1 or self.type.is_composite:
+    2410│ 
+    2411│             def convert(value: t.Any) -> t.Any:
+    2412│                 return self.type(value, param=self, ctx=ctx)
+    2413│ 
+    2414│         elif self.nargs == -1:
+    2415│ 
+    2416│             def convert(value: t.Any) -> t.Any:  # tuple[t.Any, ...]
+    2417│                 return tuple(self.type(x, self, ctx) for x in check_iter(value))
+    2418│ 
+    2419│         else:  # nargs > 1
+    2420│ 
+    2421│             def convert(value: t.Any) -> t.Any:  # tuple[t.Any, ...]
+    2422│                 value = tuple(check_iter(value))
+    2423│ 
+    2424│                 if len(value) != self.nargs:
+    2425│                     raise BadParameter(
+    2426│                         ngettext(
+    2427│                             "Takes {nargs} values but 1 was given.",
+    2428│                             "Takes {nargs} values but {len} were given.",
+    … 248 more lines
+15:30 SEARCH searching "get_parameter_source|_paramet…"
+    tests/test_context.py:766: def test_parameter_source(runner, option_args, invoke_args, expect):
+    tests/test_context.py:771: return ctx.get_parameter_source("option")
+    tests/test_defaults.py:248: """``get_parameter_source()`` reports the correct origin for a parameter
+    tests/test_defaults.py:256: source = ctx.get_parameter_source("name")
+15:34 READ reading test_context.py
+    tests/test_context.py (783 lines)
+    720│     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 1
+    721│ 
+    722│     @click.command()
+    723│     @click.pass_context
+    724│     def cli(ctx):
+    725│         ctx.exit(0)
+    726│ 
+    727│     assert cli.main([], "test_exit_not_standalone", standalone_mode=False) == 0
+    728│ 
+    729│ 
+    730│ @pytest.mark.parametrize(
+    731│     ("option_args", "invoke_args", "expect"),
+    732│     [
+    733│         pytest.param({}, {}, ParameterSource.DEFAULT, id="default"),
+    734│         pytest.param(
+    735│             {},
+    736│             {"default_map": {"option": 1}},
+    737│             ParameterSource.DEFAULT_MAP,
+    738│             id="default_map",
+    739│         ),
+    740│         pytest.param(
+    741│             {},
+    742│             {"args": ["-o", "1"]},
+    743│             ParameterSource.COMMANDLINE,
+    744│             id="commandline short",
+    745│         ),
+    746│         pytest.param(
+    747│             {},
+    748│             {"args": ["--option", "1"]},
+    … 45 more lines
+15:34 READ reading test_defaults.py
+    tests/test_defaults.py (414 lines)
+    230│ 
+    231│ @pytest.mark.parametrize(
+    232│     ("args", "default_map", "expected_value", "expected_source"),
+    233│     [
+    234│         # CLI arg wins over everything.
+    235│         (["--name", "cli"], {"name": "mapped"}, "cli", "COMMANDLINE"),
+    236│         # default_map overrides parameter default.
+    237│         ([], {"name": "mapped"}, "mapped", "DEFAULT_MAP"),
+    238│         # Explicit None in default_map still counts as DEFAULT_MAP.
+    239│         ([], {"name": None}, None, "DEFAULT_MAP"),
+    240│         # Falsy values in default_map are not confused with missing keys.
+    241│         ([], {"name": ""}, "", "DEFAULT_MAP"),
+    242│         ([], {"name": 0}, "0", "DEFAULT_MAP"),
+    243│         # No default_map falls back to parameter default.
+    244│         ([], None, "original", "DEFAULT"),
+    245│     ],
+    246│ )
+    247│ def test_default_map_source(runner, args, default_map, expected_value, expected_source):
+    248│     """``get_parameter_source()`` reports the correct origin for a parameter
+    249│     value across the resolution chain: CLI > default_map > parameter default.
+    250│     """
+    251│ 
+    252│     @click.command()
+    253│     @click.option("--name", default="original")
+    254│     @click.pass_context
+    255│     def cli(ctx, name):
+    256│         source = ctx.get_parameter_source("name")
+    257│         click.echo(f"name={name!r} source={source.name}")
+    258│ 
+    … 153 more lines
+15:34 READ reading core.py
+    src/click/core.py (3536 lines)
+    426│ 
+    427│         if token_normalize_func is None and parent is not None:
+    428│             token_normalize_func = parent.token_normalize_func
+    429│ 
+    430│         #: An optional normalization function for tokens.  This is
+    431│         #: options, choices, commands etc.
+    432│         self.token_normalize_func: t.Callable[[str], str] | None = token_normalize_func
+    433│ 
+    434│         #: Indicates if resilient parsing is enabled.  In that case Click
+    435│         #: will do its best to not cause any failures and default values
+    436│         #: will be ignored. Useful for completion.
+    437│         self.resilient_parsing: bool = resilient_parsing
+    438│ 
+    439│         # If there is no envvar prefix yet, but the parent has one and
+    440│         # the command on this level has a name, we can expand the envvar
+    441│         # prefix automatically.
+    442│         if auto_envvar_prefix is None:
+    443│             if (
+    444│                 parent is not None
+    445│                 and parent.auto_envvar_prefix is not None
+    446│                 and self.info_name is not None
+    447│             ):
+    448│                 auto_envvar_prefix = (
+    449│                     f"{parent.auto_envvar_prefix}_{self.info_name.upper()}"
+    450│                 )
+    451│         else:
+    452│             auto_envvar_prefix = auto_envvar_prefix.upper()
+    453│ 
+    454│         if auto_envvar_prefix is not None:
+    … 111 more lines
+15:58 SEARCH searching "handle_parse_result|iter_para…"
+    src/click/core.py:136: def iter_params_for_processing(
+    src/click/core.py:167: Use :meth:`click.Context.get_parameter_source` to get the
+    src/click/core.py:175: source = ctx.get_parameter_source("port")
+    src/click/core.py:473: self._parameter_source: dict[str, ParameterSource] = {}
+    src/click/core.py:898: def set_parameter_source(self, name: str, source: ParameterSource) -> None:
+    src/click/core.py:905: self._parameter_source[name] = source
+    src/click/core.py:907: def get_parameter_source(self, name: str) -> ParameterSource | None:
+    src/click/core.py:923: return self._parameter_source.get(name)
+    src/click/core.py:1122: # callback ordering by iter_params_for_processing(), which relies on
+    src/click/core.py:1265: for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+    src/click/core.py:1266: _, args = param.handle_parse_result(ctx, opts, args)
+    src/click/core.py:1333: and ctx.get_parameter_source(param.name)
+    src/click/core.py:2587: def handle_parse_result(
+    src/click/core.py:2602: # ``_parameter_source`` so the write decision below can compare our
+    src/click/core.py:2606: existing_source = ctx.get_parameter_source(self.name)
+    src/click/core.py:2657: ctx.set_parameter_source(self.name, source)
+    src/click/core.py:2664: ctx.set_parameter_source(self.name, source)
+15:58 READ reading core.py
+    src/click/core.py (3536 lines)
+    1855│             rows = []
+    1856│             for subcommand, cmd in commands:
+    1857│                 help = cmd.get_short_help_str(limit)
+    1858│                 rows.append((subcommand, help))
+    1859│ 
+    1860│             if rows:
+    1861│                 with formatter.section(_("Commands")):
+    1862│                     formatter.write_dl(rows)
+    1863│ 
+    1864│     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+    1865│         if not args and self.no_args_is_help and not ctx.resilient_parsing:
+    1866│             raise NoArgsIsHelpError(ctx)
+    1867│ 
+    1868│         rest = super().parse_args(ctx, args)
+    1869│ 
+    1870│         if self.chain:
+    1871│             ctx._protected_args = rest
+    1872│             ctx.args = []
+    1873│         elif rest:
+    1874│             ctx._protected_args, ctx.args = rest[:1], rest[1:]
+    1875│ 
+    1876│         return ctx.args
+    1877│ 
+    1878│     def invoke(self, ctx: Context) -> t.Any:
+    1879│         def _process_result(value: t.Any) -> t.Any:
+    1880│             if self._result_callback is not None:
+    1881│                 value = ctx.invoke(self._result_callback, value, **ctx.params)
+    1882│             return value
+    1883│ 
+    … 88 more lines
+16:03 READ reading core.py
+    src/click/core.py (3536 lines)
+    1240│         :param args: the arguments to parse as list of strings.
+    1241│         :param parent: the parent context if available.
+    1242│         :param extra: extra keyword arguments forwarded to the context
+    1243│                       constructor.
+    1244│ 
+    1245│         .. versionchanged:: 8.0
+    1246│             Added the :attr:`context_class` attribute.
+    1247│         """
+    1248│         for key, value in self.context_settings.items():
+    1249│             if key not in extra:
+    1250│                 extra[key] = value
+    1251│ 
+    1252│         ctx = self.context_class(self, info_name=info_name, parent=parent, **extra)
+    1253│ 
+    1254│         with ctx.scope(cleanup=False):
+    1255│             self.parse_args(ctx, args)
+    1256│         return ctx
+    1257│ 
+    1258│     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+    1259│         if not args and self.no_args_is_help and not ctx.resilient_parsing:
+    1260│             raise NoArgsIsHelpError(ctx)
+    1261│ 
+    1262│         parser = self.make_parser(ctx)
+    1263│         opts, args, param_order = parser.parse_args(args=args)
+    1264│ 
+    1265│         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+    1266│             _, args = param.handle_parse_result(ctx, opts, args)
+    1267│ 
+    1268│         # We now have all parameters' values into `ctx.params`, but the data may contain
+    … 99 more lines
+16:14 READ reading test_defaults.py
+    tests/test_defaults.py (414 lines)
+      1│ import pytest
+      2│ 
+      3│ import click
+      4│ from click import UNPROCESSED
+      5│ from click._utils import UNSET
+      6│ 
+      7│ 
+      8│ @pytest.mark.parametrize(
+      9│     ("default", "type", "expected_output", "expected_type"),
+     10│     [
+     11│         (42, click.FLOAT, "42.0", float),
+     12│         ("42", click.INT, "42", int),
+     13│         (1.5, click.STRING, "1.5", str),
+     14│         ("1.5", click.FLOAT, "1.5", float),
+     15│         ("true", click.BOOL, "True", bool),
+     16│         ("0", click.BOOL, "False", bool),
+     17│     ],
+     18│ )
+     19│ def test_basic_defaults(runner, default, type, expected_output, expected_type):
+     20│     """Smoke test: a single option's default is type-coerced.
+     21│ 
+     22│     This covers basic single-option default type coercion.
+     23│     """
+     24│ 
+     25│     @click.command()
+     26│     @click.option("--foo", default=default, type=type)
+     27│     def cli(foo):
+     28│         assert isinstance(foo, expected_type)
+     29│         click.echo(f"FOO:[{foo}]")
+    … 212 more lines
+16:14 READ reading test_defaults.py
+    tests/test_defaults.py (414 lines)
+    396│ 
+    397│ def test_unset_in_default_map(runner):
+    398│     """An ``UNSET`` value in ``default_map`` should be treated as if
+    399│     the key is absent, and so fallback to the parameter's own default.
+    400│ 
+    401│     Refs: https://github.com/pallets/click/pull/3224#issuecomment-3968643305
+    402│     """
+    403│ 
+    404│     @click.command(
+    405│         context_settings={"default_map": {"port": UNSET}},
+    406│     )
+    407│     @click.option("--port", default=8000)
+    408│     def cli(port):
+    409│         click.echo(f"port={port}")
+    410│ 
+    411│     result = runner.invoke(cli, [])
+    412│     assert result.exit_code == 0
+    413│     assert result.output.strip() == "port=8000"
+    414│ 
+    
+    Used here, defined elsewhere in the project:
+    - def command(self, __func: t.Callable[..., t.Any]) -> Command: ...  (src/click/core.py:1672)
+    - def option(  (src/click/decorators.py:352)
+    - def echo(  (src/click/utils.py:234)
+    - def runner(request)  (tests/conftest.py:7)
+    - def invoke(  (src/click/core.py:816)
+    - def output(self) -> str  (src/click/testing.py:253)
+16:27 READ reading core.py
+    src/click/core.py (3536 lines)
+    130│     except UsageError as e:
+    131│         if e.ctx is None:
+    132│             e.ctx = ctx
+    133│         raise
+    134│ 
+    135│ 
+    136│ def iter_params_for_processing(
+    137│     invocation_order: cabc.Sequence[Parameter],
+    138│     declaration_order: cabc.Sequence[Parameter],
+    139│ ) -> list[Parameter]:
+    140│     """Returns all declared parameters in the order they should be processed.
+    141│ 
+    142│     The declared parameters are re-shuffled depending on the order in which
+    143│     they were invoked, as well as the eagerness of each parameters.
+    144│ 
+    145│     The invocation order takes precedence over the declaration order. I.e. the
+    146│     order in which the user provided them to the CLI is respected.
+    147│ 
+    148│     This behavior and its effect on callback evaluation is detailed at:
+    149│     https://click.palletsprojects.com/en/stable/advanced/#callback-evaluation-order
+    150│     """
+    151│ 
+    152│     def sort_key(item: Parameter) -> tuple[bool, float]:
+    153│         try:
+    154│             idx: float = invocation_order.index(item)
+    155│         except ValueError:
+    156│             idx = float("inf")
+    157│ 
+    158│         return not item.is_eager, idx
+    … 9 more lines
+17:00 WAIT still working · waiting for glm-4.5-air for 48 s
+17:19 EDIT editing core.py
+    @@ -2625,6 +2625,14 @@
+                     )
+                     echo(style(message, fg="red"), err=True)
+     
+    +            # Record the source before processing the value so that type
+    +            # conversion and parameter callbacks (including eager ones) can
+    +            # observe it with ``Context.get_parameter_source``. A more
+    +            # explicit source recorded by a parameter sharing this name is
+    +            # never overwritten.
+    +            if existing_source is None or source <= existing_source:
+    +                ctx.set_parameter_source(self.name, source)
+    +
+                 # Process the value through the parameter's type.
+                 try:
+                     value = self.process_value(ctx, value)
+17:19 EDIT editing core.py
+    @@ -2596,6 +2596,10 @@
+             the value has been explicitly set by the user (and as such, is not coming from
+             a default).
+     
+    +        The value's source is recorded on the context before the value is converted
+    +        and callbacks run, so that :meth:`Context.get_parameter_source` is usable
+    +        from a custom :class:`ParamType.convert` and from parameter callbacks.
+    +
+             :meta private:
+             """
+             # Capture the slot's existing state before we mutate
+17:19 SEARCH searching "get_parameter_source|Paramete…"
+    docs/api.md:197: .. autoclass:: click.core.ParameterSource
+    docs/commands-and-groups.md:381: {class}`~click.core.ParameterSource` members are ordered from most
+    docs/commands-and-groups.md:387: source = ctx.get_parameter_source("port")
+    docs/commands-and-groups.md:390: if source < click.ParameterSource.DEFAULT_MAP:
+    docs/commands-and-groups.md:394: if source >= click.ParameterSource.DEFAULT_MAP:
+    docs/commands-and-groups.md:404: {meth}`Context.get_parameter_source` method can be used to find this
+    docs/commands-and-groups.md:405: out. It will return a member of the {class}`~click.core.ParameterSource`
+    docs/commands-and-groups.md:415: source = ctx.get_parameter_source("port")
+    docs/options.md:613: 1. **command line input** ({attr}`ParameterSource.COMMANDLINE`),
+    docs/options.md:615: ({attr}`ParameterSource.ENVIRONMENT`),
+    docs/options.md:617: ({attr}`ParameterSource.DEFAULT_MAP`),
+    docs/options.md:618: 4. **parameter default** ({attr}`ParameterSource.DEFAULT`).
+17:22 READ reading commands-and-groups.md
+    docs/commands-and-groups.md (427 lines)
+    370│ ### Parameter Source Priority
+    371│ 
+    372│ When a parameter's value is resolved, Click checks several sources
+    373│ in the following order of precedence:
+    374│ 
+    375│ 1.  **Prompt** (`PROMPT`): interactively provided by the user at a prompt.
+    376│ 2.  **Command line** (`COMMANDLINE`): provided as a CLI argument or option.
+    377│ 3.  **Environment variable** (`ENVIRONMENT`): read from an environment variable.
+    378│ 4.  **Default map** (`DEFAULT_MAP`): looked up from {attr}`Context.default_map`.
+    379│ 5.  **Default** (`DEFAULT`): the default value defined on the parameter.
+    380│ 
+    381│ {class}`~click.core.ParameterSource` members are ordered from most
+    382│ explicit to least explicit. Because it is an {class}`~enum.IntEnum`,
+    383│ you can use comparison operators to check how explicitly a value was
+    384│ provided:
+    385│ 
+    386│ ```python
+    387│ source = ctx.get_parameter_source("port")
+    388│ 
+    389│ # True if the value was explicitly set (command line, prompt, or env var).
+    390│ if source < click.ParameterSource.DEFAULT_MAP:
+    391│     ...
+    392│ 
+    393│ # True if the value came from any kind of default.
+    394│ if source >= click.ParameterSource.DEFAULT_MAP:
+    395│     ...
+    396│ ```
+    397│ 
+    398│ 
+    … 38 more lines
+17:22 READ reading core.py
+    src/click/core.py (3548 lines)
+    2587│     def handle_parse_result(
+    2588│         self, ctx: Context, opts: cabc.Mapping[str, t.Any], args: list[str]
+    2589│     ) -> tuple[t.Any, list[str]]:
+    2590│         """Process the value produced by the parser from user input.
+    2591│ 
+    2592│         Always process the value through the Parameter's :attr:`type`, wherever it
+    2593│         comes from.
+    2594│ 
+    2595│         If the parameter is deprecated, this method warn the user about it. But only if
+    2596│         the value has been explicitly set by the user (and as such, is not coming from
+    2597│         a default).
+    2598│ 
+    2599│         The value's source is recorded on the context before the value is converted
+    2600│         and callbacks run, so that :meth:`Context.get_parameter_source` is usable
+    2601│         from a custom :class:`ParamType.convert` and from parameter callbacks.
+    2602│ 
+    2603│         :meta private:
+    2604│         """
+    2605│         # Capture the slot's existing state before we mutate
+    2606│         # ``_parameter_source`` so the write decision below can compare our
+    2607│         # incoming source against the source of the option that already wrote
+    2608│         # the slot (if any).
+    2609│         existing_value = ctx.params.get(self.name, UNSET)
+    2610│         existing_source = ctx.get_parameter_source(self.name)
+    2611│         existing_default_explicit = ctx._param_default_explicit.get(self.name, False)
+    2612│ 
+    2613│         with augment_usage_errors(ctx, param=self):
+    2614│             value, source = self.consume_value(ctx, opts)
+    2615│ 
+    … 90 more lines
+17:27 SEARCH searching "ParameterSource\.PROMPT|promp…"
+    src/click/core.py:3248: def prompt_for_value(self, ctx: Context) -> t.Any:
+    src/click/core.py:3383: value = self.prompt_for_value(ctx)
+    src/click/core.py:3384: source = ParameterSource.PROMPT
+    src/click/core.py:3421: value = self.prompt_for_value(ctx)
+    src/click/core.py:3422: source = ParameterSource.PROMPT
+17:29 READ reading core.py
+    src/click/core.py (3548 lines)
+    3340│ 
+    3341│         # Non-boolean flags are more liberal in what they accept. But a flag being a
+    3342│         # flag, its envvar value still needs to be analyzed to determine if the flag is
+    3343│         # activated or not.
+    3344│         if self.is_flag and not self.is_bool_flag:
+    3345│             # If the flag_value is set and match the envvar value, return it
+    3346│             # directly.
+    3347│             if self.flag_value is not UNSET and rv == self.flag_value:
+    3348│                 return self.flag_value
+    3349│             # Analyze the envvar value as a boolean to know if the flag is
+    3350│             # activated or not.
+    3351│             return types.BoolParamType.str_to_bool(rv)
+    3352│ 
+    3353│         # Split the envvar value if it is allowed to be repeated.
+    3354│         value_depth = (self.nargs != 1) + bool(self.multiple)
+    3355│         if value_depth > 0:
+    3356│             multi_rv = self.type.split_envvar_value(rv)
+    3357│             if self.multiple and self.nargs != 1:
+    3358│                 multi_rv = batch(multi_rv, self.nargs)  # type: ignore[assignment]
+    3359│ 
+    3360│             return multi_rv
+    3361│ 
+    3362│         return rv
+    3363│ 
+    3364│     def consume_value(
+    3365│         self, ctx: Context, opts: cabc.Mapping[str, Parameter]
+    3366│     ) -> tuple[t.Any, ParameterSource]:
+    3367│         """For :class:`Option`, the value can be collected from an interactive prompt
+    3368│         if the option is a flag that needs a value (and the :attr:`prompt` property is
+    … 86 more lines
+18:00 READ reading test_context.py
+    tests/test_context.py (783 lines)
+     1│ import logging
+     2│ from contextlib import AbstractContextManager
+     3│ from contextlib import contextmanager
+     4│ from types import TracebackType
+     5│ 
+     6│ import pytest
+     7│ 
+     8│ import click
+     9│ from click import Context
+    10│ from click import Option
+    11│ from click import Parameter
+    12│ from click.core import ParameterSource
+    13│ from click.decorators import help_option
+    14│ from click.decorators import pass_meta_key
+    15│ 
+    16│ 
+    17│ def test_ensure_context_objects(runner):
+    18│     class Foo:
+    19│         def __init__(self):
+    20│             self.title = "default"
+    … (showing lines 1-20 of 783; continue with start_line=21)
+    
+    Used here, defined elsewhere in the project:
+    - def help_option(*param_decls: str, **kwargs: t.Any) -> t.Callable[[FC], FC]  (src/click/decorators.py:527)
+    - def pass_meta_key(  (src/click/decorators.py:100)
+    - class Context  (src/click/core.py:202)
+    - class Option(Parameter)  (src/click/core.py:2708)
+    - class Parameter(ABC)  (src/click/core.py:2065)
+    - class ParameterSource(enum.IntEnum)  (src/click/core.py:163)
+18:10 EDIT editing test_context.py
+    @@ -774,6 +774,112 @@
+         assert rv.return_value == expect
+     
+     
+    +@pytest.mark.parametrize(
+    +    ("option_args", "invoke_args", "expect"),
+    +    [
+    +        pytest.param({}, {}, ParameterSource.DEFAULT, id="default"),
+    +        pytest.param(
+    +            {},
+    +            {"default_map": {"option": 1}},
+    +            ParameterSource.DEFAULT_MAP,
+    +            id="default_map",
+    +        ),
+    +        pytest.param(
+    +            {},
+    +            {"args": ["-o", "1"]},
+    +            ParameterSource.COMMANDLINE,
+    +            id="commandline short",
+    +        ),
+    +        pytest.param(
+    +            {},
+    +            {"args": ["--option", "1"]},
+    +            ParameterSource.COMMANDLINE,
+    +            id="commandline long",
+    +        ),
+    +        pytest.param(
+    +            {},
+    +            {"auto_envvar_prefix": "TEST", "env": {"TEST_OPTION": "1"}},
+    +            ParameterSource.ENVIRONMENT,
+    +            id="environment auto",
+    +        ),
+    +        pytest.param(
+    +            {"envvar": "NAME"},
+    +            {"env": {"NAME": "1"}},
+    +            ParameterSource.ENVIRONMENT,
+    +            id="environment manual",
+    +        ),
+    +    ],
+    +)
+    +def test_parameter_source_during_conversion(runner, option_args, invoke_args, expect):
+    +    class SourceType(click.ParamType):
+    +        name = "source"
+    +
+    +        def convert(self, value, param, ctx):
+    +            return ctx.get_parameter_source(param.name)
+    +
+    +    @click.command()
+    +    @click.option("-o", "--option", default=1, type=SourceType(), **option_args)
+    +    def cli(option):
+    +        return option
+    +
+    +    rv = runner.invoke(cli, standalone_mode=False, **invoke_args)
+    +    assert rv.return_value == expect
+    +
+    +
+    +def test_parameter_source_during_conversion_default(runner):
+    +    class SourceType(click.ParamType):
+    +        name = "source"
+    +
+    +        def convert(self, value, param, ctx):
+    +            return ctx.get_parameter_source(param.name)
+    +
+    +    @click.command()
+    +    @click.option("--default", type=SourceType(), default="fallback")
+    +    def cli(default):
+    +        return default
+    +
+    +    rv = runner.invoke(cli, [], standalone_mode=False)
+    +    assert rv.return_value == ParameterSource.DEFAULT
+    +
+    +    rv = runner.invoke(cli, ["--default", "given"], standalone_mode=False)
+    +    assert rv.return_value == ParameterSource.COMMANDLINE
+    +
+    +
+    +def test_parameter_source_in_callbacks(runner):
+    +    sources = {}
+    +
+    +    def record(ctx, param, value):
+    +        sources[param.name] = ctx.get_parameter_source(param.name)
+    … 34 more lines
+18:14 RUN running `python -m pytest tests/test_context.py …`
+    $ python -m pytest tests/test_context.py -q 2>&1 | tail -20
+    $ python -m pytest tests/test_context.py -q 2>&1 | tail -20
+    [exit code 0]
+    /opt/hostedtoolcache/Python/3.12.16/x64/bin/python: No module named pytest
+18:17 RUN running `ls -a; ls .venv/bin 2>/dev/null | head;…`
+    $ ls -a; ls .venv/bin 2>/dev/null | head; which python3; python3 -c "import pytest…
+    $ ls -a; ls .venv/bin 2>/dev/null | head; which python3; python3 -c "import pytest" 2>&1 | tail -1
+    [exit code 0]
+    .
+    ..
+    .devcontainer
+    .editorconfig
+    .github
+    .gitignore
+    .kurultay-sandbox-overlay.json
+    .kurultay-sandbox.json
+    .pre-commit-config.yaml
+    .readthedocs.yaml
+    CHANGES.rst
+    LICENSE.txt
+    README.md
+    docs
+    examples
+    pyproject.toml
+    src
+    tests
+    uv.lock
+    /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+    ModuleNotFoundError: No module named 'pytest'
+18:23 RUN running `which uv; uv --version 2>/dev/null; ls …`
+    $ which uv; uv --version 2>/dev/null; ls ~/.cache/uv 2>/dev/null | head; pip --ver…
+    $ which uv; uv --version 2>/dev/null; ls ~/.cache/uv 2>/dev/null | head; pip --version 2>&1 | head -1
+    [exit code 0]
+    pip 26.3 from /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pip (python 3.12)
+18:30 RUN running `ls /usr/bin | grep -i -E "pytest|python…`
+    $ ls /usr/bin | grep -i -E "pytest|python"; python3 -m pip list 2>/dev/null | head…
+    $ ls /usr/bin | grep -i -E "pytest|python"; python3 -m pip list 2>/dev/null | head -30; find / -maxdepth 6 -name "pytest" -type f 2>/dev/null | head
+    [exit code 0]
+    pybabel-python3
+    python
+    python3
+    python3-config
+    python3.14
+    python3.14-config
+    x86_64-linux-gnu-python3-config
+    x86_64-linux-gnu-python3.14-config
+    Package Version
+    ------- -------
+    pip     26.3
+    /usr/share/bash-completion/completions/pytest
+18:51 RUN running `/usr/bin/python3.14 -m pytest --version…`
+    $ /usr/bin/python3.14 -m pytest --version 2>&1 | tail -1; /usr/bin/python3.14 -m p…
+    $ /usr/bin/python3.14 -m pytest --version 2>&1 | tail -1; /usr/bin/python3.14 -m pip list 2>/dev/null | head
+    [exit code 0]
+    /usr/bin/python3.14: No module named pytest
+    Package                   Version
+    ------------------------- ---------------
+    argcomplete               3.8.0
+    attrs                     25.4.0
+    autocommand               2.2.2
+    Automat                   25.4.16
+    babel                     2.17.0
+    bcc                       0.35.0
+    bcrypt                    5.0.0
+    blinker                   1.9.0
+18:55 RUN running `timeout 120 python3 -m pip install pyte…`
+    $ timeout 120 python3 -m pip install pytest 2>&1 | tail -3
+    $ timeout 120 python3 -m pip install pytest 2>&1 | tail -3
+    [exit code 0]
+    Installing collected packages: pygments, pluggy, packaging, iniconfig, pytest
+    
+    Successfully installed iniconfig-2.3.1 packaging-26.4 pluggy-1.7.0 pygments-2.21.0 pytest-9.2.0
+19:02 RUN running `timeout 900 python -m pytest -q 2>&1 | …`
+    $ timeout 900 python -m pytest -q 2>&1 | tail -15
+    $ timeout 900 python -m pytest -q 2>&1 | tail -15
+    [exit code 0]
+    ImportError while loading conftest '/home/runner/work/_temp/run-work/click-source/click-source/tests/conftest.py'.
+    tests/conftest.py:3: in <module>
+        from click.testing import CliRunner
+    E   ModuleNotFoundError: No module named 'click'
+19:04 RUN running `grep -n -A5 "pytest" pyproject.toml | h…`
+    $ grep -n -A5 "pytest" pyproject.toml | head -40
+    $ grep -n -A5 "pytest" pyproject.toml | head -40
+    [exit code 0]
+    52:    "pytest",
+    53-]
+    54-tests-random = [
+    55:    "pytest",
+    56:    "pytest-randomly",
+    57:    "pytest-xdist",
+    58-]
+    59-typing = [
+    60-    "mypy",
+    61-    "pyright",
+    62:    "pytest",
+    63-]
+    64-
+    65-[build-system]
+    66-requires = ["flit_core>=3.11,<4"]
+    67-build-backend = "flit_core.buildapi"
+    --
+    86:[tool.pytest.ini_options]
+    87-testpaths = ["tests"]
+    88-filterwarnings = [
+    89-    "error",
+    90-]
+    91-markers = [
+    --
+    166:description = "pytest on latest dependency versions"
+    167-runner = "uv-venv-lock-runner"
+    168-package = "wheel"
+    169-wheel_build_env = ".pkg"
+    … 13 more lines
+19:08 RUN running `timeout 900 env PYTHONPATH=src python -…`
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -15
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -15
+    [exit code 0]
+    /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/python.py:1396: in parametrize
+        argnames, parametersets = ParameterSet._for_parametrize(
+    /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/mark/structures.py:212: in _for_parametrize
+        warnings.warn(
+    E   pytest.PytestRemovedIn10Warning: Passing a non-Collection iterable to parametrize is deprecated.
+    E   Test: tests/test_basic.py::test_boolean_conversion, argvalues type: chain
+    E   Please convert to a list or tuple.
+    E   See https://docs.pytest.org/en/stable/deprecations.html#parametrize-iterators
+    =========================== short test summary info ============================
+    ERROR tests/test_basic.py - pytest.PytestRemovedIn10Warning: Passing a non-Collection iterable to parametrize is deprecated.
+    Test: tests/test_basic.py::test_boolean_conversion, argvalues type: chain
+    Please convert to a list or tuple.
+    See https://docs.pytest.org/en/stable/deprecations.html#parametrize-iterators
+    !!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+    30000 deselected, 1 error in 2.37s
+19:17 RUN running `grep -n -A3 'name = "pytest"' uv.lock |…`
+    $ grep -n -A3 'name = "pytest"' uv.lock | head -20; timeout 180 python3 -m pip ins…
+    $ grep -n -A3 'name = "pytest"' uv.lock | head -20; timeout 180 python3 -m pip install "pytest<9" 2>&1 | tail -2
+    [exit code 0]
+    210:    { name = "pytest" },
+    211-]
+    212-tests-random = [
+    213:    { name = "pytest" },
+    214-    { name = "pytest-randomly" },
+    215-    { name = "pytest-xdist" },
+    216-]
+    --
+    220:    { name = "pytest" },
+    221-]
+    222-
+    223-[package.metadata]
+    --
+    245:tests = [{ name = "pytest" }]
+    246-tests-random = [
+    247:    { name = "pytest" },
+    248-    { name = "pytest-randomly" },
+    249-    { name = "pytest-xdist" },
+    250-]
+    --
+          Successfully uninstalled pytest-9.2.0
+    Successfully installed pytest-8.4.2
+19:20 RUN running `timeout 900 env PYTHONPATH=src python -…`
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -15
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -15
+    [exit code 0]
+            def cli(name):
+                return ctx.get_parameter_source("name")
+        
+            rv = runner.invoke(cli, [], standalone_mode=False)
+    >       assert rv.return_value == ParameterSource.DEFAULT
+    E       assert None == <ParameterSource.DEFAULT: 5>
+    E        +  where None = <Result NameError("name 'ctx' is not defined")>.return_value
+    E        +  and   <ParameterSource.DEFAULT: 5> = ParameterSource.DEFAULT
+    
+    tests/test_context.py:868: AssertionError
+    =========================== short test summary info ============================
+    FAILED tests/test_context.py::test_parameter_source_in_callbacks - assert None == <ParameterSource.DEFAULT: 5>
+     +  where None = <Result NameError("name 'ctx' is not defined")>.return_value
+     +  and   <ParameterSource.DEFAULT: 5> = ParameterSource.DEFAULT
+    1 failed, 1631 passed, 24 skipped, 30000 deselected, 1 xfailed in 2.98s
+19:29 EDIT editing test_context.py
+    @@ -861,7 +861,8 @@
+             is_eager=True,
+             expose_value=False,
+         )
+    -    def cli(name):
+    +    @click.pass_context
+    +    def cli(ctx, name):
+             return ctx.get_parameter_source("name")
+     
+         rv = runner.invoke(cli, [], standalone_mode=False)
+19:30 RUN running `timeout 900 env PYTHONPATH=src python -…`
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -8
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -8
+    [exit code 0]
+    .........sssssssssssssssssssss................ss........................ [ 78%]
+    ........................................................................ [ 82%]
+    ........................................................................ [ 86%]
+    ................s....................................................... [ 91%]
+    ........................................................................ [ 95%]
+    ........................................................................ [ 99%]
+    .                                                                        [100%]
+    1632 passed, 24 skipped, 30000 deselected, 1 xfailed in 2.39s
+19:39 RUN running `sed -n 86,120p pyproject.toml`
+    $ sed -n 86,120p pyproject.toml
+    $ sed -n 86,120p pyproject.toml
+    [exit code 0]
+    [tool.pytest.ini_options]
+    testpaths = ["tests"]
+    filterwarnings = [
+        "error",
+    ]
+    markers = [
+        "stress: high-iteration stress tests for race conditions (deselect with '-m \"not stress\"')",
+    ]
+    addopts = "-m 'not stress'"
+    
+    [tool.coverage.run]
+    branch = true
+    source = ["click", "tests"]
+    
+    [tool.coverage.paths]
+    source = ["src", "*/site-packages"]
+    
+    [tool.coverage.report]
+    exclude_also = [
+        "if t.TYPE_CHECKING",
+        "raise NotImplementedError",
+        ": \\.{3}",
+    ]
+    
+    [tool.mypy]
+    python_version = "3.10"
+    files = ["src", "tests/typing"]
+    show_error_codes = true
+    … 8 more lines
+19:56 READ reading commands-and-groups.md
+    docs/commands-and-groups.md (427 lines)
+    406│ enum.
+    407│ 
+    408│ ```{eval-rst}
+    409│ .. click:example::
+    410│ 
+    411│     @click.command()
+    412│     @click.argument('port', nargs=1, default=8080, envvar="PORT")
+    413│     @click.pass_context
+    414│     def cli(ctx, port):
+    415│         source = ctx.get_parameter_source("port")
+    416│         click.echo(f"Port came from {source.name}")
+    417│ 
+    418│ .. click:run::
+    419│ 
+    420│     invoke(cli, prog_name='cli', args=['8080'])
+    421│     println()
+    422│     invoke(cli, prog_name='cli', args=[], env={"PORT": "8080"})
+    423│     println()
+    424│     invoke(cli, prog_name='cli', args=[])
+    425│     println()
+    426│ ```
+    427│ 
+    
+    Used here, defined elsewhere in the project:
+    - def command(self, __func: t.Callable[..., t.Any]) -> Command: ...  (src/click/core.py:1672)
+    - def argument(  (src/click/decorators.py:324)
+    - def pass_context(f: t.Callable[te.Concatenate[Context, P], R]) -> t.Callable[P, R]  (src/click/decorators.py:28)
+    - def cli()  (examples/aliases/aliases.py:97)
+    - def get_parameter_source(self, name: str) -> ParameterSource | None  (src/click/core.py:907)
+    … 3 more lines
+19:56 SEARCH searching "^- {3}\S.*$"
+    CHANGES.rst:8: -   Zsh completion scripts parse correctly on Windows. :issue:`3277`
+    CHANGES.rst:9: -   Shell completion of `Choice` `Enum` values produces a valid completion
+    CHANGES.rst:18: -   :class:`ParamType` typing improvements. :pr:`3371`
+    CHANGES.rst:30: -   Refactor ``convert_type`` to extract type inference into a private
+    CHANGES.rst:33: -   :class:`Parameter` typing improvements. :pr:`2805`
+    CHANGES.rst:42: -   Split string values from ``default_map`` for parameters with ``nargs > 1``
+    CHANGES.rst:45: -   Auto-detect ``type=UNPROCESSED`` for ``flag_value`` of non-basic types
+    CHANGES.rst:50: -   The error hint now uses :meth:`Command.get_help_option_names` to pick
+    CHANGES.rst:54: -   Fix readline functionality on non-Windows platforms. Prompt text is now
+    CHANGES.rst:58: -   Use :func:`os.startfile` on Windows to open URLs in :func:`open_url`,
+    CHANGES.rst:61: -   Fix Fish shell completion errors when option help text contains newlines.
+    CHANGES.rst:63: -   Add :class:`NoSuchCommand` exception with suggestions for misspelled
+    CHANGES.rst:65: -   Use :class:`ValueError` message when conversion in :class:`FuncParamType` would
+    CHANGES.rst:67: -   Add ``click.get_pager_file`` for file-like access to an output
+    CHANGES.rst:69: -   :class:`~click.formatting.TextWrapper` and
+    CHANGES.rst:72: -   Fix :meth:`HelpFormatter.write_usage` emitting only a blank line when
+    CHANGES.rst:77: -   Show custom error messages from types when :func:`prompt` with
+    CHANGES.rst:81: -   Add ``capture`` parameter to :class:`CliRunner` with two modes: ``sys``
+    CHANGES.rst:87: -   Revert the ``8.3.3`` change that exposed the original file descriptor
+    CHANGES.rst:93: -   Mark additional built-in strings with ``gettext()`` to extend translation
+    CHANGES.rst:95: -   Fix feature switch groups (several ``flag_value`` options sharing one
+    CHANGES.rst:103: -   Fix missing space between option help text and the ``(DEPRECATED)``
+    CHANGES.rst:107: -   Document short option stacking (``-abc`` is parsed as ``-a -b
+    
+    … [7034 characters not shown] …
+    
+    .echo(color=...)`` passing ``color`` to coloroma so it can be
+    CHANGES.rst:361: -   More robust bash version check, fixing problem on Windows with git-bash.
+    CHANGES.rst:363: -   Cache the help option generated by the ``help_option_names`` setting to
+    CHANGES.rst:365: -   Replace uses of ``os.system`` with ``subprocess.Popen``. :issue:`1476`
+    … 21 more lines
+20:09 EDIT editing CHANGES.rst
+    @@ -8,6 +8,10 @@
+     -   Zsh completion scripts parse correctly on Windows. :issue:`3277`
+     -   Shell completion of `Choice` `Enum` values produces a valid completion
+         result. :issue:`3015`
+    +-   ``Context.get_parameter_source`` returns the correct source while a
+    +    parameter's value is being converted (a custom ``ParamType.convert``)
+    +    and inside parameter callbacks, including eager ones, instead of
+    +    ``None``.
+     
+     
+     Version 8.4.0
+20:09 EDIT editing core.py
+    @@ -919,6 +919,11 @@
+             .. versionchanged:: 8.0
+                 Returns ``None`` if the parameter was not provided from any
+                 source.
+    +
+    +        .. versionchanged:: 8.4.1
+    +            The source is also available while the parameter's value is
+    +            being converted (see :class:`ParamType.convert`) and inside
+    +            parameter callbacks.
+             """
+             return self._parameter_source.get(name)
+20:09 EDIT editing commands-and-groups.md
+    @@ -424,3 +424,18 @@
+         invoke(cli, prog_name='cli', args=[])
+         println()
+     ```
+    +
+    +The source is recorded on the context before a parameter's value is
+    +converted and callbacks run, so {meth}`Context.get_parameter_source` is
+    +also usable from a custom parameter type's `convert` method and from
+    +parameter callbacks, including eager ones.
+    +
+    +```python
+    +class Port(click.ParamType):
+    +    name = "port"
+    +
+    +    def convert(self, value, param, ctx):
+    +        if ctx.get_parameter_source(param.name) is click.ParameterSource.COMMANDLINE:
+    +            ...  # the user typed the value
+    +        return int(value)
+    +```
+20:13 RUN running `timeout 900 env PYTHONPATH=src python -…`
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -4; python -m ruf…
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -4; python -m ruff --version 2>&1 | tail -1
+    [exit code 0]
+    ........................................................................ [ 95%]
+    ........................................................................ [ 99%]
+    .                                                                        [100%]
+    1632 passed, 24 skipped, 30000 deselected, 1 xfailed in 2.36s
+    /opt/hostedtoolcache/Python/3.12.16/x64/bin/python: No module named ruff
+20:20 RUN running `grep -n -A3 "ruff" .pre-commit-config.y…`
+    $ grep -n -A3 "ruff" .pre-commit-config.yaml | head -12
+    $ grep -n -A3 "ruff" .pre-commit-config.yaml | head -12
+    [exit code 0]
+    2:  - repo: https://github.com/astral-sh/ruff-pre-commit
+    3-    rev: c60c980e561ed3e73101667fe8365c609d19a438  # frozen: v0.15.9
+    4-    hooks:
+    5:      - id: ruff-check
+    6:      - id: ruff-format
+    7-  - repo: https://github.com/astral-sh/uv-pre-commit
+    8-    rev: 0397b68f6f88c024f1d2b355a9818779f6336d16  # frozen: 0.11.3
+    9-    hooks:
+20:22 RUN running `timeout 180 python3 -m pip install "ruf…`
+    $ timeout 180 python3 -m pip install "ruff==0.15.9" 2>&1 | tail -1 && python -m ru…
+    $ timeout 180 python3 -m pip install "ruff==0.15.9" 2>&1 | tail -1 && python -m ruff check src/click/core.py tests/test_context.py && python -m ruff format --check src/click/core.py tests/test_context.py
+    [exit code 0]
+    Successfully installed ruff-0.15.9
+    All checks passed!
+    2 files already formatted
+20:24 WARN 9 of 40 steps left – told to stop exploring and finish with its result
+20:30 TODO 3 items
+    [x] Make ctx.get_parameter_source(name) return the already-known source during value conversion (custom ParamType.convert) and during callbacks (including eager callbacks)
+    [x] Cover the documented example: option --default with custom type whose convert() reports ParameterSource.DEFAULT when invoked without arguments
+    [x] Add tests next to existing parameter-source tests; run python -m pytest -q and keep suite green
+20:30 RUN running `timeout 900 env PYTHONPATH=src python -…`
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -3
+    $ timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -3
+    [exit code 0]
+    ........................................................................ [ 99%]
+    .                                                                        [100%]
+    1632 passed, 24 skipped, 30000 deselected, 1 xfailed in 2.36s
+20:43 OK finishing up
+20:43 OK the agent is done – 4 files changed
+20:44 WARN `python -m pytest -q` fails the same way without the changes – the build/test step is skipped (a problem of the environment or the build command, not of this work)
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+20:44 FAIL test: python -m pytest -q – FAILED in 0.3 s
+    $ python -m pytest -q
+    ImportError while loading conftest '/home/runner/work/_temp/run-work/click-source/click-source/tests/conftest.py'.
+    tests/conftest.py:3: in <module>
+        from click.testing import CliRunner
+    E   ModuleNotFoundError: No module named 'click'
+20:44 WARN skipped – `python -m pytest -q` fails the same way without the changes
+
+## Apply – discarded (0:02) [done]
+20:44 WAIT 4 files, +143/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+20:46 WARN discarded – your folder is unchanged

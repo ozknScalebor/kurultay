@@ -1,0 +1,56 @@
+{
+  "summary": "1 scenarios: 0 pass, 1 warn, 0 fail · solved (hidden tests): 1/1",
+  "results": [
+    {
+      "id": "R13-click-parameter-source",
+      "title": "get_parameter_source() is None during type conversion (Python)",
+      "platform": "linux",
+      "seconds": 1255.208,
+      "solved": true,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "0 read/search call(s) after \"9 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "run_command {\"command\":\"timeout 900 env PYTHONPATH=src python -m pytest -q 2>&1 | tail -15\",\"timeout_s ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden tests",
+          "detail": "the upstream tests pass with the agent's change (7 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "CHANGES.rst",
+            "docs/commands-and-groups.md",
+            "src/click/core.py",
+            "tests/test_context.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 1248.229
+        }
+      ]
+    }
+  ]
+}

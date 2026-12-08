@@ -1,0 +1,190 @@
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -8,6 +8,10 @@
+ -   Zsh completion scripts parse correctly on Windows. :issue:`3277`
+ -   Shell completion of `Choice` `Enum` values produces a valid completion
+     result. :issue:`3015`
++-   ``Context.get_parameter_source`` returns the correct source while a
++    parameter's value is being converted (a custom ``ParamType.convert``)
++    and inside parameter callbacks, including eager ones, instead of
++    ``None``.
+ 
+ 
+ Version 8.4.0
+--- a/docs/commands-and-groups.md
++++ b/docs/commands-and-groups.md
+@@ -424,3 +424,18 @@
+     invoke(cli, prog_name='cli', args=[])
+     println()
+ ```
++
++The source is recorded on the context before a parameter's value is
++converted and callbacks run, so {meth}`Context.get_parameter_source` is
++also usable from a custom parameter type's `convert` method and from
++parameter callbacks, including eager ones.
++
++```python
++class Port(click.ParamType):
++    name = "port"
++
++    def convert(self, value, param, ctx):
++        if ctx.get_parameter_source(param.name) is click.ParameterSource.COMMANDLINE:
++            ...  # the user typed the value
++        return int(value)
++```
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -919,6 +919,11 @@
+         .. versionchanged:: 8.0
+             Returns ``None`` if the parameter was not provided from any
+             source.
++
++        .. versionchanged:: 8.4.1
++            The source is also available while the parameter's value is
++            being converted (see :class:`ParamType.convert`) and inside
++            parameter callbacks.
+         """
+         return self._parameter_source.get(name)
+ 
+@@ -2596,6 +2601,10 @@
+         the value has been explicitly set by the user (and as such, is not coming from
+         a default).
+ 
++        The value's source is recorded on the context before the value is converted
++        and callbacks run, so that :meth:`Context.get_parameter_source` is usable
++        from a custom :class:`ParamType.convert` and from parameter callbacks.
++
+         :meta private:
+         """
+         # Capture the slot's existing state before we mutate
+@@ -2624,6 +2633,14 @@
+                     extra_message=_format_deprecated_suffix(self.deprecated),
+                 )
+                 echo(style(message, fg="red"), err=True)
++
++            # Record the source before processing the value so that type
++            # conversion and parameter callbacks (including eager ones) can
++            # observe it with ``Context.get_parameter_source``. A more
++            # explicit source recorded by a parameter sharing this name is
++            # never overwritten.
++            if existing_source is None or source <= existing_source:
++                ctx.set_parameter_source(self.name, source)
+ 
+             # Process the value through the parameter's type.
+             try:
+--- a/tests/test_context.py
++++ b/tests/test_context.py
+@@ -774,6 +774,113 @@
+     assert rv.return_value == expect
+ 
+ 
++@pytest.mark.parametrize(
++    ("option_args", "invoke_args", "expect"),
++    [
++        pytest.param({}, {}, ParameterSource.DEFAULT, id="default"),
++        pytest.param(
++            {},
++            {"default_map": {"option": 1}},
++            ParameterSource.DEFAULT_MAP,
++            id="default_map",
++        ),
++        pytest.param(
++            {},
++            {"args": ["-o", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline short",
++        ),
++        pytest.param(
++            {},
++            {"args": ["--option", "1"]},
++            ParameterSource.COMMANDLINE,
++            id="commandline long",
++        ),
++        pytest.param(
++            {},
++            {"auto_envvar_prefix": "TEST", "env": {"TEST_OPTION": "1"}},
++            ParameterSource.ENVIRONMENT,
++            id="environment auto",
++        ),
++        pytest.param(
++            {"envvar": "NAME"},
++            {"env": {"NAME": "1"}},
++            ParameterSource.ENVIRONMENT,
++            id="environment manual",
++        ),
++    ],
++)
++def test_parameter_source_during_conversion(runner, option_args, invoke_args, expect):
++    class SourceType(click.ParamType):
++        name = "source"
++
++        def convert(self, value, param, ctx):
++            return ctx.get_parameter_source(param.name)
++
++    @click.command()
++    @click.option("-o", "--option", default=1, type=SourceType(), **option_args)
++    def cli(option):
++        return option
++
++    rv = runner.invoke(cli, standalone_mode=False, **invoke_args)
++    assert rv.return_value == expect
++
++
++def test_parameter_source_during_conversion_default(runner):
++    class SourceType(click.ParamType):
++        name = "source"
++
++        def convert(self, value, param, ctx):
++            return ctx.get_parameter_source(param.name)
++
++    @click.command()
++    @click.option("--default", type=SourceType(), default="fallback")
++    def cli(default):
++        return default
++
++    rv = runner.invoke(cli, [], standalone_mode=False)
++    assert rv.return_value == ParameterSource.DEFAULT
++
++    rv = runner.invoke(cli, ["--default", "given"], standalone_mode=False)
++    assert rv.return_value == ParameterSource.COMMANDLINE
++
++
++def test_parameter_source_in_callbacks(runner):
++    sources = {}
++
++    def record(ctx, param, value):
++        sources[param.name] = ctx.get_parameter_source(param.name)
++        return value
++
++    @click.command()
++    @click.option("--name", default="n", callback=record)
++    @click.option(
++        "--eager",
++        is_flag=True,
++        callback=record,
++        is_eager=True,
++        expose_value=False,
++    )
++    @click.pass_context
++    def cli(ctx, name):
++        return ctx.get_parameter_source("name")
++
++    rv = runner.invoke(cli, [], standalone_mode=False)
++    assert rv.return_value == ParameterSource.DEFAULT
++    assert sources == {
++        "name": ParameterSource.DEFAULT,
++        "eager": ParameterSource.DEFAULT,
++    }
++
++    sources.clear()
++    rv = runner.invoke(cli, ["--eager", "--name", "x"], standalone_mode=False)
++    assert rv.return_value == ParameterSource.COMMANDLINE
++    assert sources == {
++        "name": ParameterSource.COMMANDLINE,
++        "eager": ParameterSource.COMMANDLINE,
++    }
++
++
+ def test_propagate_opt_prefixes():
+     parent = click.Context(click.Command("test"))
+     parent._opt_prefixes = {"-", "--", "!"}
