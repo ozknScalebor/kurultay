@@ -1,0 +1,122 @@
+--- /dev/null
++++ b/average.py
+@@ -0,0 +1,39 @@
++#!/usr/bin/env python3
++"""Komut satırından verilen sayıların ortalamasını yazan küçük bir araç.
++
++Kullanım:
++    python average.py 1 2 3.5
++"""
++
++import argparse
++import sys
++
++
++def average(values):
++    """Sayı listesinin aritmetik ortalamasını döndürür; boş liste ValueError verir."""
++    if not values:
++        raise ValueError("ortalama için en az bir sayı gerekli")
++    return sum(values) / len(values)
++
++
++def parse_args(argv):
++    parser = argparse.ArgumentParser(
++        description="Komut satırından verilen sayıların ortalamasını yazar."
++    )
++    parser.add_argument("numbers", nargs="+", type=float, metavar="SAYI",
++                        help="ortalaması alınacak sayılar")
++    return parser.parse_args(argv)
++
++
++def main(argv=None):
++    args = parse_args(argv)
++    print(average(args.numbers))
++    return 0
++
++
++if __name__ == "__main__":
++    try:
++        sys.exit(main())
++    except ValueError as error:
++        print(f"hata: {error}", file=sys.stderr)
++        sys.exit(1)
+--- /dev/null
++++ b/test_average.py
+@@ -0,0 +1,77 @@
++"""average.py için birim ve komut satırı testleri.
++
++Çalıştırma:
++    python test_average.py        # veya: python -m unittest test_average
++"""
++
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stdout
++
++from average import average, main
++
++
++class AverageFunctionTest(unittest.TestCase):
++    def test_basic_integers(self):
++        self.assertEqual(average([1, 2, 3]), 2)
++
++    def test_single_number(self):
++        self.assertEqual(average([7]), 7)
++
++    def test_floats(self):
++        self.assertAlmostEqual(average([1.5, 2.5]), 2.0)
++
++    def test_negative_numbers(self):
++        self.assertEqual(average([-4, -6]), -5)
++
++    def test_empty_list_raises(self):
++        with self.assertRaises(ValueError):
++            average([])
++
++    def test_result_is_fraction_when_needed(self):
++        self.assertAlmostEqual(average([1, 2]), 1.5)
++
++
++class CommandLineTest(unittest.TestCase):
++    def run_main(self, argv):
++        buffer = io.StringIO()
++        with redirect_stdout(buffer):
++            code = main(argv)
++        return code, buffer.getvalue()
++
++    def test_prints_average(self):
++        code, out = self.run_main(["1", "2", "3"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "2.0")
++
++    def test_accepts_floats(self):
++        code, out = self.run_main(["1.5", "2.5", "3"])
++        self.assertEqual(code, 0)
++        self.assertAlmostEqual(float(out.strip()), 7 / 3)
++
++    def test_single_number(self):
++        code, out = self.run_main(["5"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "5.0")
++
++    def test_script_via_subprocess(self):
++        result = subprocess.run(
++            [sys.executable, "average.py", "10", "20", "30"],
++            capture_output=True, text=True, check=True,
++        )
++        self.assertEqual(result.stdout.strip(), "20.0")
++        self.assertEqual(result.returncode, 0)
++
++    def test_missing_args_exit_code(self):
++        result = subprocess.run(
++            [sys.executable, "average.py"],
++            capture_output=True, text=True,
++        )
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn("required", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
