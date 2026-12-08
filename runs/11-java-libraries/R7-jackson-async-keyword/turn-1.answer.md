@@ -1,0 +1,3 @@
+Fixed the non-blocking (async) JSON parser so keyword literals ("true"/"false"/"null" and non-standard "NaN"/"Infinity") terminate exactly like the blocking parsers do. All changes in `src/main/java/tools/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java` (shared by the byte-array and ByteBuffer async parsers):
+
+1. New helper `_isKeywordTerminator(int ch)` (@since 3.4): a byte terminates a keyword if it can't start a value (`< '0'`, white space, comma, quotes, closers) or if it is a sta
