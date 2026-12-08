@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.3.7
+
+- Git submodules are checked first: the analysis reads `.gitmodules`, fetches the missing ones (each from the repository that owns it) and says nothing when that works. What stays missing is written in the architecture summary and told to the agent, so it does not look for that code or repair a build that cannot run. On a project opened by hand the desktop asks whether to go on; a Jira issue goes on with a note. Works the same on Windows, Linux and macOS.
+- Build and test commands from the CI pipeline: the job made for this machine and its build is chosen (side jobs such as code scanning, release or packaging, and jobs that turn tests off, score lower; a tool not installed here much lower); matrix values, `${{ a || 'b' }}` fallbacks, `a && b` lines, subshells (`(cd build && ../configure)`), folders the job makes, script variables and autotools configure steps are understood. A pipeline whose step still waits for a value, or whose build fails here, gives way to the project's build system.
+- A `make distcheck` in the pipeline is checked as `make check`: the same tests in the build folder already made, not a release packed and built again on every check.
+- Files the agent writes under `.kurultay-scratch/` are not a change: an agent that stopped at its step limit with only those is not taken as a result. The next agent starts from its report – on another model, or on the same one when no other is left.
+- Models: only tokens keep a streamed answer alive – a server that holds the stream open with keep-alive messages while the model does not answer is left after the first-token and silence limits, not after the total limit.
+- A command the agent runs can read a long tool output it saved earlier (`.kurultay/tool-output/…`), also in a sandbox copy of the project.
+- Desktop: scrolling the work log up stops following the end at once, also while it grows.
+- A failed cmake configure is seen even when the command hides its exit code (`cmake .. ; echo done`).
+- Windows: commands run in a cmd.exe started after `chcp 65001`, so their UTF-8 output and non-ASCII paths come through intact.
+- Changes that reach the end of a file without a newline are kept as diffs git applies.
+- Desktop: a message written while a turn is ending is not lost – it starts the next turn.
+- A task that asks for no change is answered or planned; the agent knows how many steps it has left and keeps its report and its changes at the step limit, also when all its models stop answering.
+- Models: a rate-limited model counts as busy, not unreachable, and a busy model no longer hands the work to one that does not have its context.
+- Models: a server that answers 429 gets fewer requests at the same time – the parallel slots shrink at once and grow back slowly while answers come through.
+- A stopped run starts no other agent: a run stopped during its last agent ends there instead of handing the work on.
+- A command that names the project's folder (`cd /path/to/project && make`) runs in the sandbox copy the agent works in, not on the project itself, where it would bypass the pending changes.
+- Answers to questions have no council comparison section; a run's total time is measured from its start; the architecture, notes and flow documents are written at the same time.
+- Jira: Pause stops the work during the analysis and git too.
+- Folder names with non-ASCII letters on Windows, an empty folder's analysis, and the answer's language are handled; the settings no longer show a console language option that did nothing.
+- GitHub Actions: three workflows – *Release tests* (fast checks, then scenarios with real models before a release is marked latest), *Benchmark*, and a weekly *Real-world problems* run on open-source C, C++, Java, Go and Python projects with a trend against the previous run.
+- The sample projects, their tasks and the tests are in English.
+
 ## v0.3.6
 
 - Desktop: *Plan* / *Task* / *Ask* in a project session. A plan is written by an agent that can only read the project – nothing changes; **Implement** under it starts a task that follows the plan (no planner, its todo list from the plan's steps). *Ask* is the former *Question*.
