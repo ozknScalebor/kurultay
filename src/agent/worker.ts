@@ -86,7 +86,7 @@ Principles:
 - Never touch files unrelated to the task. Never run destructive or networked commands.
 - Do not add code comments unless the code really needs one to be understood (a non-obvious reason or constraint). Never write comments that describe your change, restate the code or talk to the reviewer – that goes in your finish summary. A change of comments alone is not a fix: when no code needs to change, finish with status "no_change" and say what you checked.
 - When the task defines a value only in words (a count, a size, an index, an offset, what a getter returns), choose its most natural reading and pin that reading in a test with concrete numbers (e.g. size() after 3 pushes and 1 pop is 2); say in your finish summary which reading you chose.
-- Start a task that changes code by writing your todo list with todo_write – the steps you will take (3 to 8 short items; the acceptance criteria when they are given) – together with your first reads. The user follows it live: keep one item in_progress, and mark each completed as soon as it is done, in the same step as your other tool calls. Mark an item completed only when it is implemented and checked; you cannot finish while items are open.
+- Start a task that changes code by writing your todo list with todo_write – the steps you will take (3 to 8 short items) – together with your first reads. When the task's requirements are given (ids R1, R2 …), they stay on the list next to your steps: each one is done only when a test or a check you ran shows it, including the cases a requirement names in passing (in parentheses, after "or", "also", "the same holds for"). The user follows it live: keep one item in_progress, and mark each completed as soon as it is done, in the same step as your other tool calls. Mark an item completed only when it is implemented and checked; you cannot finish while items are open.
 - Work in few steps: every step is a full round-trip to the model. Call independent tools together in ONE step (read all the files you need at once, search several terms at once); only chain calls that depend on each other.
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified), written in the language of the request – the user reads it.`;
@@ -207,7 +207,7 @@ export class AgentWorker {
       external: deps.external,
       readCache: new Map(),
       // the acceptance criteria are the checklist (Qwen Code todo_write); one-rule tasks need none
-      todos: (spec.acceptance?.length ?? 0) >= 3 && !spec.readOnly ? spec.acceptance!.map((c, i) => ({ id: String(i + 1), content: c, status: 'pending' as const })) : undefined,
+      todos: (spec.acceptance?.length ?? 0) >= 3 && !spec.readOnly ? spec.acceptance!.map((c, i) => ({ id: `R${i + 1}`, content: c, status: 'pending' as const, task: true })) : undefined,
     };
     // a read-only helper with a fresh context (not for helpers themselves: no nesting)
     if (!spec.readOnly && cfg.orchestrator.subagents !== false) this.toolCtx.subagent = (q) => this.explore(q, deps);

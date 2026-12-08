@@ -824,7 +824,7 @@ describe('Orchestrator', () => {
       agent: (_id, step, q) => {
         if (step === 0) firstPrompt = q.messages.map((m) => m.content ?? '').join('\n');
         if (step === 0) return call('edit_file', { path: 'src/f1.c', old_text: 'return 1;', new_text: 'return 10;' });
-        if (step === 1) return call('todo_write', { todos: [1, 2, 3, 4, 5].map((i) => ({ id: String(i), content: `r${i}`, status: 'completed' })) });
+        if (step === 1) return call('todo_write', { todos: [1, 2, 3, 4, 5].map((i) => ({ id: `R${i}`, content: `r${i}`, status: 'completed' })) });
         return undefined;
       },
       record: (kind) => {
@@ -837,7 +837,7 @@ describe('Orchestrator', () => {
     const task = 'Add the f1 rules. f1 must return ten for every input. Negative inputs must raise an error code. The value must be logged on every call. Existing tests keep passing with the new behaviour.';
     const report = await run(task);
     assert.equal(report.status, 'completed');
-    assert.match(firstPrompt, /your todo list[\s\S]*\[ \] 1\. Add the f1 rules\./);
+    assert.match(firstPrompt, /your todo list[\s\S]*\[ \] R1\. Add the f1 rules\./);
     assert.equal(judges, 0, 'no separate acceptance judge');
     assert.ok(report.plan.acceptance.length >= 4);
   });

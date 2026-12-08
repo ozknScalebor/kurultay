@@ -203,6 +203,8 @@ export interface TodoItem {
   content: string;
   status: 'pending' | 'in_progress' | 'completed' | 'dropped';
   note?: string;
+  /** a requirement taken from the task's text: it stays on the list until it is completed or dropped */
+  task?: boolean;
 }
 
 export function renderTodos(list: TodoItem[]): string {
@@ -773,7 +775,7 @@ const TOOLS: Record<string, ToolDef> = {
       function: {
         name: 'todo_write',
         description:
-          'Replace your todo list (the acceptance criteria of the task are in it already). Mark an item completed only when it is implemented AND covered by a test or a check you ran; "dropped" needs a reason in note. Keep at most one item in_progress. Send it together with your other tool calls in the same step – it costs no extra round-trip.',
+          'Replace your todo list. The requirements of the task (ids R1, R2 …) are in it already and stay there – add your own steps with other ids, and update a requirement by its id. Mark an item completed only when it is implemented AND covered by a test or a check you ran; "dropped" needs a reason in note. Keep at most one item in_progress. Send it together with your other tool calls in the same step – it costs no extra round-trip.',
         parameters: {
           type: 'object',
           properties: {
@@ -799,8 +801,21 @@ const TOOLS: Record<string, ToolDef> = {
         if (status === 'dropped' && !String(raw.note ?? '').trim()) return { output: `item ${String(raw.id)}: "dropped" needs a reason in note`, isError: true };
         list.push({ id: String(raw.id ?? list.length + 1), content: String(raw.content ?? ''), status, note: raw.note ? String(raw.note) : undefined });
       }
-      ctx.todos = list;
-      return { output: renderTodos(list) };
+      // the task's own requirements are not the agent's to rewrite: a list written without them
+      // keeps them (a requirement left off is the one the hidden check then finds missing)
+      const task = (ctx.todos ?? []).filter((t) => t.task);
+      const kept: TodoItem[] = [];
+      for (const req of task) {
+        const i = list.findIndex((t) => t.id === req.id);
+        if (i >= 0) list[i] = { ...list[i], content: req.content, task: true };
+        else kept.push(req);
+      }
+      const merged = [...kept, ...list];
+      ctx.todos = merged;
+      const note = kept.length
+        ? `\n(${kept.map((t) => t.id).join(', ')}: requirement${kept.length > 1 ? 's' : ''} of the task, kept on the list – mark ${kept.length > 1 ? 'each' : 'it'} completed when a test or a check you ran shows it, or dropped with a reason.)`
+        : '';
+      return { output: renderTodos(merged) + note };
     },
   },
   finish: {
