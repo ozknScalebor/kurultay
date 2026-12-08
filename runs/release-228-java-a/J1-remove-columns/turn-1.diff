@@ -1,0 +1,66 @@
+--- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
++++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+@@ -47,10 +46,10 @@
+     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+ 
+     public MergeSelectionPane(String ownerModule) {
+-        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
++        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                 IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
++                new SelectedPagesColumn());
+         this.showTotalPagesLabel();
+     }
+ 
+--- a/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java
+@@ -18,6 +18,7 @@
+  */
+ package org.pdfsam.tools.merge;
+ 
++import javafx.scene.control.TableColumn;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -34,6 +35,8 @@
+ import java.io.File;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.Objects;
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+@@ -47,6 +50,7 @@
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
++import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+ /**
+  * @author Andrea Vacondio
+@@ -116,6 +120,15 @@
+         victim.apply(builder, onError);
+         verify(builder).addInput(any());
+         verify(onError).accept(eq("message"));
++    }
++
++    @Test
++    public void noSizeAndLastModifiedColumns() {
++        var titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
++        assertEquals(Arrays.asList("#", null, i18n().tr("Name"), i18n().tr("Pages"), i18n().tr("Page ranges"),
++                i18n().tr("Selected pages")), titles);
++        assertTrue(titles.stream().noneMatch(t -> Objects.equals(t, i18n().tr("Size"))));
++        assertTrue(titles.stream().noneMatch(t -> Objects.equals(t, i18n().tr("Modified"))));
+     }
+ 
+     private void populate() throws Exception {
