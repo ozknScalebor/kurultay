@@ -1249,13 +1249,19 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     let blocking = (verdict?.winnerIssues ?? []).filter((i) => i.blocking);
     // the errors the work causes are fixed; a build that cannot run here is not
     const fixBuild = this.cfg.verify.fixFailures !== false && !(!wv.skipped && !wv.ok && (await this.cannotBuild(wv, signal)));
-    for (let round = 1; round <= 2 && ((fixBuild && !wv.skipped && !wv.ok) || blocking.length); round++) {
+    // an agent that reached its step limit before it checked every requirement of the task: its
+    // change passing the build says nothing of those – one round checks them on top of its work
+    let unchecked = winner.result.status === 'max_steps' && this.cfg.verify.fixFailures !== false ? (winner.result.openRequirements ?? []) : [];
+    if (unchecked.length) this.bus.info(st.id, `the agent reached its step limit with ${plural(unchecked.length, 'requirement')} of the task unchecked: one more round checks ${unchecked.length > 1 ? 'them' : 'it'}`);
+    for (let round = 1; round <= 2 && !signal?.aborted && ((fixBuild && !wv.skipped && !wv.ok) || blocking.length || unchecked.length); round++) {
       const before = { blocking: blocking.map((b) => b.text), score: wv.skipped ? undefined : wv.score };
       const fixOverlay = winner.overlay.fork(`${winner.overlay.id}-fix${round}`);
       const problems = [
         !wv.skipped && !wv.ok ? `Verification failures:\n${verifyFailureText(wv)}` : '',
         blocking.length ? `Blocking review findings:\n${blocking.map((b) => `- ${b.text}`).join('\n')}` : '',
+        unchecked.length ? `Requirements of the task not checked yet (the step limit came first) – check each one with a test against the code, and change the code where it does not hold:\n${unchecked.map((u) => `- ${u}`).join('\n')}` : '',
       ].filter(Boolean).join('\n\n');
+      unchecked = [];
       const fixer = new AgentWorker(
         {
           id: fixOverlay.id,

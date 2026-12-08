@@ -357,6 +357,32 @@ describe('Orchestrator', () => {
     assert.equal(read(root, 'b.txt'), 'fixed');
   });
 
+  it("an agent at its step limit with requirements unchecked gets one round to check them", async () => {
+    const tasks: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (_id, step, q) => {
+        const first = q.messages.find((m) => m.role === 'user')?.content ?? '';
+        if (step === 0) tasks.push(first);
+        if (/not checked yet/.test(first)) return step === 0 ? call('write_file', { path: 'b.txt', content: 'utf8 kept' }) : call('finish', { summary: 'the UTF-8 case is covered', status: 'done' });
+        if (/step limit is reached: no more tools/.test(lastUser(q.messages))) return { content: 'Fixed the main case; the UTF-8 case is not checked.' };
+        if (step === 0) return call('write_file', { path: 'c.txt', content: 'main fix' });
+        // R1 is done; R2 and R3 stay open when the steps run out
+        if (step === 1) return call('todo_write', { todos: [{ id: 'R1', content: 'f1 returns ten', status: 'completed' }] });
+        return call('read_file', { path: 'a.txt' });
+      },
+    };
+    const { run, root, bus } = await setup(brain, { 'a.txt': 'a' }, { models: ['m1'], cfg: { orchestrator: { maxStepsPerWorker: 4, maxIterations: 1 }, verify: { build: 'true', test: 'true' } } });
+    const report = await run('Fix f1. f1 must return ten for every input. A multi-byte UTF-8 input keeps its error message. Negative inputs raise an error code.', { mode: 'single' });
+    assert.equal(tasks.length, 2, tasks.join('\n---\n'));
+    assert.match(tasks[1], /not checked yet[\s\S]*A multi-byte UTF-8 input keeps its error message/);
+    assert.doesNotMatch(tasks[1].split('not checked yet')[1].split('Acceptance criteria')[0], /return ten/, 'a requirement the agent checked is not asked again');
+    assert.ok(bus.history.some((e) => /step limit with 2 requirements of the task unchecked/.test(e.message ?? '')));
+    assert.equal(report.subtasks[0].fixes, 1);
+    assert.equal(read(root, 'b.txt'), 'utf8 kept');
+    assert.equal(read(root, 'c.txt'), 'main fix', 'the round works on top of the change');
+  });
+
   it('with a fifth of its steps left the agent is told to stop exploring and finish', async () => {
     const seen: string[] = [];
     const brain: Brain = {

@@ -71,6 +71,8 @@ export interface WorkerResult {
   failovers: Array<{ from: string; to: string; step: number; reason: string }>;
   /** model the worker ended on (after failovers) */
   finalModel: string;
+  /** the task's requirements still open on its todo list when it stopped at the step limit */
+  openRequirements?: string[];
   /** the conversation as the model saw it last (for fine-tuning data) */
   transcript?: ChatMessage[];
   /** tool specs offered to the model (for fine-tuning data) */
@@ -1003,6 +1005,9 @@ export class AgentWorker {
       skills: [...this.skillLog],
       failovers: [...this.failovers],
       finalModel: this.currentModel,
+      ...(status === 'max_steps' && this.toolCtx.todos?.some((t) => t.task && (t.status === 'pending' || t.status === 'in_progress'))
+        ? { openRequirements: this.toolCtx.todos.filter((t) => t.task && (t.status === 'pending' || t.status === 'in_progress')).map((t) => t.content) }
+        : {}),
       interventions: [...this.interventions],
       transcript: this.messages,
       toolSpecs: this.nativeTools ? toolSpecs(this.toolCtx.allowed, this.toolOpts()) : undefined,
