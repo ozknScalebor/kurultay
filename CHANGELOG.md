@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The analysis no longer waits for a model far slower than the others: a model outside the speed band (`orchestrator.speedBand`, 3× slower than the role's best) gets no file summaries, module summaries, architecture drafts or flow pages while the faster models answer – it only takes work they failed. Before, the few batches it took held the whole analysis up (a 112-file project: 41 minutes instead of about 2). Every role ranks such a model last.
+- Desktop: answers, plans, messages, Jira descriptions and skill previews are shown as formatted text – headings, lists, tables, quotes – and their code blocks are coloured by language, with a copy button. Diffs and the edits in the work log are coloured too.
+- Desktop: Ask, Plan and Task of a session share one history – a question can follow a change and a task can build on an answer. The newest turns are passed in full, older ones as one line each, within 15 % of the model's context window; a change not applied is marked as such.
+
 ## v0.3.8
 
 - No step limit for the agent by default (`orchestrator.maxStepsPerWorker`, 0 = none; a limit can still be set). A step was a poor measure – reading a file and a long build cost the same – and a large task was cut off while most of its time was left. A stuck agent is still stopped by the loop checks: the same call with the same result again, A-B-A-B alternation, failed calls in a row, repeated text. If you saved *Steps per agent* in the settings before, set it to 0 for no limit.

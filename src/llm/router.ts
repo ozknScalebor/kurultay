@@ -255,12 +255,12 @@ export class Router {
     this.bus?.emitEvent('model.outcome', { source: key, data: { role, ok } });
   }
 
-  private score(h: ModelHandle, role: Role | undefined): number {
+  private score(h: ModelHandle, role: Role | undefined, withLoad = true): number {
     const prior = role ? h.caps.roleScores[role] ?? 0.5 : 0.5;
     // probe score is the prior; real outcomes (stats) move it
     const base = role && this.learned ? this.learned.quality(h.caps.key, role, prior) : prior;
     const s = this.slotsFor(h.caps.endpoint);
-    const load = (s.inUse + s.queued) / Math.max(1, s.limit);
+    const load = withLoad ? (s.inUse + s.queued) / Math.max(1, s.limit) : 0;
     const reliability = (h.health.successes + 1) / (h.health.successes + h.health.failures + 2);
     const pinned = this.pinned && (h.caps.key === this.pinned || h.caps.model === this.pinned) ? 100 : 1;
     return base * (0.55 + 0.45 * reliability) * (1 / (1 + 0.6 * load)) * (this.isPrimary(h) && role && PRIMARY_ROLES.has(role) ? 1.6 : 1) * pinned;
@@ -287,11 +287,29 @@ export class Router {
     // rolesOnly models (helpers) only do their own roles – unless nothing else is left
     if (!role) return list;
     const allowed = list.filter((h) => this.allows(h, role));
-    if (allowed.length) return allowed;
     // the proper models were excluded on purpose (e.g. the authors of the code under review):
     // a helper must not step in for them
-    if (opts.exclude?.length && this.list().some((h) => opts.exclude!.includes(h.caps.key) && this.allows(h, role))) return [];
-    return list;
+    if (!allowed.length && opts.exclude?.length && this.list().some((h) => opts.exclude!.includes(h.caps.key) && this.allows(h, role))) return [];
+    const ranked = allowed.length ? allowed : list;
+    // a model far slower than the role's best only gets work the faster ones failed: work spread
+    // over every model still ends when its slowest share is done ("The Tail at Scale")
+    if (!this.speedBand) return ranked;
+    const ref = this.bandRef(role);
+    return [...ranked.filter((h) => this.within(h, ref)), ...ranked.filter((h) => !this.within(h, ref))];
+  }
+
+  /** The role's best model by quality alone (not by its current load): the speed band's measure. */
+  private bandRef(role: Role): ModelHandle | undefined {
+    const now = Date.now();
+    const list = this.list().filter((h) => this.available(h, now));
+    const allowed = list.filter((h) => this.allows(h, role));
+    return (allowed.length ? allowed : list).sort((a, b) => this.score(b, role, false) - this.score(a, role, false))[0];
+  }
+
+  private within(h: ModelHandle, ref: ModelHandle | undefined): boolean {
+    const a = this.msPerToken(h);
+    const b = ref && this.msPerToken(ref);
+    return !a || !b || a <= this.speedBand * b;
   }
 
   /** May this model take work of this role? (rolesOnly restricts it to its pinned roles) */
@@ -302,8 +320,9 @@ export class Router {
   /** Pick up to n distinct models for a role, spreading across endpoints first. */
   /**
    * Speed band: a model this many times slower than the best model of the role is left out of
-   * the steps that wait for every participant (plan drafts, race, reviews, judges) – the slowest
-   * member sets the pace of such a step ("The Tail at Scale"). 0 = off. The orchestrator turns it
+   * the steps that wait for every participant (plan drafts, race, reviews, judges, the analysis'
+   * summaries) and comes last in rank() – the slowest member sets the pace of such a step
+   * ("The Tail at Scale"). 0 = off. The orchestrator turns it
    * off to escalate to the slower (often stronger) models when the fast ones failed.
    */
   speedBand: number;
@@ -329,15 +348,7 @@ export class Router {
 
   /** Is the model within the speed band of the role's best model? Unmeasured models are. */
   inSpeedBand(h: ModelHandle, role: Role): boolean {
-    const band = this.speedBand;
-    // summaries and other light work are spread over every model for throughput – nobody waits
-    // for one particular answer there, so the band only applies to the deciding roles
-    if (!band || role === 'summarizer' || role === 'fast') return true;
-    const ref = this.rank(role)[0];
-    const a = this.msPerToken(h);
-    const b = ref && this.msPerToken(ref);
-    if (!a || !b) return true;
-    return a <= band * b;
+    return !this.speedBand || this.within(h, this.bandRef(role));
   }
 
   /**

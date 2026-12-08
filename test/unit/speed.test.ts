@@ -162,9 +162,19 @@ describe('Router – speed band', () => {
     assert.equal(r.inSpeedBand(r.get('slow@b')!, 'coder'), false);
     assert.deepEqual(r.pick('reviewer', 1, ['fast@a', 'new@b']).map((h) => h.caps.model), ['slow'], 'the only one left is still used');
     assert.deepEqual(r.pick('reviewer', 1, ['fast@a', 'new@b'], { strictBand: true }), [], 'strict: not waited for');
-    assert.equal(r.pick('summarizer', 3).length, 3, 'light, spread-out work uses every model');
+    assert.deepEqual(r.pick('summarizer', 3).map((h) => h.caps.model).sort(), ['fast', 'new'], 'the analysis waits for its slowest share too');
+    assert.equal(r.rank('summarizer').at(-1)?.caps.model, 'slow', 'spread-out work reaches it only when the others fail');
     r.speedBand = 0;
     assert.equal(r.pick('coder', 3).length, 3, 'band off after an escalation');
+  });
+
+  it('keeps a slow model last while the fast ones are busy', () => {
+    const cfg = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1' }, { name: 'b', baseUrl: 'http://127.0.0.1:2/v1' }] });
+    const r = routerFor(cfg, [caps('fast', 'a', fastCaps), caps('slow', 'b', slowCaps)]);
+    const slots = r.slotsFor('a');
+    while (slots.tryAcquire());
+    assert.deepEqual(r.rank('summarizer').map((h) => h.caps.model), ['fast', 'slow']);
+    assert.equal(r.inSpeedBand(r.get('slow@b')!, 'summarizer'), false);
   });
 
   it('judges by the live speed once a model has answered a few requests', () => {
