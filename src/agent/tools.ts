@@ -207,6 +207,16 @@ export interface TodoItem {
   task?: boolean;
 }
 
+/** Two todo texts name the same item: most of the words of the shorter one are in the other (an item sent with no words – only its id and status – is an update too). */
+export function sameTodo(a: string, b: string): boolean {
+  const words = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? []);
+  const [x, y] = [words(a), words(b)];
+  if (!x.size || !y.size) return true;
+  let common = 0;
+  for (const w of x) if (y.has(w)) common++;
+  return common / Math.min(x.size, y.size) >= 0.5;
+}
+
 export function renderTodos(list: TodoItem[]): string {
   const mark = { pending: '[ ]', in_progress: '[~]', completed: '[x]', dropped: '[-]' } as const;
   const done = list.filter((t) => t.status === 'completed' || t.status === 'dropped').length;
@@ -805,17 +815,30 @@ const TOOLS: Record<string, ToolDef> = {
       // keeps them (a requirement left off is the one the hidden check then finds missing)
       const task = (ctx.todos ?? []).filter((t) => t.task);
       const kept: TodoItem[] = [];
+      const moved: string[] = [];
       for (const req of task) {
         const i = list.findIndex((t) => t.id === req.id);
-        if (i >= 0) list[i] = { ...list[i], content: req.content, task: true };
-        else kept.push(req);
+        if (i >= 0 && sameTodo(list[i].content, req.content)) list[i] = { ...list[i], content: req.content, task: true };
+        else {
+          // the id of a requirement on a step of the agent's own (R4 "add tests" where R4 is the NaN
+          // case): the step keeps its words under a free id, the requirement keeps its status
+          if (i >= 0) {
+            let n = 1;
+            while (list.some((t) => t.id === `S${n}`) || task.some((t) => t.id === `S${n}`)) n++;
+            moved.push(`${req.id} → S${n}`);
+            list[i] = { ...list[i], id: `S${n}` };
+          }
+          kept.push(req);
+        }
       }
       const merged = [...kept, ...list];
       ctx.todos = merged;
-      const note = kept.length
-        ? `\n(${kept.map((t) => t.id).join(', ')}: requirement${kept.length > 1 ? 's' : ''} of the task, kept on the list – mark ${kept.length > 1 ? 'each' : 'it'} completed when a test or a check you ran shows it, or dropped with a reason.)`
-        : '';
-      return { output: renderTodos(merged) + note };
+      const left = kept.filter((t) => t.status === 'pending' || t.status === 'in_progress');
+      const notes = [
+        ...(moved.length ? [`${moved.join(', ')}: the R ids are the task's requirements, with the task's words – your own steps were renumbered; update a requirement by its R id only when you mean that requirement.`] : []),
+        ...(left.length ? [`${left.map((t) => t.id).join(', ')}: requirement${left.length > 1 ? 's' : ''} of the task, kept on the list – mark ${left.length > 1 ? 'each' : 'it'} completed when a test or a check you ran shows it, or dropped with a reason.`] : []),
+      ];
+      return { output: renderTodos(merged) + (notes.length ? `\n(${notes.join(' ')})` : '') };
     },
   },
   finish: {

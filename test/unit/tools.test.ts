@@ -327,8 +327,8 @@ describe('todo list and requirements', () => {
     const root = tmpProject(SRC);
     const req = (id: string, content: string) => ({ id, content, status: 'pending' as const, task: true });
     const c = ctx(root, { todos: [req('R1', "'}' right after ':' is rejected (also with a comment between)"), req('R2', "'}' after ',' is rejected"), req('R3', 'ALLOW_TRAILING_COMMA still accepts it')] });
-    // the agent writes its own plan and leaves R1 out; R2 is updated by its id with other words
-    const out = await executeTool('todo_write', { todos: [{ id: '1', content: 'write a failing test', status: 'completed' }, { id: 'R2', content: 'comma case', status: 'completed' }, { id: 'R3', content: 'x', status: 'completed' }] }, c);
+    // the agent writes its own plan and leaves R1 out; R2 and R3 are updated by their ids in its own words
+    const out = await executeTool('todo_write', { todos: [{ id: '1', content: 'write a failing test', status: 'completed' }, { id: 'R2', content: "'}' after ',' must be rejected", status: 'completed' }, { id: 'R3', content: 'ALLOW_TRAILING_COMMA accepts it', status: 'completed' }] }, c);
     assert.ok(!out.isError, out.output);
     assert.deepEqual(c.todos!.map((t) => [t.id, t.status]), [['R1', 'pending'], ['1', 'completed'], ['R2', 'completed'], ['R3', 'completed']]);
     assert.equal(c.todos!.find((t) => t.id === 'R2')!.content, "'}' after ',' is rejected", "a requirement keeps the task's words");
@@ -339,5 +339,29 @@ describe('todo list and requirements', () => {
     await executeTool('todo_write', { todos: [{ id: 'R1', content: 'r1', status: 'dropped', note: 'covered by R2 test' }] }, c);
     assert.equal(c.todos!.filter((t) => t.status === 'pending').length, 0);
     assert.ok((await executeTool('finish', { summary: 'done' }, c)).finished);
+  });
+
+  it("an R id on a step of the agent's own does not tick the requirement off", async () => {
+    const root = tmpProject(SRC);
+    const req = (id: string, content: string) => ({ id, content, status: 'pending' as const, task: true });
+    const c = ctx(root, {
+      todos: [
+        req('R1', "The non-blocking (async) JSON parser rejects a keyword literal that is immediately followed by '[' or '{'."),
+        req('R2', 'The same holds for NaN / Infinity with ALLOW_NON_NUMERIC_NUMBERS.'),
+        req('R3', `A multi-byte UTF-8 character right after a keyword must not end it (the error stays "Unrecognized token 'true'").`),
+      ],
+    });
+    // the agent numbers its own plan R1… : its R1 is a requirement in other words, R2 and R3 are steps
+    const out = await executeTool('todo_write', {
+      todos: [
+        { id: 'R1', content: "Fix async parser: keyword literal followed by '[' / '{' is rejected", status: 'completed' },
+        { id: 'R2', content: 'Multi-byte UTF-8 char after keyword must not end it', status: 'completed' },
+        { id: 'R3', content: 'Add tests next to existing async tests', status: 'completed' },
+      ],
+    }, c);
+    assert.deepEqual(c.todos!.map((t) => [t.id, t.status]), [['R2', 'pending'], ['R3', 'pending'], ['R1', 'completed'], ['S1', 'completed'], ['S2', 'completed']]);
+    assert.match(c.todos!.find((t) => t.id === 'S2')!.content, /Add tests/, "the agent's step keeps its words");
+    assert.match(out.output, /R2 → S1, R3 → S2: the R ids are the task's requirements/);
+    assert.match((await executeTool('finish', { summary: 'done' }, c)).output, /R3: A multi-byte UTF-8 character/);
   });
 });
