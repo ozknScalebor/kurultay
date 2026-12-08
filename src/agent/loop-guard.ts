@@ -16,6 +16,7 @@ export interface LoopGuardOptions {
   repeatWindow?: number; // calls considered for the hard repeat stop (a loop spread over many steps)
   explorationBudget?: number; // consecutive read-only calls before a reminder
   maxConsecutiveErrors?: number; // stop after this many failing calls in a row
+  explore?: boolean; // the explore helper is there: the exploration reminder points to it
 }
 
 export type GuardVerdict =
@@ -42,7 +43,7 @@ export function callKey(name: string, args: Record<string, unknown>): string {
 const READ_ONLY = new Set(['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'find_definition', 'find_references', 'explore', 'repo_map', 'skill', 'skill_file']);
 
 export class LoopGuard {
-  private readonly o: Required<LoopGuardOptions>;
+  private readonly o: Required<Omit<LoopGuardOptions, 'explore'>> & { explore: boolean };
   private readonly history: string[] = []; // signatures (call+result)
   private readonly keys: string[] = []; // call keys (call only)
   private readOnlyStreak = 0;
@@ -53,7 +54,7 @@ export class LoopGuard {
   private repetitions = 0;
 
   constructor(opts: LoopGuardOptions = {}) {
-    this.o = { softRepeat: 3, hardRepeat: 5, window: 10, repeatWindow: 40, explorationBudget: 15, maxConsecutiveErrors: 6, ...opts };
+    this.o = { softRepeat: 3, hardRepeat: 5, window: 10, repeatWindow: 40, explorationBudget: 15, maxConsecutiveErrors: 6, explore: false, ...opts };
   }
 
   /**
@@ -150,7 +151,7 @@ export class LoopGuard {
         return {
           action: 'warn',
           kind: 'exploration',
-          message: `You made ${this.readOnlyStreak} read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.`,
+          message: `You made ${this.readOnlyStreak} read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing${this.o.explore ? ' – and hand a question that needs more files to explore: its answer costs you one step, and what it reads stays out of your context' : ''}.`,
         };
       }
     } else this.readOnlyStreak = 0;

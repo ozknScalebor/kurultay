@@ -374,7 +374,7 @@ export class Orchestrator {
     const st: SubTask = { id: 'P1', title, description: task, files: [], dependsOn: [], critical: false };
     const context = this.buildContext(task, [], this.contextBudget(0.3, [mk]), await this.retrieve(task, opts.signal));
     const w = new AgentWorker(
-      { id: 'plan', task, context, model: mk, overlay: new Overlay('plan', this.root), readOnly: true, maxSteps: Math.min(30, this.cfg.orchestrator.maxStepsPerWorker), roleInstructions: PLAN_ROLE, skills: this.skillsFor(st, task) },
+      { id: 'plan', task, context, model: mk, overlay: new Overlay('plan', this.root), readOnly: true, maxSteps: this.cfg.orchestrator.maxStepsPerWorker > 0 ? Math.min(30, this.cfg.orchestrator.maxStepsPerWorker) : 30, roleInstructions: PLAN_ROLE, skills: this.skillsFor(st, task) },
       this.router,
       this.cfg,
       { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: opts.signal, external: this.external },
@@ -504,6 +504,7 @@ export class Orchestrator {
     const tokens = opts.budget?.tokens ?? this.cfg.orchestrator.maxTokens ?? 0;
     const minutes = opts.budget?.minutes ?? this.cfg.orchestrator.maxMinutes ?? 0;
     const ctrl = new AbortController();
+    let timeNoted = false;
     const base = usage.seconds;
     const t0 = Date.now();
     // one orchestrator can run several tasks: each run's timing starts empty
@@ -515,6 +516,12 @@ export class Orchestrator {
       usage.seconds = Math.round((base + (Date.now() - t0 - (this.waitedMs - w0)) / 1000) * 10) / 10;
       if (this.stopReason) return;
       const used = usage.tokensIn + usage.tokensOut;
+      // the agents hear when most of the time is gone: they finish what they have instead of being cut off
+      if (minutes > 0 && !timeNoted && usage.seconds >= minutes * 60 * 0.8) {
+        timeNoted = true;
+        this.inbox?.note(`${(usage.seconds / 60).toFixed(0)} of the ${minutes} minutes of this run are used. Stop exploring: finish what you started, check it, and call finish with your result.`);
+        this.bus.info('orchestrator', `80% of the time budget used (${(usage.seconds / 60).toFixed(1)} / ${minutes} min): the agents are told to finish`);
+      }
       if (tokens > 0 && used >= tokens) this.stopReason = `token budget used up (${used} / ${tokens})`;
       else if (minutes > 0 && usage.seconds >= minutes * 60) this.stopReason = `time budget used up (${(usage.seconds / 60).toFixed(1)} / ${minutes} min)`;
       if (this.stopReason) {
@@ -1271,7 +1278,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
           // continue on the model that was still answering at the end, not the one that failed over
           model: winner.result.finalModel || winner.result.models[0] || models[0]?.caps.key || '',
           overlay: fixOverlay,
-          maxSteps: Math.ceil(this.cfg.orchestrator.maxStepsPerWorker * 0.6),
+          maxSteps: this.cfg.orchestrator.maxStepsPerWorker > 0 ? Math.ceil(this.cfg.orchestrator.maxStepsPerWorker * 0.6) : undefined,
           skills: workerSkills,
         },
         this.router,

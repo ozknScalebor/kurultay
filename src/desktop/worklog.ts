@@ -302,6 +302,9 @@ export class WorkLog {
       case 'worker.inbox':
         this.step('change', 'the agent read the change and follows it from now on', [], { stage: 'agent' });
         break;
+      case 'worker.progress':
+        this.step('info', `${this.who(src)}${String(d.steps)} steps in ${String(d.minutes)} min (${String(d.look)} reads/searches, ${String(d.change)} edits, ${String(d.run)} commands) – told where its steps went`, [], { stage: 'agent' });
+        break;
       case 'worker.budget':
         this.step('warn', `${this.who(src)}${String(d.left)} of ${String(d.maxSteps)} steps left – told to stop exploring and finish with its result`, [], { stage: 'agent' });
         break;

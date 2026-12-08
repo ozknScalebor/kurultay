@@ -333,7 +333,7 @@ describe('desktop: settings', () => {
     assert.equal((withKey.endpoints as Array<Record<string, unknown>>)[0].apiKey, 'k2');
     const g = applyGeneral({}, { totalMinutes: 2, stepsPerAgent: -1, fixRounds: Number.NaN });
     assert.equal((g.llm as Record<string, number>).timeoutMs, 120_000);
-    assert.equal((g.orchestrator as Record<string, number>).maxStepsPerWorker, 40, 'negative or missing numbers keep the old value');
+    assert.equal((g.orchestrator as Record<string, number>).maxStepsPerWorker, 0, 'negative or missing numbers keep the old value (no step limit)');
   });
 });
 

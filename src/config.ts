@@ -447,7 +447,7 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
     raceWidth: 3,
     councilSize: 3,
     maxIterations: 4,
-    maxStepsPerWorker: 40,
+    maxStepsPerWorker: 0,
     maxConsecutiveErrors: 6,
     confirmMerge: false,
   },
@@ -789,6 +789,6 @@ export const SAMPLE_CONFIG = {
   apiKey: '${KURULTAY_API_KEY:-none}',
   models: ['qwen3-coder-30b', 'gpt-oss-20b'],
   verify: { build: '', test: '', lint: '' },
-  orchestrator: { defaultMode: 'auto', raceWidth: 3, councilSize: 3, maxIterations: 4, maxStepsPerWorker: 40, confirmMerge: false },
+  orchestrator: { defaultMode: 'auto', raceWidth: 3, councilSize: 3, maxIterations: 4, maxStepsPerWorker: 0, confirmMerge: false },
   index: { include: [], exclude: [], summaryLanguage: 'en', repoMapTokens: 2048 },
 };

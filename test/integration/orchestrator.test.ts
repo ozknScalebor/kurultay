@@ -383,6 +383,48 @@ describe('Orchestrator', () => {
     assert.equal(read(root, 'c.txt'), 'main fix', 'the round works on top of the change');
   });
 
+  it('without a step limit the agent works on, and hears every 25 steps where its steps went', async () => {
+    const seen: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (id, step, q) => {
+        if (id !== 'T1') return undefined;
+        seen[step] = lastUser(q.messages);
+        if (step === 59) return call('finish', { summary: 'the cause is in a.txt:1', status: 'done' });
+        return call('grep', { pattern: `x${step}` });
+      },
+    };
+    // the default: no step limit (the old 40 would have cut it off)
+    const { run, bus } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxIterations: 1 } } });
+    const report = await run('change how a.txt is read', { mode: 'single' });
+    assert.equal(report.subtasks[0].candidates[0].status, 'done');
+    // the request in which each note appears first
+    const notes = [...new Set(seen.map((x) => /You have taken (\d+) steps/.exec(x ?? '')?.[1]).filter(Boolean))];
+    assert.deepEqual(notes, ['25', '50'], 'after 25 and 50 steps');
+    assert.ok(!/You have taken/.test(seen[24]) && /You have taken 25 steps/.test(seen[25]));
+    assert.match(seen[25], /You have taken 25 steps in \d+ min \(25 reads\/searches, 0 edits, 0 commands\)\. You have not changed any file yet\. Decide on the change now/);
+    assert.match(seen[25], /to explore: its answer costs you one step/);
+    assert.ok(!seen.some((x) => /steps are left/.test(x ?? '')), 'no step budget note without a limit');
+    assert.ok(bus.history.some((e) => e.type === 'worker.progress'));
+  });
+
+  it('with a time budget the agents hear when most of it is gone', async () => {
+    const seen: string[] = [];
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
+      agent: (id, step, q) => {
+        if (id !== 'T1') return undefined;
+        seen[step] = lastUser(q.messages);
+        if (/minutes of this run are used\. Stop exploring/.test(seen[step])) return call('finish', { summary: 'done in time', status: 'done' });
+        return call('run_command', { command: `node -e "setTimeout(() => console.log(${step}), 900)"` });
+      },
+    };
+    const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
+    const report = await run('change how a.txt is read', { mode: 'single', budget: { minutes: 0.15 } });
+    assert.ok(seen.some((x) => /0 of the 0\.15 minutes of this run are used/.test(x ?? '')), seen.join('\n---\n').slice(-1500));
+    assert.equal(report.subtasks[0].candidates[0].status, 'done', 'it finished before the budget stopped it');
+  });
+
   it('with a fifth of its steps left the agent is told to stop exploring and finish', async () => {
     const seen: string[] = [];
     const brain: Brain = {

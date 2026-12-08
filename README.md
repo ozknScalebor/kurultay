@@ -473,9 +473,9 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `defaultMode` | `auto` | `auto` / `single`: one agent, one model at a time. `multi`, `race`, `council`, `split`: [several models at once](#several-models-at-once-opt-in) |
 | `primaryModel` | best coder | Model id or key of the agent's model |
 | `maxIterations` | `4` | Most rounds per task, the first included; a round after the first gets the build/test failures |
-| `maxStepsPerWorker` | `40` | Tool-call steps of one agent run |
+| `maxStepsPerWorker` | `0` | Tool-call steps of one agent run; 0: no limit – the agent hears every 25 steps how long it has worked and where its steps went, at 80 % of `maxMinutes` that it should finish, and a stuck agent is stopped by the loop checks |
 | `maxConsecutiveErrors` | `6` | Stop an agent after this many failing tool calls in a row |
-| `subagents`, `subagentSteps` | `true`, `15` | The `explore` tool (a read-only helper with a fresh context, at most 4 per agent) and its step limit |
+| `subagents`, `subagentSteps` | `true`, `15` | The `explore` tool (a read-only helper with a fresh context, at most 8 per agent) and its step limit |
 | `testFirst` | `true` | Reproduce bugs with a failing test first, leave tests behind |
 | `confirmMerge` | `false` | `kurultay run` asks before applying (the console always asks unless `/auto-apply on`) |
 | `approvePlan` | `false` | Show a plan and wait for approval or feedback before any code is written (`--approve-plan`, `/plan on`) |

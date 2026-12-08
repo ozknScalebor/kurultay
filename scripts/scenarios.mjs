@@ -208,7 +208,7 @@ async function main() {
     const t0 = Date.now();
     log(`▶ ${sc.id} – ${sc.title}`);
     try {
-      if (sc.settings) await svc.call('settings.save', { values: sc.settings });
+      if (settingsOf(sc)) await svc.call('settings.save', { values: settingsOf(sc) });
       const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
       rec.project = project;
       const kept = cache && !validate && !sc.fresh ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
@@ -308,7 +308,7 @@ async function main() {
       rec.error = String(e?.stack ?? e);
       log(`  ✖ ${sc.id}: ${e?.message ?? e}`);
     } finally {
-      if (sc.settings) await svc.call('settings.save', { values: defaults(Object.keys(sc.settings)) }).catch(() => undefined);
+      if (settingsOf(sc)) await svc.call('settings.save', { values: defaults(Object.keys(settingsOf(sc))) }).catch(() => undefined);
       if (!validate) writeFileSync(cfgFile, cfgSaved);
       const name = cache && !validate && !sc.fresh && rec.project ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
       if (name) {
@@ -329,6 +329,16 @@ async function main() {
   const audit = auditAll(out, f.title ? String(f.title) : 'Scenarios');
   log(`audit: ${audit.summary}`);
   process.exit(0);
+}
+
+/**
+ * The settings a scenario runs with. A turn limit (maxMinutes) is also the run's time budget, so the
+ * agent hears when most of it is gone – the harness still stops the turn at the limit.
+ */
+function settingsOf(sc) {
+  const minutes = Math.max(0, ...(sc.steps ?? []).map((st) => st.maxMinutes ?? 0));
+  const values = { ...(minutes > 0 ? { 'orchestrator.maxMinutes': minutes } : {}), ...(sc.settings ?? {}) };
+  return Object.keys(values).length ? values : undefined;
 }
 
 /** One turn: wait for it, stop it or write to it when the step says so, answer the apply question (discard), keep its record. */

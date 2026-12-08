@@ -90,6 +90,7 @@ Principles:
 - When the task defines a value only in words (a count, a size, an index, an offset, what a getter returns), choose its most natural reading and pin that reading in a test with concrete numbers (e.g. size() after 3 pushes and 1 pop is 2); say in your finish summary which reading you chose.
 - Start a task that changes code by writing your todo list with todo_write – the steps you will take (3 to 8 short items) – together with your first reads. When the task's requirements are given (ids R1, R2 …), they stay on the list next to your steps: each one is done only when a test or a check you ran shows it, including the cases a requirement names in passing (in parentheses, after "or", "also", "the same holds for"). The user follows it live: keep one item in_progress, and mark each completed as soon as it is done, in the same step as your other tool calls. Mark an item completed only when it is implemented and checked; you cannot finish while items are open.
 - Work in few steps: every step is a full round-trip to the model. Call independent tools together in ONE step (read all the files you need at once, search several terms at once); only chain calls that depend on each other.
+- Keep your own context for the change. A question about the code that needs many files (how X flows from A to B, where Y is set and used) goes to explore when you have it: it answers in one step, and what it reads stays out of your context. Kurultay tells you from time to time how long you have been working and where your steps went: take it as the point to decide and move on, not to search further.
 - If the code already does what is asked (an earlier run, or someone else, did it) or the request does not fit this code, change nothing and do not start over: check it, then call finish with status "no_change" and say what you checked and why.
 - Communicate only through tool calls; when finished call finish with a short summary (what changed, how verified), written in the language of the request – the user reads it.`;
 
@@ -124,7 +125,10 @@ Write a structured hand-off summary in Markdown with EXACTLY these sections:
 Rules: keep exact file paths, function names, error messages and commands that still matter; drop raw tool output; be concise.`;
 
 /** explore calls of one worker, at most */
-const MAX_EXPLORES = 4;
+const MAX_EXPLORES = 8;
+
+/** without a step limit, the agent hears how its work goes every this many steps */
+export const PROGRESS_EVERY = 25;
 
 /** edit_file misses of one model before it is offered replace_lines */
 const EDIT_MISSES_FOR_LINES = 3;
@@ -214,10 +218,20 @@ export class AgentWorker {
     // a read-only helper with a fresh context (not for helpers themselves: no nesting)
     if (!spec.readOnly && cfg.orchestrator.subagents !== false) this.toolCtx.subagent = (q) => this.explore(q, deps);
     this.applyEditFormat();
-    this.guard = new LoopGuard({ maxConsecutiveErrors: cfg.orchestrator.maxConsecutiveErrors ?? 6 });
+    this.guard = new LoopGuard({ maxConsecutiveErrors: cfg.orchestrator.maxConsecutiveErrors ?? 6, explore: !!this.toolCtx.subagent });
   }
 
   private explores = 0;
+  /** what the agent's steps went to, for its progress notes */
+  private readonly calls = { look: 0, change: 0, run: 0, explore: 0 };
+  private readonly startedAt = Date.now();
+
+  private tally(tool: string): void {
+    if (tool === 'explore') this.calls.explore++;
+    else if (tool === 'run_command') this.calls.run++;
+    else if (/^(edit_file|write_file|replace_lines|delete_file|move_file|apply_patch)$/.test(tool)) this.calls.change++;
+    else if (tool !== 'todo_write' && tool !== 'finish') this.calls.look++;
+  }
 
   /**
    * The explore tool: a read-only worker on the same model, with a fresh context and the changes
@@ -772,7 +786,9 @@ export class AgentWorker {
   }
 
   async run(): Promise<WorkerResult> {
-    const maxSteps = this.spec.maxSteps ?? this.cfg.orchestrator.maxStepsPerWorker;
+    // no step limit unless one is set: a long task is not cut off half done (the agent hears how
+    // its work goes instead, and a stuck one is stopped by the loop checks)
+    const maxSteps = this.spec.maxSteps ?? (this.cfg.orchestrator.maxStepsPerWorker > 0 ? this.cfg.orchestrator.maxStepsPerWorker : Infinity);
     this.messages = [
       { role: 'system', content: this.systemPrompt() },
       { role: 'user', content: this.firstUserMessage() },
@@ -790,6 +806,7 @@ export class AgentWorker {
       this.addLateHint();
       this.readInbox();
       this.budgetNote(step, maxSteps);
+      this.progressNote(step, maxSteps);
       await this.condense();
       let r: ChatResult;
       try {
@@ -860,6 +877,7 @@ export class AgentWorker {
       for (const c of calls) {
         this.bus?.emitEvent('worker.tool', { source: this.spec.id, data: { tool: c.name, args: summarizeArgs(c.args), call: callKey(c.name, c.args) } });
         const out = await executeTool(c.name, c.args, this.toolCtx);
+        this.tally(c.name);
         if (!out.finished) this.bus?.emitEvent('worker.tool.done', { source: this.spec.id, data: { tool: c.name, error: !!out.isError, output: outputPreview(out.output) } });
         // the list as the tool took it (a rejected one does not count)
         if (c.name === 'todo_write' && !out.isError) this.bus?.emitEvent('worker.todos', { source: this.spec.id, data: { todos: (this.toolCtx.todos ?? []).map((t) => ({ content: t.content, status: t.status })) } });
@@ -933,11 +951,36 @@ export class AgentWorker {
   }
 
   /**
+   * Without a step limit the agent hears every PROGRESS_EVERY steps how long it has been working and
+   * where its steps went – so a long exploration is its own decision, not an unnoticed drift. No
+   * change yet after the reading: it is told to decide and to hand open questions to explore.
+   */
+  private progressNote(step: number, maxSteps: number): void {
+    if (Number.isFinite(maxSteps) || step <= 1 || (step - 1) % PROGRESS_EVERY !== 0) return;
+    const done = step - 1;
+    const min = Math.max(1, Math.round((Date.now() - this.startedAt) / 60_000));
+    const c = this.calls;
+    const went = `${c.look} reads/searches, ${c.change} edits, ${c.run} commands${c.explore ? `, ${c.explore} explore questions` : ''}`;
+    const exploreHint = this.toolCtx.subagent && this.explores < MAX_EXPLORES ? ' Hand a question about the code that needs more files to explore: its answer costs you one step, and what it reads stays out of your context.' : '';
+    let advice: string;
+    if (this.spec.readOnly) advice = 'Answer with what you have found as soon as it is enough; search on only for a specific missing fact.';
+    else if (c.change === 0) advice = `You have not changed any file yet. Decide on the change now and make it; read only what that change still needs.${exploreHint}`;
+    else if (c.look > 2 * (c.change + c.run)) advice = `Most of your steps went to reading. Do not read again what you have read; finish the open items of your todo list, check them, then call finish.${exploreHint}`;
+    else advice = 'Finish the open items of your todo list, check them, then call finish – do not start over or widen the change.';
+    const note = `[Kurultay] You have taken ${done} steps in ${min} min (${went}). ${advice}`;
+    this.interventions.push('progress');
+    this.bus?.emitEvent('worker.progress', { source: this.spec.id, message: `${done} steps, ${min} min`, data: { steps: done, minutes: min, ...c } });
+    const last = this.messages[this.messages.length - 1];
+    if (last?.role === 'user' && typeof last.content === 'string') last.content += `\n${note}`;
+    else this.messages.push({ role: 'user', content: note });
+  }
+
+  /**
    * The agent knows its steps: with a fifth of them left it is told to stop exploring and finish
    * what it has – instead of searching on until the limit cuts it off.
    */
   private budgetNote(step: number, maxSteps: number): void {
-    if (maxSteps < 10 || step !== Math.ceil(maxSteps * 0.8)) return;
+    if (!Number.isFinite(maxSteps) || maxSteps < 10 || step !== Math.ceil(maxSteps * 0.8)) return;
     const left = maxSteps - step + 1;
     const note = `[Kurultay] ${left} of your ${maxSteps} steps are left. Stop exploring: finish what you started${this.spec.readOnly ? '' : ' (and check it)'}, then call finish with your result – for a question, the answer with file:line and what is still uncertain.`;
     this.interventions.push('budget');

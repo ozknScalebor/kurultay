@@ -73,6 +73,17 @@ describe('LoopGuard', () => {
     assert.equal(g.record('read_file', { p: 9 }, 'x', false).action, 'ok');
   });
 
+  it('the exploration nudge points to explore when the agent has it', () => {
+    const nudge = (explore: boolean) => {
+      const g = new LoopGuard({ explorationBudget: 2, explore });
+      g.record('grep', { q: 1 }, '1', false);
+      const v = g.record('grep', { q: 2 }, '2', false);
+      return v.action === 'warn' ? v.message : '';
+    };
+    assert.match(nudge(true), /hand a question that needs more files to explore/);
+    assert.doesNotMatch(nudge(false), /explore/);
+  });
+
   it('keeps a bounded history', () => {
     const g = new LoopGuard({ window: 2 });
     for (let i = 0; i < 20; i++) g.record('write_file', { i }, 'ok', false);
