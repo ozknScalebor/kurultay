@@ -617,7 +617,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     issue.key = 'RR-3';
     const more: string[] = [];
     await new JiraWorker({ config: cfg, home, onProgress: (l) => more.push(l) }).pass();
-    assert.ok(more.some((l) => /^analysis\tthe analysis updated on main: 1 file summarised again, 1 module written again; the architecture kept/.test(l)), more.join('\n'));
+    assert.ok(more.some((l) => /^analysis\tthe analysis updated on main: 1 file summarised again, 1 module written again; the architecture corrected for the changed modules/.test(l)), more.join('\n'));
     const idx = JSON.parse(readFileSync(join(project, 'index', 'index.json'), 'utf8')) as { files: Array<{ path: string; summary?: string }> };
     assert.ok(idx.files.find((f) => f.path === 'src/extra.js')?.summary, 'the new file of main is in the project analysis');
     // what an issue changed on its own branch is not part of the project's analysis

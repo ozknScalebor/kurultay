@@ -185,45 +185,67 @@ describe('analyze – batching, failures, incrementality', () => {
     assert.match(readFileSync(join(root, '.kurultay', 'INDEX.md'), 'utf8'), /src\/main\.c/);
   });
 
-  it('an update does only what changed: the files, their modules, the architecture after a large change', async () => {
-    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 8000 }]);
-    const files: Record<string, string> = {};
+  it('an update does only what changed: the files, their modules; the architecture corrected, or written again after a structural change', async () => {
+    let runtime = false;
+    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 8000, handler: (q) => {
+      const u = lastUser(q.messages);
+      if (!runtime || !/Correct the document where it describes these modules/.test(u)) return undefined;
+      return { content: `IMPACT: yes – a worker thread now does it\n---\n${/# Architecture document\n([\s\S]*?)\n# Changed modules/.exec(u)?.[1] ?? ''}` };
+    } }]);
+    const files: Record<string, string> = { 'CMakeLists.txt': 'project(demo C)\nadd_executable(demo src/mod0/f0.c)\n' };
     for (let m = 0; m < 8; m++) for (let i = 0; i < 2; i++) files[`src/mod${m}/f${i}.c`] = `int f${m}_${i}(int x) {\n  return x + ${i};\n}\n`;
     const root = tmpProject(files);
     const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
     const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 8000 })]);
     const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    const fresh = () => {
+    const fresh = (flows = 0) => {
       idx.build();
-      return new ProjectAnalyzer(idx, router, cfg).refresh({ pipelineVars: false, flows: 0, notes: false });
+      return new ProjectAnalyzer(idx, router, cfg).refresh({ pipelineVars: false, flows, notes: false });
     };
+    const arch = () => readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8');
     const asked = (re: RegExp) => s.log.filter((l) => re.test(lastUser(l.body.messages as Array<{ role: string; content: string }>))).length;
     const first = await fresh();
     assert.ok(first.full && first.architecture, 'the first one is the whole analysis');
-    const arch0 = readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8');
+    const drafts = asked(/Write the architecture document/);
     assert.deepEqual(await fresh(), { files: 0, modules: 0, gone: 0, architecture: false }, 'nothing changed: nothing asked');
-    // one file of one module: its summary and its module's document; the architecture stays
+    // one file of one module: its summary and its module's document; the architecture corrected, not written again
     let before = s.log.length;
     writeFileSync(join(root, 'src/mod3/f0.c'), 'int f3_0(int x) {\n  return x * 2;\n}\n');
-    assert.deepEqual(await fresh(), { files: 1, modules: 1, gone: 0, architecture: false });
+    assert.deepEqual(await fresh(), { files: 1, modules: 1, gone: 0, architecture: false, patched: true });
     assert.equal(asked(/documenting module "src\/mod3"/), 2, 'module mod3 written again (once more than at first)');
-    assert.equal(readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8'), arch0);
-    assert.ok(s.log.length - before <= 2, `${s.log.length - before} requests`);
-    // a file removed changes its module too
+    assert.match(arch(), /Updated for src\/mod3/);
+    assert.match(arch(), /updated by m@e for: src\/mod3/);
+    assert.equal(asked(/Write the architecture document/), drafts, 'no new drafts');
+    assert.equal(s.log.length - before, 3, 'a file batch, a module, one correction');
+    // a removed file changes its module too
     rmSync(join(root, 'src/mod4/f1.c'));
-    assert.deepEqual(await fresh(), { files: 0, modules: 1, gone: 0, architecture: false });
-    // a new module: the architecture is written again
-    before = s.log.length;
-    writeFileSync(join(root, 'src/mod3/../extra.c'), 'int extra(void) { return 1; }\n');
+    assert.equal((await fresh()).patched, true);
+    // one line, but a new dependency between two modules: the architecture is written again
+    writeFileSync(join(root, 'src/mod5/f0.c'), 'int f1_0(int x);\nint f5_0(int x) {\n  return f1_0(x) + 1;\n}\n');
+    const dep = await fresh();
+    assert.deepEqual([dep.architecture, dep.why?.startsWith('the dependencies between the modules changed: +src/mod5->src/mod1')], [true, true], JSON.stringify(dep));
+    assert.equal(asked(/Write the architecture document/), drafts + 1);
+    // the build file: written again
+    writeFileSync(join(root, 'CMakeLists.txt'), 'project(demo C)\nadd_executable(demo src/mod0/f0.c)\nadd_library(net src/mod7/f0.c)\n');
+    assert.equal((await fresh()).why, 'a build file or an entry point changed');
+    // a small change: the flows stay – unless the model reads it as a change of how the system runs
+    before = asked(/most important end-to-end flows/);
+    writeFileSync(join(root, 'src/mod2/f0.c'), 'int f2_0(int x) {\n  return x - 1;\n}\n');
+    assert.equal((await fresh(2)).patched, true);
+    assert.equal(asked(/most important end-to-end flows/), before, 'no runtime change: the flows stay');
+    runtime = true;
+    writeFileSync(join(root, 'src/mod2/f0.c'), 'int f2_0(int x) {\n  return x - 2;\n}\n');
+    assert.equal((await fresh(2)).patched, true);
+    assert.equal(asked(/most important end-to-end flows/), before + 1, 'a runtime change: the flows are written again');
+    runtime = false;
+    // a new module: written again; a module gone: its document deleted
     mkdirSync(join(root, 'lib/net'), { recursive: true });
     writeFileSync(join(root, 'lib/net/sock.c'), 'int sock(void) { return 0; }\n');
-    const big = await fresh();
-    assert.equal(big.architecture, true, JSON.stringify(big));
-    assert.notEqual(readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8'), arch0);
-    // a module gone: its document is deleted
+    assert.match((await fresh()).why ?? '', /^new module: lib/);
     rmSync(join(root, 'lib'), { recursive: true });
     const gone = await fresh();
     assert.equal(gone.gone, 1, JSON.stringify(gone));
+    assert.match(gone.why ?? '', /^module gone: lib/);
     assert.ok(!readdirSync(join(root, '.kurultay', 'modules')).some((f) => /net/.test(f)));
   });
 

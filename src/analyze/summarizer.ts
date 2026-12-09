@@ -1,6 +1,6 @@
-import { syncArchitectureNote } from './submodules.js';
+import { stripArchitectureNote, syncArchitectureNote } from './submodules.js';
 import { resolvePipelineVars } from './pipeline-vars.js';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import { sha1, type ProjectIndex, type IndexedFile, type ModuleGroup } from '../index/project-index.js';
@@ -37,10 +37,27 @@ export interface RefreshResult {
   architecture: boolean;
   /** there was no analysis yet: the whole one was made */
   full?: AnalyzeResult;
+  /** the architecture document was corrected for the changed modules (a small change) */
+  patched?: boolean;
+  /** why the architecture was written again: a module came or went, a dependency between modules, the build files or entry points, many modules */
+  why?: string;
 }
 
 /** A module's fingerprint (its files and their contents) and its document: what an update compares. */
 type ModuleState = Record<string, { fp: string; doc: string }>;
+
+/**
+ * The project's structure as the last analysis saw it: the dependencies between the modules
+ * ("a->b") and a fingerprint of the build files and the entry points. A change in either is
+ * a change of the architecture, however few lines it takes.
+ */
+interface Structure {
+  edges: string[];
+  build: string;
+}
+
+/** Build and configuration files: what is built, from what, with which dependencies. */
+const BUILD_FILE = /(^|\/)(CMakeLists\.txt|[^/]+\.cmake|CMakePresets\.json|Makefile|makefile|GNUmakefile|meson\.build|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|package\.json|Cargo\.toml|go\.mod|pyproject\.toml|setup\.py|setup\.cfg|[^/]+\.csproj|[^/]+\.sln|[^/]+\.vcxproj|MANIFEST\.MF|plugin\.xml|feature\.xml|[^/]+\.target|Dockerfile|docker-compose\.ya?ml)$/;
 
 export interface AnalyzeResult {
   filesSummarized: number;
@@ -181,6 +198,7 @@ export class ProjectAnalyzer {
     opts.signal?.throwIfAborted();
 
     const { archPath, notesPath, flowPaths } = await this.writeDocuments(modules, moduleDocs, opts);
+    this.saveStructure(modules);
     this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
     this.router.learned?.save();
     return {
@@ -359,6 +377,36 @@ ${incoming.join('\n') || '- none'}`;
     }
   }
 
+  private structurePath(): string {
+    return join(this.index.stateDir, 'modules', '.structure.json');
+  }
+
+  /** The project's structure now: the module dependencies and the build files' and entry points' fingerprint. */
+  private structure(modules: ModuleGroup[]): Structure {
+    const edges: string[] = [];
+    for (const [a, row] of this.moduleDeps(modules)) for (const b of row.keys()) edges.push(`${a}->${b}`);
+    const entry = new Set(this.entryPoints().map((e) => e.split(':')[0]));
+    const build = this.index.files
+      .filter((f) => BUILD_FILE.test(f.path) || entry.has(f.path))
+      .map((f) => `${f.path}:${f.hash}`)
+      .sort()
+      .join('\n');
+    return { edges: edges.sort(), build: sha1(build) };
+  }
+
+  private saveStructure(modules: ModuleGroup[]): void {
+    mkdirSync(join(this.index.stateDir, 'modules'), { recursive: true });
+    writeFileSync(this.structurePath(), JSON.stringify(this.structure(modules)));
+  }
+
+  private savedStructure(): Structure | undefined {
+    try {
+      return JSON.parse(readFileSync(this.structurePath(), 'utf8')) as Structure;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** A module's fingerprint: its files and their contents – it changes when a file of it changes, comes or goes. */
   private moduleFp(m: ModuleGroup): string {
     return sha1(m.files.map((p) => `${p}:${this.index.file(p)?.hash ?? ''}`).join('\n'));
@@ -401,7 +449,10 @@ ${incoming.join('\n') || '- none'}`;
     }
     const affected = modules.filter((m) => state[m.name]?.fp !== this.moduleFp(m));
     const gone = Object.keys(state).filter((n) => !modules.some((m) => m.name === n));
-    if (!affected.length && !gone.length) {
+    // the structure: an analysis from before it was kept takes the one of now as its own
+    const was = this.savedStructure() ?? this.structure(modules);
+    const is = this.structure(modules);
+    if (!affected.length && !gone.length && is.build === was.build && is.edges.join() === was.edges.join()) {
       this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
       return { files: todo.length, modules: 0, gone: 0, architecture: false };
     }
@@ -413,17 +464,112 @@ ${incoming.join('\n') || '- none'}`;
       delete now[n];
     }
     writeFileSync(this.statePath(), JSON.stringify(now));
-    const large = gone.length > 0 || affected.some((m) => !state[m.name]) || affected.length >= Math.max(2, Math.ceil(modules.length / 4));
-    if (large) {
-      const docs = new Map(modules.map((m) => [m.name, fresh.get(m.name) ?? now[m.name]?.doc ?? ''] as const));
+    const came = affected.filter((m) => !state[m.name]).map((m) => m.name || '(root)');
+    const added = is.edges.filter((e) => !was.edges.includes(e));
+    const dropped = was.edges.filter((e) => !is.edges.includes(e));
+    const why = gone.length
+      ? `module${gone.length === 1 ? '' : 's'} gone: ${gone.map((n) => n || '(root)').join(', ')}`
+      : came.length
+        ? `new module${came.length === 1 ? '' : 's'}: ${came.join(', ')}`
+        : added.length || dropped.length
+          ? `the dependencies between the modules changed: ${[...added.map((e) => `+${e}`), ...dropped.map((e) => `−${e}`)].slice(0, 6).join(', ')}`
+          : is.build !== was.build
+            ? 'a build file or an entry point changed'
+            : affected.length >= Math.max(2, Math.ceil(modules.length / 4))
+              ? `${affected.length} of ${modules.length} modules changed`
+              : undefined;
+    const docs = new Map(modules.map((m) => [m.name, fresh.get(m.name) ?? now[m.name]?.doc ?? ''] as const));
+    let patched = false;
+    if (why) {
+      this.bus?.info('analyze', `the architecture is written again – ${why}`);
       await this.writeDocuments(modules, docs, opts);
     } else {
+      // a small change: the architecture document is corrected for the changed modules
+      patched = await this.patchArchitecture(modules, affected, state, docs, opts);
       this.writeIndexMarkdown(modules);
       syncArchitectureNote(this.index.stateDir);
     }
+    this.saveStructure(modules);
     this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
     this.router.learned?.save();
-    return { files: todo.length, modules: affected.length, gone: gone.length, architecture: large };
+    return { files: todo.length, modules: affected.length, gone: gone.length, architecture: !!why, ...(patched ? { patched } : {}), ...(why ? { why } : {}) };
+  }
+
+  /**
+   * A small change: one model corrects the architecture document where it speaks of the changed
+   * modules (their documents before and after) and keeps the rest as it is. When it says the change
+   * alters how the system works (a new thread, a channel, a different flow), the flow documents are
+   * written again. A broken answer keeps the document as it was.
+   */
+  private async patchArchitecture(modules: ModuleGroup[], affected: ModuleGroup[], before: ModuleState, docs: Map<string, string>, opts: AnalyzeOptions): Promise<boolean> {
+    const path = join(this.index.stateDir, 'ARCHITECTURE.md');
+    const text = stripArchitectureNote(readFileSync(path, 'utf8'));
+    const start = text.indexOf('```\n', text.indexOf('```mermaid'));
+    const end = text.indexOf('\n## Module Documents');
+    if (start < 0 || end < 0) return false;
+    const body = text.slice(start + 4, end).trim();
+    const budget = this.batchBudget();
+    const changes = affected
+      .map((m) => `### Module ${m.name || '(root)'}\n#### Before\n${truncateTokens(before[m.name]?.doc ?? '(no document)', Math.floor(budget / 6))}\n#### Now\n${truncateTokens(docs.get(m.name) ?? '', Math.floor(budget / 6))}`)
+      .join('\n\n');
+    const prompt = `Below is the architecture document of a software project and the documents of the modules that changed since it was written, before and now. Correct the document where it describes these modules or what follows from their change; keep every other part word for word (headings, order, language: ${this.lang}).
+Answer in this form:
+IMPACT: yes|no – one sentence: does the change alter how the system works at runtime (a new thread or process, a new channel, protocol or queue, a different main flow)?
+---
+<the whole corrected document, without a top-level title>
+
+# Architecture document
+${truncateTokens(body, Math.floor(budget * 0.55))}
+
+# Changed modules
+${changes}`;
+    let r;
+    try {
+      r = await this.router.chat({ messages: [{ role: 'user', content: prompt }], temperature: 0.1, purpose: 'architecture.update', signal: opts.signal, maxTokens: Math.min(16_000, estimateTokens(body) + 2048) }, { role: 'summarizer' });
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+      this.failures++;
+      this.bus?.warn('analyze', `could not update the architecture document: ${errorMessage(e)} – it stays as it was`);
+      return false;
+    }
+    this.track(r.model);
+    const m = /^\s*IMPACT:\s*(yes|no)\b[^\n]*\n-{3,}\s*\n([\s\S]+)$/i.exec(r.content);
+    const next = m?.[2].trim();
+    // an answer that lost most of the document (cut off, a summary instead) is not taken
+    if (!next || next.length < body.length * 0.6 || !/^#{2,3} /m.test(next)) {
+      this.bus?.warn('analyze', 'the architecture update came back incomplete – the document stays as it was');
+      return false;
+    }
+    const files = this.index.files.length;
+    const lines = this.index.files.reduce((a, f) => a + f.lines, 0);
+    const doc = `# Architecture Summary
+
+> Generated by Kurultay on ${new Date().toISOString()} · ${files} files · ${lines.toLocaleString('en')} lines · updated by ${r.model} for: ${affected.map((x) => x.name || '(root)').join(', ')}
+
+\`\`\`mermaid
+${this.mermaid(modules)}
+\`\`\`
+
+${next}
+
+## Module Documents
+
+${modules.map((x) => `- [${x.name || '(root)'}](modules/${slug(x.name || 'root')}.md) – ${x.files.length} files`).join('\n')}
+`;
+    writeFileSync(path, doc);
+    let flows: string[] = [];
+    const flowDir = join(this.index.stateDir, 'flows');
+    if (m?.[1].toLowerCase() === 'yes' && (opts.flows ?? 6) > 0) {
+      this.bus?.info('analyze', 'the change alters how the system works – the flow documents are written again');
+      flows = await this.writeFlows(modules, docs, opts.flows ?? 6, opts.signal).catch((e: unknown) => {
+        if (opts.signal?.aborted) throw e;
+        this.failures++;
+        this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
+        return [] as string[];
+      });
+    } else if (existsSync(flowDir)) flows = readdirSync(flowDir).filter((f) => f.endsWith('.md')).sort().map((f) => join(flowDir, f));
+    if (flows.length) appendFileSync(path, `\n## Flow Documents\n\n${flows.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
+    return true;
   }
 
   // ---------- 3) architecture ----------
@@ -699,7 +845,8 @@ export function refreshText(r: RefreshResult, where = ''): string {
   if (r.full) return `analysed: ${r.full.filesSummarized} file${r.full.filesSummarized === 1 ? '' : 's'} summarised, ${r.full.modules} module${r.full.modules === 1 ? '' : 's'}`;
   if (!r.files && !r.modules && !r.gone) return 'the analysis is up to date';
   const parts = [r.files ? `${r.files} file${r.files === 1 ? '' : 's'} summarised again` : '', r.modules ? `${r.modules} module${r.modules === 1 ? '' : 's'} written again` : '', r.gone ? `${r.gone} module${r.gone === 1 ? '' : 's'} gone` : ''].filter(Boolean);
-  return `the analysis updated${where ? ` ${where}` : ''}: ${parts.join(', ') || 'nothing to summarise'}; the architecture ${r.architecture ? 'written again (a large change)' : 'kept (a small change)'}`;
+  const arch = r.architecture ? `written again (${r.why ?? 'a large change'})` : r.patched ? 'corrected for the changed modules' : 'kept';
+  return `the analysis updated${where ? ` ${where}` : ''}: ${parts.join(', ') || 'nothing to summarise'}; the architecture ${arch}`;
 }
 
 export function filesToSummarise(index: ProjectIndex, force = false) {

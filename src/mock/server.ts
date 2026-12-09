@@ -186,6 +186,13 @@ function respond(model: MockModel, body: { messages: Msg[]; tools?: unknown[]; r
     return { content: JSON.stringify({ files: files.map((p) => ({ path: p, summary: `${p} summarised by ${model.id}: contains helper functions.`, tags: ['util'] })) }) };
   }
   if (/You are documenting module/.test(u)) return { content: `## Purpose\nModule documented by ${model.id}.\n## Responsibilities\n- helper functions\n## Main components\n- clamp\n## Dependencies and interactions\n- none\n## Flow\n- direct call` };
+  if (/Correct the document where it describes these modules/.test(u)) {
+    // the document as it was, with a line for the changed modules; a "runtime" change says IMPACT yes
+    const doc = (/# Architecture document\n([\s\S]*?)\n# Changed modules/.exec(u)?.[1] ?? '').trim();
+    const mods = [...u.matchAll(/### Module (\S+)/g)].map((m) => m[1]);
+    const impact = /#### Now\n[\s\S]*\bthread\b/.test(u) ? 'yes – a new thread' : 'no – the same flows';
+    return { content: `IMPACT: ${impact}\n---\n${doc}\n\nUpdated for ${mods.join(', ')} by ${model.id}.` };
+  }
   if (/Write the architecture document/.test(u)) {
     return { content: `## Overview\nA small JS helper library (${model.id}).\n## Layers and Modules\n- src: functions\n## Main Flows\n1. test.js calls clamp\n## Concurrency and Resources\nNone.\n## External Interfaces\nNone.\n## Build, Test and Run\nnode test.js\n## Things to Watch When Changing\nclamp bounds.` };
   }

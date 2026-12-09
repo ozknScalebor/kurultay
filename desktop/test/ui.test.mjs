@@ -838,8 +838,9 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   await go('#/new');
   const files = () => readdirSync(join(home, 'sessions')).filter((f) => f.endsWith('.json'));
   const before = files().length;
-  const row = w.locator('.side .sess').first();
-  const title = await row.locator('a').getAttribute('title');
+  // the list may be ordered again while the test works (another session ends): the row by its title
+  const title = await w.locator('.side .sess').first().locator('a').getAttribute('title');
+  const row = w.locator('.side .sess', { has: w.locator(`a[title="${title.replace(/"/g, '\\"')}"]`) }).first();
   await row.hover();
   await row.getByRole('button', { name: `Delete session ${title}` }).click();
   await w.getByRole('alertdialog', { name: 'Delete the session?' }).getByRole('button', { name: 'Delete' }).click();
