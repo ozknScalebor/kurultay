@@ -414,7 +414,9 @@ describe('Orchestrator', () => {
       plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
       agent: (id, step, q) => {
         if (id !== 'T1') return undefined;
-        seen[step] = lastUser(q.messages);
+        // every message of the run so far: the time note can come in the same step as a progress
+        // note (a slow machine reaches step 25 by then), and the last message is only one of them
+        seen[step] = q.messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
         if (/minutes of this run are used\. Stop exploring/.test(seen[step])) return call('finish', { summary: 'done in time', status: 'done' });
         // short steps (a fifth of a second): the note is read at most one step after the meter posts
         // it, well before the budget runs out a meter tick later
