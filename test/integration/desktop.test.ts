@@ -528,20 +528,29 @@ describe('desktop service', () => {
     const asked = await until(async () => {
       const x = await session(id);
       return x.ask ? x : undefined;
-    }, 90_000, 'the agent\'s question');
-    assert.deepEqual(asked.ask, { text: 'Should clamp also accept min > max (swap them)?', options: ['Yes, swap them', 'No, keep it as it is'] });
+    }, 90_000, 'the agent\'s questions');
+    const qs = asked.ask!.questions;
+    assert.deepEqual(qs.map((x) => [x.header, x.question, x.options.map((o) => o.label), !!x.multiSelect]), [
+      ['Bounds', 'Should clamp also accept min > max (swap them)?', ['Swap them', 'Keep it as it is'], false],
+      ['Tests', 'Which inputs should the tests cover?', ['Below min', 'Above max', 'NaN'], true],
+    ]);
+    assert.equal(qs[0].options[0].recommended, true);
     assert.equal(asked.status, 'waiting');
-    await assert.rejects(svc.call('sessions.reply', { id, text: ' ' }), /write an answer/);
-    await svc.call('sessions.reply', { id, text: 'Yes, swap them' });
+    await assert.rejects(svc.call('sessions.reply', { id, answers: ['Swap them'] }), /answer every question \(2\)/);
+    await assert.rejects(svc.call('sessions.reply', { id, answers: ['Swap them', ' '] }), /answer every question/);
+    await svc.call('sessions.reply', { id, answers: ['Swap them', ['Below min', 'NaN']] });
     const done = await until(async () => {
       const x = await session(id);
       return x.waitingApply ? x : undefined;
-    }, 90_000, 'the work after the answer');
+    }, 90_000, 'the work after the answers');
     assert.equal(done.ask, undefined);
     const agent = stage(done.turns[0].log, 'agent').lines.map((l) => l.what);
     assert.ok(agent.some((w) => /^the agent asks: Should clamp also accept min > max/.test(w)), agent.join(' | '));
-    assert.ok(agent.some((w) => /^you answered: Yes, swap them/.test(w)));
-    assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('The user answered: Yes, swap them')), 'the answer reached the model');
+    assert.ok(agent.some((w) => /^you answered: Swap them/.test(w)));
+    assert.ok(agent.some((w) => /^you answered: Below min, NaN/.test(w)));
+    assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('The user answered:\\n1. Should clamp also accept min > max (swap them)?\\n   → Swap them\\n2. Which inputs should the tests cover?\\n   → Below min, NaN')), 'the answers reached the model');
+    // the task agent is told to ask; a plan agent to ask before it finishes the plan
+    assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('Use ask_user when you need clarification')));
     await svc.call('sessions.apply', { id, apply: false });
     await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the end');
     // a plan asks too; Stop while it waits ends the turn

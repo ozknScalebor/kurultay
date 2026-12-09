@@ -589,6 +589,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     // nobody answers in the Jira work: the agent is not offered a question to the user
     assert.ok(mock.log.some((e) => (e.body.tools as unknown[] | undefined)?.length), 'the agent had tools');
     assert.ok(!mock.log.some((e) => JSON.stringify(e.body.tools ?? []).includes('"ask_user"')), 'no ask_user in the Jira work');
+    assert.ok(mock.log.some((e) => JSON.stringify(e.body.messages).includes('No one can answer questions during this work: make reasonable assumptions')), 'it is told to assume and say so');
     // a model named the work: the branch ends with its words, the commit is a Conventional Commit
     const branch = 'kurultay/RR-1-implement-clamp-function';
     assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['RR-1'].branch, branch);

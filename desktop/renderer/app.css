@@ -341,6 +341,22 @@ aside.details section { display: flex; flex-direction: column; gap: 8px; }
 .result.creds .ctext { display: flex; flex-direction: column; gap: 4px; }
 .result.creds .cfields { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .result.creds input { flex: 1; min-width: 160px; }
+.result.asks { gap: 8px; padding: 10px 12px; }
+.result.asks .askq { display: flex; flex-direction: column; gap: 5px; }
+.result.asks > *, .result.asks .askq > * { flex: none; }
+.result.asks .qhead { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+/* options as small chips: the description on hover, and under the row for the chosen one */
+.result.asks .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.result.asks .opt { all: unset; cursor: pointer; padding: 3px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 12.5px; line-height: 18px; }
+.result.asks .opt:hover { border-color: var(--cyan); }
+.result.asks .opt:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.result.asks .opt[aria-pressed="true"] { border-color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.result.asks .opt .rec { margin-left: 5px; font-size: 10.5px; font-weight: 600; color: var(--green); }
+.result.asks .opts input { flex: 1; min-width: 140px; height: 24px; padding: 0 8px; font-size: 12.5px; }
+.result.asks .qdesc { font-size: 12px; color: var(--muted); min-height: 0; }
+.result.asks .qdesc:empty { display: none; }
+.result.asks .foot { display: flex; align-items: center; gap: 8px; }
+.result.asks .foot .grow { flex: 1; }
 .composer textarea:disabled { opacity: .6; cursor: not-allowed; }
 .welcome { margin: auto; max-width: 680px; text-align: center; color: var(--muted); line-height: 1.6; display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 24px 0 8px; }
 .welcome h2 { color: var(--text); margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.4px; }

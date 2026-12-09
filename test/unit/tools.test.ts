@@ -202,23 +202,25 @@ describe('agent tools', () => {
 });
 
 describe('ask_user', () => {
-  it('asks only where someone answers, at most MAX_ASKS times, with up to four options', async () => {
+  const q = (over: Record<string, unknown> = {}) => ({ question: 'Which UART?', header: 'Port', options: [{ label: 'UART0', description: 'the debug port' }, { label: 'UART1', description: 'the modem', recommended: true }], ...over });
+  it('asks only where someone answers: 1–4 questions, 2–4 options each, the recommended one first, no limit on how often', async () => {
     const root = tmpProject(SRC);
-    const none = await executeTool('ask_user', { question: 'Which UART?', options: ['UART0', 'UART1'] }, ctx(root));
+    const none = await executeTool('ask_user', { questions: [q()] }, ctx(root));
     assert.equal(none.isError, true);
-    assert.match(none.output, /No one can answer here: decide yourself/);
-    const seen: Array<{ question: string; options: string[] }> = [];
-    const c = ctx(root, { askUser: async (q) => (seen.push(q), seen.length === 2 ? '  ' : 'UART1') });
-    const r = await executeTool('ask_user', { question: 'Which UART?', options: ['UART0', 'UART1', 'UART2', 'UART3', 'UART4', ''] }, c);
-    assert.equal(r.output, 'The user answered: UART1');
-    assert.deepEqual(seen[0], { question: 'Which UART?', options: ['UART0', 'UART1', 'UART2', 'UART3'] });
-    assert.match((await executeTool('ask_user', { question: 'And the baud rate?' }, c)).output, /did not answer: decide yourself/);
-    await executeTool('ask_user', { question: 'Third?' }, c);
-    const over = await executeTool('ask_user', { question: 'Fourth?' }, c);
-    assert.equal(over.isError, true);
-    assert.match(over.output, /asked 3 questions already/);
-    assert.equal(seen.length, 3);
-    assert.match((await executeTool('ask_user', { question: ' ' }, ctx(root, { askUser: async () => 'x' }))).output, /question is empty/);
+    assert.match(none.output, /No one can answer here: make reasonable assumptions/);
+    const seen: Array<{ questions: unknown[] }> = [];
+    const c = ctx(root, { askUser: async (x) => (seen.push(x), x.questions.map((_, i) => (i === 0 ? 'UART1' : ' '))) });
+    const r = await executeTool('ask_user', { questions: [q({ options: [{ label: 'UART0', description: 'a' }, { label: 'UART1', description: 'b', recommended: true }, { label: 'Other', description: 'x' }] }), q({ question: 'Which checks?', header: 'A very long header', multiSelect: true })] }, c);
+    assert.equal(r.output, 'The user answered:\n1. Which UART?\n   → UART1\n2. Which checks?\n   → (no answer: decide yourself and say what you assumed)');
+    const asked = seen[0].questions as Array<{ header: string; options: Array<{ label: string; recommended?: boolean }>; multiSelect?: boolean }>;
+    assert.deepEqual(asked[0].options.map((o) => o.label), ['UART1', 'UART0'], 'the recommended one first, "Other" is the user\'s own');
+    assert.equal(asked[1].header, 'A very long ');
+    assert.equal(asked[1].multiSelect, true);
+    for (let i = 0; i < 5; i++) assert.equal((await executeTool('ask_user', { questions: [q()] }, c)).isError, undefined, 'no limit on how often');
+    assert.match((await executeTool('ask_user', { questions: [] }, c)).output, /give 1 to 4 questions/);
+    assert.match((await executeTool('ask_user', { questions: [q(), q(), q(), q(), q()] }, c)).output, /give 1 to 4 questions/);
+    assert.match((await executeTool('ask_user', { questions: [q({ options: [{ label: 'only', description: '' }] })] }, c)).output, /question 1: give 2 to 4 options/);
+    assert.match((await executeTool('ask_user', { questions: [q({ question: ' ' })] }, c)).output, /question 1: the question is empty/);
     assert.ok(READ_ONLY_TOOLS.includes('ask_user'), 'a plan (read-only) agent may ask too');
   });
 });
@@ -284,7 +286,9 @@ describe('context savers (from Qwen Code)', () => {
     assert.equal(full.filter((s) => s.function.name.startsWith('mcp__')).length, 30);
     const small = toolSpecs(undefined, { external });
     assert.deepEqual(small.filter((s) => s.function.name.startsWith('mcp')).map((s) => s.function.name), ['mcp_describe', 'mcp_call']);
-    assert.ok(toolTokens(small) < toolTokens(full) / 2);
+    // the MCP part: its 30 tools in two (the built-in tools are the same in both lists)
+    const mcp = (l: typeof full) => l.filter((x) => x.function.name.startsWith('mcp'));
+    assert.ok(toolTokens(mcp(small)) < toolTokens(mcp(full)) / 2);
     assert.match(small.find((s) => s.function.name === 'mcp_describe')!.function.description!, /mcp__srv__tool29: Does thing 29\./);
     const root = tmpProject({ 'a.txt': 'x' });
     const c = ctx(root, { external });

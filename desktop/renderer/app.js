@@ -873,19 +873,40 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('div', { class: 'result wait question' }, h('span', { class: 'txt' }, q.text), h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: false })) }, q.no), h('button', { class: 'btn small green', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: true })) }, q.yes));
   }
 
-  /** The agent asks (ask_user): its options as buttons (the first one recommended), or an answer of your own. */
+  /**
+   * The agent asks (ask_user, as in Qwen Code): one to four questions, each with its options (what
+   * each means under it, the recommended one marked) or an answer of your own; Answer sends them all.
+   */
   let asking;
   function askBar() {
-    const q = data.ask;
-    const key = JSON.stringify(q);
+    const qs = data.ask.questions;
+    const key = JSON.stringify(qs);
     if (asking?.key === key) return asking.el;
-    const own = h('input', { type: 'text', 'aria-label': 'Your answer', placeholder: 'or write your own answer …', autocomplete: 'off' });
-    const send = (text) => act(null, () => call('sessions.reply', { id, text }));
-    own.addEventListener('keydown', (e) => e.key === 'Enter' && own.value.trim() && send(own.value));
-    const el = h('div', { class: 'result wait creds asks', role: 'group', 'aria-label': 'The agent asks' },
-      h('div', { class: 'ctext' }, h('span', { class: 'txt' }, q.text), h('span', { class: 'muted', style: 'font-size:12px' }, 'The agent waits for your answer.')),
-      q.options.length ? h('div', { class: 'cfields' }, ...q.options.map((o, i) => h('button', { class: `btn small${i === 0 ? ' green' : ''}`, title: i === 0 ? 'recommended' : '', onclick: () => send(o) }, i === 0 ? `${o} (recommended)` : o))) : null,
-      h('div', { class: 'cfields' }, own, h('button', { class: 'btn small', onclick: () => own.value.trim() && send(own.value) }, 'Answer')));
+    const picked = qs.map(() => new Set());
+    const own = qs.map((q) => h('input', { type: 'text', 'aria-label': `Your own answer: ${q.header}`, placeholder: 'or your own answer …', autocomplete: 'off', oninput: () => refreshSend() }));
+    const answers = () => qs.map((q, i) => (own[i].value.trim() ? own[i].value.trim() : [...picked[i]].join(', ')));
+    const send = h('button', { class: 'btn small green', disabled: true, onclick: () => act(send, () => call('sessions.reply', { id, answers: answers() })) }, qs.length > 1 ? 'Answer all' : 'Answer');
+    const refreshSend = () => (send.disabled = answers().some((a) => !a));
+    const blocks = qs.map((q, i) => {
+      const desc = h('div', { class: 'qdesc' });
+      const showDesc = () => (desc.textContent = q.options.filter((o) => picked[i].has(o.label)).map((o) => o.description).filter(Boolean).join(' · '));
+      const btns = q.options.map((o) =>
+        h('button', { class: 'opt', 'aria-pressed': 'false', title: o.description, onclick: () => {
+          if (!q.multiSelect) picked[i] = new Set([o.label]);
+          else if (picked[i].has(o.label)) picked[i].delete(o.label);
+          else picked[i].add(o.label);
+          btns.forEach((x, j) => x.setAttribute('aria-pressed', String(picked[i].has(q.options[j].label))));
+          showDesc();
+          refreshSend();
+        } }, o.label, o.recommended ? h('span', { class: 'rec' }, 'recommended') : null));
+      return h('div', { class: 'askq', role: 'group', 'aria-label': q.question },
+        h('div', { class: 'qhead' }, h('span', { class: 'jtag' }, q.header), h('span', { class: 'txt' }, q.question), q.multiSelect ? h('span', { class: 'muted', style: 'font-size:11.5px' }, 'one or more') : null),
+        h('div', { class: 'opts' }, ...btns, own[i]),
+        desc);
+    });
+    const el = h('div', { class: 'result wait asks', role: 'group', 'aria-label': 'The agent asks' },
+      ...blocks,
+      h('div', { class: 'foot' }, h('span', { class: 'muted', style: 'font-size:12px' }, `The agent waits for your answer${qs.length > 1 ? 's' : ''}.`), h('span', { class: 'grow' }), send));
     asking = { key, el };
     return el;
   }

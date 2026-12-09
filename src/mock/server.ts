@@ -102,7 +102,18 @@ function agentStep(model: MockModel, messages: Msg[], canAsk = false): { text?: 
   let toolResults = messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
   // a request that says "ASK THE USER": the agent asks first (ask_user), then works as usual
   if (canAsk && /ASK THE USER/.test(first)) {
-    if (toolResults === 0) return { call: { name: 'ask_user', args: { question: 'Should clamp also accept min > max (swap them)?', options: ['Yes, swap them', 'No, keep it as it is'] } } };
+    if (toolResults === 0)
+      return {
+        call: {
+          name: 'ask_user',
+          args: {
+            questions: [
+              { question: 'Should clamp also accept min > max (swap them)?', header: 'Bounds', options: [{ label: 'Keep it as it is', description: 'min > max is the caller’s mistake' }, { label: 'Swap them', description: 'clamp(5, 10, 0) works like clamp(5, 0, 10)', recommended: true }] },
+              { question: 'Which inputs should the tests cover?', header: 'Tests', multiSelect: true, options: [{ label: 'Below min', description: 'value < min' }, { label: 'Above max', description: 'value > max' }, { label: 'NaN', description: 'value is NaN' }] },
+            ],
+          },
+        },
+      };
     toolResults--;
   }
   const pathMatch = first.match(/Files likely involved: ([^\s,]+)/) ?? first.match(/Overall goal:[^\n]*?\b([\w/.-]+\.(?:js|c|py|java|ts))\b/) ?? first.match(/\b([\w/.-]+\.(?:js|c|py|java|ts))\b/);

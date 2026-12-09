@@ -8,6 +8,7 @@ import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '.
 import { AgentWorker, type WorkerResult } from '../agent/worker.js';
 import { CheckpointRecorder } from '../agent/checkpoint.js';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
+import type { AskQuestion } from '../agent/tools.js';
 import { Overlay, type Materializer, type MergeReport } from '../agent/workspace.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
@@ -52,7 +53,7 @@ export interface RunOptions {
   /** messages that change the request while the run is going (every agent reads them at its next step) */
   inbox?: Inbox;
   /** the agent may ask the user a question (ask_user) and waits for the answer; none: it decides itself */
-  askUser?: (q: { question: string; options: string[]; worker: string }) => Promise<string>;
+  askUser?: (q: { questions: AskQuestion[]; worker: string }) => Promise<string[]>;
   /** called after every agent step with what is done so far (to go on after an interruption) */
   onCheckpoint?: (s: WorkSnapshot) => void;
   /**
@@ -366,7 +367,7 @@ export class Orchestrator {
   private askUser: RunOptions['askUser'];
 
   /** A worker's way to ask the user (one question at a time: parallel workers wait in line). */
-  private askUserFor(worker: string): ((q: { question: string; options: string[] }) => Promise<string>) | undefined {
+  private askUserFor(worker: string): ((q: { questions: AskQuestion[] }) => Promise<string[]>) | undefined {
     const ask = this.askUser;
     if (!ask) return undefined;
     return (q) => {

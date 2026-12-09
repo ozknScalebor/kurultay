@@ -63,16 +63,20 @@ export interface ToolContext {
   step?: number;
   /** runs a read-only helper agent with a fresh context (the explore tool) */
   subagent?: (question: string) => Promise<ToolOutcome>;
-  /** asks the user a question and waits for the answer (ask_user) – only where someone can answer */
-  askUser?: (q: { question: string; options: string[] }) => Promise<string>;
-  /** questions this worker asked the user */
-  asks?: number;
+  /** asks the user one to four questions and waits for the answers (ask_user) – only where someone can answer */
+  askUser?: (q: { questions: AskQuestion[] }) => Promise<string[]>;
   /** outputs spilled to disk by this worker so far */
   spills?: number;
 }
 
-/** questions one worker may ask the user (ask_user) */
-export const MAX_ASKS = 3;
+/** A question of ask_user (Qwen Code ask_user_question): 2–4 options with what each means; "other" is always open. */
+export interface AskQuestion {
+  question: string;
+  /** a very short label (a chip) */
+  header: string;
+  options: Array<{ label: string; description: string; recommended?: boolean }>;
+  multiSelect?: boolean;
+}
 
 /** Where spilled tool outputs live, relative to the project root. */
 export const TOOL_OUTPUT_DIR = 'tool-output';
@@ -513,26 +517,65 @@ const TOOLS: Record<string, ToolDef> = {
       type: 'function',
       function: {
         name: 'ask_user',
-        description: `Ask the user one question and wait for the answer. Only when the request leaves a choice open that the code cannot settle and a wrong guess would cost much work: which of two behaviours is meant, which component or file, a requirement that contradicts the code. Give 2–4 short options, the one you recommend first; the user may also write an answer of their own. Read the code first – never ask what it can tell you – and never ask for a confirmation or to report progress. At most ${MAX_ASKS} questions in a task.`,
+        description: `Ask the user questions during the work to gather requirements, clarify ambiguity, confirm an implementation choice or offer direction; the work waits for the answers.
+- Ask all you need in one call (1–4 questions) rather than one after another.
+- Each question has 2–4 distinct options with a short description of what choosing it means; put the one you recommend first with recommended: true. The user can always write an answer of their own – do not add an "Other" option.
+- Use multiSelect when the choices are not mutually exclusive.
+- Write the questions, headers, options and descriptions in the language of the request.
+- Read the code first: never ask what it can tell you. Do not ask whether a plan is ready or whether to proceed.`,
         parameters: {
           type: 'object',
           properties: {
-            question: { type: 'string', description: 'the question, one or two sentences, in the language of the request' },
-            options: { type: 'array', items: { type: 'string' }, description: '2–4 short answers, the recommended one first' },
+            questions: {
+              type: 'array',
+              description: '1–4 questions',
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string', description: 'the complete question, ending with a question mark' },
+                  header: { type: 'string', description: 'a very short label shown as a chip (at most 12 characters)' },
+                  options: {
+                    type: 'array',
+                    description: '2–4 distinct choices',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        label: { type: 'string', description: '1–5 words' },
+                        description: { type: 'string', description: 'what choosing it means: its consequence or trade-off' },
+                        recommended: { type: 'boolean' },
+                      },
+                      required: ['label', 'description'],
+                    },
+                  },
+                  multiSelect: { type: 'boolean' },
+                },
+                required: ['question', 'header', 'options'],
+              },
+            },
           },
-          required: ['question'],
+          required: ['questions'],
         },
       },
     },
     async run(a, ctx) {
-      if (!ctx.askUser) return { output: 'No one can answer here: decide yourself, the way the code and the request suggest, and say in your summary what you assumed.', isError: true };
-      if ((ctx.asks ?? 0) >= MAX_ASKS) return { output: `You asked ${MAX_ASKS} questions already: decide yourself now and say in your summary what you assumed.`, isError: true };
-      const question = str(a.question, 'question').trim();
-      if (!question) return { output: 'question is empty', isError: true };
-      const options = (Array.isArray(a.options) ? a.options : []).map((o) => String(o).trim()).filter(Boolean).slice(0, 4);
-      ctx.asks = (ctx.asks ?? 0) + 1;
-      const answer = (await ctx.askUser({ question, options })).trim();
-      return { output: answer ? `The user answered: ${answer}` : 'The user did not answer: decide yourself and say in your summary what you assumed.' };
+      if (!ctx.askUser) return { output: 'No one can answer here: make reasonable assumptions, the way the code and the request suggest, and say in your summary what you assumed.', isError: true };
+      const raw = Array.isArray(a.questions) ? (a.questions as Array<Record<string, unknown>>) : [];
+      if (raw.length < 1 || raw.length > 4) return { output: 'questions: give 1 to 4 questions', isError: true };
+      const questions: AskQuestion[] = [];
+      for (const [i, q] of raw.entries()) {
+        const question = String(q.question ?? '').trim();
+        const options = (Array.isArray(q.options) ? (q.options as Array<Record<string, unknown>>) : [])
+          .map((o) => ({ label: String(o.label ?? '').trim(), description: String(o.description ?? '').trim(), ...(o.recommended === true ? { recommended: true } : {}) }))
+          .filter((o) => o.label && !/^other$/i.test(o.label));
+        if (!question) return { output: `question ${i + 1}: the question is empty`, isError: true };
+        if (options.length < 2 || options.length > 4) return { output: `question ${i + 1}: give 2 to 4 options (the user can always write an answer of their own)`, isError: true };
+        // the recommended one first
+        options.sort((x, y) => Number(!!y.recommended) - Number(!!x.recommended));
+        questions.push({ question, header: String(q.header ?? '').trim().slice(0, 12) || `Q${i + 1}`, options, ...(q.multiSelect === true ? { multiSelect: true } : {}) });
+      }
+      const answers = await ctx.askUser({ questions });
+      const lines = questions.map((q, i) => `${i + 1}. ${q.question}\n   → ${(answers[i] ?? '').trim() || '(no answer: decide yourself and say what you assumed)'}`);
+      return { output: `The user answered:\n${lines.join('\n')}` };
     },
   },
   find_definition: {

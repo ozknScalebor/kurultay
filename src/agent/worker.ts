@@ -336,6 +336,9 @@ export class AgentWorker {
     const lang = requestLanguage(this.spec.task);
     if (lang) parts.push(`The user wrote the request in ${lang}: write your finish summary and every report in ${lang} (code, identifiers and file names stay as they are).`);
     parts.push(shellNote());
+    // questions to the user (Qwen Code): where someone answers, ask; where nobody does, assume and say so
+    if (this.toolCtx.askUser) parts.push(this.spec.readOnly ? 'Use ask_user when you need clarification or want to validate an assumption: ask all such questions before you finish the plan – never ask whether the plan is ready or whether to proceed.' : 'Use ask_user when you need clarification or want to validate an assumption.');
+    else if (!this.spec.roleInstructions?.startsWith('You are a helper')) parts.push('No one can answer questions during this work: make reasonable assumptions when it is safe, complete the task, and say in your summary what you assumed; when information the task cannot do without is missing, report that as the result.');
     if (verify.length) parts.push(`Project verification commands (run them with run_command before finishing):\n${verify.map((v) => `- ${v}`).join('\n')}\nFix what your change breaks. When they fail for reasons outside your change (dependencies or plugins cannot be downloaded, a tool, a variable or a setting is missing), do not try to repair the build or its environment: say so in finish.`);
     else parts.push('No build or test commands are given for this project: do not build it or run its tests yourself, and do not try to set up a build – check your change by reading it.');
     const sk = this.spec.skills;

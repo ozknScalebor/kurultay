@@ -32,6 +32,7 @@ import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, typ
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
+import type { AskQuestion } from '../agent/tools.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
 /**
@@ -81,8 +82,8 @@ interface LiveTurn {
   log: WorkLog;
   apply?: (yes: boolean) => void;
   answer?: (yes: boolean) => void;
-  /** the agent's question waits: the user's answer */
-  reply?: (text: string) => void;
+  /** the agent's questions wait: the user's answers, one per question */
+  reply?: (answers: string[]) => void;
   /** a git server asks for credentials: what the user typed, or nothing (skipped) */
   credentials?: (v: GitSecret | undefined) => void;
   /** an agent that reads messages at its next step works now (a task's agent, until it returns) */
@@ -103,8 +104,8 @@ export interface SessionData {
   waitingApply?: boolean;
   /** the work waits for an answer to a question (Go on / Stop) */
   question?: { text: string; detail: string[]; yes: string; no: string };
-  /** the agent asks the user a question (ask_user) and waits for the answer */
-  ask?: { text: string; options: string[] };
+  /** the agent asks the user one to four questions (ask_user) and waits for the answers */
+  ask?: { questions: AskQuestion[] };
   /** a git server asks for credentials before the branch is compared with it */
   credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
   /** the model chosen for this session (a model name); none: the best free model */
@@ -433,7 +434,7 @@ export class DesktopService extends EventEmitter {
       case 'sessions.answer':
         return this.answer(s('id'), p.yes !== false);
       case 'sessions.reply':
-        return this.reply(s('id'), s('text'));
+        return this.reply(s('id'), Array.isArray(p.answers) ? (p.answers as unknown[]).map((a) => (Array.isArray(a) ? a.map(String).join(', ') : String(a ?? ''))) : []);
       case 'sessions.credentials':
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
@@ -1349,28 +1350,30 @@ export class DesktopService extends EventEmitter {
     return { ok: true };
   }
 
-  private reply(id: string, text: string) {
+  private reply(id: string, answers: string[]) {
     const live = this.running.get(id);
     if (!live?.reply) throw new Error('nothing waits for an answer');
-    if (!text.trim()) throw new Error('write an answer, or pick one');
-    live.reply(text.trim());
+    const s = this.get(id);
+    const n = s.ask?.questions.length ?? 0;
+    if (answers.length !== n || answers.some((a) => !a.trim())) throw new Error(`answer every question (${n})`);
+    live.reply(answers.map((a) => a.trim()));
     return { ok: true };
   }
 
   /**
-   * The agent asks the user (ask_user): the question with its options in the session; the work
-   * waits for the answer (Stop ends it). The question and the answer go into the work log.
+   * The agent asks (ask_user, as in Qwen Code): one to four questions with their options in the
+   * session; the work waits for the answers (Stop ends it). Questions and answers go into the work log.
    */
-  private async agentAsks(s: SessionData, live: LiveTurn, q: { question: string; options: string[] }): Promise<string> {
+  private async agentAsks(s: SessionData, live: LiveTurn, q: { questions: AskQuestion[] }): Promise<string[]> {
     const { log, ctl } = live;
-    log.step('wait', `the agent asks: ${q.question}`, q.options.map((o, i) => `${i === 0 ? '(recommended) ' : ''}${o}`), { stage: 'agent' });
+    for (const x of q.questions) log.step('wait', `the agent asks: ${x.question}`, x.options.map((o) => `${o.recommended ? '(recommended) ' : ''}${o.label} – ${o.description}`), { stage: 'agent' });
     s.status = 'waiting';
-    s.ask = { text: q.question, options: q.options };
-    this.emit('notify', { title: 'Kurultay: the agent asks', body: `${basename(s.project)} – ${q.question.slice(0, 120)}` });
+    s.ask = { questions: q.questions };
+    this.emit('notify', { title: 'Kurultay: the agent asks', body: `${basename(s.project)} – ${q.questions[0].question.slice(0, 120)}${q.questions.length > 1 ? ` (+${q.questions.length - 1})` : ''}` });
     this.save(s);
     this.changed('session', s.id);
     this.changed('projects');
-    const answer = await new Promise<string>((res, rej) => {
+    const answers = await new Promise<string[]>((res, rej) => {
       const stop = () => rej(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('stopped by you'));
       if (ctl.signal.aborted) return stop();
       ctl.signal.addEventListener('abort', stop, { once: true });
@@ -1385,8 +1388,8 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
     });
-    log.step('change', `you answered: ${answer.split('\n')[0].slice(0, 160)}`, answer.split('\n').slice(1), { stage: 'agent' });
-    return answer;
+    q.questions.forEach((x, i) => log.step('change', `you answered: ${(answers[i] ?? '').split('\n')[0].slice(0, 160)}`, [x.question], { stage: 'agent' }));
+    return answers;
   }
 
   private giveCredentials(id: string, v: GitSecret | undefined) {
