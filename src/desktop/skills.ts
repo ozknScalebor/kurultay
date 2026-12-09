@@ -249,6 +249,13 @@ export function importSkills(from: string, dir: string): string[] {
   for (const { root, declared, name } of plan) {
     const to = join(dir, name);
     if (resolve(root) === resolve(to)) continue;
+    // imported before under another case ("Build-Rules"): that folder becomes the valid one
+    const earlier = readdirSync(dir).find((e) => e !== name && e.toLowerCase() === name);
+    if (earlier && !readdirSync(dir).includes(name) && resolve(root) !== resolve(dir, earlier)) {
+      const step = join(dir, `.${name}.${process.pid}.tmp`);
+      renameSync(join(dir, earlier), step);
+      renameSync(step, to);
+    }
     copyTree(root, to, (p) => !relative(root, p).split(sep).some((x) => x === 'node_modules' || x === '.git'));
     if (declared !== undefined && declared !== name) {
       const file = join(to, 'SKILL.md');

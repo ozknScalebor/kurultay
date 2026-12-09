@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
@@ -423,7 +423,16 @@ describe('desktop: skills', () => {
     });
     const odir = join(home, 'odd-skills');
     assert.deepEqual(importSkills(odd, odir).sort(), ['build-kurallari', 'build-rules', 'ok-name']);
-    assert.ok(existsSync(join(odir, 'build-rules', 'SKILL.md')) && !existsSync(join(odir, 'Build-Rules')));
+    assert.deepEqual(readdirSync(odir).sort(), ['build-kurallari', 'build-rules', 'ok-name'], 'folder names as on disk (Windows and macOS ignore case)');
+    // imported before under its capitals: the same folder, renamed, gets the new files
+    const before = join(home, 'before-skills');
+    mkdirSync(join(before, 'Build-Rules'), { recursive: true });
+    writeFileSync(join(before, 'Build-Rules', 'SKILL.md'), '---\ndescription: old\n---\n');
+    writeFileSync(join(before, 'Build-Rules', 'old.md'), 'kept');
+    assert.deepEqual(importSkills(join(odd, 'Build-Rules'), before), ['build-rules']);
+    assert.deepEqual(readdirSync(before), ['build-rules']);
+    assert.match(readFileSync(join(before, 'build-rules', 'SKILL.md'), 'utf8'), /no name, the folder gives it/);
+    assert.ok(existsSync(join(before, 'build-rules', 'old.md')));
     const declared = readFileSync(join(odir, 'build-kurallari', 'SKILL.md'), 'utf8');
     assert.match(declared, /^name: build-kurallari$/m);
     assert.match(declared, /keywords: \[x\]/, 'the rest of the frontmatter stays');
