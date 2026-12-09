@@ -1,0 +1,70 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.slf4j.Logger;
+@@ -43,8 +42,7 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+@@ -18,6 +18,7 @@
+  */
+ package org.pdfsam.tools.extract;
+ 
++import javafx.scene.control.TableColumn;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -27,13 +28,21 @@
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
++import org.pdfsam.ui.components.selection.multiple.FileColumn;
++import org.pdfsam.ui.components.selection.multiple.IntColumn;
++import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.sejda.conversion.exception.ConversionException;
+ 
+ import java.io.File;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.List;
+ import java.util.function.Consumer;
++import java.util.stream.Collectors;
+ 
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+ import static org.mockito.ArgumentMatchers.eq;
+@@ -72,6 +81,17 @@
+         victim.apply(builder, onError);
+         verify(onError).accept(anyString());
+         verify(builder, never()).addSource(any());
++    }
++
++    @Test
++    public void sizeAndLastModifiedColumnsNotDisplayed() {
++        List<String> titles = victim.table().getColumns().stream()
++                .map(TableColumn::getText)
++                .collect(Collectors.toList());
++        assertFalse(titles.contains(LongColumn.SIZE.getColumnTitle()));
++        assertFalse(titles.contains(LongColumn.LAST_MODIFIED.getColumnTitle()));
++        assertEquals(Arrays.asList("#", null, FileColumn.NAME.getColumnTitle(), IntColumn.PAGES.getColumnTitle()),
++                titles);
+     }
+ 
+     @Test

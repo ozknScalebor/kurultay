@@ -1,0 +1,51 @@
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -48,8 +48,7 @@
+     public RotateSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                 IntColumn.PAGES,
+-                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                LongColumn.LAST_MODIFIED);
++                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+@@ -18,6 +18,7 @@
+  */
+ package org.pdfsam.tools.rotate;
+ 
++import javafx.scene.control.TableColumn;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -37,6 +38,7 @@
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+@@ -47,6 +49,7 @@
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
++import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+ /**
+  * @author Andrea Vacondio
+@@ -77,6 +80,12 @@
+         victim.apply(builder, onError);
+         verify(onError).accept(anyString());
+         verify(builder, never()).addInput(any(), any());
++    }
++
++    @Test
++    public void noLastModifiedColumn() {
++        assertFalse(victim.table().getColumns().stream().map(TableColumn::getText)
++                .anyMatch(i18n().tr("Modified")::equals));
+     }
+ 
+     @Test
