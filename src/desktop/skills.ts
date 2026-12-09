@@ -200,18 +200,60 @@ export function deleteSkill(dir: string, name: string): void {
   else rmSync(resolve(dir, `${name}.md`), { force: true });
 }
 
-/** Copy skills from a folder: the folder itself (it has a SKILL.md) or every skill folder in it. */
+/**
+ * A valid skill name from any name (Agent Skills: lowercase letters, digits and single hyphens,
+ * at most 64 characters): "Build Kuralları" -> "build-kurallari", "My_Skill" -> "my-skill".
+ */
+export function skillName(s: string): string {
+  return s
+    .replace(/İ/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/, '');
+}
+
+/**
+ * Copy skills from a folder: the folder itself (it has a SKILL.md) or every skill folder in it.
+ * A skill keeps its name (frontmatter name, else the folder name) made valid: the folder and the
+ * name in SKILL.md get the valid form, so the skill can be edited and deleted on the screen.
+ */
 export function importSkills(from: string, dir: string): string[] {
   const src = resolve(from);
   if (!existsSync(src)) throw new Error(`no such folder: ${from}`);
   const roots = existsSync(join(src, 'SKILL.md')) ? [src] : readdirSync(src).map((n) => join(src, n)).filter((p) => existsSync(join(p, 'SKILL.md')));
   if (!roots.length) throw new Error(`no skill in ${from} (a skill is a folder with a SKILL.md)`);
+  const plan = roots.map((r) => {
+    let declared: string | undefined;
+    try {
+      declared = fmString(parseFrontmatter(readFileSync(join(r, 'SKILL.md'), 'utf8')).data.name)?.trim() || undefined;
+    } catch {
+      declared = undefined;
+    }
+    const name = skillName(declared ?? '') || skillName(basename(r)) || 'skill';
+    return { root: r, declared, name };
+  });
+  // two skills that would get one name: nothing is copied
+  const seen = new Map<string, string>();
+  for (const p of plan) {
+    const other = seen.get(p.name);
+    if (other) throw new Error(`"${basename(other)}" and "${basename(p.root)}" would both be imported as ${p.name}; rename one of them`);
+    seen.set(p.name, p.root);
+  }
   const done: string[] = [];
   mkdirSync(dir, { recursive: true });
-  for (const r of roots) {
-    const name = basename(r);
-    if (resolve(r) === resolve(dir, name)) continue;
-    copyTree(r, join(dir, name), (p) => !relative(r, p).split(sep).some((x) => x === 'node_modules' || x === '.git'));
+  for (const { root, declared, name } of plan) {
+    const to = join(dir, name);
+    if (resolve(root) === resolve(to)) continue;
+    copyTree(root, to, (p) => !relative(root, p).split(sep).some((x) => x === 'node_modules' || x === '.git'));
+    if (declared !== undefined && declared !== name) {
+      const file = join(to, 'SKILL.md');
+      writeFileSync(file, setFrontmatter(readFileSync(file, 'utf8'), { name }));
+    }
     done.push(name);
   }
   return done;

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { windowsTls } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
-import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillProjects } from '../../src/desktop/skills.js';
+import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
 import { toolKind, WorkLog } from '../../src/desktop/worklog.js';
 import { diffPreview } from '../../src/agent/tools.js';
@@ -415,6 +415,36 @@ describe('desktop: skills', () => {
     assert.throws(() => importSkills(join(src, 'c'), globalDir(home)), /no skill in/);
     assert.throws(() => importSkills(join(src, 'none'), globalDir(home)), /no such folder/);
     assert.deepEqual(listSkills('global', undefined, home).map((s) => s.name), ['a', 'b']);
+    // names with capitals, spaces or Turkish letters get the valid form: folder and SKILL.md name
+    const odd = tmpProject({
+      'Build-Rules/SKILL.md': '---\ndescription: no name, the folder gives it\n---\n',
+      'kurallar/SKILL.md': '---\nname: Build Kuralları\ndescription: declared name\nkeywords: [x]\n---\n# Body\n',
+      'ok-name/SKILL.md': '---\nname: ok-name\ndescription: already valid\n---\n',
+    });
+    const odir = join(home, 'odd-skills');
+    assert.deepEqual(importSkills(odd, odir).sort(), ['build-kurallari', 'build-rules', 'ok-name']);
+    assert.ok(existsSync(join(odir, 'build-rules', 'SKILL.md')) && !existsSync(join(odir, 'Build-Rules')));
+    const declared = readFileSync(join(odir, 'build-kurallari', 'SKILL.md'), 'utf8');
+    assert.match(declared, /^name: build-kurallari$/m);
+    assert.match(declared, /keywords: \[x\]/, 'the rest of the frontmatter stays');
+    assert.match(declared, /# Body/);
+    assert.equal(readFileSync(join(odir, 'ok-name', 'SKILL.md'), 'utf8'), '---\nname: ok-name\ndescription: already valid\n---\n', 'a valid skill is copied untouched');
+    assert.equal(readFileSync(join(odir, 'build-rules', 'SKILL.md'), 'utf8'), '---\ndescription: no name, the folder gives it\n---\n');
+    // the screen can edit and delete them now
+    assert.deepEqual(readSkillDir(odir, 'x', true).map((s) => s.name), ['build-kurallari', 'build-rules', 'ok-name']);
+    deleteSkill(odir, 'build-rules');
+    assert.ok(!existsSync(join(odir, 'build-rules')));
+    // two skills that would get one name: an error, nothing copied
+    const clash = tmpProject({ 'My Skill/SKILL.md': '---\ndescription: one\n---\n', 'my_skill/SKILL.md': '---\ndescription: two\n---\n' });
+    const cdir = join(home, 'clash-skills');
+    assert.throws(() => importSkills(clash, cdir), /would both be imported as my-skill/);
+    assert.ok(!existsSync(join(cdir, 'my-skill')));
+    // nothing valid in the name: falls back to the folder, then to "skill"
+    assert.equal(skillName('Build Kuralları'), 'build-kurallari');
+    assert.equal(skillName('İŞLEM__Adımları  v2'), 'islem-adimlari-v2');
+    assert.equal(skillName('---'), '');
+    assert.equal(skillName('a'.repeat(63) + '-b'), 'a'.repeat(63));
+    assert.deepEqual(importSkills(tmpProject({ 'Çalışma/SKILL.md': '---\nname: "!!!"\ndescription: d\n---\n' }), join(home, 'fb')), ['calisma']);
   });
 
   it('sets frontmatter values and keeps the rest', () => {
