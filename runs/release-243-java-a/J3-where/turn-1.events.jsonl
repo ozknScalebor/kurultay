@@ -1,0 +1,10 @@
+{"ts":1796852683715,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","attempt":1,"prompt":204,"window":202752,"maxTokens":32768}}
+{"ts":1796852685502,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","ms":1787,"in":182,"out":103,"finish":"stop","window":202752}}
+{"ts":1796852686445,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","attempt":1,"prompt":1615,"window":202752,"maxTokens":32768}}
+{"ts":1796852692489,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","ms":6044,"in":1847,"out":520,"finish":"stop","window":202752}}
+{"ts":1796852692984,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask","attempt":1,"prompt":4153,"window":202752,"maxTokens":32768}}
+{"ts":1796852692985,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","attempt":1,"prompt":4153,"window":8192,"maxTokens":3783}}
+{"ts":1796852702100,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask","ms":9116,"in":3723,"out":923,"finish":"stop","window":202752}}
+{"ts":1796852729165,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","ms":36180,"in":3803,"out":1660,"finish":"stop","window":8192}}
+{"ts":1796852729166,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask.chair","attempt":1,"prompt":3125,"window":202752,"maxTokens":32768}}
+{"ts":1796852732729,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask.chair","ms":3563,"in":3138,"out":358,"finish":"stop","window":202752}}

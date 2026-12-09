@@ -1,0 +1,51 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "expect": {
+    "mode": [
+      "plan",
+      "question"
+    ],
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-09T21:45:33.722Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-09T21-45-33-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "files": [],
+        "status": "stopped",
+        "error": "stopped by you"
+      },
+      "hasAnswer": false,
+      "events": 322,
+      "seconds": 2706.191
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4007,
+      "what": "asked: This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task? – answered \"Go on in Plan\""
+    },
+    {
+      "at": 2701195,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 2706.198
+}

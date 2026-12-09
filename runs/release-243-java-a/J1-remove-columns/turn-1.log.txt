@@ -1,0 +1,437 @@
+## Project – 726 files · 0 skills · build/test (6:37) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:01 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:01 MODEL works on glm-4.5-air (the best free model)
+0:01 ANALYSIS index: 726 files (726 new)
+0:02 ANALYSIS 652/652 files summarised
+    module .github
+    module pdfsam-docs
+    module pdfsam-core
+    module (root)
+    module pdfsam-basic
+    module pdfsam-i18n
+    module pdfsam-core/src/main
+    module pdfsam-fonts
+    module pdfsam-gui
+    module pdfsam-core/src/test
+    module pdfsam-model
+    module pdfsam-gui/src/test
+    module pdfsam-persistence
+    module pdfsam-gui/src/main
+    module pdfsam-service
+    module pdfsam-model/src/main
+    module pdfsam-test
+    module pdfsam-tools/pdfsam-alternate-mix
+    module pdfsam-tools/pdfsam-backpages
+    module pdfsam-tools/pdfsam-extract
+    module pdfsam-tools/pdfsam-rotate
+    module pdfsam-tools/pdfsam-merge
+    module pdfsam-ui-components
+    module pdfsam-model/src/test
+    module pdfsam-tools/pdfsam-simple-split
+    module pdfsam-tools/pdfsam-split-by-bookmarks
+    module pdfsam-tools/pdfsam-split-by-size
+    module pdfsam-themes
+    module pdfsam-ui-components/src/test
+    module pdfsam-ui-components/src/main
+    done
+0:35 WAIT still working · waiting for glm-4.5-air for 21 s
+6:37 ANALYSIS analysed: 652 files summarised, 30 modules
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+6:37 SKILL no skills
+
+## Agent – 15 steps · 20 tool calls · 2 files (1:37) [done]
+6:37 INFO subtask T1: Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır
+    models: glm-4.5-air
+6:41 MODEL the agent starts on glm-4.5-air
+6:44 READ reading MergeSelectionPane.java
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java (72 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 16/apr/2014
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    28│ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    29│ import org.sejda.conversion.exception.ConversionException;
+    … 52 more lines
+6:44 READ reading MergeSelectionPaneTest.java
+    pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java (128 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 09/set/2014
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.tools.merge;
+     20│ 
+     21│ import org.junit.jupiter.api.BeforeEach;
+     22│ import org.junit.jupiter.api.Test;
+     23│ import org.junit.jupiter.api.extension.ExtendWith;
+     24│ import org.junit.jupiter.api.extension.RegisterExtension;
+     25│ import org.junit.jupiter.api.io.TempDir;
+     26│ import org.mockito.ArgumentCaptor;
+     27│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     28│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     29│ import org.pdfsam.test.ClearEventStudioExtension;
+    … 107 more lines
+6:48 TODO 3 items
+    [>] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from MergeSelectionPane constructor
+    [ ] Extend MergeSelectionPaneTest to assert Size/Modified columns are gone
+    [ ] Run merge module tests and full verification build
+6:48 SEARCH searching "SelectionTable getColumns Tab…"
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:101-160 (score 39.05)
+    114│  *
+    115│  * @author Andrea Vacondio
+    116│  */
+    117│ public class SelectionTable extends TableView<SelectionTableRowData> implements ToolBound, RestorableView {
+    118│ 
+    119│     private static final Logger LOG = LoggerFactory.getLogger(SelectionTable.class);
+    120│     private static final PseudoClass DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(
+    121│             "drag-hovered-row-top");
+    122│     private static final PseudoClass DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(
+    123│             "drag-hovered-row-bottom");
+    124│     private static final DataFormat DND_TABLE_SELECTION_MIME_TYPE = new DataFormat(
+    125│             "application/x-java-table-selection-list");
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:51-110 (score 23.72)
+    51│ 
+    52│     private String toolBinding = StringUtils.EMPTY;
+    53│     private final SelectionTable table;
+    54│     private SimpleIntegerProperty totalValue = new SimpleIntegerProperty(-1);
+    55│ 
+    56│     public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+    57│             TableColumnProvider<?>... columns) {
+    58│         requireArg(columns.length > 0, "No column has been selected");
+    59│         this.toolBinding = defaultString(toolBinding);
+    60│         setTop(new SelectionTableToolbar(toolBinding, canMove));
+    61│         table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);
+    62│         setCenter(table);
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:1-60 (score 22.40)
+    50│ public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView {
+    … 80 more lines
+6:50 READ reading SelectionTable.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+    140│         setEditable(true);
+    141│         getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+    142│         getColumns().add(new IndexColumn());
+    143│         Arrays.stream(columns).forEach(c -> getColumns().add(c.getTableColumn()));
+    144│         setColumnResizePolicy(CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+    145│         getStyleClass().add("selection-table");
+    146│         initDragAndDrop(canMove);
+    147│         getSelectionModel().getSelectedIndices().addListener((Change<? extends Integer> c) -> {
+    148│ 
+    149│             ObservableList<? extends Integer> selected = c.getList();
+    150│             if (selected.isEmpty()) {
+    151│                 eventStudio().broadcast(SelectionChangedEvent.clearSelectionEvent(), toolBinding);
+    152│                 LOG.trace("Selection cleared for {}", toolBinding);
+    153│             } else {
+    154│                 SelectionChangedEvent newSelectionEvent = SelectionChangedEvent.select(selected)
+    155│                         .ofTotalRows(getItems().size());
+    156│                 eventStudio().broadcast(newSelectionEvent, toolBinding);
+    157│                 LOG.trace("{} for {}", newSelectionEvent, toolBinding);
+    158│             }
+    159│ 
+    160│         });
+    161│         placeHolder.getStyleClass().add("drag-drop-placeholder");
+    162│         placeHolder.setDisable(true);
+    163│         setPlaceholder(placeHolder);
+    164│         setAccessibleText(i18n().tr("PDF documents selection table"));
+    165│         setAccessibleRoleDescription(i18n().tr("PDF selection table"));
+    166│         getItems().addListener((Change<? extends SelectionTableRowData> c) -> setAccessibleText(
+    167│                 i18n().tr("PDF documents selection table, {0} documents", Integer.toString(getItems().size()))));
+    168│         passwordPopup = new PasswordFieldPopup(this.toolBinding);
+    … 43 more lines
+6:53 EDIT editing MergeSelectionPane.java
+    @@ -22,7 +22,6 @@
+     import org.pdfsam.ui.components.selection.multiple.FileColumn;
+     import org.pdfsam.ui.components.selection.multiple.IntColumn;
+     import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+     import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+     import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+     import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+6:59 EDIT editing MergeSelectionPane.java
+    @@ -46,10 +46,10 @@
+         private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+     
+         public MergeSelectionPane(String ownerModule) {
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                     IntColumn.PAGES, new PageRangesColumn(
+                             i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    +                new SelectedPagesColumn());
+             this.showTotalPagesLabel();
+         }
+7:02 SEARCH searching "setText\(getColumnTitle|getCo…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java:101: TableColumn<SelectionTableRowData, T> tableColumn = new TableColumn<>(getColumnTitle());
+7:10 EDIT editing MergeSelectionPaneTest.java
+    @@ -18,6 +18,7 @@
+      */
+     package org.pdfsam.tools.merge;
+     
+    +import javafx.scene.control.TableColumn;
+     import org.junit.jupiter.api.BeforeEach;
+     import org.junit.jupiter.api.Test;
+     import org.junit.jupiter.api.extension.ExtendWith;
+7:15 EDIT editing MergeSelectionPaneTest.java
+    @@ -35,9 +35,11 @@
+     import java.io.File;
+     import java.nio.file.Files;
+     import java.nio.file.Path;
+    +import java.util.List;
+     import java.util.function.Consumer;
+     
+     import static org.junit.jupiter.api.Assertions.assertEquals;
+    +import static org.junit.jupiter.api.Assertions.assertFalse;
+     import static org.junit.jupiter.api.Assertions.assertTrue;
+     import static org.mockito.ArgumentMatchers.any;
+     import static org.mockito.ArgumentMatchers.anyString;
+7:19 EDIT editing MergeSelectionPaneTest.java
+    @@ -74,6 +74,13 @@
+         }
+     
+         @Test
+    +    public void noSizeAndLastModifiedColumns() {
+    +        List<String> titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
+    +        assertFalse(titles.contains("Size"));
+    +        assertFalse(titles.contains("Modified"));
+    +    }
+    +
+    +    @Test
+         public void empty() {
+             victim.apply(builder, onError);
+             verify(onError).accept(anyString());
+7:23 READ reading MergeSelectionPane.java
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java (71 lines)
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    26│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    27│ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    28│ import org.sejda.conversion.exception.ConversionException;
+    29│ import org.sejda.model.input.PdfMergeInput;
+    30│ import org.slf4j.Logger;
+    31│ import org.slf4j.LoggerFactory;
+    32│ 
+    33│ import java.util.Objects;
+    34│ import java.util.function.Consumer;
+    35│ 
+    36│ import static org.apache.commons.lang3.StringUtils.trim;
+    37│ import static org.pdfsam.i18n.I18nContext.i18n;
+    38│ 
+    39│ /**
+    40│  * Selection panel for the merge module.
+    41│  *
+    42│  * @author Andrea Vacondio
+    43│  */
+    44│ public class MergeSelectionPane extends MultipleSelectionPane
+    45│         implements TaskParametersBuildStep<MergeParametersBuilder> {
+    46│     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    47│ 
+    … 34 more lines
+7:23 READ reading MergeSelectionPaneTest.java
+    pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java (138 lines)
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import javafx.scene.control.TableColumn;
+    22│ import org.junit.jupiter.api.BeforeEach;
+    23│ import org.junit.jupiter.api.Test;
+    24│ import org.junit.jupiter.api.extension.ExtendWith;
+    25│ import org.junit.jupiter.api.extension.RegisterExtension;
+    26│ import org.junit.jupiter.api.io.TempDir;
+    27│ import org.mockito.ArgumentCaptor;
+    28│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    29│ import org.pdfsam.model.pdf.PdfLoadRequest;
+    30│ import org.pdfsam.test.ClearEventStudioExtension;
+    31│ import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    32│ import org.sejda.conversion.exception.ConversionException;
+    33│ import org.sejda.model.input.PdfMergeInput;
+    34│ 
+    35│ import java.io.File;
+    36│ import java.nio.file.Files;
+    37│ import java.nio.file.Path;
+    38│ import java.util.List;
+    39│ import java.util.function.Consumer;
+    40│ 
+    41│ import static org.junit.jupiter.api.Assertions.assertEquals;
+    42│ import static org.junit.jupiter.api.Assertions.assertFalse;
+    43│ import static org.junit.jupiter.api.Assertions.assertTrue;
+    44│ import static org.mockito.ArgumentMatchers.any;
+    45│ import static org.mockito.ArgumentMatchers.anyString;
+    46│ import static org.mockito.ArgumentMatchers.eq;
+    47│ import static org.mockito.Mockito.doThrow;
+    … 59 more lines
+7:34 TODO 3 items
+    [x] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from MergeSelectionPane constructor
+    [x] Extend MergeSelectionPaneTest to assert Size/Modified columns are gone
+    [>] Run merge module tests and full verification build
+7:34 RUN running `xvfb-run -a mvn -Djava.awt.headless=tru…`
+    $ xvfb-run -a mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=…
+    $ xvfb-run -a mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify 2>&1 | tail -80
+    [exit code 0]
+    [INFO] os.detected.release: ubuntu
+    [INFO] os.detected.release.version: 26.04
+    [INFO] os.detected.release.like.ubuntu: true
+    [INFO] os.detected.release.like.debian: true
+    [INFO] os.detected.classifier: linux-x64
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] PDFsam                                                             [pom]
+    [INFO] PDFsam internationalization                                        [jar]
+    [INFO] PDFsam model                                                       [jar]
+    [INFO] PDFsam persistence                                                 [jar]
+    [INFO] PDFsam themes                                                      [jar]
+    [INFO] PDFsam test                                                        [jar]
+    [INFO] PDFsam core                                                        [jar]
+    [INFO] PDFsam JavaFx components                                           [jar]
+    [INFO] PDFsam service                                                     [jar]
+    [INFO] PDFsam merge tool                                                  [jar]
+    [INFO] PDFsam simple split tool                                           [jar]
+    [INFO] PDFsam split by size tool                                          [jar]
+    [INFO] PDFsam split by bookmarks tool                                     [jar]
+    [INFO] PDFsam alternate mix tool                                          [jar]
+    [INFO] PDFsam rotate tool                                                 [jar]
+    [INFO] PDFsam extract tool                                                [jar]
+    [INFO] PDFsam backpages tool                                              [jar]
+    [INFO] PDFsam GUI                                                         [jar]
+    [INFO] PDFsam fonts                                                       [jar]
+    [INFO] PDFsam Basic Edition application                                   [jar]
+    … 53 more lines
+7:45 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes – the agent is told not to repair it
+7:45 RUN running `java -version 2>&1; echo "---"; ls /usr…`
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm 2>/dev/null; echo "---"; cat ~/.…
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm 2>/dev/null; echo "---"; cat ~/.m2/toolchains.xml 2>/dev/null; echo "---"; echo $JAVA_HOME
+    [exit code 0]
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    ---
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    ---
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>---
+    /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+7:55 SEARCH searching "LongColumn|SIZE|LAST_MODIFIED"
+    No matches.
+7:55 READ reading MergeSelectionPaneTest.java
+    pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java (138 lines)
+     96│         verify(builder, never()).addInput(any());
+     97│     }
+     98│ 
+     99│     @Test
+    100│     public void emptyPageSelection() throws Exception {
+    101│         populate();
+    102│         when(builder.hasInput()).thenReturn(Boolean.TRUE);
+    103│         victim.apply(builder, onError);
+    104│         verify(onError, never()).accept(anyString());
+    105│         ArgumentCaptor<PdfMergeInput> input = ArgumentCaptor.forClass(PdfMergeInput.class);
+    106│         verify(builder).addInput(input.capture());
+    107│         assertTrue(input.getValue().getPageSelection().isEmpty());
+    108│     }
+    109│ 
+    110│     @Test
+    111│     public void notEmptyPageSelection() throws Exception {
+    112│         populate();
+    113│         when(builder.hasInput()).thenReturn(Boolean.TRUE);
+    114│         victim.table().getItems().get(0).pageSelection.set("1,3-10");
+    115│         victim.apply(builder, onError);
+    116│         verify(onError, never()).accept(anyString());
+    117│         ArgumentCaptor<PdfMergeInput> input = ArgumentCaptor.forClass(PdfMergeInput.class);
+    118│         verify(builder).addInput(input.capture());
+    119│         assertEquals(2, input.getValue().getPageSelection().size());
+    120│     }
+    121│ 
+    122│     @Test
+    123│     public void conversionException() throws Exception {
+    124│         populate();
+    … 24 more lines
+7:59 TODO 3 items
+    [x] Remove LongColumn.SIZE and LongColumn.LAST_MODIFIED from MergeSelectionPane constructor
+    [x] Extend MergeSelectionPaneTest to assert Size/Modified columns are gone
+    [ ] Run merge module tests and full verification build
+8:06 OK finishing up
+8:06 OK the agent is done – 2 files changed
+8:13 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ] – the build/test step is skipped (a problem of the environment or th…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+8:13 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 1.9 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-09T21:43:11Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+8:13 WARN skipped – `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ]
+
+## Apply – discarded (0:00) [done]
+8:13 WAIT 2 files, +12/-3 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+8:14 WARN discarded – your folder is unchanged
