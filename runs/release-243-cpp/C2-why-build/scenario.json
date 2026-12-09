@@ -1,0 +1,48 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-09T23:06:56.381Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-09T23-06-56-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "glm-4.5-air",
+      "result": {
+        "files": [],
+        "status": "stopped",
+        "error": "stopped by you"
+      },
+      "hasAnswer": false,
+      "events": 73,
+      "seconds": 2706.144
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 12009,
+      "what": "asked: This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task? – answered \"Go on in Plan\""
+    },
+    {
+      "at": 2701146,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 2706.148
+}
