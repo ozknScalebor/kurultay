@@ -54,22 +54,32 @@ export async function upstreamOf(root: string): Promise<Upstream | { none: strin
   return { branch, remote, upstream: up.stdout.trim(), url };
 }
 
-/** https://… (or http) – else SSH (ssh://…, git@host:path) or a local path. */
+/** git's scp-like address: user@host:path, or host:path with a host of two letters at least (C:\repo is a drive) */
+const SCP = /^(?:([^@/\\\s:]+)@([^@/\\\s:]+)|([^@/\\\s:]{2,})):(?!\/\/)/;
+const scp = (url: string) => {
+  const m = SCP.exec(url);
+  return m ? { user: m[1], host: m[2] ?? m[3] } : undefined;
+};
+
+/** https://… (or http) – else SSH (ssh://…, git@host:path, host:path) or a local path. */
 export function remoteKind(url: string): 'https' | 'ssh' | 'local' {
   if (/^https?:\/\//i.test(url)) return 'https';
-  if (/^ssh:\/\//i.test(url) || /^[^/\\\s]+@[^/\\\s:]+:/.test(url)) return 'ssh';
+  if (/^ssh:\/\//i.test(url) || (!/^[a-z][\w+.-]*:\/\//i.test(url) && SCP.test(url))) return 'ssh';
   return 'local';
 }
 
 /** The host of a remote URL (https://host/…, ssh://user@host/…, user@host:path). */
 export function remoteHost(url: string): string {
-  const m = /^[a-z]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url) ?? /^[^@\s]+@([^:/\s]+):/.exec(url);
-  return (m?.[1] ?? '').toLowerCase();
+  const m = /^[a-z]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url);
+  if (m) return m[1].toLowerCase();
+  return remoteKind(url) === 'ssh' ? (scp(url)?.host ?? '').toLowerCase() : '';
 }
 
 /** The user name in a remote URL (https://user@host/…, git@host:…), if any. */
 export function remoteUser(url: string): string | undefined {
-  return (/^[a-z]+:\/\/([^@/:]+)(?::[^@/]*)?@/i.exec(url) ?? /^([^@\s:/]+)@[^:/\s]+:/.exec(url))?.[1];
+  const m = /^[a-z]+:\/\/([^@/:]+)(?::[^@/]*)?@/i.exec(url);
+  if (m) return m[1];
+  return remoteKind(url) === 'ssh' ? scp(url)?.user : undefined;
 }
 
 /** Says how a fetch failed: the server wants credentials (and which kind), or an SSH host key is not known. */

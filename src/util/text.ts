@@ -6,11 +6,17 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3.6);
 }
 
+const HIGH = /[\uD800-\uDBFF]/;
+
+/** The middle of a long text cut out; a cut never splits a surrogate pair (an emoji) in halves. */
 export function truncateMiddle(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
-  const head = Math.floor(maxChars * 0.6);
-  const tail = maxChars - head - 40;
-  return `${text.slice(0, head)}\n…[${text.length - head - Math.max(tail, 0)} characters cut]…\n${text.slice(text.length - Math.max(tail, 0))}`;
+  let head = Math.floor(maxChars * 0.6);
+  if (head > 0 && HIGH.test(text[head - 1])) head--;
+  const tail = Math.max(maxChars - head - 40, 0);
+  let from = text.length - tail;
+  if (tail && HIGH.test(text[from - 1])) from++;
+  return `${text.slice(0, head)}\n…[${from - head} characters cut]…\n${text.slice(from)}`;
 }
 
 export function truncateTokens(text: string, maxTokens: number): string {
@@ -24,11 +30,11 @@ export function stripThinking(text: string): { content: string; thinking: string
     thinking += t;
     return '';
   });
-  // unterminated think block at start (streams cut early)
-  const open = content.match(/^\s*<think(?:ing)?>([\s\S]*)$/i);
+  // an unterminated think block (a stream cut early): the rest is thinking, not the answer
+  const open = /<think(?:ing)?>/i.exec(content);
   if (open) {
-    thinking += open[1];
-    content = '';
+    thinking += content.slice(open.index + open[0].length);
+    content = content.slice(0, open.index);
   }
   return { content: content.trim(), thinking: thinking.trim() };
 }
@@ -61,12 +67,8 @@ function lenientParse(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
-    // common LLM mistakes: trailing commas, smart quotes, comments
-    const repaired = raw
-      .replace(/\/\/[^\n"]*$/gm, '')
-      .replace(/[“”]/g, '"')
-      .replace(/,\s*([}\]])/g, '$1');
-    return JSON.parse(repaired);
+    // common LLM mistakes: trailing commas, smart quotes, comments – repaired outside the strings only
+    return JSON.parse(raw.replace(/[“”]/g, '"').replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|,(\s*[}\]])/g, (m, close?: string) => (m.startsWith('"') ? m : close ?? '')));
   }
 }
 
@@ -141,7 +143,7 @@ export function fnv1a(s: string): string {
 /** "1 file", "3 files", "2 dependencies" – counts in user-facing text. */
 export function plural(n: number, noun: string): string {
   if (n === 1) return `${n} ${noun}`;
-  return `${n} ${/[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + 's'}`;
+  return `${n} ${/[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : /(?:s|x|z|ch|sh)$/.test(noun) ? noun + 'es' : noun + 's'}`;
 }
 
 /**

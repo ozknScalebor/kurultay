@@ -72,7 +72,40 @@ export function commandSegments(cmd: string): string[] {
 /** Programs that reach servers on their own, as a command (not as a word inside one: grep curl is fine). */
 const NETWORK = /(?:^|[;&|(]\s*|\b(?:sudo|exec|start|cmd\s+\/c)\s+)(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm|telnet|ncat|nc|ftp|tftp|scp|sftp|ssh|bitsadmin|certutil\s+-urlcache|test-netconnection|ping)(?:\.exe)?(?=\s|$)/i;
 
+/** The words of a command segment, quotes taken off (a quoted word stays one word). */
+function words(seg: string): string[] {
+  // a backslash before a quote is a Windows path ("D:\"), not an escape
+  return [...seg.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+}
+
+/** a place whose deletion is never part of the work: the system root, the user's home, what lies above the project */
+const VITAL = /^(?:\/+\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|(?:\.\.\/?)+\*?|[A-Za-z]:[\\/]?\*?(?:\.\*)?|%(?:USERPROFILE|HOMEDRIVE|SYSTEMDRIVE|SYSTEMROOT|WINDIR)%[\\/]?\*?)$/i;
+
+/**
+ * A recursive delete of the system root, the home folder or what lies above the project – in any
+ * spelling (rm -fr /, rm -r -f ~, sudo rm -Rf --no-preserve-root /*, rd /s /q C:\, del /s /q C:\*,
+ * Remove-Item -Recurse $HOME) – and formatting a drive. Checked before the configurable rules.
+ */
+export function destructive(cmd: string): string | undefined {
+  for (const seg of commandSegments(cmd)) {
+    const w = words(seg.replace(/^(?:sudo|exec|nice|time|command)\s+/, ''));
+    const tool = (w[0] ?? '').toLowerCase().replace(/\.exe$/, '');
+    const args = w.slice(1);
+    const targets = args.filter((a) => !/^-/.test(a) && !/^\/[a-z]$/i.test(a));
+    if (tool === 'rm' && args.some((a) => /^-[a-z]*r/i.test(a) || a === '--recursive') && targets.some((t) => VITAL.test(t))) return 'a recursive delete of the system, the home folder or the folders above the project';
+    if ((tool === 'rd' || tool === 'rmdir' || tool === 'del' || tool === 'erase') && args.some((a) => /^\/s$/i.test(a)) && targets.some((t) => VITAL.test(t))) return 'a recursive delete of a drive or the home folder';
+    if ((tool === 'remove-item' || tool === 'ri') && args.some((a) => /^-r(ecurse)?$/i.test(a)) && targets.some((t) => VITAL.test(t) || /^\$env:(USERPROFILE|HOMEDRIVE|SystemDrive)\\?$/i.test(t))) return 'a recursive delete of a drive or the home folder';
+    if (tool === 'format' && targets.some((t) => /^[A-Za-z]:$/.test(t))) return 'formatting a drive';
+  }
+  return undefined;
+}
+
+/** A path a command writes to that lies outside the project: absolute, the home folder, or above it. */
+const OUTSIDE = (a: string) => !/^\/(?:dev\/null|tmp\/)/.test(a) && (/^(?:\/|~|\$\{?HOME\b|[A-Za-z]:[\\/]|\\\\)/.test(a) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(a));
+
 export function checkCommand(cmd: string, tools: Pick<ToolsConfig, 'denyPatterns' | 'commandPolicy' | 'allowPatterns' | 'allowNetworkCommands'>): PolicyResult {
+  const harm = destructive(cmd);
+  if (harm) return { ok: false, reason: `safety rule: ${harm}` };
   for (const pat of tools.denyPatterns) {
     if (new RegExp(pat, 'i').test(cmd)) return { ok: false, reason: `safety rule (${pat})` };
   }
@@ -89,19 +122,32 @@ export function checkCommand(cmd: string, tools: Pick<ToolsConfig, 'denyPatterns
   for (const seg of commandSegments(cmd)) {
     const bare = seg.replace(/^(sudo|exec|time|nice|timeout\s+\S+)\s+/, (m) => (m.startsWith('sudo') ? m : ''));
     if (!allow.some((re) => re.test(bare))) return { ok: false, reason: `not in the allow list: "${bare.slice(0, 80)}" (add it with tools.allowPatterns)` };
+    // the housekeeping commands stay in the project: what they delete, copy, move or create
+    const w = words(bare);
+    if (/^(rm|cp|mv|mkdir|touch|chmod|ln)$/.test(w[0] ?? '') && w.slice(1).some((a) => !a.startsWith('-') && OUTSIDE(a))) return { ok: false, reason: `writing outside the project is not allowed in allow-list mode: "${bare.slice(0, 80)}"` };
   }
   return { ok: true };
 }
 
-const SECRET = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|COOKIE|SESSION)/i;
-const SAFE = new Set(['SSH_AUTH_SOCK_DISABLED', 'XAUTHORITY']);
+/**
+ * A name that holds a secret: one of its parts (split at _ - .) is a secret word (API_KEY,
+ * DB_PASS, AWS_SECRET_ACCESS_KEY, GITLAB-TOKEN), or it ends in one (APIKEY, GHTOKEN, MYSQLPASSWORD).
+ * Words that only contain one are not (MONKEY, KEYBOARD, AUTHOR, SESSIONNAME, PASSAGE_DIR).
+ */
+const SECRET_PART = /^(?:KEY|KEYS|TOKEN|TOKENS|SECRET|SECRETS|PASSWORD|PASSWD|PASS|PWD|PW|CREDENTIAL|CREDENTIALS|CREDS|PRIVATE|AUTH|COOKIE|SESSION|PAT|APIKEY)$/;
+const SECRET_END = /(?:APIKEY|ACCESSKEY|PRIVATEKEY|TOKEN|SECRET|PASSWORD|PASSWD)$/;
+const SAFE = new Set(['SSH_AUTH_SOCK_DISABLED', 'XAUTHORITY', 'PWD', 'OLDPWD']);
+const secretName = (k: string) => {
+  const up = k.toUpperCase();
+  return up.split(/[_.-]+/).some((p) => SECRET_PART.test(p)) || SECRET_END.test(up);
+};
 
 /** Copy of the environment without secrets (names listed in keep are preserved). */
 export function scrubEnv(env: NodeJS.ProcessEnv, keep: string[] = []): { env: NodeJS.ProcessEnv; removed: string[] } {
   const out: NodeJS.ProcessEnv = {};
   const removed: string[] = [];
   for (const [k, v] of Object.entries(env)) {
-    if (SECRET.test(k) && !SAFE.has(k) && !keep.includes(k)) removed.push(k);
+    if (secretName(k) && !SAFE.has(k.toUpperCase()) && !keep.includes(k)) removed.push(k);
     else out[k] = v;
   }
   return { env: out, removed };

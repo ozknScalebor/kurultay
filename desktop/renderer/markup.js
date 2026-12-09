@@ -288,7 +288,28 @@ export function inline(text) {
   return out;
 }
 
-const tableRow = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+/** The cells of a table row: a | in `code` or written \| is part of its cell. */
+const tableRow = (l) => {
+  const cells = [];
+  let cur = '';
+  let code = false;
+  const s = l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && s[i + 1] === '|') {
+      cur += '|';
+      i++;
+    } else if (c === '`') {
+      code = !code;
+      cur += c;
+    } else if (c === '|' && !code) {
+      cells.push(cur.trim());
+      cur = '';
+    } else cur += c;
+  }
+  cells.push(cur.trim());
+  return cells;
+};
 
 /**
  * Markdown as blocks: {k:'h', level, text} · {k:'p', text} (its line breaks kept) · {k:'code', lang, code}

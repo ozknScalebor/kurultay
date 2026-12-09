@@ -28,6 +28,9 @@ const DEFAULT_IGNORES = [
   'cmake-build-debug', 'cmake-build-release', 'CMakeFiles', '.ccls-cache', '.clangd', 'kurultay.config.json',
 ];
 
+/** folder names of build outputs – and of a project's own folders too (com.acme.build, build/ scripts) */
+const OUTPUT_NAMES = new Set(['build', 'out', 'target', 'obj']);
+
 const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.pdf', '.zip', '.gz', '.tgz', '.xz', '.7z', '.rar', '.jar', '.war', '.class', '.o', '.a', '.so', '.dll', '.exe', '.lib', '.obj', '.bin', '.elf', '.hex', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.mp4', '.wav', '.avi', '.mov', '.onnx', '.pt', '.gguf', '.safetensors', '.db', '.sqlite', '.pyc', '.lock']);
 
 export interface ScannedFile {
@@ -126,15 +129,21 @@ export function scanProject(root: string, opts: ScanOptions = {}): ScannedFile[]
 /** The scan in steps: yields its progress every SCAN_STEP entries, returns the files. */
 export function* scanSteps(root: string, opts: ScanOptions = {}): Generator<ScanProgress, ScannedFile[]> {
   const maxBytes = opts.maxFileBytes ?? 512 * 1024;
-  const excludes = [...DEFAULT_IGNORES.map((d) => globToRegExp(d + '/')), ...(opts.exclude ?? []).map(globToRegExp)];
+  const own = (opts.exclude ?? []).map(globToRegExp);
+  const excludes = [...DEFAULT_IGNORES.map((d) => globToRegExp(d + '/')), ...own];
+  // a file git lists in a folder named like a build output is the project's own (a Java package
+  // com.acme.build, a build/ of scripts): build outputs are in .gitignore, so git does not list them
+  const gitExcludes = [...DEFAULT_IGNORES.filter((d) => !OUTPUT_NAMES.has(d)).map((d) => globToRegExp(d + '/')), ...own];
   const includes = (opts.include ?? []).map(globToRegExp);
+  let fromGit = false;
   const accept = (rel: string): boolean => {
-    if (excludes.some((r) => r.test(rel))) return false;
+    if ((fromGit ? gitExcludes : excludes).some((r) => r.test(rel))) return false;
     if (includes.length && !includes.some((r) => r.test(rel))) return false;
     return true;
   };
 
   const rels: string[] = gitListFiles(root) ?? [];
+  fromGit = rels.length > 0;
   if (!rels.length) {
     const ignores = readGitignore(root);
     const dirs = [root];

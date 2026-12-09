@@ -166,6 +166,16 @@ export function errorMessage(e: unknown): string {
     const why = causeText((e as { cause?: unknown }).cause);
     return why && !e.message.includes(why) ? `${e.message} (${why})` : e.message;
   }
+  // a thrown object (a JSON-RPC error {code, message}): its message, else what it holds
+  if (e && typeof e === 'object') {
+    const m = (e as { message?: unknown }).message;
+    if (typeof m === 'string' && m) return m;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return String(e);
+    }
+  }
   return String(e);
 }
 
@@ -252,7 +262,9 @@ export async function settleQuorum<T>(
   const need = Math.min(Math.max(1, opts.quorum ?? 1), calls.length);
   const ctrls = calls.map(() => new AbortController());
   const onAbort = () => ctrls.forEach((c) => c.abort(opts.signal?.reason ?? new Error('aborted')));
-  opts.signal?.addEventListener('abort', onAbort, { once: true });
+  // stopped before it began: every call starts stopped
+  if (opts.signal?.aborted) onAbort();
+  else opts.signal?.addEventListener('abort', onAbort, { once: true });
   const out: Array<{ ok: true; value: T } | { ok: false; error: unknown; late?: boolean } | undefined> = calls.map(() => undefined);
   let ok = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;

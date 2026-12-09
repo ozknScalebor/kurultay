@@ -472,7 +472,7 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
       ':\\(\\)\\s*\\{\\s*:\\|:&\\s*\\};:',
       '\\bshutdown\\b',
       '\\breboot\\b',
-      '\\bgit\\s+push\\b',
+      '\\bgit(?:\\s+(?:-[cC]\\s+\\S+|--?[\\w-]+(?:=\\S+)?))*\\s+push\\b',
       '\\bcurl\\b[^|]*\\|\\s*(ba)?sh',
     ],
   },
@@ -582,7 +582,8 @@ function readSettings(): Record<string, unknown> | undefined {
 
 function interpolateEnv(value: unknown): unknown {
   if (typeof value === 'string') {
-    return value.replace(/\$\{([A-Z0-9_]+)(?::-([^}]*))?\}/gi, (_m, name: string, def?: string) => process.env[name] ?? def ?? '');
+    // ${X:-default} as in a shell: the default when X is unset or empty
+    return value.replace(/\$\{([A-Z0-9_]+)(?::-([^}]*))?\}/gi, (_m, name: string, def?: string) => (def !== undefined && !process.env[name] ? def : process.env[name] ?? ''));
   }
   if (Array.isArray(value)) return value.map(interpolateEnv);
   if (value && typeof value === 'object') {

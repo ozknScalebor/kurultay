@@ -499,8 +499,8 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `allowCommands` | `true` | `false` disables shell commands entirely |
 | `commandTimeoutMs` | `600000` | Time limit of one command |
 | `commandPolicy` | `deny` | `deny`: refuse `denyPatterns`; `allow`: every `&&`/`|`/`;` segment must match the allow-list (`allowPatterns` extends it) |
-| `denyPatterns` | `rm -rf /`, `mkfs`, `dd if=`, fork bomb, `shutdown`, `reboot`, `git push`, `curl … \| sh` | Regexes of refused commands |
-| `scrubEnv`, `envPassthrough` | `true`, – | Variables that look secret (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` …) are not passed to commands; list exceptions |
+| `denyPatterns` | `rm -rf /`, `mkfs`, `dd if=`, fork bomb, `shutdown`, `reboot`, `git push` (with options before it too), `curl … \| sh` | Regexes of refused commands. Before them, a recursive delete of the system root, the home folder or what lies above the project – in any spelling (`rm -fr /`, `rm -r -f ~`, `rd /s /q C:\`, `del /s /q C:\*`, `Remove-Item -Recurse $env:USERPROFILE`) – and formatting a drive are always refused |
+| `scrubEnv`, `envPassthrough` | `true`, – | Variables whose name has a secret word as one of its parts or at its end (`API_KEY`, `DB_PASS`, `GITHUB_TOKEN`, `APIKEY`, `MYSQL_PWD`, `SSH_AUTH_SOCK` …) are not passed to commands – `MONKEY`, `AUTHOR` or `SESSIONNAME` are; list exceptions |
 | `osSandbox`, `osSandboxNetwork`, `osSandboxWritable` | `off`, `false`, – | Linux: `auto`/`bwrap` runs commands in bubblewrap – read-only system, only the sandbox copy and `/tmp` writable, no network |
 | `isolation` | `sandbox` | `sandbox`: commands run in per-agent copies (`sandbox.size`, `sandbox.exclude`, `sandbox.link`); `inplace`: in the real tree, one at a time (reuses existing build folders) |
 | `syntaxCheck` | `auto` | Compiler check after every edit (C/C++, Java); `off`, or a map like `{".py": "python -m py_compile {file}"}` |
@@ -767,10 +767,10 @@ sessions/<id>/                       plan.json, events.jsonl, session.json, chan
 ## Security
 
 - Agents can only read and write files inside the project root. `.git` and `.kurultay` are protected.
-- Commands are filtered by `tools.denyPatterns`. By default commands such as `rm -rf /`, `mkfs`, `dd`, `git push` and `curl | sh` are refused. With `tools.commandPolicy: "allow"` only allow-listed commands run (every `&&`, `|`, `;` segment is checked separately; `$(…)` and redirection outside the project are refused). `tools.allowCommands: false` disables commands entirely.
+- Commands are filtered by `tools.denyPatterns`. By default commands such as `rm -rf /`, `mkfs`, `dd`, `git push` and `curl | sh` are refused. With `tools.commandPolicy: "allow"` only allow-listed commands run (every `&&`, `|`, `;` segment is checked separately; `$(…)`, redirection outside the project and `rm`/`cp`/`mv`/`mkdir`/`touch`/`ln` with a path outside the project are refused). `tools.allowCommands: false` disables commands entirely.
 - Environment variables holding API keys, tokens and passwords are not passed to model commands (`tools.scrubEnv`, exceptions in `tools.envPassthrough`).
 - On Linux, `tools.osSandbox: "auto"` runs commands inside bubblewrap: read-only system, only the worker's sandbox copy and `/tmp` writable, no network.
-- Commands run in per-worker sandbox copies; only the approved merge writes to the real project.
+- Commands run in per-worker sandbox copies; only the approved merge writes to the real project. A copy leaves out folders of build outputs (`build`, `target`, `bin`, `out`…) – except the files git lists in them (a Java package `com.acme.build`, a `bin/` of scripts).
 - With `confirmMerge: true` you are asked before changes are applied to the project. With `--dry-run` the result is left as `changes.diff` only.
 
 ## Using it as a library

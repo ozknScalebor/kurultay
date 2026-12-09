@@ -58,7 +58,7 @@ const DENY = [
   ':\\(\\)\\s*\\{\\s*:\\|:&\\s*\\};:',
   '\\bshutdown\\b',
   '\\breboot\\b',
-  '\\bgit\\s+push\\b',
+  '\\bgit(?:\\s+(?:-[cC]\\s+\\S+|--?[\\w-]+(?:=\\S+)?))*\\s+push\\b',
   '\\bcurl\\b[^|]*\\|\\s*(ba)?sh',
 ];
 const SANDBOX_EXCLUDE = ['.git', '.kurultay', '.svn', '.hg', 'build', 'out', 'target', 'bin', 'obj', 'cmake-build-debug', 'cmake-build-release', '.gradle', '.idea', '.vs', '__pycache__', '.pytest_cache', 'dist', 'coverage'];

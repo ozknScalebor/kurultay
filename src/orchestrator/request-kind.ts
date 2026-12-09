@@ -27,10 +27,21 @@ Answer with one word: change, problem or question.`;
       { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 400, purpose: 'request.kind', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) },
       { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
     );
-    const words = r.content.toLowerCase().match(/\b(change|problem|question)\b/g);
-    return words ? (words[words.length - 1] as RequestKind) : undefined;
+    return kindOf(r.content);
   } catch {
     if (signal?.aborted) throw signal.reason;
     return undefined;
   }
+}
+
+/**
+ * The kind a model answered: the word it starts with ("change – it asks to fix…"), else the last
+ * one it names (after a reasoning that weighs them). Its thinking is not the answer.
+ */
+export function kindOf(answer: string): RequestKind | undefined {
+  const text = answer.replace(/<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, '').toLowerCase();
+  const first = /^[\s*_`"'#>-]*(change|problem|question)\b/.exec(text);
+  if (first) return first[1] as RequestKind;
+  const words = text.match(/\b(change|problem|question)\b/g);
+  return words ? (words[words.length - 1] as RequestKind) : undefined;
 }

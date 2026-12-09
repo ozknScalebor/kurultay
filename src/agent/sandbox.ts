@@ -1,4 +1,5 @@
 import { type Dirent, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, sep } from 'node:path';
 import { Semaphore } from '../util/async.js';
 import type { Overlay } from './workspace.js';
@@ -73,9 +74,18 @@ export class SandboxPool {
     this.sandboxes = Array.from({ length: Math.max(1, this.opts.size) }, (_, i) => ({ dir: join(baseDir, `sb-${i + 1}`), ready: false, dirty: new Set<string>(), busy: false }));
   }
 
-  private excluded(rel: string): boolean {
-    const parts = rel.split(/[\\/]/);
-    return parts.some((p) => this.opts.exclude.includes(p));
+  /** the files git lists (tracked, and new ones it does not ignore): the project's own, wherever they are */
+  private listed(): { files: Set<string>; dirs: Set<string> } | undefined {
+    let out: string;
+    try {
+      out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: this.root, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+    } catch {
+      return undefined;
+    }
+    const files = new Set(out.split('\0').filter(Boolean));
+    const dirs = new Set<string>();
+    for (const f of files) for (let i = f.indexOf('/'); i > 0; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
+    return { files, dirs };
   }
 
   /** Walk the project (respecting excludes/links) → rel path → "size:mtime". Cached briefly: many commands run back to back. */
@@ -86,9 +96,15 @@ export class SandboxPool {
     return files;
   }
 
+  /**
+   * A folder named like a build output (build, out, target, bin…) is not copied – unless git lists
+   * files in it: then it is the project's own (a Java package com.acme.build, a bin/ of scripts)
+   * and those files are copied. A file is never left out for its name (a build script).
+   */
   private scanNow(): Record<string, string> {
     const out: Record<string, string> = {};
-    const walk = (dir: string) => {
+    const git = this.listed();
+    const walk = (dir: string, onlyListed = false) => {
       let entries: Dirent[];
       try {
         entries = readdirSync(dir, { withFileTypes: true });
@@ -98,9 +114,12 @@ export class SandboxPool {
       for (const e of entries) {
         const abs = join(dir, e.name);
         const rel = relative(this.root, abs).split(sep).join('/');
-        if (this.excluded(rel) || this.opts.link.includes(e.name)) continue;
-        if (e.isDirectory()) walk(abs);
-        else if (e.isFile()) {
+        if (this.opts.link.includes(e.name)) continue;
+        if (e.isDirectory()) {
+          if (!this.opts.exclude.includes(e.name)) walk(abs, onlyListed);
+          else if (!/^\.(git|kurultay)$/.test(e.name) && git?.dirs.has(rel)) walk(abs, true);
+        } else if (e.isFile()) {
+          if (onlyListed && !git?.files.has(rel)) continue;
           try {
             const st = statSync(abs);
             out[rel] = `${st.size}:${Math.round(st.mtimeMs)}`;
