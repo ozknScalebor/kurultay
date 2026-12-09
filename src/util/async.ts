@@ -293,3 +293,25 @@ export async function settleQuorum<T>(
   }
   return out.map((r) => r ?? { ok: false, error: new Error('no result') });
 }
+
+/** Run a stepping generator to its end at once. */
+export function runSteps<T>(g: Generator<unknown, T>): T {
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * Run a stepping generator, letting other work run between its steps (timers, IPC, the UI's
+ * updates): a long synchronous job – walking a large project – does not freeze the process.
+ */
+export async function runStepsYielding<T, P>(g: Generator<P, T>, onStep?: (p: P) => void, signal?: AbortSignal): Promise<T> {
+  for (;;) {
+    signal?.throwIfAborted();
+    const r = g.next();
+    if (r.done) return r.value;
+    onStep?.(r.value);
+    await new Promise<void>((res) => setImmediate(res));
+  }
+}

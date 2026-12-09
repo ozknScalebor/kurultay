@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { type Dirent, closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
+import { runSteps } from '../util/async.js';
 
 export const LANG_BY_EXT: Record<string, string> = {
   '.c': 'c', '.h': 'c', '.cc': 'cpp', '.cpp': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hh': 'cpp', '.hxx': 'cpp', '.ipp': 'cpp', '.inl': 'cpp',
@@ -108,7 +109,22 @@ function gitListFiles(root: string): string[] | undefined {
 }
 
 /** List indexable source files under root (git-aware, .gitignore-aware). */
+/** Where a scan is: files listed so far, or files checked of the listed ones. */
+export interface ScanProgress {
+  phase: 'list' | 'check';
+  done: number;
+  total?: number;
+}
+
+/** entries handled between two progress points (the caller may let other work run there) */
+export const SCAN_STEP = 500;
+
 export function scanProject(root: string, opts: ScanOptions = {}): ScannedFile[] {
+  return runSteps(scanSteps(root, opts));
+}
+
+/** The scan in steps: yields its progress every SCAN_STEP entries, returns the files. */
+export function* scanSteps(root: string, opts: ScanOptions = {}): Generator<ScanProgress, ScannedFile[]> {
   const maxBytes = opts.maxFileBytes ?? 512 * 1024;
   const excludes = [...DEFAULT_IGNORES.map((d) => globToRegExp(d + '/')), ...(opts.exclude ?? []).map(globToRegExp)];
   const includes = (opts.include ?? []).map(globToRegExp);
@@ -121,30 +137,35 @@ export function scanProject(root: string, opts: ScanOptions = {}): ScannedFile[]
   const rels: string[] = gitListFiles(root) ?? [];
   if (!rels.length) {
     const ignores = readGitignore(root);
-    const walk = (dir: string) => {
+    const dirs = [root];
+    let seen = 0;
+    while (dirs.length) {
+      const dir = dirs.pop()!;
       let entries: Dirent[];
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch {
-        return;
+        continue;
       }
       for (const e of entries) {
         const abs = join(dir, e.name);
         const rel = relative(root, abs).split(sep).join('/');
         if (e.isDirectory()) {
           if (DEFAULT_IGNORES.includes(e.name) || ignores.some((r) => r.test(rel + '/'))) continue;
-          walk(abs);
+          dirs.push(abs);
         } else if (e.isFile()) {
           if (ignores.some((r) => r.test(rel))) continue;
           rels.push(rel);
         }
+        if (++seen % SCAN_STEP === 0) yield { phase: 'list', done: rels.length };
       }
-    };
-    walk(root);
+    }
   }
 
   const out: ScannedFile[] = [];
+  let i = 0;
   for (const rel of rels) {
+    if (++i % SCAN_STEP === 0) yield { phase: 'check', done: i, total: rels.length };
     if (!accept(rel)) continue;
     const lang = langOf(rel);
     if (!lang) continue;

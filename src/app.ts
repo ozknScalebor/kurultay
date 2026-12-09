@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { kurultayHome, loadConfig, type KurultayConfig } from './config.js';
 import { Materializer } from './agent/workspace.js';
-import { ProjectIndex } from './index/project-index.js';
+import { ProjectIndex, type BuildStats, type IndexProgress } from './index/project-index.js';
 import { resolveEmbedder } from './index/embeddings.js';
 import { McpManager } from './mcp/manager.js';
 import { errorMessage } from './util/async.js';
@@ -167,6 +167,14 @@ export function loadOrBuildIndex(app: App, rebuild = false): { index: ProjectInd
   const index = (!rebuild && ProjectIndex.load(app.root, app.stateDir)) || new ProjectIndex(app.root, app.stateDir);
   // build() is incremental: unchanged files keep their symbols and summaries
   const stats = index.build({ include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes });
+  index.save();
+  return { index, stats };
+}
+
+/** loadOrBuildIndex() letting other work run while it scans and reads (the desktop's UI stays live on a large project). */
+export async function loadOrBuildIndexAsync(app: App, opts: { onProgress?: (p: IndexProgress) => void; signal?: AbortSignal } = {}): Promise<{ index: ProjectIndex; stats: BuildStats }> {
+  const index = ProjectIndex.load(app.root, app.stateDir) || new ProjectIndex(app.root, app.stateDir);
+  const stats = await index.buildAsync({ include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes }, opts.onProgress, opts.signal);
   index.save();
   return { index, stats };
 }

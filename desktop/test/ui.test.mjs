@@ -484,8 +484,8 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="auto"]').click();
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: Auto' }).waitFor();
-  // a new session takes the choice with it
-  await w.getByRole('button', { name: 'New session' }).click();
+  // a new session (the project's +) takes the choice with it
+  await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
   await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
@@ -498,7 +498,7 @@ test('a session chooses its model; the picker shows the usage and the performanc
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
-  await w.getByRole('button', { name: 'New session' }).click();
+  await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
   await w.getByText('What should Kurultay do?').waitFor();
   await w.getByLabel('Task or question').fill('Implement clamp, then stop');
   await w.getByRole('button', { name: 'Send' }).click();
@@ -720,8 +720,13 @@ test('notes on an issue, and a question with no project', async () => {
   // Projects: the panel lists the projects; one opens at once
   await w.getByRole('link', { name: 'Projects', exact: true }).click();
   const name = project.split(/[\\/]/).pop();
+  // a new session starts in a project (its +): the panel has no "New session" of its own
+  await w.locator('.side .proj a.pl', { hasText: name }).waitFor();
+  assert.equal(await w.locator('.side').getByRole('button', { name: 'New session', exact: true }).count(), 0);
   await w.locator('.side .proj a.pl', { hasText: name }).click();
   await w.getByRole('heading', { name, exact: true }).first().waitFor();
+  // the open project's + shows without a hover
+  assert.equal(await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).count(), 1);
   await w.getByRole('group', { name: 'Mode' }).waitFor();
   await shot('35-project');
   assert.deepEqual(errors, []);

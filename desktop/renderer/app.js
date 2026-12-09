@@ -269,7 +269,8 @@ function renderSide() {
   } else if (p === 'projects') {
     const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
     head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, async () => { const f = await openFolder(); if (f) location.hash = `#/projects/${encodeURIComponent(f)}`; }) }, icon('plus')));
-    body = [newSession, h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
+    // a new session starts in a project: its + (the button "New session" lives on Home)
+    body = [h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
   } else if (p === 'jira') {
     head = panelHead('Jira', refreshBtn);
     body = h('div', { class: 'scroll' }, jiraSection(r, null, true).slice(1));
@@ -902,8 +903,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       wl.update(t.log);
       // a question has no stages: only its answer (or that it is being read); a plan has its stages, its plan and Implement
       const q = t.mode === 'question';
+      // a task whose request is still being read: no stages until it is settled whether it runs as a task
+      const deciding = !!(t.deciding && live);
       const label = `${q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task'}${t.autoMode ? ' · sent as a task' : ''}`;
-      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);

@@ -184,6 +184,28 @@ describe('scanner', () => {
 });
 
 describe('ProjectIndex', () => {
+  it('builds in steps that let other work run, to the same index as at once', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 1300; i++) files[`src/m${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
+    const root = tmpProject(files);
+    const sync = new ProjectIndex(root, join(root, '.k1'));
+    const statsSync = sync.build();
+    const stepped = new ProjectIndex(root, join(root, '.k2'));
+    const seen: string[] = [];
+    let timers = 0;
+    const timer = setInterval(() => timers++, 0);
+    const stats = await stepped.buildAsync({}, (p) => seen.push(p.phase));
+    clearInterval(timer);
+    assert.deepEqual(stats, statsSync);
+    assert.deepEqual(stepped.files.map((f) => f.path), sync.files.map((f) => f.path));
+    assert.ok(seen.includes('check') && seen.includes('read'), seen.join(','));
+    assert.ok(timers > 0, 'a timer ran while the index was built');
+    // a stop ends it
+    const ctl = new AbortController();
+    ctl.abort(new Error('stopped'));
+    await assert.rejects(() => new ProjectIndex(root, join(root, '.k3')).buildAsync({}, undefined, ctl.signal), /stopped/);
+  });
+
   const files: Record<string, string> = {
     'core/log.c': 'void log_write(const char *m) {\n  (void)m;\n}\n',
     'core/log.h': 'void log_write(const char *m);\n',

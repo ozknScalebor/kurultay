@@ -207,6 +207,12 @@ export class WorkLog {
     return step;
   }
 
+  /** New text for a step (a progress count that grows). */
+  retitle(step: LogStep, what: string): void {
+    step.what = clip(what);
+    this.changed();
+  }
+
   /** Detail lines under a step (kept to a few hundred). */
   add(step: LogStep, lines: string[]): void {
     for (const l of lines.flatMap((x) => String(x).split('\n'))) {

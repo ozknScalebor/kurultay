@@ -6,7 +6,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
-import { applyPipelineVerify, createApp, loadOrBuildIndex, type App } from '../app.js';
+import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { ConfigError, ensureSettingsFile, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
@@ -57,6 +57,8 @@ export interface Turn {
   implemented?: boolean;
   /** sent as a task, but it asked no change: answered (question) or planned (problem) instead */
   autoMode?: boolean;
+  /** a task whose request is being read: does it ask a change? (its stages are not shown yet) */
+  deciding?: boolean;
   log: WorkLogSnapshot;
   answer?: string;
   todos: Array<{ content: string; status: string }>;
@@ -941,6 +943,7 @@ export class DesktopService extends EventEmitter {
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
     const log = new WorkLog('session');
     const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode, at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
+    if (t.mode === 'task' && !t.fromPlan) t.deciding = true;
     s.turns.push(t);
     s.status = 'running';
     s.waitingApply = false;
@@ -954,6 +957,7 @@ export class DesktopService extends EventEmitter {
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
+      t.deciding = false;
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
@@ -987,6 +991,7 @@ export class DesktopService extends EventEmitter {
       // the whole turn in the session's event log: the model measurement, the analysis and an Ask
       // answer too, not only the agent's run (which writes to the same file)
       bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
+      if (t.deciding) await this.decideMode(s, t, live, app);
       // an Ask only reads: it is not stopped by missing submodules, only told about them
       await this.submodules(s, root, app.stateDir, live, t.mode !== 'question');
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
@@ -1001,20 +1006,18 @@ export class DesktopService extends EventEmitter {
         app = await this.openProject(root, bus, s);
       }
       await this.waitForModel(app, s, log, ctl.signal);
-      const { index, stats } = loadOrBuildIndex(app);
-      log.step('analysis', `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`, [], { stage: 'project' });
-      // a task that asks no change: a question about the code is answered (Ask); the cause of a problem is planned – the finding and the fix, Implement does it
-      if (t.mode === 'task' && !t.fromPlan && app.config.orchestrator.autoPlan !== false) {
-        const kind = await requestKind(app.router, t.text, ctl.signal);
-        if (kind === 'question' || kind === 'problem') {
-          t.mode = kind === 'question' ? 'question' : 'plan';
-          live.reads = false;
-          t.autoMode = true;
-          log.step('info', kind === 'question' ? 'the request asks about the code, it changes nothing – answered as a question (Ask)' : 'the request asks for the cause of a problem, not for a change yet – planned: the finding and the fix; nothing is changed, Implement under the plan does the work', [], { stage: 'project' });
-          this.save(s);
-          this.changed('session', s.id);
-        }
-      }
+      // a large project's first scan takes minutes: its count grows on the step, and the UI stays live
+      const scanStep = log.step('analysis', 'index: listing the files …', [], { stage: 'project' });
+      let shown = 0;
+      const { index, stats } = await loadOrBuildIndexAsync(app, {
+        signal: ctl.signal,
+        onProgress: (p) => {
+          if (Date.now() - shown < 1000) return;
+          shown = Date.now();
+          log.retitle(scanStep, p.phase === 'list' ? `index: listing the files … ${p.done.toLocaleString('en')} found` : `index: ${p.phase === 'check' ? 'checking' : 'reading'} the files … ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')}`);
+        },
+      });
+      log.retitle(scanStep, `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`);
       if (t.mode === 'question') {
         // a question only reads the project and answers: no analysis, build or apply
         log.end('project', 'done', plural(index.files.length, 'file'));
@@ -1185,13 +1188,61 @@ export class DesktopService extends EventEmitter {
     ];
     const text = `${plural(state.missing.length, 'submodule')} of the project ${state.missing.length === 1 ? 'is' : 'are'} not here and could not be fetched. Go on without ${state.missing.length === 1 ? 'it' : 'them'}?`;
     log.step('wait', text, detail, { stage: 'project' });
+    const yes = await this.askUser(s, live, { text, detail, yes: 'Go on without them', no: 'Stop' }, 'submodules could not be fetched');
+    if (!yes) {
+      ctl.abort(new Error(`stopped: the submodules ${names} are not here – fetch them (git submodule update --init --recursive) and start again`));
+      ctl.signal.throwIfAborted();
+    }
+    writeSubmoduleState(stateDir, { ...state, accepted: state.missing.map((m) => m.path) });
+    log.step('info', `going on without ${names} – the analysis and the agent know their code is not here`, [], { stage: 'project' });
+  }
+
+  /**
+   * A task whose request asks no change – a question about the code, or the cause of a problem –
+   * would run the agent until its steps say nothing: Kurultay reads the request first and, when it
+   * reads as another mode than the one chosen, asks which one to go on in. The stages show only
+   * once the mode is settled.
+   */
+  private async decideMode(s: SessionData, t: Turn, live: LiveTurn, app: App): Promise<void> {
+    const { log, ctl } = live;
+    try {
+      if (app.config.orchestrator.autoPlan === false || !app.router.size) return;
+      const kind = await requestKind(app.router, t.text, ctl.signal);
+      if (kind !== 'question' && kind !== 'problem') return;
+      const other = kind === 'question' ? 'Ask' : 'Plan';
+      const text = kind === 'question'
+        ? 'This looks like a question about the code – it asks no change. Go on in Ask or as a task?'
+        : 'This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task?';
+      const detail = kind === 'question'
+        ? ['Ask reads the project and answers; nothing is built or changed.', 'A task runs the agent, which may change the project.']
+        : ['Plan finds the cause and writes the fix as a plan; Implement under it does the work.', 'A task runs the agent, which may change the project.'];
+      log.step('wait', text, detail, { stage: 'project' });
+      const yes = await this.askUser(s, live, { text, detail, yes: `Go on in ${other}`, no: 'Go on as a task' }, `${other} or task?`);
+      if (!yes) {
+        log.step('info', 'goes on as a task (your choice)', [], { stage: 'project' });
+        return;
+      }
+      t.mode = kind === 'question' ? 'question' : 'plan';
+      live.reads = false;
+      t.autoMode = true;
+      log.step('info', kind === 'question' ? 'answered as a question (Ask, your choice) – nothing is changed' : 'planned (Plan, your choice): the finding and the fix; nothing is changed, Implement under the plan does the work', [], { stage: 'project' });
+    } finally {
+      t.deciding = false;
+      this.save(s);
+      this.changed('session', s.id);
+    }
+  }
+
+  /** Ask the user a question the work waits on (two answers); true for `yes`. Stop rejects. */
+  private async askUser(s: SessionData, live: { ctl: AbortController; answer?: (yes: boolean) => void }, q: NonNullable<SessionData['question']>, note: string): Promise<boolean> {
+    const { ctl } = live;
     s.status = 'waiting';
-    s.question = { text, detail, yes: 'Go on without them', no: 'Stop' };
-    this.emit('notify', { title: 'Kurultay: a question', body: `${basename(root)} – ${s.title}: submodules could not be fetched` });
+    s.question = q;
+    this.emit('notify', { title: 'Kurultay: a question', body: `${basename(s.project)} – ${s.title}: ${note}` });
     this.save(s);
     this.changed('session', s.id);
     this.changed('projects');
-    const yes = await new Promise<boolean>((res, rej) => {
+    return new Promise<boolean>((res, rej) => {
       const stop = () => rej(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('stopped by you'));
       if (ctl.signal.aborted) return stop();
       ctl.signal.addEventListener('abort', stop, { once: true });
@@ -1206,12 +1257,6 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
     });
-    if (!yes) {
-      ctl.abort(new Error(`stopped: the submodules ${names} are not here – fetch them (git submodule update --init --recursive) and start again`));
-      ctl.signal.throwIfAborted();
-    }
-    writeSubmoduleState(stateDir, { ...state, accepted: state.missing.map((m) => m.path) });
-    log.step('info', `going on without ${names} – the analysis and the agent know their code is not here`, [], { stage: 'project' });
   }
 
   private answer(id: string, yes: boolean) {

@@ -6,8 +6,17 @@ import { estimateTokens } from '../util/text.js';
 import { Bm25Index, chunkFile, type Chunk } from './bm25.js';
 import { VectorStore, chunkText, cosine, rrf, type Embedder } from './embeddings.js';
 import { buildGraph, pageRank, type Edge } from './graph.js';
-import { CODE_LANGS, scanProject, type ScanOptions } from './scanner.js';
+import { runSteps, runStepsYielding } from '../util/async.js';
+import { CODE_LANGS, scanSteps, type ScannedFile, type ScanOptions, type ScanProgress } from './scanner.js';
 import { extractSymbols, type SymbolDef } from './symbols.js';
+
+export type BuildStats = { added: number; changed: number; removed: number; total: number };
+
+/** Where an index build is: listing and checking the files (the scan), or reading them. */
+export type IndexProgress = ScanProgress | { phase: 'read'; done: number; total: number };
+
+/** files read between two progress points */
+const READ_STEP = 200;
 
 export interface IndexedFile {
   path: string;
@@ -97,13 +106,24 @@ export class ProjectIndex {
   }
 
   /** (Re)build the index; unchanged files (same hash) keep their symbols and summaries. */
-  build(opts: ScanOptions = {}): { added: number; changed: number; removed: number; total: number } {
-    const scanned = scanProject(this.root, opts);
+  build(opts: ScanOptions = {}): BuildStats {
+    return runSteps(this.buildSteps(opts));
+  }
+
+  /** build() letting other work run between its steps (a large project does not freeze the process). */
+  buildAsync(opts: ScanOptions = {}, onProgress?: (p: IndexProgress) => void, signal?: AbortSignal): Promise<BuildStats> {
+    return runStepsYielding(this.buildSteps(opts), onProgress, signal);
+  }
+
+  private *buildSteps(opts: ScanOptions): Generator<IndexProgress, BuildStats> {
+    const scanned: ScannedFile[] = yield* scanSteps(this.root, opts);
     const prev = this.byPath;
     const next: IndexedFile[] = [];
     let added = 0;
     let changed = 0;
+    let i = 0;
     for (const s of scanned) {
+      if (++i % READ_STEP === 0) yield { phase: 'read', done: i, total: scanned.length };
       const old = prev.get(s.path);
       if (old && old.mtimeMs === s.mtimeMs && old.size === s.size) {
         next.push(old);
@@ -138,7 +158,8 @@ export class ProjectIndex {
       if (old) changed++;
       else added++;
     }
-    const removed = [...prev.keys()].filter((p) => !scanned.some((s) => s.path === p)).length;
+    const now = new Set(scanned.map((s) => s.path));
+    const removed = [...prev.keys()].filter((p) => !now.has(p)).length;
     const { edges } = buildGraph(next);
     const ranks = pageRank(next.map((f) => f.path), edges);
     this.data = { version: 1, root: this.root, builtAt: new Date().toISOString(), files: next, edges, ranks: Object.fromEntries(ranks) };

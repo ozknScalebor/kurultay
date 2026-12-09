@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Desktop: a task whose request reads as another mode – a question about the code, or the cause of a problem – no longer switches by itself. Kurultay asks: "Go on in Ask" (or Plan) or "Go on as a task". Until it is settled, the turn shows "Reading the request …" instead of the task's stages, so an Ask never shows them.
+- The index of a large project is built in steps: the desktop stays live while thousands of files are listed and read, and the step shows the count as it grows ("index: reading the files … 12,000 of 48,000"). The count of removed files no longer takes quadratic time.
+- Desktop: the Projects panel has no "New session" button of its own (it opened Home); the open project's + starts a new session in it and shows without a hover.
+
 ## v0.3.9
 
 Also brings the changes of v0.3.8, which stayed a pre-release (no step limit for the agent, progress notes, the task's requirements kept on the todo list – see below).

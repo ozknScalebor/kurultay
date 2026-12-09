@@ -6,7 +6,7 @@ import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { onlyComments } from '../agent/comment-only.js';
 import { looksLikeScratch } from '../agent/scratch.js';
 import { safeRelPath } from '../agent/workspace.js';
-import { applyPipelineVerify, createApp, loadOrBuildIndex } from '../app.js';
+import { applyPipelineVerify, createApp, loadOrBuildIndexAsync } from '../app.js';
 import { PIPELINE_VARS_FILE, repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
@@ -797,7 +797,8 @@ ${mine[0].excerpt.slice(-1500)}
       // values the analysis found for the pipeline's variables: the build/test commands again
       applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
     }
-    const { index } = loadOrBuildIndex(app);
+    // the desktop's UI runs in the same process: the scan of a large project lets it update
+    const { index } = await loadOrBuildIndexAsync(app, { signal: ctx.signal });
     // before every build: the project folder's skills as they are now (a build skill written while
     // the issue runs counts at once), then the build/test commands again
     const project = ctx.project;
@@ -847,7 +848,7 @@ ${mine[0].excerpt.slice(-1500)}
     }
     const cfg = app.config.index;
     const index = ProjectIndex.load(p.clone, p.dir) ?? new ProjectIndex(p.clone, p.dir);
-    index.build({ include: cfg.include, exclude: cfg.exclude, maxFileBytes: cfg.maxFileBytes });
+    await index.buildAsync({ include: cfg.include, exclude: cfg.exclude, maxFileBytes: cfg.maxFileBytes }, undefined, signal);
     index.save();
     signal.throwIfAborted();
     const pending = filesToSummarise(index).length;

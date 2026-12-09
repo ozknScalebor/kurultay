@@ -284,21 +284,49 @@ describe('desktop service', () => {
     assert.equal(implemented.turns[4].text, 'Fix clamp');
     await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /implemented already/);
 
-    // a task that asks no change: a question about the code is answered, the cause of a problem is planned
+    // a task that asks no change: Kurultay asks before it goes on in another mode than the chosen one
+    const asking = async (n: number, what: string) =>
+      until(async () => {
+        const x = await session(id);
+        return x.question && x.turns.length === n ? x : undefined;
+      }, 60_000, what);
     await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'task' });
+    const q1 = await asking(6, 'the question whether to go on in Ask');
+    assert.deepEqual([q1.question?.yes, q1.question?.no], ['Go on in Ask', 'Go on as a task']);
+    assert.match(q1.question?.text ?? '', /looks like a question/);
+    // its stages are not shown while the mode is open
+    assert.equal(q1.turns[5].deciding, true);
+    assert.equal(q1.status, 'waiting');
+    await svc.call('sessions.answer', { id, yes: true });
     const asked = await until(async () => {
       const x = await session(id);
       return !x.running && x.turns.length === 6 ? x : undefined;
     }, 60_000, 'the answer of the question sent as a task');
-    assert.deepEqual([asked.turns[5].mode, asked.turns[5].autoMode, asked.turns[5].result?.status], ['question', true, 'answered']);
+    assert.deepEqual([asked.turns[5].mode, asked.turns[5].autoMode, asked.turns[5].result?.status, asked.turns[5].deciding], ['question', true, 'answered', false]);
     assert.match(asked.turns[5].answer ?? '', /src\/mathutil\.js/);
     await svc.call('sessions.send', { id, text: 'Why does clamp ignore the max bound?', mode: 'task' });
+    const q2 = await asking(7, 'the question whether to go on in Plan');
+    assert.equal(q2.question?.yes, 'Go on in Plan');
+    await svc.call('sessions.answer', { id, yes: true });
     const planned2 = await until(async () => {
       const x = await session(id);
       return !x.running && x.turns.length === 7 ? x : undefined;
     }, 60_000, 'the plan of the problem sent as a task');
     assert.deepEqual([planned2.turns[6].mode, planned2.turns[6].autoMode, planned2.turns[6].result?.status], ['plan', true, 'planned']);
     assert.ok(stage(planned2.turns[6].log, 'project').lines.some((l) => /asks for the cause of a problem/.test(l.what)));
+    // "as a task": the chosen mode stays
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'task' });
+    await asking(8, 'the question of the third request');
+    await svc.call('sessions.answer', { id, yes: false });
+    const kept = await until(async () => {
+      const x = await session(id);
+      return x.turns.length === 8 && x.turns[7].deciding === false && (x.waitingApply || !x.running) ? x : undefined;
+    }, 90_000, 'the request that goes on as a task');
+    assert.equal(kept.turns[7].mode, 'task');
+    assert.ok(!kept.turns[7].autoMode);
+    assert.ok(stage(kept.turns[7].log, 'project').lines.some((l) => /goes on as a task \(your choice\)/.test(l.what)));
+    if (kept.waitingApply) await svc.call('sessions.apply', { id, apply: false });
+    await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the end of the task');
     assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changed');
     assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: false });
     const list = (await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>;
