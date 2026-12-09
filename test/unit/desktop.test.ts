@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { gitFailure, modelRole, modelRows, testGitLab, testJira } from '../../src/desktop/checks.js';
+import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { windowsTls } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
 import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillProjects } from '../../src/desktop/skills.js';
@@ -14,6 +14,24 @@ import { parseConfig } from '../../src/config.js';
 import { tmpProject } from '../helpers.js';
 
 const ev = (type: string, data: Record<string, unknown> = {}, extra: { source?: string; message?: string } = {}) => ({ ts: 0, type, data, ...extra });
+
+describe('the model state shown', () => {
+  const row = (reachable: boolean, at: string, extra: Partial<ModelRow> = {}): ModelRow => ({ name: 'glm', key: 'glm@z', role: 'primary', reachable, notes: [], at, ...extra });
+  it('a quick test newer than the probe says whether the model answers', () => {
+    const probe = [row(false, '2026-12-01T10:00:00Z', { error: 'timed out' })];
+    const r = currentRow('glm@z', probe, { at: '2026-12-09T08:00:00Z', rows: [row(true, '', { tokensPerSec: 40 })] });
+    assert.equal(r?.reachable, true);
+    assert.equal(r?.error, undefined);
+    assert.equal(r?.tokensPerSec, 40, 'the probe could not measure it: the quick test\'s speed');
+  });
+  it('a probe newer than the quick test wins; the probe\'s measurements stay', () => {
+    const probe = [row(true, '2026-12-09T09:00:00Z', { tokensPerSec: 55 })];
+    assert.equal(currentRow('glm@z', probe, { at: '2026-12-09T08:00:00Z', rows: [row(false, '')] })?.reachable, true);
+    const r = currentRow('glm@z', probe, { at: '2026-12-09T10:00:00Z', rows: [row(false, '', { error: 'refused' })] });
+    assert.deepEqual([r?.reachable, r?.error, r?.tokensPerSec], [false, 'refused', 55]);
+    assert.equal(currentRow('other@z', probe, undefined), undefined);
+  });
+});
 
 describe('desktop: work log', () => {
   it('tells a session run as stages, steps and detail lines', () => {

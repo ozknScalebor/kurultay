@@ -218,6 +218,23 @@ export interface ModelRow {
   editFormat?: string;
   contextWindow?: number;
   notes: string[];
+  /** when it was measured (a profile row: the full probe) */
+  at?: string;
+}
+
+/**
+ * A model's row as known now: the full probe's measurements, with whether it answers from the
+ * newer of the probe and the last quick test – a model the probe could not reach once is not
+ * shown as down after a quick test reached it.
+ */
+export function currentRow(key: string, profile: ModelRow[], quick: { at?: string; rows?: ModelRow[] } | undefined): ModelRow | undefined {
+  const p = profile.find((x) => x.key === key);
+  const q = quick?.rows?.find((x) => x.key === key);
+  if (!p || !q) return p ?? q;
+  if ((Date.parse(quick?.at ?? '') || 0) < (Date.parse(p.at ?? '') || 0)) return p;
+  // the quick test is newer: it says whether the model answers; the probe's measurements stay
+  const { error: _e, detail: _d, ...base } = p;
+  return { ...base, ...(q.reachable ? {} : { error: q.error, detail: q.detail }), reachable: q.reachable, ...(p.reachable ? {} : { ttftMs: q.ttftMs, tokensPerSec: q.tokensPerSec, nativeTools: q.nativeTools, editFormat: q.editFormat, contextWindow: q.contextWindow }) };
 }
 
 /** The role a model has in the screen: the first model is the primary one, the helper server's are helpers. */
@@ -241,6 +258,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     // a speed that could not be measured (no answer in time, a rate limit) is not shown as 0
     ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
+    ...(m.probedAt ? { at: m.probedAt } : {}),
   }));
 }
 

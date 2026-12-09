@@ -27,7 +27,7 @@ import { plural } from '../util/text.js';
 import { withHistory } from '../orchestrator/planner.js';
 import { sessionHistory } from './history.js';
 import { requestKind } from '../orchestrator/request-kind.js';
-import { modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
+import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
@@ -544,11 +544,9 @@ export class DesktopService extends EventEmitter {
       /* not configured yet */
     }
     const c = this.checks();
-    // the last quick test knows models the profile does not (yet)
-    const quick = c.models?.rows ?? [];
     const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
-      const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
+      const r = currentRow(key, rows, c.models);
       return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
     return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
@@ -868,13 +866,13 @@ export class DesktopService extends EventEmitter {
       return { models: [], jiraModel: undefined, best: undefined };
     }
     const rows = this.profileRows();
-    const quick = this.checks().models?.rows ?? [];
+    const quick = this.checks().models;
     const jm = this.jiraModel();
     const models = cfg.endpoints
       .filter((e) => !e.disabled && !e.rolesOnly)
       .flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`))
       .map((key) => {
-        const r = rows.find((x) => x.key === key) ?? quick.find((x) => x.key === key);
+        const r = currentRow(key, rows, quick);
         const name = short(key);
         return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined };
       });

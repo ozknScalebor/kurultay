@@ -4,6 +4,7 @@
 
 - Desktop: a task whose request reads as another mode – a question about the code, or the cause of a problem – no longer switches by itself. Kurultay asks: "Go on in Ask" (or Plan) or "Go on as a task". Until it is settled, the turn shows "Reading the request …" instead of the task's stages, so an Ask never shows them.
 - The index of a large project is built in steps: the desktop stays live while thousands of files are listed and read, and the step shows the count as it grows ("index: reading the files … 12,000 of 48,000"). The count of removed files no longer takes quadratic time.
+- Desktop: a model the full probe could not reach once stayed red in the sidebar after a quick test (the start-up one too) reached it. The newer of the two now says whether a model answers; the probe's measurements stay.
 - Desktop: the Projects panel has no "New session" button of its own (it opened Home); the open project's + starts a new session in it and shows without a hover.
 
 ## v0.3.9
