@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.10
 
 - Safety: a recursive delete of the system root, the home folder or what lies above the project is refused in any spelling – `rm -fr /`, `rm -r -f ~`, `sudo rm -Rf --no-preserve-root /*`, `rm -rf ../..`, `rd /s /q C:\`, `del /s /q C:\*`, `Remove-Item -Recurse $env:USERPROFILE` – and so is formatting a drive; before, only `rm -rf /` written exactly so was. `git push` is refused with options before it too (`git -C dir push`). In allow-list mode `rm`, `cp`, `mv`, `mkdir`, `touch` and `ln` may not name a path outside the project (`rm -rf build /`, `cp a /etc/x`).
 - Commands get the variables whose names only contain a secret word (`MONKEY`, `KEYBOARD_LAYOUT`, `AUTHOR`, `SESSIONNAME`); `DB_PASS`, `MYSQL_PWD` and `GITLAB-PAT` are now kept from them.
