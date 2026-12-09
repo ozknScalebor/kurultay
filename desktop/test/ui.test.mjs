@@ -110,6 +110,13 @@ const toast = async (re) => {
   }
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+/** A button shown on hover: the side panel is drawn again when the models' usage changes and the row loses the hover – hover again, as a user does. */
+async function hoverClick(row, button) {
+  for (let i = 0; ; i++) {
+    await row.hover();
+    if (await button.click({ timeout: 3000 }).then(() => true, (e) => (i < 5 ? false : Promise.reject(e)))) return;
+  }
+}
 
 before(async () => {
   mock = await startMockServer(DEFAULT_MOCK_MODELS);
@@ -482,6 +489,24 @@ test('plan mode: a plan, nothing changed; Implement works it through as a task',
   assert.deepEqual([page.top, page.over <= 0], [0, true], JSON.stringify(page));
 });
 
+test('a task that reads as a question: Kurultay asks which mode, and shows no stages until then', async () => {
+  const name = project.split(/[\\/]/).pop();
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task', exact: true }).click();
+  await w.getByLabel('Task or question').fill('Where is clamp defined?');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const turn = w.locator('.turn').last();
+  await turn.locator('.result.question', { hasText: 'looks like a question' }).waitFor({ timeout: 60_000 });
+  assert.equal(await turn.locator('.worklog').count(), 0, 'no stages while the mode is open');
+  await shot('09d-mode-question');
+  await turn.getByRole('button', { name: 'Go on in Ask' }).click();
+  await turn.locator('.answer').waitFor({ timeout: 60_000 });
+  assert.equal(await turn.locator('.worklog').count(), 0, 'an Ask has no stages');
+  assert.match(await turn.locator('.meta .mode').first().textContent(), /Ask · sent as a task/);
+  assert.ok(name);
+});
+
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   const dlg = w.getByRole('dialog', { name: 'Choose the model' });
@@ -732,6 +757,14 @@ test('notes on an issue, and a question with no project', async () => {
   // Projects: the panel lists the projects; one opens at once
   await w.getByRole('link', { name: 'Projects', exact: true }).click();
   const name = project.split(/[\\/]/).pop();
+  // the panel's + stands right after its title
+  await w.getByRole('button', { name: 'Open a project folder', exact: true }).waitFor();
+  const gap = await w.evaluate(() => {
+    const t = document.querySelector('.side .ptitle').getBoundingClientRect();
+    const b = document.querySelector('.side .logo .acts button').getBoundingClientRect();
+    return b.left - t.right;
+  });
+  assert.ok(gap >= 0 && gap < 20, `the + is ${gap}px from "Projects"`);
   // a new session starts in a project (its +): the panel has no "New session" of its own
   await w.locator('.side .proj a.pl', { hasText: name }).waitFor();
   assert.equal(await w.locator('.side').getByRole('button', { name: 'New session', exact: true }).count(), 0);
@@ -807,6 +840,11 @@ test('a git server that asks for a password: typed in the session, then the work
     assert.equal(await w.getByLabel('Git password or token').getAttribute('type'), 'password');
     await w.getByLabel('Git password or token').fill('p@ss');
     await shot('12b-git-credentials');
+    // the session renders again while it waits: what is typed stays
+    const sid = decodeURIComponent((await w.evaluate(() => location.hash)).split('/').pop());
+    await w.evaluate((id) => window.kurultay.call('sessions.setModel', { id, model: '' }), sid);
+    await w.waitForTimeout(400);
+    assert.equal(await w.getByLabel('Git password or token').inputValue(), 'p@ss');
     await box.getByRole('button', { name: 'Fetch' }).click();
     await w.locator('.turn').last().locator('.answer').waitFor({ timeout: 60_000 });
     assert.equal(await box.count(), 0);
@@ -841,15 +879,14 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   // the list may be ordered again while the test works (another session ends): the row by its title
   const title = await w.locator('.side .sess').first().locator('a').getAttribute('title');
   const row = w.locator('.side .sess', { has: w.locator(`a[title="${title.replace(/"/g, '\\"')}"]`) }).first();
-  await row.hover();
-  await row.getByRole('button', { name: `Delete session ${title}` }).click();
+  // the side panel is drawn again when the models' usage changes: its row loses the hover – hover again, as a user does
+  await hoverClick(row, row.getByRole('button', { name: `Delete session ${title}` }));
   await w.getByRole('alertdialog', { name: 'Delete the session?' }).getByRole('button', { name: 'Delete' }).click();
   await w.waitForFunction((n) => document.querySelectorAll('.side .sess').length < n, await w.locator('.side .sess').count() + 1);
   assert.equal(files().length, before - 1, 'the session file is gone');
 
   assert.ok(existsSync(join(project, '.kurultay')));
-  await w.locator('.side .proj', { hasText: name }).hover();
-  await w.getByRole('button', { name: `Delete project ${name}` }).click();
+  await hoverClick(w.locator('.side .proj', { hasText: name }), w.getByRole('button', { name: `Delete project ${name}` }));
   const dialog = w.getByRole('alertdialog', { name: 'Delete the project?' });
   assert.match(await dialog.textContent(), /Your own files in the folder stay/);
   await dialog.getByRole('button', { name: 'Delete' }).click();

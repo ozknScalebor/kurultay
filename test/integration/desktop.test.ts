@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -355,9 +355,17 @@ describe('desktop service', () => {
     assert.match(done.phase, /^analysed: \d+ files? summarised, \d+ modules?/);
     assert.ok(existsSync(join(proj, '.kurultay', 'ARCHITECTURE.md')));
     assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'the bar only goes forward');
-    // the task after it finds the analysis up to date
+    // the task after it finds the analysis up to date; its index shows on the same bar, without a Stop of its own
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
     await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the answer');
+    const inTurn = (await analysis()) as A & { inTurn?: boolean };
+    assert.deepEqual([inTurn.inTurn, inTurn.running, inTurn.pct], [true, false, 100]);
+    assert.match(inTurn.phase, /indexed – a question reads the project as it is/);
+    // while a folder's analysis runs, a session of the project takes no new turn either
+    await svc.call('projects.analyse', { path: proj });
+    await assert.rejects(svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' }), /is being analysed/);
+    await until(async () => ((await analysis())?.running ? undefined : true), 60_000, 'the second analysis');
+    assert.match((await analysis())?.phase ?? '', /^the analysis is up to date$/);
     // stopped: the project takes requests again, and says so
     const again = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-analyse-stop-' });
     await svc.call('projects.add', { path: again });
@@ -417,7 +425,17 @@ describe('desktop service', () => {
         return x.credentials ? x : undefined;
       }, 60_000, 'the credentials');
       assert.deepEqual([asked.credentials?.kind, asked.credentials?.host, asked.credentials?.user, asked.status], ['https', '127.0.0.1', 'ozkan', 'waiting']);
+      // GitLab's token from the settings was tried first on its host
+      assert.ok(auths.includes(`Basic ${Buffer.from('oauth2:gl').toString('base64')}`), auths.join(' | '));
+      assert.equal(asked.credentials?.retry, false);
       await assert.rejects(svc.call('sessions.credentials', { id, pass: '' }), /write the password/);
+      // a wrong password: asked again, saying so
+      await svc.call('sessions.credentials', { id, user: 'ozkan', pass: 'wrong' });
+      const again = await until(async () => {
+        const x = await session(id);
+        return x.credentials?.retry ? x : undefined;
+      }, 60_000, 'the credentials asked again');
+      assert.equal(again.credentials?.user, 'ozkan');
       await svc.call('sessions.credentials', { id, user: 'ozkan', pass: 'p@ss' });
       const after2 = await until(async () => {
         const x = await session(id);
@@ -426,10 +444,81 @@ describe('desktop service', () => {
       assert.ok(auths.includes(`Basic ${Buffer.from('ozkan:p@ss').toString('base64')}`));
       assert.ok(stage(after2.turns[1].log, 'project').lines.some((l) => /git: could not fetch origin – going on without comparing/.test(l.what)));
       assert.ok(!JSON.stringify(after2).includes('p@ss'), 'the password is in no session file');
+      assert.ok(!readdirSync(home, { recursive: true }).some((f) => /\.json$/.test(String(f)) && readFileSync(join(home, String(f)), 'utf8').includes('p@ss')), 'nor in any file of Kurultay');
       assert.equal(after2.turns[1].result?.status, 'answered');
+      // the next turn: the server took them, they are not asked again
+      await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+      const third = await until(async () => {
+        const x = await session(id);
+        return !x.running && x.turns.length === 3 ? x : undefined;
+      }, 60_000, 'the third answer');
+      assert.ok(!stage(third.turns[2].log, 'project').lines.some((l) => /credentials/.test(l.what)));
+      // another server asks; Skip goes on without comparing
+      g(proj, 'remote', 'set-url', 'origin', `http://127.0.0.1:${(http.address() as { port: number }).port}/other/app.git`);
+      await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+      await until(async () => ((await session(id)).credentials ? true : undefined), 60_000, 'the credentials of the other server');
+      await svc.call('sessions.credentials', { id, skip: true });
+      const skipped = await until(async () => {
+        const x = await session(id);
+        return !x.running && x.turns.length === 4 ? x : undefined;
+      }, 60_000, 'the answer after Skip');
+      assert.ok(stage(skipped.turns[3].log, 'project').lines.some((l) => /git: not compared with origin\/dev \(you skipped the credentials\)/.test(l.what)));
+      assert.equal(skipped.turns[3].result?.status, 'answered');
     } finally {
       http.close();
     }
+    // diverged: Kurultay does not merge – Stop stops the turn
+    g(proj, 'remote', 'set-url', 'origin', server);
+    writeFileSync(join(proj, 'MINE.md'), 'mine\n');
+    g(proj, 'add', '.');
+    g(proj, 'commit', '-qm', 'mine');
+    writeFileSync(join(seed, 'THEIRS.md'), 'theirs\n');
+    g(seed, 'add', '.');
+    g(seed, 'commit', '-qm', 'theirs');
+    g(seed, 'push', '-q');
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    const dq = await until(async () => {
+      const x = await session(id);
+      return x.question ? x : undefined;
+    }, 60_000, 'the question about the diverged branches');
+    assert.match(dq.question?.text ?? '', /Your branch dev and origin\/dev have diverged: 1 commit only on yours, 1 commit only on origin\/dev/);
+    assert.deepEqual([dq.question?.yes, dq.question?.no], ['Go on as it is', 'Stop']);
+    await svc.call('sessions.answer', { id, yes: false });
+    const stopped = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 5 ? x : undefined;
+    }, 60_000, 'the stopped turn');
+    assert.match(stopped.turns[4].result?.error ?? '', /have diverged – merge or rebase them/);
+    assert.ok(!existsSync(join(proj, 'THEIRS.md')), 'nothing merged');
+    // behind only, "Go on as it is": nothing pulled
+    g(proj, 'reset', '-q', '--hard', 'origin/dev~1');
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    await until(async () => ((await session(id)).question ? true : undefined), 60_000, 'the pull question');
+    await svc.call('sessions.answer', { id, yes: false });
+    const kept = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 6 ? x : undefined;
+    }, 60_000, 'the answer without the pull');
+    assert.ok(!existsSync(join(proj, 'THEIRS.md')));
+    assert.ok(stage(kept.turns[5].log, 'project').lines.some((l) => /goes on with dev as it is \(your choice\)/.test(l.what)));
+    // ahead only and no upstream: a line each, no question
+    g(proj, 'reset', '-q', '--hard', 'origin/dev');
+    writeFileSync(join(proj, 'MINE.md'), 'mine\n');
+    g(proj, 'add', '.');
+    g(proj, 'commit', '-qm', 'mine again');
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    const ahead = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 7 ? x : undefined;
+    }, 60_000, 'the answer of a branch ahead');
+    assert.ok(stage(ahead.turns[6].log, 'project').lines.some((l) => /git: dev is 1 commit ahead of origin\/dev \(not pushed yet\)/.test(l.what)));
+    g(proj, 'branch', '-q', '--unset-upstream');
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    const none = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 8 ? x : undefined;
+    }, 60_000, 'the answer of a branch with no upstream');
+    assert.ok(stage(none.turns[7].log, 'project').lines.some((l) => /git: the branch dev has no upstream branch – not compared with a server/.test(l.what)));
   });
 
   it('a task sent while an answer is still being written is the next turn, never lost', async () => {
@@ -914,6 +1003,9 @@ describe('desktop service: the Jira work keeps its model', () => {
     st = (await svc.call('status.get')) as typeof st;
     const u2 = weak() as { measured?: number; tps?: number; pct: number };
     assert.deepEqual([u2.measured, u2.tps, u2.pct], [u1.measured, 0, 0], 'the highest stays once the model is idle');
+    // kept for the next start
+    const peaks = (JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')) as { peaks?: Record<string, number> }).peaks ?? {};
+    assert.equal(Math.round(peaks['mock-coder-weak'] ?? 0), u1.measured);
     ev({ ts: 0, type: 'llm.response', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });

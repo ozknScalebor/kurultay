@@ -434,9 +434,10 @@ ${incoming.join('\n') || '- none'}`;
       state = {};
       for (const m of modules) {
         const file = join(this.index.stateDir, 'modules', `${slug(m.name || 'root')}.md`);
-        if (!existsSync(file) || m.files.some((p) => changed.has(p))) continue;
+        if (!existsSync(file)) continue;
         const md = readFileSync(file, 'utf8');
-        state[m.name] = { fp: this.moduleFp(m), doc: md.replace(/^# Module:.*\n\n>.*\n\n/, '').split('\n## Files\n')[0].trim() };
+        // a module with a changed file keeps its document as "before", with no fingerprint: it is written again, not counted as new
+        state[m.name] = { fp: m.files.some((p) => changed.has(p)) ? '' : this.moduleFp(m), doc: md.replace(/^# Module:.*\n\n>.*\n\n/, '').split('\n## Files\n')[0].trim() };
       }
       mkdirSync(join(this.index.stateDir, 'modules'), { recursive: true });
       writeFileSync(this.statePath(), JSON.stringify(state));

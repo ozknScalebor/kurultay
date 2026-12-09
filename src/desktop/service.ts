@@ -1370,10 +1370,9 @@ export class DesktopService extends EventEmitter {
     const step = log.step('run', `git: fetching ${up.upstream} to compare the branch ${up.branch} with it`, [], { stage: 'project' });
     for (let tries = 0; ; tries++) {
       const r = await fetchUpstream(root, up, { secret, askpassDir: join(kurultayHome(), 'bin'), signal: ctl.signal });
-      if (r.ok) {
-        if (secret) this.gitSecrets.set(up.url, secret);
-        break;
-      }
+      // the server took the credentials (it answered, or failed for another reason): kept for the next turns
+      if (secret && (r.ok || !r.auth)) this.gitSecrets.set(up.url, secret);
+      if (r.ok) break;
       if (r.hostKey) {
         log.step('warn', `git: the SSH host key of ${host} is not known (or changed) – run git fetch once in a terminal and accept it; going on without comparing`, [r.error], { stage: 'project' });
         return;

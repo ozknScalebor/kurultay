@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync, utimesSync } from 'node:fs';
+import { rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { pathFromLine } from '../../src/agent/edits.js';
@@ -200,6 +200,9 @@ describe('ProjectIndex', () => {
     assert.deepEqual(stepped.files.map((f) => f.path), sync.files.map((f) => f.path));
     assert.ok(seen.includes('check') && seen.includes('read'), seen.join(','));
     assert.ok(timers > 0, 'a timer ran while the index was built');
+    // a file removed (the count is a set lookup, not one scan per file)
+    rmSync(join(root, 'src/m7.c'));
+    assert.deepEqual(await stepped.buildAsync(), { added: 0, changed: 0, removed: 1, total: 1299 });
     // a stop ends it
     const ctl = new AbortController();
     ctl.abort(new Error('stopped'));

@@ -220,6 +220,13 @@ describe('analyze – batching, failures, incrementality', () => {
     // a removed file changes its module too
     rmSync(join(root, 'src/mod4/f1.c'));
     assert.equal((await fresh()).patched, true);
+    // an analysis from an older version (no fingerprints): its module documents are taken as they are
+    rmSync(join(root, '.kurultay', 'modules', '.state.json'));
+    rmSync(join(root, '.kurultay', 'modules', '.structure.json'));
+    before = s.log.length;
+    writeFileSync(join(root, 'src/mod6/f1.c'), 'int f6_1(int x) {\n  return x + 7;\n}\n');
+    assert.deepEqual(await fresh(), { files: 1, modules: 1, gone: 0, architecture: false, patched: true });
+    assert.equal(s.log.length - before, 3, 'only the changed module, not all of them');
     // one line, but a new dependency between two modules: the architecture is written again
     writeFileSync(join(root, 'src/mod5/f0.c'), 'int f1_0(int x);\nint f5_0(int x) {\n  return f1_0(x) + 1;\n}\n');
     const dep = await fresh();

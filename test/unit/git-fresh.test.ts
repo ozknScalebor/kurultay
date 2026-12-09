@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -98,6 +98,31 @@ describe('git: is the branch behind its server', () => {
     } finally {
       server.close();
     }
+  });
+
+  it('SSH: no passphrase – ssh gives up at once; with the one typed – it reaches ssh through SSH_ASKPASS', { skip: process.platform === 'win32' && 'a shell script as ssh' }, async () => {
+    const project = tmpProject({ 'a.txt': '' }, { git: true });
+    const fake = join(tmpProject({}), 'fake-ssh.sh');
+    writeFileSync(fake, [
+      '#!/bin/sh',
+      'case "$*" in *BatchMode=yes*) echo "git@fake: Permission denied (publickey)." >&2; exit 255;; esac',
+      'p=$("$SSH_ASKPASS" "Enter passphrase for key \'/home/u/.ssh/id_ed25519\': ")',
+      'if [ "$p" != "my key phrase" ]; then echo "Load key /home/u/.ssh/id_ed25519: incorrect passphrase supplied to decrypt private key" >&2; exit 255; fi',
+      'echo "ERROR: Repository not found." >&2; exit 128',
+      '',
+    ].join('\n'));
+    chmodSync(fake, 0o755);
+    git(project, 'config', 'core.sshCommand', fake);
+    const up: Upstream = { branch: 'dev', remote: 'origin', upstream: 'origin/dev', url: 'git@fake:team/app.git' };
+    git(project, 'remote', 'add', 'origin', up.url);
+    const askpassDir = tmpProject({});
+    const none = await fetchUpstream(project, up, { askpassDir });
+    assert.equal(none.ok ? undefined : none.auth, 'ssh', JSON.stringify(none));
+    const wrong = await fetchUpstream(project, up, { askpassDir, secret: { pass: 'nope' } });
+    assert.equal(wrong.ok ? undefined : wrong.auth, 'ssh', JSON.stringify(wrong));
+    const right = await fetchUpstream(project, up, { askpassDir, secret: { pass: 'my key phrase' } });
+    assert.deepEqual([right.ok, right.ok ? undefined : right.auth], [false, undefined], 'the key was taken: the server answered');
+    assert.doesNotMatch(right.ok ? '' : right.error, /passphrase|Permission denied/);
   });
 
   it('SSH: the passphrase script prints the passphrase from the environment only', { skip: process.platform === 'win32' && 'a shell script' }, () => {
