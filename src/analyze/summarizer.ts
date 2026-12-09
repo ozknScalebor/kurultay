@@ -128,6 +128,7 @@ export class ProjectAnalyzer {
     // the architecture document, the project notes and the flow documents each need only the module
     // documents – they are written at the same time, so the slow main model's turns overlap
     const nFlows = opts.flows ?? 6;
+    this.bus?.emitEvent('analyze.progress', { data: { phase: 'documents' } });
     const archP = this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
     const notesP: Promise<string | undefined> =
       opts.notes !== false
@@ -270,6 +271,7 @@ ${body}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     const budget = this.batchBudget();
+    let done = 0;
 
     await mapLimit(modules, Math.max(1, this.router.totalCapacity()), async (m) => {
       const name = m.name || '(root)';
@@ -308,7 +310,7 @@ ${incoming.join('\n') || '- none'}`;
         this.bus?.warn('analyze', `module summary failed (${name}): ${errorMessage(e)}`);
         docs.set(m.name, fileLines.join('\n'));
       }
-      this.bus?.emitEvent('analyze.progress', { data: { phase: 'modules', module: name } });
+      this.bus?.emitEvent('analyze.progress', { data: { phase: 'modules', module: name, done: ++done, total: modules.length } });
     });
     return docs;
   }

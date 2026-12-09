@@ -21,6 +21,7 @@ import { SKILL_TAGS, SkillRegistry, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
 import { connectionText, errorMessage, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
+import type { ProjectIndex } from '../index/project-index.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
@@ -293,6 +294,35 @@ function stateDirOf(root: string): string {
   return '.kurultay';
 }
 
+/**
+ * The project's architecture analysis, brought up to date: the whole analysis the first time (or
+ * with many changed files), only the changed files' summaries otherwise. Says what it did, or
+ * nothing when only a few summaries were renewed.
+ */
+async function architecture(app: App, index: ProjectIndex, bus: EventBus, signal: AbortSignal): Promise<string | undefined> {
+  const pending = filesToSummarise(index).length;
+  const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
+  const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
+  if (!pending && hasArch) return 'architecture analysis up to date';
+  if (hasArch && pending < 30) {
+    await analyzer.updateSummaries(signal);
+    return undefined;
+  }
+  const r = await analyzer.run({ signal, pipelineVars: false });
+  return `architecture analysis: ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}`;
+}
+
+/** Where the analysis of an opened project is (projects.analyse): shown as a bar over the project's box. */
+export interface ProjectAnalysis {
+  running: boolean;
+  /** 0–100 */
+  pct: number;
+  phase: string;
+  error?: string;
+  /** when it ended */
+  at?: string;
+}
+
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
@@ -371,6 +401,11 @@ export class DesktopService extends EventEmitter {
         return this.addProject(s('path'));
       case 'projects.remove':
         return this.removeProject(s('path'));
+      case 'projects.analyse':
+        return this.analyse(s('path'));
+      case 'projects.stopAnalysis':
+        this.analyses.get(resolve(s('path')))?.ctl.abort(new Error('stopped by you'));
+        return { ok: true };
       case 'sessions.start':
         return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'));
       case 'sessions.send':
@@ -511,7 +546,10 @@ export class DesktopService extends EventEmitter {
 
   // ---------- status and settings ----------
 
-  private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] } } {
+  private peaks?: Record<string, number>;
+  private peaksSavedAt = 0;
+
+  private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] }; peaks?: Record<string, number> } {
     return readJson(checksFile()) ?? {};
   }
 
@@ -633,6 +671,7 @@ export class DesktopService extends EventEmitter {
       name: basename(r.path),
       /** a folder Kurultay made (a Jira repository's): deleting the project deletes it whole */
       managed: isInside(r.path, join(kurultayHome(), 'projects')),
+      analysis: this.analysisOf(r.path),
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -720,6 +759,7 @@ export class DesktopService extends EventEmitter {
     this.checkChoice(model);
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
+    this.notAnalysing(root);
     const now = new Date().toISOString();
     const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}) };
     this.sessions.set(s.id, s);
@@ -748,6 +788,7 @@ export class DesktopService extends EventEmitter {
       live.next = live.next ? { text: `${live.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
       return { queued: true, next: true };
     }
+    this.notAnalysing(s.project);
     this.turn(s, text.trim(), mode);
     return { queued: false };
   }
@@ -756,6 +797,7 @@ export class DesktopService extends EventEmitter {
   private implement(id: string, turnId: string) {
     const s = this.get(id);
     if (this.running.has(id)) throw new Error('the session is still working – wait until it is done');
+    this.notAnalysing(s.project);
     const p = s.turns.find((t) => t.id === turnId && t.mode === 'plan');
     if (!p?.answer) throw new Error('there is no plan to implement');
     if (p.implemented) throw new Error('this plan was implemented already');
@@ -818,12 +860,30 @@ export class DesktopService extends EventEmitter {
     const prof = loadProfile()?.models.find((m) => m.model === model);
     const ep = cfg?.endpoints.find((e) => (e.models ?? []).includes(model));
     const capacity = Math.max(1, prof?.maxConcurrency || ep?.maxConcurrency || 1);
-    // the measured speed (the profile, else the last quick test) is 100 %: how much of it the
-    // model gives now, over every request of the app; without a measurement, requests in flight
-    const measured = prof?.tokensPerSec || this.checks().models?.rows.find((r) => short(r.key) === model)?.tokensPerSec || 0;
+    // the model's highest speed is 100 %: the measured one (the profile, else the last quick test)
+    // or a higher one seen since, over every request of the app – how much of it the model gives
+    // now; without a measurement, requests in flight
     const live = tokensPerSecond(model);
+    const measured = this.peakOf(model, live, prof?.tokensPerSec || this.checks().models?.rows.find((r) => short(r.key) === model)?.tokensPerSec || 0);
     const pct = measured > 0 ? Math.min(100, Math.round((live / measured) * 100)) : Math.min(100, Math.round((active / capacity) * 100));
     return { active, capacity, pct, by, tps: Math.round(live), measured: measured > 0 ? Math.round(measured) : undefined };
+  }
+
+  /**
+   * The highest speed of a model: its measurement, or the highest the app has seen since (several
+   * requests at once give more than the one-stream measurement). Kept in checks.json, written at
+   * most every 10 s.
+   */
+  private peakOf(model: string, live: number, measured: number): number {
+    this.peaks ??= this.checks().peaks ?? {};
+    const best = Math.max(this.peaks[model] ?? 0, measured);
+    if (live <= best) return best;
+    this.peaks[model] = live;
+    if (Date.now() - this.peaksSavedAt > 10_000) {
+      this.peaksSavedAt = Date.now();
+      writeJson(checksFile(), { ...this.checks(), peaks: this.peaks });
+    }
+    return live;
   }
 
   /** The model the Jira work runs on now: its agent's model, or – before the agent starts – the best one. */
@@ -1032,15 +1092,8 @@ export class DesktopService extends EventEmitter {
         return;
       }
       const plan = t.fromPlan ? s.turns.find((x) => x.id === t.fromPlan)?.answer : undefined;
-      const pending = filesToSummarise(index).length;
-      const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
-      const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
-      if (!pending && hasArch) log.step('analysis', 'architecture analysis up to date', [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
-      else if (hasArch && pending < 30) await analyzer.updateSummaries(ctl.signal);
-      else {
-        const r = await analyzer.run({ signal: ctl.signal, pipelineVars: false });
-        log.step('analysis', `architecture analysis: ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}`, [r.architecturePath], { stage: 'project' });
-      }
+      const arch = await architecture(app, index, bus, ctl.signal);
+      if (arch) log.step('analysis', arch, [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
       // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for in the code
       const varLines: string[] = [];
       const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
@@ -1265,6 +1318,85 @@ export class DesktopService extends EventEmitter {
   }
 
   /** A project's app: it never uses the model the Jira work keeps, and runs on the session's model when one is chosen. */
+  private analyses = new Map<string, { state: ProjectAnalysis; ctl: AbortController }>();
+
+  /** A project under analysis takes no new request: its turn would analyse it a second time. */
+  private notAnalysing(root: string): void {
+    if (this.analysisOf(root)?.running) throw new Error(`${basename(root)} is being analysed – write when it is done, or stop the analysis`);
+  }
+
+  private analysisOf(root: string): ProjectAnalysis | undefined {
+    return this.analyses.get(resolve(root))?.state;
+  }
+
+  /**
+   * A project folder just opened is analysed at once – the index, then the architecture – while
+   * the app stays usable; its sessions take no new request until it is done (or stopped). Its
+   * progress (projects.list → analysis) is shown as a bar over the project's box. A later task
+   * finds the analysis up to date.
+   */
+  private analyse(path: string): ProjectAnalysis {
+    const root = resolve(path);
+    const cur = this.analyses.get(root);
+    if (cur?.state.running) return cur.state;
+    const ctl = new AbortController();
+    const state: ProjectAnalysis = { running: true, pct: 0, phase: 'opening the project' };
+    this.analyses.set(root, { state, ctl });
+    let shown = 0;
+    const show = (pct: number, phase: string, force = false) => {
+      state.pct = Math.max(state.pct, Math.min(99, Math.round(pct)));
+      state.phase = phase;
+      if (!force && Date.now() - shown < 500) return;
+      shown = Date.now();
+      this.changed('projects');
+    };
+    show(0, 'opening the project', true);
+    const owner = `analysis:${root}`;
+    void (async () => {
+      const bus = new EventBus();
+      bus.on('event', this.track(owner, `${basename(root)}: analysis`, 'session'));
+      bus.on('event', (e) => {
+        if (e.type !== 'analyze.progress') return;
+        const d = (e.data ?? {}) as { phase?: string; done?: number; total?: number };
+        if (d.phase === 'files' && d.total) show(15 + (55 * (d.done ?? 0)) / d.total, `summarising the files: ${d.done} of ${d.total}`);
+        else if (d.phase === 'modules' && d.total) show(70 + (15 * (d.done ?? 0)) / d.total, `the modules: ${d.done} of ${d.total}`);
+        else if (d.phase === 'documents') show(88, 'writing the architecture and the flows', true);
+      });
+      try {
+        let app = await this.openProject(root, bus);
+        if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
+        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
+        if (missing.length) {
+          show(1, `measuring ${plural(missing.length, 'new model')} once`, true);
+          await runProbe(app.config, bus, { models: missing, signal: ctl.signal }).catch((e: unknown) => {
+            if (ctl.signal.aborted) throw e;
+          });
+          app = await this.openProject(root, bus);
+        }
+        show(3, 'indexing: listing the files', true);
+        const { index } = await loadOrBuildIndexAsync(app, {
+          signal: ctl.signal,
+          onProgress: (p) =>
+            p.phase === 'list'
+              ? show(3, `indexing: ${p.done.toLocaleString('en')} files found`)
+              : show((p.phase === 'check' ? 5 : 10) + (5 * p.done) / (p.total || 1), `indexing: ${p.phase === 'check' ? 'checking' : 'reading'} ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')} files`),
+        });
+        show(15, `summarising the files (${plural(index.files.length, 'file')} in the index)`, true);
+        const what = await architecture(app, index, bus, ctl.signal);
+        state.phase = what ?? 'the summaries of the changed files renewed';
+        state.pct = 100;
+      } catch (e) {
+        state.error = ctl.signal.aborted ? `stopped – the first task analyses the project` : errorMessage(e);
+      } finally {
+        state.running = false;
+        state.at = new Date().toISOString();
+        this.endUsage(owner);
+        this.changed('projects');
+      }
+    })();
+    return state;
+  }
+
   private async openProject(root: string, bus: EventBus, s?: SessionData): Promise<App> {
     const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
     app.router.reserved = () => this.reservedIn(app.router);

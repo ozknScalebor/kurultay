@@ -268,7 +268,7 @@ function renderSide() {
     body = [newSession, h('div', { class: 'scroll' }, jiraSection(r, refreshBtn, false), h('div', { class: 'label' }, h('span', {}, 'Projects')), projects.map((x) => projectTree(r, x)))];
   } else if (p === 'projects') {
     const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
-    head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, async () => { const f = await openFolder(); if (f) location.hash = `#/projects/${encodeURIComponent(f)}`; }) }, icon('plus')));
+    head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('plus')));
     // a new session starts in a project: its + (the button "New session" lives on Home)
     body = [h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
   } else if (p === 'jira') {
@@ -317,7 +317,7 @@ function renderSide() {
       status.models.length
         ? status.models.map((m) => {
             const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
-            const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (measured)` : `${u.active} of ${u.capacity} parallel requests`;
+            const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
             return h('div', { class: 'model', 'data-usage': m.name, title: `${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
               h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
@@ -398,11 +398,17 @@ async function removeProject(btn, p) {
   });
 }
 
+/**
+ * Open a project folder: Kurultay analyses it at once and shows its chat, with the analysis as a
+ * bar over the box (the box takes a request when it is done).
+ */
 async function openFolder() {
   const path = await api.pickFolder();
   if (!path) return undefined;
   await call('projects.add', { path });
+  await call('projects.analyse', { path });
   await loadSide();
+  location.hash = `#/new/${encodeURIComponent(path)}`;
   return path;
 }
 
@@ -726,6 +732,33 @@ function sessionScreen(id, projectArg, opts = {}) {
   const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
   const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
   const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
+  // the analysis of the project just opened: a bar over the box; the box waits for it
+  const anBar = h('div', { class: 'anbar', style: 'display:none' });
+  const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
+  const showAnalysis = (projects) => {
+    const root = rootOf();
+    const a = (projects ?? S.projects ?? []).find((x) => x.path === root)?.analysis;
+    const busy = !!a?.running;
+    input.disabled = busy;
+    sendBtn.disabled = busy;
+    if (busy) input.placeholder = 'Kurultay analyses the project – you can write when it is done …';
+    else if (input.placeholder.startsWith('Kurultay analyses')) setMode(mode.value);
+    const recent = a && !a.running && a.at && Date.now() - Date.parse(a.at) < 60_000;
+    if (!a || (!busy && !recent && !a.error)) {
+      anBar.style.display = 'none';
+      return;
+    }
+    anBar.style.display = '';
+    anBar.className = `anbar${a.error ? ' fail' : busy ? '' : ' ok'}`;
+    set(anBar,
+      h('div', { class: 'anrow' },
+        h('b', {}, a.error ? 'The analysis did not finish' : busy ? 'Analysing the project' : 'The project is analysed'),
+        h('span', { class: 'muted anphase', title: a.error ?? a.phase }, a.error ?? a.phase),
+        h('span', { class: 'grow' }),
+        busy ? h('span', { class: 'anpct' }, `${a.pct} %`) : null,
+        busy ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('projects.stopAnalysis', { path: root })) }, 'Stop') : null),
+      busy || !a.error ? h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Analysis of the project', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(busy ? a.pct : 100) }, h('div', { style: `width:${busy ? a.pct : 100}%` })) : null);
+  };
   // from Projects: the project is chosen already – no picker
   const fixedProject = !id && opts.fixed ? (S.projects ?? []).find((x) => x.path === projectArg) : undefined;
   // a folder is opened with the button beside the picker; with no project the picker has nothing to pick
@@ -792,7 +825,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
-  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, composer, where));
+  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, anBar, composer, where));
+  projSelect.addEventListener('change', () => showAnalysis());
   const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   async function send() {
@@ -919,6 +953,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       fillProjects();
       renderTurns();
       renderAside();
+      showAnalysis();
       return;
     }
     try {
@@ -940,6 +975,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     hint.textContent = data.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
     renderTurns();
     renderAside();
+    showAnalysis();
   }
   void refresh();
   return {
@@ -948,6 +984,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
+      if (topic === 'projects') void call('projects.list').then((p) => showAnalysis(p)).catch(() => undefined);
     },
     focus: () => input.focus(),
   };

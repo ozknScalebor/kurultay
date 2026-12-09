@@ -329,12 +329,20 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.locator('.where').getByRole('button', { name: 'Open project folder' }).click();
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
-  await w.locator('.side .proj', { hasText: name }).hover();
-  // the new-session screen is built again for the project: type only into the new one
-  const screen = await w.locator('main.screen').elementHandle();
-  await w.getByRole('button', { name: `New session in ${name}` }).click();
-  await w.waitForFunction((el) => !el.isConnected, screen);
-  assert.equal(await w.getByLabel('Project', { exact: true }).inputValue(), project);
+  // the folder is analysed at once, in the project's chat: a bar over the box, which waits for it
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p && !document.querySelector('select[aria-label="Project"]').disabled, project);
+  const bar = w.getByRole('progressbar', { name: 'Analysis of the project' });
+  await w.locator('.anbar', { hasText: 'Analysing the project' }).or(w.locator('.anbar', { hasText: 'The project is analysed' })).waitFor();
+  // read at once: while it says "Analysing", the box is locked and the bar shows its per cent
+  const now = await w.evaluate(() => ({ busy: /Analysing the project/.test(document.querySelector('.anbar')?.textContent ?? ''), locked: document.querySelector('textarea[aria-label="Task or question"]')?.disabled, pct: document.querySelector('.anbar .anpct')?.textContent }));
+  if (now.busy) {
+    assert.equal(now.locked, true);
+    assert.match(now.pct ?? '', /^\d+ %$/);
+    await shot('04b-analysing');
+  }
+  await w.locator('.anbar', { hasText: 'The project is analysed' }).waitFor({ timeout: 120_000 });
+  assert.equal(await bar.getAttribute('aria-valuenow'), '100');
+  assert.equal(await w.getByLabel('Task or question').isDisabled(), false);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Task or question').press('Control+Enter');
   await w.getByRole('button', { name: 'Apply to project' }).waitFor({ timeout: 120_000 });
@@ -468,6 +476,9 @@ test('plan mode: a plan, nothing changed; Implement works it through as a task',
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
   // the plan is implemented once
   assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
+  // the session's screen does not scroll as a whole: its turns and its side bar scroll on their own
+  const page = await w.locator('main.screen').evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight, below: [...e.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().bottom > window.innerHeight + 1 && !c.closest('.turns, .details, .log')).map((c) => `${c.tagName}.${c.className}`).slice(0, 8) }));
+  assert.deepEqual([page.top, page.over <= 0], [0, true], JSON.stringify(page));
 });
 
 test('a session chooses its model; the picker shows the usage and the performance', async () => {

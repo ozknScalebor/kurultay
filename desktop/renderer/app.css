@@ -54,7 +54,9 @@ button:disabled { cursor: default; opacity: 0.5; }
 .mono { font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; }
 .muted { color: var(--muted); }
 .dim { color: var(--dim); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* screen-reader text: at the top left of its containing block – where it would stand, it reaches
+   past a scrolling list (a long log) and the whole screen scrolls with it */
+.sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 #app { display: flex; height: 100vh; }
 main.screen { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; }
@@ -247,8 +249,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .sessionhead .titles { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 240px; }
 .sessionhead h1 { font-size: 15px; font-weight: 600; }
 .sessionbody { display: flex; flex: 1; min-height: 0; }
-.conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.turns { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 22px; }
+.conv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* the turns scroll on their own: min-height 0 keeps them from growing (the whole screen would scroll) */
+.turns { flex: 1; min-height: 0; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 22px; }
 .bubble { align-self: flex-end; max-width: 720px; min-width: 0; background: var(--bubble); border: 1px solid var(--line); border-radius: 6px 6px 2px 6px; padding: 9px 12px; font-size: calc(14px * var(--cs)); line-height: 1.5; overflow-wrap: anywhere; }
 .turn { display: flex; flex-direction: column; gap: 12px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
@@ -323,6 +326,18 @@ aside.details section { display: flex; flex-direction: column; gap: 8px; }
 .plus { color: var(--green); } .minus { color: var(--red); }
 .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .meter div { height: 6px; background: var(--cyan); }
+/* the analysis of a project just opened, over its box */
+.anbar { display: flex; flex-direction: column; gap: 8px; margin: 0 24px 10px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); font-size: 13px; }
+.anbar .anrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.anbar .anphase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.conv.fresh .anbar { margin: 0 0 10px; }
+.anbar .grow { flex: 1; }
+.anbar .anpct { font-variant-numeric: tabular-nums; color: var(--cyan); font-weight: 600; }
+.anbar .meter div { transition: width .4s ease; }
+.anbar.ok .meter div { background: var(--green); }
+.anbar.fail { border-color: var(--red); }
+.anbar.fail b { color: var(--red); }
+.composer textarea:disabled { opacity: .6; cursor: not-allowed; }
 .welcome { margin: auto; max-width: 680px; text-align: center; color: var(--muted); line-height: 1.6; display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 24px 0 8px; }
 .welcome h2 { color: var(--text); margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.4px; }
 .welcome .ask { color: var(--text2); font-size: 16px; }

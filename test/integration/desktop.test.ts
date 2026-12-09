@@ -334,6 +334,42 @@ describe('desktop service', () => {
     assert.ok(changes.some((c) => c.topic === 'session' && c.id === id));
   });
 
+  it('a project folder just opened is analysed at once; its sessions wait for it', async () => {
+    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-analyse-' });
+    await svc.call('projects.add', { path: proj });
+    type A = { running: boolean; pct: number; phase: string; error?: string; at?: string };
+    const analysis = async () => ((await svc.call('projects.list')) as Array<{ path: string; analysis?: A }>).find((p) => p.path === proj)?.analysis;
+    const first = (await svc.call('projects.analyse', { path: proj })) as A;
+    assert.equal(first.running, true);
+    // a second press joins it
+    assert.equal(((await svc.call('projects.analyse', { path: proj })) as A).running, true);
+    await assert.rejects(svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' }), /is being analysed/);
+    const seen: number[] = [];
+    const done = await until(async () => {
+      const a = await analysis();
+      if (a?.running) seen.push(a.pct);
+      return a && !a.running ? a : undefined;
+    }, 90_000, 'the end of the analysis');
+    assert.equal(done.error, undefined, done.error);
+    assert.equal(done.pct, 100);
+    assert.match(done.phase, /architecture analysis: \d+ files? summarised/);
+    assert.ok(existsSync(join(proj, '.kurultay', 'ARCHITECTURE.md')));
+    assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'the bar only goes forward');
+    // the task after it finds the analysis up to date
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the answer');
+    // stopped: the project takes requests again, and says so
+    const again = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-analyse-stop-' });
+    await svc.call('projects.add', { path: again });
+    await svc.call('projects.analyse', { path: again });
+    await svc.call('projects.stopAnalysis', { path: again });
+    const stopped = await until(async () => {
+      const a = ((await svc.call('projects.list')) as Array<{ path: string; analysis?: A }>).find((p) => p.path === again)?.analysis;
+      return a && !a.running ? a : undefined;
+    }, 30_000, 'the stopped analysis');
+    assert.match(stopped.error ?? '', /stopped – the first task analyses the project/);
+  });
+
   it('a task sent while an answer is still being written is the next turn, never lost', async () => {
     const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-next-' });
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
@@ -810,7 +846,12 @@ describe('desktop service: the Jira work keeps its model', () => {
     const u1 = weak() as { measured?: number; tps?: number; pct: number };
     assert.equal(u1.pct, 100);
     assert.ok((u1.tps ?? 0) > 0);
+    // twice the measured speed: that is the highest now – the bar's 100 % and the shown maximum follow it
+    assert.equal(u1.measured, u1.tps, JSON.stringify(u1));
     resetThroughput();
+    st = (await svc.call('status.get')) as typeof st;
+    const u2 = weak() as { measured?: number; tps?: number; pct: number };
+    assert.deepEqual([u2.measured, u2.tps, u2.pct], [u1.measured, 0, 0], 'the highest stays once the model is idle');
     ev({ ts: 0, type: 'llm.response', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });
