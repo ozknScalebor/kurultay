@@ -398,7 +398,7 @@ describe('desktop service', () => {
       const x = await session(id);
       return x.running ? undefined : x;
     }, 60_000, 'the answer after the pull');
-    assert.equal(readFileSync(join(proj, 'NOTES.md'), 'utf8'), 'from the server\n');
+    assert.equal(readFileSync(join(proj, 'NOTES.md'), 'utf8').replace(/\r\n/g, '\n'), 'from the server\n', 'pulled (CRLF on Windows)');
     assert.ok(stage(done.turns[0].log, 'project').lines.some((l) => /git: pulled 1 commit/.test(l.what)));
     // a server that wants a password: asked in the session, sent to git, not kept on disk
     const auths: Array<string | undefined> = [];

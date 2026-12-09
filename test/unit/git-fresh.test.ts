@@ -8,6 +8,8 @@ import { describe, it } from 'node:test';
 import { aheadBehind, failure, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, sshAskpass, upstreamOf, type Upstream } from '../../src/desktop/git-fresh.js';
 import { tmpProject } from '../helpers.js';
 
+// git on Windows checks text out with CRLF
+const lf = (t: string) => t.replace(/\r\n/g, '\n');
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 /** A server repository, a clone of it (the project) and a second clone that pushes to the server. */
@@ -51,9 +53,9 @@ describe('git: is the branch behind its server', () => {
     assert.deepEqual(await aheadBehind(project), { ahead: 0, behind: 0 }, 'not fetched yet');
     assert.deepEqual(await fetchUpstream(project, up, { askpassDir: tmpProject({}) }), { ok: true });
     assert.deepEqual(await aheadBehind(project), { ahead: 0, behind: 1 });
-    assert.equal(readFileSync(join(project, 'a.txt'), 'utf8'), 'one\n', 'a fetch changes no file');
+    assert.equal(lf(readFileSync(join(project, 'a.txt'), 'utf8')), 'one\n', 'a fetch changes no file');
     assert.equal(await fastForward(project), undefined);
-    assert.equal(readFileSync(join(project, 'a.txt'), 'utf8'), 'two\n');
+    assert.equal(lf(readFileSync(join(project, 'a.txt'), 'utf8')), 'two\n');
     // a commit on each side
     writeFileSync(join(project, 'b.txt'), 'mine\n');
     git(project, 'add', '.');
