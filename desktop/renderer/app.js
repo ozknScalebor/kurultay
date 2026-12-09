@@ -474,7 +474,7 @@ function ask(title, body, { ok = 'OK', danger = false, focus } = {}) {
   });
 }
 
-function workLog(maxHeight, opts = {}) {
+function workLog(maxHeight) {
   const follow = h('input', { type: 'checkbox', checked: true, style: 'width:16px;height:16px;accent-color:var(--cyan)' });
   const prog = h('span', { style: 'display:contents' });
   let snap;
@@ -495,41 +495,7 @@ function workLog(maxHeight, opts = {}) {
     }
     update(snap);
   } }, 'Collapse all');
-  // a log in a session is a box among the turns: it can be made as tall as the window, and back
-  let big = false;
-  const sizeBtn = opts.resizable ? h('button', { class: 'btn small', 'data-size': '', 'aria-label': 'Maximize', title: 'Maximize the log', 'aria-pressed': 'false', style: 'padding:0 8px', onclick: () => {
-    resize(!big);
-  } }, icon('maximize')) : null;
-  // maximized, the log covers the conversation (its scrolling stays in it); Esc or the button brings it back
-  // maximized, the log covers the conversation above the box: what is written to the agent stays in reach
-  let boxWatch;
-  function resize(on) {
-    big = on;
-    el.classList.toggle('max', big);
-    boxWatch?.disconnect();
-    boxWatch = undefined;
-    el.style.bottom = '';
-    const box = big ? el.closest('.conv')?.querySelector(':scope > .box') : undefined;
-    if (box) {
-      const fit = () => (el.style.bottom = `${box.offsetHeight}px`);
-      fit();
-      boxWatch = new window.ResizeObserver(fit);
-      boxWatch.observe(box);
-    }
-    set(sizeBtn, icon(big ? 'minimize' : 'maximize'));
-    sizeBtn.setAttribute('aria-label', big ? 'Minimize' : 'Maximize');
-    sizeBtn.title = big ? 'Minimize the log (Esc)' : 'Maximize the log';
-    sizeBtn.setAttribute('aria-pressed', String(big));
-    if (big) document.addEventListener('keydown', onEsc);
-    else document.removeEventListener('keydown', onEsc);
-    stick();
-  }
-  function onEsc(e) {
-    if (e.key !== 'Escape') return;
-    if (!el.isConnected) return document.removeEventListener('keydown', onEsc);
-    resize(false);
-  }
-  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy, sizeBtn), log);
+  const el = h('div', { class: 'worklog' }, h('div', { class: 'bar' }, prog, h('span', { class: 'grow' }), h('label', {}, follow, 'Follow the end'), foldAll, copy), log);
   // only the user's own scrolling (wheel, keys, the scroll bar) changes following: scrolling up stops it,
   // back at the end it follows again; the log growing or being redrawn never switches it off
   // byUser: the user has touched the log since the page last scrolled it; setTop: where the page put it
@@ -608,6 +574,114 @@ function workLog(maxHeight, opts = {}) {
     });
   }
   return { el, update, stick };
+}
+
+/** Paths and `commands` in a step's text as code; the rest as it is. */
+function stepText(text) {
+  const out = [];
+  const re = /`([^`]+)`|((?:[\w.-]+\/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{0,6}\b(?::\d+(?:-\d+)?)?)/g;
+  let at = 0;
+  for (let m; (m = re.exec(text)); ) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    out.push(h('code', {}, m[1] ?? m[2]));
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+const capital = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+
+/**
+ * The work of a project session as part of the conversation: each stage a heading with its summary
+ * (a finished one folded to its line), its steps in plain words under it, a step's detail (the
+ * command and its output, the diff) when it is clicked. Full log opens the whole log, as the Jira
+ * work shows it.
+ */
+function flowLog() {
+  let snap;
+  // what the user opened or closed (stage id → open); otherwise a running or failed stage is open
+  const choice = new Map();
+  const allSteps = new Set();
+  const openStep = new Set();
+  const LAST = 8;
+  const body = h('div', { class: 'fstages' });
+  let full;
+  const fullBtn = h('button', { class: 'btn small fulllog', type: 'button', onclick: () => showFull() }, 'Full log');
+  const el = h('div', { class: 'flow', 'aria-label': 'The work, stage by stage' }, body, fullBtn);
+  function showFull() {
+    if (full) return;
+    const wl = workLog(Math.max(300, window.innerHeight - 220));
+    const close = () => {
+      back.remove();
+      full = undefined;
+    };
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+      h('div', { class: 'modal wide', role: 'dialog', 'aria-label': 'Full log' },
+        h('header', {}, h('b', {}, 'Full log'), h('button', { class: 'btn small', onclick: close }, 'Close')), wl.el));
+    const esc = (e) => {
+      if (e.key !== 'Escape' || !back.isConnected) return;
+      document.removeEventListener('keydown', esc, true);
+      close();
+    };
+    document.addEventListener('keydown', esc, true);
+    document.body.append(back);
+    full = { wl };
+    wl.update(snap);
+    wl.stick();
+  }
+  function steps(st) {
+    const lines = st.lines;
+    const more = lines.length > LAST && !allSteps.has(st.id) ? lines.length - LAST : 0;
+    return h('div', { class: 'fsteps' },
+      more ? h('button', { class: 'fmore', type: 'button', onclick: () => {
+        allSteps.add(st.id);
+        update(snap);
+      } }, `${more} earlier step${more === 1 ? '' : 's'}`) : null,
+      ...lines.slice(more).map((l, j) => {
+        const key = `${st.id}:${more + j}`;
+        const shown = openStep.has(key);
+        const diff = /^(edit|write)$/.test(l.k) ? l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)) : [];
+        const plus = diff.filter((g) => g.startsWith('+')).length;
+        const minus = diff.filter((g) => g.startsWith('-')).length;
+        const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
+          plus || minus ? h('span', { class: 'fdiff' }, h('span', { class: 'plus' }, `+${plus}`), ' ', h('span', { class: 'minus' }, `−${minus}`)) : null,
+          l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: (e) => {
+            e.stopPropagation();
+            api.openExternal(l.link);
+          } }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null];
+        return h('div', { class: `fstep${l.dim ? ' dim' : ''}${l.k === 'fail' ? ' bad' : l.k === 'warn' ? ' warnl' : ''}` },
+          l.logs.length ? h('button', { class: 'fline', type: 'button', 'aria-expanded': String(shown), title: shown ? 'Hide the detail' : 'Show the detail', onclick: () => {
+            if (shown) openStep.delete(key);
+            else openStep.add(key);
+            update(snap);
+          } }, ...row) : h('div', { class: 'fline' }, ...row),
+          shown ? h('div', { class: 'fdetail mono' }, logLines(l)) : null);
+      }));
+  }
+  function update(s) {
+    snap = s;
+    full?.wl.update(s);
+    if (!s) return;
+    set(body, ...s.stages.map((st) => {
+      const pending = st.st === 'next';
+      const open = !pending && (choice.get(st.id) ?? ['running', 'failed', 'waiting'].includes(st.st)) && st.lines.length > 0;
+      const head = [
+        h('span', { class: 'chev', 'aria-hidden': 'true' }, pending || !st.lines.length ? '' : open ? '▾' : '▸'),
+        h('span', { class: `mk st-${st.st}`, 'aria-hidden': 'true' }, MARK[st.st]),
+        h('b', {}, st.name),
+        h('span', { class: 'sr' }, ` – ${WORD[st.st]}`),
+        h('span', { class: 'sum' }, st.summary),
+        h('span', { class: 'tm' }, pending ? '' : st.time),
+      ];
+      return h('section', { class: `fstage st-${st.st}${pending ? ' next' : ''}`, 'data-stage': st.id },
+        pending || !st.lines.length ? h('div', { class: 'sth' }, ...head) : h('button', { class: 'sth', type: 'button', 'aria-expanded': String(open), onclick: () => {
+          choice.set(st.id, !open);
+          update(snap);
+        } }, ...head),
+        open ? steps(st) : null);
+    }));
+  }
+  return { el, update, stick: () => full?.wl.stick() };
 }
 
 // ---------- session ----------
@@ -731,7 +805,9 @@ function sessionScreen(id, projectArg, opts = {}) {
   let chosen = '';
   const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
   const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
+  // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
+  const answering = h('div', { class: 'answering', style: 'display:none' });
+  const composer = h('div', { class: 'composer' }, answering, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
   // the analysis of the project just opened: a bar over the box; the box waits for it
   const anBar = h('div', { class: 'anbar', style: 'display:none' });
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
@@ -820,6 +896,18 @@ function sessionScreen(id, projectArg, opts = {}) {
     await fill().catch((e) => toast(e.message, true));
   }
   input.addEventListener('keydown', (e) => {
+    if (asking && !asking.aside && e.key === 'Escape') {
+      e.preventDefault();
+      asking.aside = true;
+      syncComposer();
+      return;
+    }
+    // answering: Enter sends the answer (Shift+Enter is a new line)
+    if (asking && !asking.aside && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void asking.answer();
+      return;
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void send();
@@ -831,6 +919,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   async function send() {
+    if (asking && !asking.aside) return asking.answer();
     const text = input.value.trim();
     if (!text) return input.focus();
     await act(sendBtn, async () => {
@@ -875,40 +964,117 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   /**
    * The agent asks (ask_user, as in Qwen Code): one to four questions, each with its options (what
-   * each means under it, the recommended one marked) or an answer of your own; Answer sends them all.
+   * each means on hover and under it once chosen, the recommended one marked). A chosen option
+   * answers its question (several where it allows them – Enter sends them), or the box under the
+   * conversation answers the question it names; the answers go together once every question has one.
    */
   let asking;
   function askBar() {
     const qs = data.ask.questions;
     const key = JSON.stringify(qs);
-    if (asking?.key === key) return asking.el;
+    if (asking?.key === key) {
+      asking.paint();
+      return asking.el;
+    }
     const picked = qs.map(() => new Set());
-    const own = qs.map((q) => h('input', { type: 'text', 'aria-label': `Your own answer: ${q.header}`, placeholder: 'or your own answer …', autocomplete: 'off', oninput: () => refreshSend() }));
-    const answers = () => qs.map((q, i) => (own[i].value.trim() ? own[i].value.trim() : [...picked[i]].join(', ')));
-    const send = h('button', { class: 'btn small green', disabled: true, onclick: () => act(send, () => call('sessions.reply', { id, answers: answers() })) }, qs.length > 1 ? 'Answer all' : 'Answer');
-    const refreshSend = () => (send.disabled = answers().some((a) => !a));
-    const blocks = qs.map((q, i) => {
-      const desc = h('div', { class: 'qdesc' });
-      const showDesc = () => (desc.textContent = q.options.filter((o) => picked[i].has(o.label)).map((o) => o.description).filter(Boolean).join(' · '));
-      const btns = q.options.map((o) =>
-        h('button', { class: 'opt', 'aria-pressed': 'false', title: o.description, onclick: () => {
-          if (!q.multiSelect) picked[i] = new Set([o.label]);
-          else if (picked[i].has(o.label)) picked[i].delete(o.label);
-          else picked[i].add(o.label);
-          btns.forEach((x, j) => x.setAttribute('aria-pressed', String(picked[i].has(q.options[j].label))));
-          showDesc();
-          refreshSend();
-        } }, o.label, o.recommended ? h('span', { class: 'rec' }, 'recommended') : null));
-      return h('div', { class: 'askq', role: 'group', 'aria-label': q.question },
-        h('div', { class: 'qhead' }, h('span', { class: 'jtag' }, q.header), h('span', { class: 'txt' }, q.question), q.multiSelect ? h('span', { class: 'muted', style: 'font-size:11.5px' }, 'one or more') : null),
-        h('div', { class: 'opts' }, ...btns, own[i]),
-        desc);
-    });
-    const el = h('div', { class: 'result wait asks', role: 'group', 'aria-label': 'The agent asks' },
-      ...blocks,
-      h('div', { class: 'foot' }, h('span', { class: 'muted', style: 'font-size:12px' }, `The agent waits for your answer${qs.length > 1 ? 's' : ''}.`), h('span', { class: 'grow' }), send));
-    asking = { key, el };
+    const answers = qs.map(() => undefined);
+    const cur = () => answers.findIndex((a) => a === undefined);
+    const el = h('div', { class: 'qmsg', role: 'group', 'aria-label': 'The agent asks' });
+    let sent = false;
+    const reply = async () => {
+      if (sent || cur() !== -1) return;
+      sent = true;
+      paint();
+      try {
+        await call('sessions.reply', { id, answers });
+      } catch (e) {
+        sent = false;
+        paint();
+        toast(e.message, true);
+      }
+    };
+    const settle = async (i, value) => {
+      answers[i] = value;
+      input.value = '';
+      paint();
+      syncComposer();
+      await reply();
+    };
+    const answer = async () => {
+      const i = cur();
+      if (i < 0) return reply();
+      const value = input.value.trim() || [...picked[i]].join(', ');
+      if (!value) {
+        input.focus();
+        return toast(qs[i].options.length ? 'Pick an option, or write your answer.' : 'Write your answer.');
+      }
+      await settle(i, value);
+    };
+    function paint() {
+      const at = cur();
+      const q = at < 0 ? undefined : qs[at];
+      set(el,
+        h('div', { class: 'who' }, `Kurultay asks${qs.length > 1 ? ` · ${qs.length} questions` : ''}`),
+        ...qs.map((x, i) => {
+          const done = answers[i] !== undefined;
+          const desc = x.options.filter((o) => picked[i].has(o.label)).map((o) => o.description).filter(Boolean).join(' · ');
+          return h('div', { class: `askq${done ? ' done' : i === at ? ' cur' : ''}`, role: 'group', 'aria-label': x.question },
+            h('div', { class: 'qhead' }, qs.length > 1 ? h('span', { class: 'qn' }, `${i + 1}/${qs.length}`) : null, h('span', { class: 'jtag' }, x.header), h('span', { class: 'txt' }, x.question), x.multiSelect && !done ? h('span', { class: 'muted', style: 'font-size:11.5px' }, 'one or more') : null),
+            done
+              ? h('button', { class: 'qans', type: 'button', disabled: sent, title: 'Change this answer', onclick: () => {
+                answers[i] = undefined;
+                paint();
+                syncComposer();
+              } }, icon('check'), h('span', {}, answers[i]))
+              : x.options.length ? h('div', { class: 'opts' }, ...x.options.map((o) =>
+                h('button', { class: 'opt', type: 'button', 'aria-pressed': String(picked[i].has(o.label)), title: o.description, onclick: () => {
+                  if (x.multiSelect) {
+                    if (picked[i].has(o.label)) picked[i].delete(o.label);
+                    else picked[i].add(o.label);
+                    paint();
+                    syncComposer();
+                    return;
+                  }
+                  picked[i] = new Set([o.label]);
+                  void settle(i, o.label);
+                } }, o.label, o.recommended ? h('span', { class: 'rec' }, 'recommended') : null))) : null,
+            !done && desc ? h('div', { class: 'qdesc' }, desc) : null);
+        }),
+        h('div', { class: 'qfoot muted' }, sent ? 'Sending your answers …' : !q ? '' : !q.options.length ? 'Write your answer in the box below.' : q.multiSelect ? 'Pick one or more and press Enter, or write your own answer in the box below.' : 'Pick an option, or write your own answer in the box below.'));
+    }
+    asking = { key, el, paint, answer, aside: false, current: () => { const i = cur(); return i < 0 || sent ? undefined : { i, n: qs.length, q: qs[i], picked: picked[i].size }; } };
+    paint();
     return el;
+  }
+
+  /** The box answers the agent's question while it asks; otherwise it is the box of the session. */
+  function syncComposer() {
+    if (asking && !data?.ask) asking = undefined;
+    const c = asking && !asking.aside ? asking.current() : undefined;
+    composer.classList.toggle('answering', !!c);
+    if (c) {
+      answering.style.display = '';
+      set(answering, h('span', {}, 'Answering'), h('span', { class: 'to', title: c.q.question }, `${c.n > 1 ? `${c.i + 1}/${c.n} · ` : ''}${c.q.question}`), h('span', { class: 'grow' }), h('button', { class: 'btn small', type: 'button', onclick: () => {
+        asking.aside = true;
+        syncComposer();
+        input.focus();
+      } }, 'Write to the agent instead'));
+      input.placeholder = c.picked ? 'Write your own answer – or press Enter to send the chosen options …' : 'Write your answer …';
+      input.setAttribute('aria-label', 'Your answer');
+      hint.textContent = 'Enter answers · Shift+Enter new line';
+      return;
+    }
+    input.setAttribute('aria-label', 'Task or question');
+    if (asking?.aside) {
+      answering.style.display = '';
+      set(answering, h('span', { class: 'muted' }, 'The agent waits for your answer.'), h('span', { class: 'grow' }), h('button', { class: 'btn small', type: 'button', onclick: () => {
+        asking.aside = false;
+        syncComposer();
+        input.focus();
+      } }, 'Answer the agent'));
+    } else answering.style.display = 'none';
+    if (input.placeholder.startsWith('Write your')) setMode(mode.value);
+    hint.textContent = data?.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
   }
 
   /** A git server asks for credentials before the branch is compared with it: typed here, kept in memory only. */
@@ -966,13 +1132,16 @@ function sessionScreen(id, projectArg, opts = {}) {
   function renderAside() {
     const last = data?.turns[data.turns.length - 1];
     const todos = last?.todos ?? [];
-    const files = [...(data?.turns ?? [])].reverse().find((t) => t.result?.files?.length)?.result.files ?? [];
+    // the changes of the last task that made some – none once they were discarded
+    const changed = [...(data?.turns ?? [])].reverse().find((t) => t.result?.files?.length)?.result;
+    const discarded = !!changed && !changed.applied && changed.status !== 'waiting';
+    const files = changed && !discarded ? changed.files : [];
     const skills = [...new Set((data?.turns ?? []).flatMap((t) => t.result?.skills ?? []))];
     const tokens = (data?.turns ?? []).reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
     const requests = (data?.turns ?? []).reduce((a, t) => a + (t.result?.requests ?? 0), 0);
     set(aside, 
       todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, 'none yet')),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? 'none – the last changes were not applied' : 'none yet')),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((s) => h('div', {}, s)) : h('span', { class: 'dim' }, 'none')),
       h('section', {}, h('h2', { class: 'cap' }, 'CONTEXT'), h('span', { class: 'muted', style: 'font-size:12px' }, tokens ? `${Math.round(tokens / 1000)}K tokens · ${requests} requests` : 'no requests yet')),
     );
@@ -991,7 +1160,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const live = data.running && i === data.turns.length - 1;
       let wl = logs.get(t.id);
       if (!wl) {
-        wl = workLog(430, { resizable: true });
+        wl = flowLog();
         logs.set(t.id, wl);
       }
       wl.update(t.log);
@@ -1032,8 +1201,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     stop.style.display = data.running ? '' : 'none';
     chosen = data.model ?? '';
     showChoice();
-    hint.textContent = data.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
     renderTurns();
+    syncComposer();
     renderAside();
     showAnalysis();
   }

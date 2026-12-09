@@ -356,23 +356,50 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.getByRole('button', { name: 'Apply to project' }).waitFor({ timeout: 120_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changes before Apply');
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Waiting for you/);
-  const stages = await w.locator('.worklog .bar .prog').allTextContents();
-  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Project', '✓Agent', '✓Build & tests', '●Apply']);
-  // the detail lines under the steps: the command, the diff
-  await w.locator('.worklog .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();
-  assert.ok((await w.locator('.worklog .ln.add', { hasText: 'Math.min' }).count()) > 0);
-  // follow the end / copy log
-  const follow = w.getByLabel('Follow the end');
+  // the work is part of the conversation: each stage a heading, a finished one folded to its line
+  const flow = w.locator('.turn').last().locator('.flow');
+  assert.equal(await w.locator('.turns .worklog').count(), 0, 'no log box in the conversation');
+  assert.deepEqual(await flow.locator('.sth b').allTextContents(), ['Project', 'Agent', 'Build & tests', 'Apply']);
+  assert.deepEqual(await flow.locator('.sth .mk').allTextContents(), ['✓', '✓', '✓', '●']);
+  const agentStage = flow.locator('.fstage[data-stage="agent"]');
+  assert.equal(await agentStage.locator('.fstep').count(), 0, 'a finished stage is folded');
+  assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'false');
+  assert.match(await agentStage.locator('.sth .sum').textContent(), /1 file/);
+  // the waiting stage is open: what Apply waits for
+  assert.match(await flow.locator('.fstage[data-stage="apply"] .fsteps').textContent(), /1 file/);
+  await agentStage.locator('.sth').click();
+  assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'true');
+  // the steps in plain words, paths as code; an edit says how many lines it added and removed
+  const edit = agentStage.locator('.fstep', { hasText: /^Writing/ }).first();
+  await edit.waitFor();
+  assert.equal(await edit.locator('code').first().textContent(), 'mathutil.js');
+  assert.equal(await agentStage.locator('.fstep', { hasText: /^Running/ }).locator('code').textContent(), 'node test.js');
+  assert.equal(await edit.locator('.fdiff').textContent(), '+1 −1');
+  // a step's detail when it is clicked: the diff, coloured
+  await edit.locator('.fline').click();
+  await edit.locator('.fdetail .ln.add', { hasText: 'Math.min' }).waitFor();
+  await edit.locator('.fline').click();
+  assert.equal(await edit.locator('.fdetail').count(), 0);
+  await agentStage.locator('.sth').click();
+  assert.equal(await agentStage.locator('.fstep').count(), 0, 'folded again');
+  // a build step's detail: the command
+  const verifyStage = flow.locator('.fstage[data-stage="verify"]');
+  await verifyStage.locator('.sth').click();
+  await verifyStage.locator('.fstep .fline', { hasText: 'node test.js' }).first().click();
+  await verifyStage.locator('.fdetail .ln.cmd', { hasText: '$ node test.js' }).waitFor();
+  // Full log: the whole log, as the Jira work shows it – follow the end, copy
+  await flow.getByRole('button', { name: 'Full log' }).click();
+  const dialog = w.getByRole('dialog', { name: 'Full log' });
+  await dialog.locator('.worklog .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();
+  assert.ok((await dialog.locator('.worklog .ln.add', { hasText: 'Math.min' }).count()) > 0);
+  const follow = dialog.getByLabel('Follow the end');
   assert.equal(await follow.isChecked(), true);
-  const log = w.locator('.worklog .log').first();
+  const log = dialog.locator('.worklog .log');
   const fromEnd = () => log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
   const scrolls = await log.evaluate((e) => e.scrollHeight > e.clientHeight + 40);
   if (scrolls) {
     assert.ok((await fromEnd()) < 8, 'following: at the end');
-    // the wheel up stops following, back at the end it follows again
-    const following = () => w.evaluate(() => document.querySelector('.worklog input[type=checkbox]').checked);
-    // the page may still settle after Apply shows (the result bar, the side panel move the log):
-    // the mouse is put on the log again before each wheel, so the wheel lands on the log
+    const following = () => follow.isChecked();
     for (let i = 0; i < 10 && (await following()); i++) {
       await log.hover();
       await w.mouse.wheel(0, -400);
@@ -384,38 +411,15 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
       await w.waitForTimeout(150);
     }
     assert.ok(await following(), 'back at the end it follows again');
-    await w.mouse.wheel(0, -400);
-    await w.waitForFunction(() => !document.querySelector('.worklog input[type=checkbox]').checked);
-  } else await follow.uncheck();
-  await follow.check();
-  // ticking it goes to the end at once
-  if (scrolls) await w.waitForFunction(() => { const e = document.querySelector('.worklog .log'); return e.scrollHeight - e.scrollTop - e.clientHeight < 8; });
-  // the log of a task grows to the window and back
-  const small = await log.evaluate((e) => e.getBoundingClientRect().height);
-  await w.getByRole('button', { name: 'Maximize' }).click();
-  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) > small + 100);
-  // maximized it covers the conversation: scrolling in it never moves the conversation behind
-  const turnsTop = () => w.evaluate(() => document.querySelector('.turns').scrollTop);
-  const before = await turnsTop();
-  await log.evaluate((e) => (e.scrollTop = 0));
-  await log.hover();
-  await w.mouse.wheel(0, -2000);
-  await w.waitForTimeout(300);
-  assert.equal(await turnsTop(), before);
-  // the box under it stays in reach: a message can be written to the agent while the log is big
-  const [logBottom, boxTop] = await w.evaluate(() => [document.querySelector('.worklog.max').getBoundingClientRect().bottom, document.querySelector('.conv > .box').getBoundingClientRect().top]);
-  assert.ok(Math.abs(logBottom - boxTop) <= 2, `the log ends where the box begins (${logBottom} / ${boxTop})`);
-  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
-  await shot('08b-maximized');
-  await w.keyboard.press('Escape');
-  await w.getByRole('button', { name: 'Maximize' }).waitFor();
-  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);
-  await w.getByRole('button', { name: 'Maximize' }).click();
-  await w.getByRole('button', { name: 'Minimize' }).click();
-  assert.ok((await log.evaluate((e) => e.getBoundingClientRect().height)) <= 431);
-  await w.getByRole('button', { name: 'Copy log' }).click();
+  }
+  await dialog.getByRole('button', { name: 'Copy log' }).click();
   await toast(/clipboard/);
   assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /## Project[\s\S]*## Agent[\s\S]*## Build & tests/);
+  await shot('08b-full-log');
+  await w.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  // the changes in the side panel while they wait for Apply
+  assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
   await shot('06-waiting-for-apply');
   await w.getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
@@ -458,6 +462,9 @@ test('the same session: a question, then a task that is discarded', async () => 
   await w.getByText(/^Discarded – your folder is unchanged/).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.locator('.turn').count(), 3);
+  // the side panel lists no change once they are discarded
+  await w.locator('aside.details', { hasText: 'none – the last changes were not applied' }).waitFor();
+  assert.equal(await w.locator('aside.details .filerow').count(), 0);
   await shot('09-question-and-discard');
 });
 
@@ -478,9 +485,9 @@ test('plan mode: a plan, nothing changed; Implement works it through as a task',
   await turn.getByText(/^Implemented – the task follows this plan/).waitFor();
   const task = w.locator('.turn').last();
   assert.equal(await task.locator('.meta .mode').first().textContent(), 'Task · the plan');
-  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
-  await w.getByRole('button', { name: 'Discard' }).click();
-  await w.getByText(/^Discarded – your folder is unchanged/).last().waitFor({ timeout: 30_000 });
+  await task.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
+  await task.getByRole('button', { name: 'Discard' }).click();
+  await task.getByText(/^Discarded – your folder is unchanged/).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
   // the plan is implemented once
   assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
@@ -498,11 +505,11 @@ test('a task that reads as a question: Kurultay asks which mode, and shows no st
   await w.getByRole('button', { name: 'Send' }).click();
   const turn = w.locator('.turn').last();
   await turn.locator('.result.question', { hasText: 'looks like a question' }).waitFor({ timeout: 60_000 });
-  assert.equal(await turn.locator('.worklog').count(), 0, 'no stages while the mode is open');
+  assert.equal(await turn.locator('.flow').count(), 0, 'no stages while the mode is open');
   await shot('09d-mode-question');
   await turn.getByRole('button', { name: 'Go on in Ask' }).click();
   await turn.locator('.answer').waitFor({ timeout: 60_000 });
-  assert.equal(await turn.locator('.worklog').count(), 0, 'an Ask has no stages');
+  assert.equal(await turn.locator('.flow').count(), 0, 'an Ask has no stages');
   assert.match(await turn.locator('.meta .mode').first().textContent(), /Ask · sent as a task/);
   assert.ok(name);
 });
@@ -515,23 +522,72 @@ test('the agent asks a question with options; the answer lets the work go on', a
   await w.getByRole('button', { name: 'Send' }).click();
   const box = w.getByRole('group', { name: 'The agent asks' });
   await box.waitFor({ timeout: 60_000 });
+  // the questions are a message in the conversation, under the stages
+  assert.equal(await w.locator('.turn').last().locator('.flow + .qmsg').count(), 1);
+  assert.match(await box.locator('.who').textContent(), /Kurultay asks · 2 questions/i);
   const bounds = box.getByRole('group', { name: 'Should clamp also accept min > max (swap them)?' });
   const tests = box.getByRole('group', { name: 'Which inputs should the tests cover?' });
-  assert.equal(await bounds.locator('.opt').first().textContent(), 'Swap themrecommended');
-  assert.equal(await bounds.locator('.opt').first().getAttribute('title'), 'clamp(5, 10, 0) works like clamp(5, 0, 10)', 'what it means, on hover');
+  const swap = bounds.getByRole('button', { name: /^Swap them/ });
+  assert.equal(await swap.textContent(), 'Swap themrecommended');
+  assert.equal(await swap.getAttribute('title'), 'clamp(5, 10, 0) works like clamp(5, 0, 10)', 'what it means, on hover');
   assert.match(await tests.textContent(), /one or more/);
-  const send = box.getByRole('button', { name: 'Answer all' });
-  assert.equal(await send.isDisabled(), true, 'every question needs an answer');
-  await bounds.getByRole('button', { name: /^Swap them/ }).click();
+  // the box under the conversation answers the first open question
+  const composer = w.locator('.composer');
+  const to = composer.locator('.answering .to');
+  await w.locator('.composer.answering').waitFor();
+  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
+  const answer = w.getByLabel('Your answer');
+  assert.equal(await answer.getAttribute('placeholder'), 'Write your answer …');
+  assert.match(await composer.locator('.row').textContent(), /Enter answers · Shift\+Enter new line/);
+  // Esc: the box writes to the agent again; Answer the agent brings the answer back
+  await answer.press('Escape');
+  assert.equal(await w.locator('.composer.answering').count(), 0);
+  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
+  assert.match(await composer.locator('.answering').textContent(), /The agent waits for your answer/);
+  await composer.getByRole('button', { name: 'Answer the agent' }).click();
+  await w.locator('.composer.answering').waitFor();
+  // Shift+Enter is a new line, not an answer
+  await answer.fill('Swap them');
+  await answer.press('Shift+Enter');
+  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
+  // a written answer: Enter answers it and the box goes on to the next question
+  await answer.fill('Swap them, and say so in a comment');
+  await answer.press('Enter');
+  assert.equal(await answer.inputValue(), '');
+  assert.equal(await to.textContent(), '2/2 · Which inputs should the tests cover?');
+  assert.equal(await bounds.locator('.qans').textContent(), 'Swap them, and say so in a comment');
+  assert.equal(await bounds.locator('.opt').count(), 0, 'an answered question shows its answer');
+  // an answer can be changed until all are answered: the question is open again, an option answers it
+  await bounds.locator('.qans').click();
+  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
+  await swap.click();
+  assert.equal(await bounds.locator('.qans').textContent(), 'Swap them');
+  assert.equal(await to.textContent(), '2/2 · Which inputs should the tests cover?');
+  // nothing written and nothing picked: Enter says what is missing
+  await answer.press('Enter');
+  await toast(/Pick an option, or write your answer/);
+  // several options where it allows them; Enter sends the chosen ones
   await tests.getByRole('button', { name: /^Below min/ }).click();
   await tests.getByRole('button', { name: /^NaN/ }).click();
-  assert.deepEqual(await tests.locator('.opt[aria-pressed="true"]').count(), 2, 'several choices where it allows them');
+  assert.equal(await tests.locator('.opt[aria-pressed="true"]').count(), 2, 'several choices where it allows them');
   assert.equal(await tests.locator('.qdesc').textContent(), 'value < min · value is NaN', 'what the chosen ones mean');
+  assert.match(await answer.getAttribute('placeholder'), /press Enter to send the chosen options/);
   await shot('09e-agent-asks');
-  await send.click();
+  await answer.press('Enter');
   await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
-  assert.ok((await w.locator('.worklog .ln, .worklog h3 .what').allTextContents()).some((t) => /you answered: Below min, NaN/.test(t)));
+  // the box is the session's again
+  assert.equal(await w.locator('.composer.answering').count(), 0);
+  assert.equal(await composer.locator('.answering').isVisible(), false);
+  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
+  // the answers are steps of the agent
+  const agent = w.locator('.turn').last().locator('.fstage[data-stage="agent"]');
+  await agent.locator('.sth').click();
+  // a long stage shows its last steps; the earlier ones on a click
+  if (await agent.locator('.fmore').count()) await agent.locator('.fmore').click();
+  const said = await agent.locator('.fstep').allTextContents();
+  assert.ok(said.some((t) => /^You answered: Swap them$/.test(t)), said.join(' | '));
+  assert.ok(said.some((t) => /^You answered: Below min, NaN$/.test(t)), said.join(' | '));
   await w.getByRole('button', { name: 'Discard' }).click();
   await w.getByText(/^Discarded – your folder is unchanged/).last().waitFor({ timeout: 30_000 });
 });
@@ -560,7 +616,7 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
   // a question shows no stages – only its answer
-  assert.equal(await w.locator('.turn').last().locator('.worklog').count(), 0);
+  assert.equal(await w.locator('.turn').last().locator('.flow, .worklog').count(), 0);
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
