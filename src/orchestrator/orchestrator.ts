@@ -51,6 +51,8 @@ export interface RunOptions {
   budget?: { tokens?: number; minutes?: number };
   /** messages that change the request while the run is going (every agent reads them at its next step) */
   inbox?: Inbox;
+  /** the agent may ask the user a question (ask_user) and waits for the answer; none: it decides itself */
+  askUser?: (q: { question: string; options: string[]; worker: string }) => Promise<string>;
   /** called after every agent step with what is done so far (to go on after an interruption) */
   onCheckpoint?: (s: WorkSnapshot) => void;
   /**
@@ -356,18 +358,33 @@ export class Orchestrator {
     this.stopReason = undefined;
     // Kurultay's own notes for the agents (what the build without the changes says) come this way too
     this.inbox = opts.inbox ?? new Inbox();
+    this.askUser = opts.askUser;
     this.onCheckpoint = opts.onCheckpoint;
   }
 
   private inbox: Inbox | undefined;
+  private askUser: RunOptions['askUser'];
+
+  /** A worker's way to ask the user (one question at a time: parallel workers wait in line). */
+  private askUserFor(worker: string): ((q: { question: string; options: string[] }) => Promise<string>) | undefined {
+    const ask = this.askUser;
+    if (!ask) return undefined;
+    return (q) => {
+      const next = this.asking.then(() => ask({ ...q, worker }));
+      this.asking = next.catch(() => undefined);
+      return next;
+    };
+  }
+  private asking: Promise<unknown> = Promise.resolve();
   private onCheckpoint: ((s: WorkSnapshot) => void) | undefined;
 
   /**
    * Plan mode: one agent reads the code – it cannot change anything – and writes how the task
    * would be done, step by step. Approved, the plan goes back in as RunOptions.approvedPlan.
    */
-  async planOnly(task: string, opts: { signal?: AbortSignal; sessionId?: string; skillRegistry?: SkillRegistry } = {}): Promise<{ plan: string; status: WorkerResult['status']; model?: string; error?: string }> {
+  async planOnly(task: string, opts: { signal?: AbortSignal; sessionId?: string; skillRegistry?: SkillRegistry; askUser?: RunOptions['askUser'] } = {}): Promise<{ plan: string; status: WorkerResult['status']; model?: string; error?: string }> {
     this.begin(opts.sessionId ?? `plan-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`, { signal: opts.signal, skillRegistry: opts.skillRegistry }, task);
+    this.askUser = opts.askUser;
     const mk = this.pickCoders(1)[0]?.caps.key;
     if (!mk) throw new Error('no model can plan the task');
     const title = cleanTitle(currentRequest(task).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
@@ -377,7 +394,7 @@ export class Orchestrator {
       { id: 'plan', task, context, model: mk, overlay: new Overlay('plan', this.root), readOnly: true, maxSteps: this.cfg.orchestrator.maxStepsPerWorker > 0 ? Math.min(30, this.cfg.orchestrator.maxStepsPerWorker) : 30, roleInstructions: PLAN_ROLE, skills: this.skillsFor(st, task) },
       this.router,
       this.cfg,
-      { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: opts.signal, external: this.external },
+      { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: opts.signal, external: this.external, askUser: this.askUserFor('plan') },
     );
     const r = await w.run();
     return { plan: (r.status === 'done' ? r.summary : r.summary || r.finalText).trim(), status: r.status, model: r.finalModel || r.models[0], error: r.error };
@@ -1101,7 +1118,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
             { id: overlay.id, task: `${this.workerTask(st, plan, fullTask)}${note}`, acceptance: plan.acceptance, context: contextFor(mk), model: mk, overlay, skills: workerSkills, temperature: sample ? 0.7 : undefined, lateHint },
             this.router,
             this.cfg,
-            { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: workerSignal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint },
+            { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: workerSignal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint, askUser: this.askUserFor(overlay.id) },
           );
           let result: WorkerResult;
           try {
@@ -1283,7 +1300,7 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
         },
         this.router,
         this.cfg,
-        { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint },
+        { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint, askUser: this.askUserFor(fixOverlay.id) },
       );
       const fr = await fixer.run();
       fr.models.forEach((m) => this.used.add(m));

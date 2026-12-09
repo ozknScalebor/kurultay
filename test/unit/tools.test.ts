@@ -201,6 +201,28 @@ describe('agent tools', () => {
   });
 });
 
+describe('ask_user', () => {
+  it('asks only where someone answers, at most MAX_ASKS times, with up to four options', async () => {
+    const root = tmpProject(SRC);
+    const none = await executeTool('ask_user', { question: 'Which UART?', options: ['UART0', 'UART1'] }, ctx(root));
+    assert.equal(none.isError, true);
+    assert.match(none.output, /No one can answer here: decide yourself/);
+    const seen: Array<{ question: string; options: string[] }> = [];
+    const c = ctx(root, { askUser: async (q) => (seen.push(q), seen.length === 2 ? '  ' : 'UART1') });
+    const r = await executeTool('ask_user', { question: 'Which UART?', options: ['UART0', 'UART1', 'UART2', 'UART3', 'UART4', ''] }, c);
+    assert.equal(r.output, 'The user answered: UART1');
+    assert.deepEqual(seen[0], { question: 'Which UART?', options: ['UART0', 'UART1', 'UART2', 'UART3'] });
+    assert.match((await executeTool('ask_user', { question: 'And the baud rate?' }, c)).output, /did not answer: decide yourself/);
+    await executeTool('ask_user', { question: 'Third?' }, c);
+    const over = await executeTool('ask_user', { question: 'Fourth?' }, c);
+    assert.equal(over.isError, true);
+    assert.match(over.output, /asked 3 questions already/);
+    assert.equal(seen.length, 3);
+    assert.match((await executeTool('ask_user', { question: ' ' }, ctx(root, { askUser: async () => 'x' }))).output, /question is empty/);
+    assert.ok(READ_ONLY_TOOLS.includes('ask_user'), 'a plan (read-only) agent may ask too');
+  });
+});
+
 describe('context savers (from Qwen Code)', () => {
   it('long output is spilled to a file: start, end, path and digest in the conversation', async () => {
     const root = tmpProject({ 'a.txt': 'x' });

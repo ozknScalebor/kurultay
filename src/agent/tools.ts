@@ -63,9 +63,16 @@ export interface ToolContext {
   step?: number;
   /** runs a read-only helper agent with a fresh context (the explore tool) */
   subagent?: (question: string) => Promise<ToolOutcome>;
+  /** asks the user a question and waits for the answer (ask_user) – only where someone can answer */
+  askUser?: (q: { question: string; options: string[] }) => Promise<string>;
+  /** questions this worker asked the user */
+  asks?: number;
   /** outputs spilled to disk by this worker so far */
   spills?: number;
 }
+
+/** questions one worker may ask the user (ask_user) */
+export const MAX_ASKS = 3;
 
 /** Where spilled tool outputs live, relative to the project root. */
 export const TOOL_OUTPUT_DIR = 'tool-output';
@@ -498,6 +505,34 @@ const TOOLS: Record<string, ToolDef> = {
     async run(a, ctx) {
       if (!ctx.subagent) return { output: 'explore is not available here; search and read yourself.', isError: true };
       return ctx.subagent(str(a.question, 'question'));
+    },
+  },
+  ask_user: {
+    readOnly: true,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'ask_user',
+        description: `Ask the user one question and wait for the answer. Only when the request leaves a choice open that the code cannot settle and a wrong guess would cost much work: which of two behaviours is meant, which component or file, a requirement that contradicts the code. Give 2–4 short options, the one you recommend first; the user may also write an answer of their own. Read the code first – never ask what it can tell you – and never ask for a confirmation or to report progress. At most ${MAX_ASKS} questions in a task.`,
+        parameters: {
+          type: 'object',
+          properties: {
+            question: { type: 'string', description: 'the question, one or two sentences, in the language of the request' },
+            options: { type: 'array', items: { type: 'string' }, description: '2–4 short answers, the recommended one first' },
+          },
+          required: ['question'],
+        },
+      },
+    },
+    async run(a, ctx) {
+      if (!ctx.askUser) return { output: 'No one can answer here: decide yourself, the way the code and the request suggest, and say in your summary what you assumed.', isError: true };
+      if ((ctx.asks ?? 0) >= MAX_ASKS) return { output: `You asked ${MAX_ASKS} questions already: decide yourself now and say in your summary what you assumed.`, isError: true };
+      const question = str(a.question, 'question').trim();
+      if (!question) return { output: 'question is empty', isError: true };
+      const options = (Array.isArray(a.options) ? a.options : []).map((o) => String(o).trim()).filter(Boolean).slice(0, 4);
+      ctx.asks = (ctx.asks ?? 0) + 1;
+      const answer = (await ctx.askUser({ question, options })).trim();
+      return { output: answer ? `The user answered: ${answer}` : 'The user did not answer: decide yourself and say in your summary what you assumed.' };
     },
   },
   find_definition: {

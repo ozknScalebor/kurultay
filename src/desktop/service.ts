@@ -81,6 +81,8 @@ interface LiveTurn {
   log: WorkLog;
   apply?: (yes: boolean) => void;
   answer?: (yes: boolean) => void;
+  /** the agent's question waits: the user's answer */
+  reply?: (text: string) => void;
   /** a git server asks for credentials: what the user typed, or nothing (skipped) */
   credentials?: (v: GitSecret | undefined) => void;
   /** an agent that reads messages at its next step works now (a task's agent, until it returns) */
@@ -101,6 +103,8 @@ export interface SessionData {
   waitingApply?: boolean;
   /** the work waits for an answer to a question (Go on / Stop) */
   question?: { text: string; detail: string[]; yes: string; no: string };
+  /** the agent asks the user a question (ask_user) and waits for the answer */
+  ask?: { text: string; options: string[] };
   /** a git server asks for credentials before the branch is compared with it */
   credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
   /** the model chosen for this session (a model name); none: the best free model */
@@ -428,6 +432,8 @@ export class DesktopService extends EventEmitter {
         return this.apply(s('id'), p.apply !== false);
       case 'sessions.answer':
         return this.answer(s('id'), p.yes !== false);
+      case 'sessions.reply':
+        return this.reply(s('id'), s('text'));
       case 'sessions.credentials':
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
@@ -1138,7 +1144,9 @@ export class DesktopService extends EventEmitter {
       if (t.mode === 'plan') {
         // a plan only reads the project and writes how the task would be done: nothing changes
         log.begin('agent', 'plan');
-        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text, app), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}` });
+        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text, app), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}`, askUser: (q) => this.agentAsks(s, live, q) });
+        // stopped: what the agent had written is no plan
+        ctl.signal.throwIfAborted();
         if (!r.plan) throw new Error(`no plan came back (${r.status}${r.error ? `: ${r.error}` : ''})`);
         t.answer = r.plan;
         log.step('ok', 'the plan is ready – nothing in the project was changed', [], { stage: 'agent' });
@@ -1159,6 +1167,7 @@ export class DesktopService extends EventEmitter {
           return changed;
         },
         inbox: live.inbox,
+        askUser: (q) => this.agentAsks(s, live, q),
         sessionId: `desktop-${safe(t.id)}`,
         approvedPlan: plan,
         confirm: (summary) => {
@@ -1338,6 +1347,46 @@ export class DesktopService extends EventEmitter {
     if (!live?.answer) throw new Error('nothing waits for an answer');
     live.answer(yes);
     return { ok: true };
+  }
+
+  private reply(id: string, text: string) {
+    const live = this.running.get(id);
+    if (!live?.reply) throw new Error('nothing waits for an answer');
+    if (!text.trim()) throw new Error('write an answer, or pick one');
+    live.reply(text.trim());
+    return { ok: true };
+  }
+
+  /**
+   * The agent asks the user (ask_user): the question with its options in the session; the work
+   * waits for the answer (Stop ends it). The question and the answer go into the work log.
+   */
+  private async agentAsks(s: SessionData, live: LiveTurn, q: { question: string; options: string[] }): Promise<string> {
+    const { log, ctl } = live;
+    log.step('wait', `the agent asks: ${q.question}`, q.options.map((o, i) => `${i === 0 ? '(recommended) ' : ''}${o}`), { stage: 'agent' });
+    s.status = 'waiting';
+    s.ask = { text: q.question, options: q.options };
+    this.emit('notify', { title: 'Kurultay: the agent asks', body: `${basename(s.project)} – ${q.question.slice(0, 120)}` });
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
+    const answer = await new Promise<string>((res, rej) => {
+      const stop = () => rej(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('stopped by you'));
+      if (ctl.signal.aborted) return stop();
+      ctl.signal.addEventListener('abort', stop, { once: true });
+      live.reply = (v) => {
+        ctl.signal.removeEventListener('abort', stop);
+        res(v);
+      };
+    }).finally(() => {
+      live.reply = undefined;
+      s.ask = undefined;
+      s.status = 'running';
+      this.save(s);
+      this.changed('session', s.id);
+    });
+    log.step('change', `you answered: ${answer.split('\n')[0].slice(0, 160)}`, answer.split('\n').slice(1), { stage: 'agent' });
+    return answer;
   }
 
   private giveCredentials(id: string, v: GitSecret | undefined) {

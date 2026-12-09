@@ -96,10 +96,15 @@ function allText(messages: Msg[]): string {
 }
 
 /** The scripted coding agent: read → write solution → run tests → finish. */
-function agentStep(model: MockModel, messages: Msg[]): { text?: string; call?: { name: string; args: Record<string, unknown> } } {
+function agentStep(model: MockModel, messages: Msg[], canAsk = false): { text?: string; call?: { name: string; args: Record<string, unknown> } } {
   const sys = messages[0]?.content ?? '';
   const first = messages.find((m) => m.role === 'user')?.content ?? '';
-  const toolResults = messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
+  let toolResults = messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
+  // a request that says "ASK THE USER": the agent asks first (ask_user), then works as usual
+  if (canAsk && /ASK THE USER/.test(first)) {
+    if (toolResults === 0) return { call: { name: 'ask_user', args: { question: 'Should clamp also accept min > max (swap them)?', options: ['Yes, swap them', 'No, keep it as it is'] } } };
+    toolResults--;
+  }
   const pathMatch = first.match(/Files likely involved: ([^\s,]+)/) ?? first.match(/Overall goal:[^\n]*?\b([\w/.-]+\.(?:js|c|py|java|ts))\b/) ?? first.match(/\b([\w/.-]+\.(?:js|c|py|java|ts))\b/);
   const target = pathMatch?.[1] ?? 'src/mathutil.js';
   const fixing = /has problems that must be fixed|fail verification/.test(first);
@@ -142,7 +147,7 @@ function respond(model: MockModel, body: { messages: Msg[]; tools?: unknown[]; r
   const text = allText(messages);
 
   if (/senior software engineer working autonomously/.test(sys)) {
-    const step = agentStep(model, messages);
+    const step = agentStep(model, messages, (body.tools ?? []).some((t) => (t as { function?: { name?: string } }).function?.name === 'ask_user'));
     if (step.call) {
       if (model.tools && body.tools?.length) return { content: '', toolCall: step.call };
       return { content: `<tool_call>\n${JSON.stringify({ name: step.call.name, arguments: step.call.args })}\n</tool_call>` };

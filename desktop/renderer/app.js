@@ -873,6 +873,23 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('div', { class: 'result wait question' }, h('span', { class: 'txt' }, q.text), h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: false })) }, q.no), h('button', { class: 'btn small green', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: true })) }, q.yes));
   }
 
+  /** The agent asks (ask_user): its options as buttons (the first one recommended), or an answer of your own. */
+  let asking;
+  function askBar() {
+    const q = data.ask;
+    const key = JSON.stringify(q);
+    if (asking?.key === key) return asking.el;
+    const own = h('input', { type: 'text', 'aria-label': 'Your answer', placeholder: 'or write your own answer …', autocomplete: 'off' });
+    const send = (text) => act(null, () => call('sessions.reply', { id, text }));
+    own.addEventListener('keydown', (e) => e.key === 'Enter' && own.value.trim() && send(own.value));
+    const el = h('div', { class: 'result wait creds asks', role: 'group', 'aria-label': 'The agent asks' },
+      h('div', { class: 'ctext' }, h('span', { class: 'txt' }, q.text), h('span', { class: 'muted', style: 'font-size:12px' }, 'The agent waits for your answer.')),
+      q.options.length ? h('div', { class: 'cfields' }, ...q.options.map((o, i) => h('button', { class: `btn small${i === 0 ? ' green' : ''}`, title: i === 0 ? 'recommended' : '', onclick: () => send(o) }, i === 0 ? `${o} (recommended)` : o))) : null,
+      h('div', { class: 'cfields' }, own, h('button', { class: 'btn small', onclick: () => own.value.trim() && send(own.value) }, 'Answer')));
+    asking = { key, el };
+    return el;
+  }
+
   /** A git server asks for credentials before the branch is compared with it: typed here, kept in memory only. */
   let creds;
   function credentialsBar() {
@@ -962,7 +979,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       // a task whose request is still being read: no stages until it is settled whether it runs as a task
       const deciding = !!(t.deciding && live);
       const label = `${q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task'}${t.autoMode ? ' · sent as a task' : ''}`;
-      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);

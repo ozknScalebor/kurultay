@@ -521,6 +521,41 @@ describe('desktop service', () => {
     assert.ok(stage(none.turns[7].log, 'project').lines.some((l) => /git: the branch dev has no upstream branch – not compared with a server/.test(l.what)));
   });
 
+  it('the agent asks the user when the request leaves a choice open; the work waits for the answer', async () => {
+    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-asks-' });
+    const before = mock.log.length;
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Implement clamp in src/mathutil.js. ASK THE USER first.', mode: 'task' })) as { id: string };
+    const asked = await until(async () => {
+      const x = await session(id);
+      return x.ask ? x : undefined;
+    }, 90_000, 'the agent\'s question');
+    assert.deepEqual(asked.ask, { text: 'Should clamp also accept min > max (swap them)?', options: ['Yes, swap them', 'No, keep it as it is'] });
+    assert.equal(asked.status, 'waiting');
+    await assert.rejects(svc.call('sessions.reply', { id, text: ' ' }), /write an answer/);
+    await svc.call('sessions.reply', { id, text: 'Yes, swap them' });
+    const done = await until(async () => {
+      const x = await session(id);
+      return x.waitingApply ? x : undefined;
+    }, 90_000, 'the work after the answer');
+    assert.equal(done.ask, undefined);
+    const agent = stage(done.turns[0].log, 'agent').lines.map((l) => l.what);
+    assert.ok(agent.some((w) => /^the agent asks: Should clamp also accept min > max/.test(w)), agent.join(' | '));
+    assert.ok(agent.some((w) => /^you answered: Yes, swap them/.test(w)));
+    assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('The user answered: Yes, swap them')), 'the answer reached the model');
+    await svc.call('sessions.apply', { id, apply: false });
+    await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the end');
+    // a plan asks too; Stop while it waits ends the turn
+    await svc.call('sessions.send', { id, text: 'Plan the clamp change. ASK THE USER first.', mode: 'plan' });
+    await until(async () => ((await session(id)).ask ? true : undefined), 60_000, 'the plan\'s question');
+    await svc.call('sessions.stop', { id });
+    const stopped = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 2 ? x : undefined;
+    }, 60_000, 'the stopped plan');
+    assert.equal(stopped.ask, undefined);
+    assert.match(stopped.turns[1].result?.status ?? '', /stopped/);
+  });
+
   it('a task sent while an answer is still being written is the next turn, never lost', async () => {
     const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-next-' });
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };

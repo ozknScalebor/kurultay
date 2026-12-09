@@ -507,6 +507,25 @@ test('a task that reads as a question: Kurultay asks which mode, and shows no st
   assert.ok(name);
 });
 
+test('the agent asks a question with options; the answer lets the work go on', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task', exact: true }).click();
+  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const box = w.getByRole('group', { name: 'The agent asks' });
+  await box.waitFor({ timeout: 60_000 });
+  assert.match(await box.textContent(), /Should clamp also accept min > max/);
+  assert.deepEqual(await box.getByRole('button').allTextContents(), ['Yes, swap them (recommended)', 'No, keep it as it is', 'Answer']);
+  await shot('09e-agent-asks');
+  await box.getByRole('button', { name: 'Yes, swap them (recommended)' }).click();
+  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
+  assert.equal(await box.count(), 0);
+  assert.ok((await w.locator('.worklog .ln, .worklog h3 .what').allTextContents()).some((t) => /you answered: Yes, swap them/.test(t)));
+  await w.getByRole('button', { name: 'Discard' }).click();
+  await w.getByText(/^Discarded – your folder is unchanged/).last().waitFor({ timeout: 30_000 });
+});
+
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   const dlg = w.getByRole('dialog', { name: 'Choose the model' });
@@ -555,7 +574,7 @@ test('a new session from the sidebar, stopped while it works', async () => {
   }
   // the sessions of the project in the sidebar; one opens again
   await w.locator('.side .sess').nth(1).waitFor();
-  await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).click();
+  await w.locator('.side .sess', { has: w.locator('a[title="Implement clamp in src/mathutil.js"]') }).click();
   await w.locator('.turn').nth(2).waitFor();
   assert.equal(await w.locator('.sessionhead h1').textContent(), 'Implement clamp in src/mathutil.js');
 });
