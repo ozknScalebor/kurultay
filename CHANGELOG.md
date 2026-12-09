@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Before a request in a project session Kurultay fetches the branch's upstream (nothing in the folder changes) and compares: behind only → it asks "Pull" (a fast-forward) or "Go on as it is"; diverged → "Go on as it is" or "Stop"; ahead or up to date → a line in the log. A server that asks for credentials gets them from the session: a user name and password (or access token) over HTTPS, the key's passphrase over SSH – kept in memory until Kurultay closes, handed to git in its environment only, never written to disk or into a URL. GitLab's token from the settings is tried first on its host. An unknown SSH host key is not accepted by Kurultay: it says to accept it once in a terminal.
+- The analysis is brought up to date doing only what changed: the new and changed files' summaries, the documents of the modules whose files changed, came or went (each module keeps a fingerprint of its files), and the architecture, notes and flows only after a large change (a module came or went, or a quarter of the modules changed). Local edits and pulled commits are both caught; the Jira work uses the same update. The project's bar shows the update in the desktop too.
+- Desktop: a panel's buttons stand right after its title ("Projects +").
 - Desktop: a project folder just opened is analysed at once – the index, then the architecture – in the project's chat, with a bar over the box that shows how far it is (per cent and what it does now) and a Stop. The rest of the app stays usable; the project's box takes a request when the analysis is done. The first task then finds it up to date.
 - Desktop: the sidebar's model speed shows the highest one – measured, or seen since (several requests at once give more than the one-stream measurement) – and its bar is the share of that.
 - Desktop: a long conversation no longer scrolls the whole screen up (the stages and the box with it): the screen-reader texts of the work log reached below the screen.

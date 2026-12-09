@@ -1,9 +1,9 @@
 import { syncArchitectureNote } from './submodules.js';
 import { resolvePipelineVars } from './pipeline-vars.js';
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { KurultayConfig } from '../config.js';
-import type { ProjectIndex, IndexedFile, ModuleGroup } from '../index/project-index.js';
+import { sha1, type ProjectIndex, type IndexedFile, type ModuleGroup } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { errorMessage, mapLimit, settle } from '../util/async.js';
@@ -24,6 +24,23 @@ export interface AnalyzeOptions {
   pipelineVars?: boolean;
   signal?: AbortSignal;
 }
+
+/** What an update of the analysis did (ProjectAnalyzer.refresh). */
+export interface RefreshResult {
+  /** files summarised again (new or changed) */
+  files: number;
+  /** modules whose documents were written again (their files changed, came or went) */
+  modules: number;
+  /** modules that are gone (their documents deleted) */
+  gone: number;
+  /** the architecture, the notes and the flows were written again (a large change) */
+  architecture: boolean;
+  /** there was no analysis yet: the whole one was made */
+  full?: AnalyzeResult;
+}
+
+/** A module's fingerprint (its files and their contents) and its document: what an update compares. */
+type ModuleState = Record<string, { fp: string; doc: string }>;
 
 export interface AnalyzeResult {
   filesSummarized: number;
@@ -86,6 +103,44 @@ export class ProjectAnalyzer {
     return Math.max(1500, Math.min(12_000, Math.floor(minWin * 0.45)));
   }
 
+  /**
+   * The architecture document, the project notes and the flow documents from the module
+   * documents – written at the same time, so the slow main model's turns overlap.
+   */
+  private async writeDocuments(modules: ModuleGroup[], moduleDocs: Map<string, string>, opts: AnalyzeOptions): Promise<{ archPath: string; notesPath?: string; flowPaths: string[] }> {
+    const nFlows = opts.flows ?? 6;
+    this.bus?.emitEvent('analyze.progress', { data: { phase: 'documents' } });
+    const archP = this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
+    const notesP: Promise<string | undefined> =
+      opts.notes !== false
+        ? this.writeProjectNotes(moduleDocs, modules, opts.signal).catch((e: unknown) => {
+            if (opts.signal?.aborted) throw e;
+            this.failures++;
+            this.bus?.warn('analyze', `could not write PROJECT_NOTES: ${errorMessage(e)}`);
+            return undefined;
+          })
+        : Promise.resolve(undefined);
+    const flowsP: Promise<string[]> =
+      nFlows > 0
+        ? this.writeFlows(modules, moduleDocs, nFlows, opts.signal).catch((e: unknown) => {
+            if (opts.signal?.aborted) throw e;
+            this.failures++;
+            this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
+            return [];
+          })
+        : Promise.resolve([]);
+    const [arch, notes, flows] = await Promise.allSettled([archP, notesP, flowsP]);
+    for (const r of [arch, notes, flows]) if (r.status === 'rejected') throw r.reason;
+    const archPath = (arch as PromiseFulfilledResult<string>).value;
+    const notesPath = (notes as PromiseFulfilledResult<string | undefined>).value;
+    const flowPaths = (flows as PromiseFulfilledResult<string[]>).value;
+    this.writeIndexMarkdown(modules);
+    if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
+    // the submodules that are not checked out: written last, so the section stays at the end
+    syncArchitectureNote(this.index.stateDir);
+    return { archPath, notesPath, flowPaths };
+  }
+
   /** Only the summaries of new or changed files (the architecture documents stay as they are). */
   async updateSummaries(signal?: AbortSignal): Promise<number> {
     const todo = filesToSummarise(this.index);
@@ -125,38 +180,7 @@ export class ProjectAnalyzer {
     const moduleDocs = await this.summarizeModules(modules, opts.signal);
     opts.signal?.throwIfAborted();
 
-    // the architecture document, the project notes and the flow documents each need only the module
-    // documents – they are written at the same time, so the slow main model's turns overlap
-    const nFlows = opts.flows ?? 6;
-    this.bus?.emitEvent('analyze.progress', { data: { phase: 'documents' } });
-    const archP = this.writeArchitecture(modules, moduleDocs, opts.architectureDrafts ?? Math.min(3, this.router.size), opts.signal);
-    const notesP: Promise<string | undefined> =
-      opts.notes !== false
-        ? this.writeProjectNotes(moduleDocs, modules, opts.signal).catch((e: unknown) => {
-            if (opts.signal?.aborted) throw e;
-            this.failures++;
-            this.bus?.warn('analyze', `could not write PROJECT_NOTES: ${errorMessage(e)}`);
-            return undefined;
-          })
-        : Promise.resolve(undefined);
-    const flowsP: Promise<string[]> =
-      nFlows > 0
-        ? this.writeFlows(modules, moduleDocs, nFlows, opts.signal).catch((e: unknown) => {
-            if (opts.signal?.aborted) throw e;
-            this.failures++;
-            this.bus?.warn('analyze', `could not write the flow documents: ${errorMessage(e)}`);
-            return [];
-          })
-        : Promise.resolve([]);
-    const [arch, notes, flows] = await Promise.allSettled([archP, notesP, flowsP]);
-    for (const r of [arch, notes, flows]) if (r.status === 'rejected') throw r.reason;
-    const archPath = (arch as PromiseFulfilledResult<string>).value;
-    const notesPath = (notes as PromiseFulfilledResult<string | undefined>).value;
-    const flowPaths = (flows as PromiseFulfilledResult<string[]>).value;
-    this.writeIndexMarkdown(modules);
-    if (flowPaths.length) appendFileSync(archPath, `\n## Flow Documents\n\n${flowPaths.map((p) => `- [${basename(p, '.md')}](flows/${basename(p)})`).join('\n')}\n`);
-    // the submodules that are not checked out: written last, so the section stays at the end
-    syncArchitectureNote(this.index.stateDir);
+    const { archPath, notesPath, flowPaths } = await this.writeDocuments(modules, moduleDocs, opts);
     this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
     this.router.learned?.save();
     return {
@@ -264,11 +288,16 @@ ${body}`;
     return out;
   }
 
-  private async summarizeModules(modules: ModuleGroup[], signal?: AbortSignal): Promise<Map<string, string>> {
-    const deps = this.moduleDeps(modules);
+  /**
+   * The documents of the given modules (all of them, or – keep – the changed ones of an update;
+   * the dependencies are read over `all`). Each module's fingerprint is kept with its document.
+   */
+  private async summarizeModules(modules: ModuleGroup[], signal?: AbortSignal, opts: { all?: ModuleGroup[]; keep?: boolean } = {}): Promise<Map<string, string>> {
+    const deps = this.moduleDeps(opts.all ?? modules);
     const docs = new Map<string, string>();
     const dir = join(this.index.stateDir, 'modules');
-    rmSync(dir, { recursive: true, force: true });
+    const state: ModuleState = opts.keep ? (this.moduleState() ?? {}) : {};
+    if (!opts.keep) rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     const budget = this.batchBudget();
     let done = 0;
@@ -304,6 +333,7 @@ ${incoming.join('\n') || '- none'}`;
         const md = `# Module: ${name}\n\n> ${m.files.length} files · summarised by ${r.model}\n\n${r.content.trim()}\n\n## Files\n\n${fileLines.join('\n')}\n`;
         docs.set(m.name, r.content.trim());
         writeFileSync(join(dir, `${slug(m.name || 'root')}.md`), md);
+        state[m.name] = { fp: this.moduleFp(m), doc: r.content.trim() };
       } catch (e) {
         if (signal?.aborted) throw e;
         this.failures++;
@@ -312,7 +342,88 @@ ${incoming.join('\n') || '- none'}`;
       }
       this.bus?.emitEvent('analyze.progress', { data: { phase: 'modules', module: name, done: ++done, total: modules.length } });
     });
+    writeFileSync(this.statePath(), JSON.stringify(state));
     return docs;
+  }
+
+  private statePath(): string {
+    return join(this.index.stateDir, 'modules', '.state.json');
+  }
+
+  /** The modules as the last analysis left them (none before the first, or from an older version). */
+  private moduleState(): ModuleState | undefined {
+    try {
+      return JSON.parse(readFileSync(this.statePath(), 'utf8')) as ModuleState;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A module's fingerprint: its files and their contents – it changes when a file of it changes, comes or goes. */
+  private moduleFp(m: ModuleGroup): string {
+    return sha1(m.files.map((p) => `${p}:${this.index.file(p)?.hash ?? ''}`).join('\n'));
+  }
+
+  /**
+   * Bring the analysis up to date with the project, doing only what changed: the summaries of the
+   * new and changed files; the documents of the modules whose files changed, came or went; the
+   * architecture, the notes and the flows only when the change is large – a module came or went,
+   * or a quarter of the modules changed. With no analysis yet, the whole one is made.
+   */
+  async refresh(opts: AnalyzeOptions = {}): Promise<RefreshResult> {
+    const archPath = join(this.index.stateDir, 'ARCHITECTURE.md');
+    if (!existsSync(archPath) || !this.index.files.length) {
+      const full = await this.run({ ...opts, pipelineVars: opts.pipelineVars ?? false });
+      return { files: full.filesSummarized, modules: full.modules, gone: 0, architecture: true, full };
+    }
+    const todo = filesToSummarise(this.index);
+    const modules = this.index.modules();
+    // an analysis from before the fingerprints: its module documents stand for the modules as they
+    // are, except those with a file to summarise now
+    let state = this.moduleState();
+    if (!state) {
+      const changed = new Set(todo.map((f) => f.path));
+      state = {};
+      for (const m of modules) {
+        const file = join(this.index.stateDir, 'modules', `${slug(m.name || 'root')}.md`);
+        if (!existsSync(file) || m.files.some((p) => changed.has(p))) continue;
+        const md = readFileSync(file, 'utf8');
+        state[m.name] = { fp: this.moduleFp(m), doc: md.replace(/^# Module:.*\n\n>.*\n\n/, '').split('\n## Files\n')[0].trim() };
+      }
+      mkdirSync(join(this.index.stateDir, 'modules'), { recursive: true });
+      writeFileSync(this.statePath(), JSON.stringify(state));
+    }
+    if (todo.length) {
+      this.bus?.emitEvent('analyze.start', { message: `${todo.length} files to summarise`, data: { files: todo.length, models: this.router.size } });
+      await this.summarizeFiles(todo, opts.signal);
+      this.index.save();
+      opts.signal?.throwIfAborted();
+    }
+    const affected = modules.filter((m) => state[m.name]?.fp !== this.moduleFp(m));
+    const gone = Object.keys(state).filter((n) => !modules.some((m) => m.name === n));
+    if (!affected.length && !gone.length) {
+      this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
+      return { files: todo.length, modules: 0, gone: 0, architecture: false };
+    }
+    const fresh = await this.summarizeModules(affected, opts.signal, { all: modules, keep: true });
+    opts.signal?.throwIfAborted();
+    const now = this.moduleState() ?? {};
+    for (const n of gone) {
+      rmSync(join(this.index.stateDir, 'modules', `${slug(n || 'root')}.md`), { force: true });
+      delete now[n];
+    }
+    writeFileSync(this.statePath(), JSON.stringify(now));
+    const large = gone.length > 0 || affected.some((m) => !state[m.name]) || affected.length >= Math.max(2, Math.ceil(modules.length / 4));
+    if (large) {
+      const docs = new Map(modules.map((m) => [m.name, fresh.get(m.name) ?? now[m.name]?.doc ?? ''] as const));
+      await this.writeDocuments(modules, docs, opts);
+    } else {
+      this.writeIndexMarkdown(modules);
+      syncArchitectureNote(this.index.stateDir);
+    }
+    this.bus?.emitEvent('analyze.done', { data: { usage: this.usage, failures: this.failures } });
+    this.router.learned?.save();
+    return { files: todo.length, modules: affected.length, gone: gone.length, architecture: large };
   }
 
   // ---------- 3) architecture ----------
@@ -583,6 +694,14 @@ ${sources}`;
 }
 
 /** Files the analysis summarises: new or changed ones (all with `force`); data files only when they describe the build. */
+/** What an update did, in words ("3 files changed …: 2 modules written again; the architecture kept"). */
+export function refreshText(r: RefreshResult, where = ''): string {
+  if (r.full) return `analysed: ${r.full.filesSummarized} file${r.full.filesSummarized === 1 ? '' : 's'} summarised, ${r.full.modules} module${r.full.modules === 1 ? '' : 's'}`;
+  if (!r.files && !r.modules && !r.gone) return 'the analysis is up to date';
+  const parts = [r.files ? `${r.files} file${r.files === 1 ? '' : 's'} summarised again` : '', r.modules ? `${r.modules} module${r.modules === 1 ? '' : 's'} written again` : '', r.gone ? `${r.gone} module${r.gone === 1 ? '' : 's'} gone` : ''].filter(Boolean);
+  return `the analysis updated${where ? ` ${where}` : ''}: ${parts.join(', ') || 'nothing to summarise'}; the architecture ${r.architecture ? 'written again (a large change)' : 'kept (a small change)'}`;
+}
+
 export function filesToSummarise(index: ProjectIndex, force = false) {
   return (force ? index.files : index.needsSummary()).filter(
     (f) => !SKIP_SUMMARY_LANGS.has(f.lang) || /(^|\/)(package\.json|pom\.xml|CMakeLists\.txt|build\.gradle|Cargo\.toml|go\.mod|pyproject\.toml)$/.test(f.path),

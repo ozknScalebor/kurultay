@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
-import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
+import { ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { ConfigError, ensureSettingsFile, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
@@ -32,6 +32,7 @@ import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, typ
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
+import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -80,6 +81,8 @@ interface LiveTurn {
   log: WorkLog;
   apply?: (yes: boolean) => void;
   answer?: (yes: boolean) => void;
+  /** a git server asks for credentials: what the user typed, or nothing (skipped) */
+  credentials?: (v: GitSecret | undefined) => void;
   /** an agent that reads messages at its next step works now (a task's agent, until it returns) */
   reads: boolean;
   /** what was sent when nothing could read it (an Ask, a plan, the end of a turn): the next turn */
@@ -98,6 +101,8 @@ export interface SessionData {
   waitingApply?: boolean;
   /** the work waits for an answer to a question (Go on / Stop) */
   question?: { text: string; detail: string[]; yes: string; no: string };
+  /** a git server asks for credentials before the branch is compared with it */
+  credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
   /** the model chosen for this session (a model name); none: the best free model */
   model?: string;
 }
@@ -294,22 +299,21 @@ function stateDirOf(root: string): string {
   return '.kurultay';
 }
 
+/** GitLab's credentials from the settings, for a remote on its host over HTTPS. */
+function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
+  const g = cfg.gitlab;
+  if (!g?.url || remoteKind(url) !== 'https' || remoteHost(g.url) !== remoteHost(url)) return undefined;
+  const pass = g.password ?? g.token;
+  return pass ? { user: g.username ?? (g.token ? 'oauth2' : undefined), pass } : undefined;
+}
+
 /**
- * The project's architecture analysis, brought up to date: the whole analysis the first time (or
- * with many changed files), only the changed files' summaries otherwise. Says what it did, or
- * nothing when only a few summaries were renewed.
+ * The project's analysis brought up to date, doing only what changed (ProjectAnalyzer.refresh):
+ * the whole analysis the first time; afterwards the changed files, the modules they belong to, and
+ * the architecture only after a large change. Says what it did.
  */
-async function architecture(app: App, index: ProjectIndex, bus: EventBus, signal: AbortSignal): Promise<string | undefined> {
-  const pending = filesToSummarise(index).length;
-  const hasArch = existsSync(join(app.stateDir, 'ARCHITECTURE.md'));
-  const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
-  if (!pending && hasArch) return 'architecture analysis up to date';
-  if (hasArch && pending < 30) {
-    await analyzer.updateSummaries(signal);
-    return undefined;
-  }
-  const r = await analyzer.run({ signal, pipelineVars: false });
-  return `architecture analysis: ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}`;
+async function architecture(app: App, index: ProjectIndex, bus: EventBus, signal: AbortSignal): Promise<string> {
+  return refreshText(await new ProjectAnalyzer(index, app.router, app.config, bus).refresh({ signal, pipelineVars: false }));
 }
 
 /** Where the analysis of an opened project is (projects.analyse): shown as a bar over the project's box. */
@@ -321,6 +325,8 @@ export interface ProjectAnalysis {
   error?: string;
   /** when it ended */
   at?: string;
+  /** a session's turn does it (its Stop stops the turn): the bar has no Stop of its own */
+  inTurn?: boolean;
 }
 
 export class DesktopService extends EventEmitter {
@@ -422,6 +428,8 @@ export class DesktopService extends EventEmitter {
         return this.apply(s('id'), p.apply !== false);
       case 'sessions.answer':
         return this.answer(s('id'), p.yes !== false);
+      case 'sessions.credentials':
+        return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
         return this.diff(s('id'));
       case 'sessions.remove':
@@ -1050,6 +1058,7 @@ export class DesktopService extends EventEmitter {
       // answer too, not only the agent's run (which writes to the same file)
       bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
       if (t.deciding) await this.decideMode(s, t, live, app);
+      await this.upToDate(s, live, app);
       // an Ask only reads: it is not stopped by missing submodules, only told about them
       await this.submodules(s, root, app.stateDir, live, t.mode !== 'question');
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
@@ -1064,18 +1073,25 @@ export class DesktopService extends EventEmitter {
         app = await this.openProject(root, bus, s);
       }
       await this.waitForModel(app, s, log, ctl.signal);
-      // a large project's first scan takes minutes: its count grows on the step, and the UI stays live
+      // the index and the analysis with the project's bar (a large project's first scan takes minutes)
+      const tr = this.tracker(root, ctl, true);
+      tr.listen(bus);
       const scanStep = log.step('analysis', 'index: listing the files …', [], { stage: 'project' });
       let shown = 0;
-      const { index, stats } = await loadOrBuildIndexAsync(app, {
-        signal: ctl.signal,
-        onProgress: (p) => {
+      let index: ProjectIndex & { lastStats?: { added: number; changed: number; removed: number } };
+      try {
+        index = await tr.index(app, ctl.signal, (text) => {
           if (Date.now() - shown < 1000) return;
           shown = Date.now();
-          log.retitle(scanStep, p.phase === 'list' ? `index: listing the files … ${p.done.toLocaleString('en')} found` : `index: ${p.phase === 'check' ? 'checking' : 'reading'} the files … ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')}`);
-        },
-      });
+          log.retitle(scanStep, `${text} …`);
+        });
+      } catch (e) {
+        tr.end(undefined, errorMessage(e));
+        throw e;
+      }
+      const stats = index.lastStats;
       log.retitle(scanStep, `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`);
+      if (t.mode === 'question') tr.end('indexed – a question reads the project as it is');
       if (t.mode === 'question') {
         // a question only reads the project and answers: no analysis, build or apply
         log.end('project', 'done', plural(index.files.length, 'file'));
@@ -1092,8 +1108,15 @@ export class DesktopService extends EventEmitter {
         return;
       }
       const plan = t.fromPlan ? s.turns.find((x) => x.id === t.fromPlan)?.answer : undefined;
-      const arch = await architecture(app, index, bus, ctl.signal);
-      if (arch) log.step('analysis', arch, [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
+      let arch: string;
+      try {
+        arch = await architecture(app, index, bus, ctl.signal);
+        tr.end(arch);
+      } catch (e) {
+        tr.end(undefined, ctl.signal.aborted ? 'stopped' : errorMessage(e));
+        throw e;
+      }
+      log.step('analysis', arch, [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
       // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for in the code
       const varLines: string[] = [];
       const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
@@ -1317,6 +1340,109 @@ export class DesktopService extends EventEmitter {
     return { ok: true };
   }
 
+  private giveCredentials(id: string, v: GitSecret | undefined) {
+    const live = this.running.get(id);
+    if (!live?.credentials) throw new Error('nothing waits for credentials');
+    if (v && !v.pass) throw new Error('write the password, token or passphrase – or skip');
+    live.credentials(v);
+    return { ok: true };
+  }
+
+  /** what the user typed for a git server, by remote URL: kept in memory until the app closes, never on disk */
+  private gitSecrets = new Map<string, GitSecret>();
+
+  /**
+   * Before a turn in a project session: fetch the branch's upstream (the work tree stays as it is)
+   * and say whether the branch is behind it. Behind only: ask to pull (a fast-forward). Diverged:
+   * ask to go on as it is or stop. A server that asks for credentials gets what the user types
+   * (asked in the session; GitLab's token from the settings is tried first on its host).
+   */
+  private async upToDate(s: SessionData, live: LiveTurn, app: App): Promise<void> {
+    const { log, ctl } = live;
+    const root = s.project;
+    const up = await upstreamOf(root);
+    if ('none' in up) {
+      log.step('info', `git: ${up.none} – not compared with a server`, [], { stage: 'project' });
+      return;
+    }
+    const host = remoteHost(up.url) || up.remote;
+    let secret = this.gitSecrets.get(up.url) ?? gitlabSecret(app.config, up.url);
+    const step = log.step('run', `git: fetching ${up.upstream} to compare the branch ${up.branch} with it`, [], { stage: 'project' });
+    for (let tries = 0; ; tries++) {
+      const r = await fetchUpstream(root, up, { secret, askpassDir: join(kurultayHome(), 'bin'), signal: ctl.signal });
+      if (r.ok) {
+        if (secret) this.gitSecrets.set(up.url, secret);
+        break;
+      }
+      if (r.hostKey) {
+        log.step('warn', `git: the SSH host key of ${host} is not known (or changed) – run git fetch once in a terminal and accept it; going on without comparing`, [r.error], { stage: 'project' });
+        return;
+      }
+      if (!r.auth || tries >= 3) {
+        log.step('warn', `git: could not fetch ${up.remote} – going on without comparing`, [r.error], { stage: 'project' });
+        return;
+      }
+      this.gitSecrets.delete(up.url);
+      // the user name: the one in the URL, else the one typed last (not GitLab's "oauth2" of its token)
+      const typed = tries > 0 ? secret?.user : undefined;
+      secret = await this.askCredentials(s, live, { kind: r.auth, host, remote: up.remote, user: remoteUser(up.url) ?? typed, retry: tries > 0 });
+      if (!secret) {
+        log.step('info', `git: not compared with ${up.upstream} (you skipped the credentials)`, [], { stage: 'project' });
+        return;
+      }
+      log.add(step, [`trying again with what you typed (${r.auth === 'ssh' ? 'the key\'s passphrase' : 'user name and password'})`]);
+    }
+    const ab = await aheadBehind(root);
+    if (!ab) return;
+    if (!ab.behind) {
+      log.step('info', ab.ahead ? `git: ${up.branch} is ${plural(ab.ahead, 'commit')} ahead of ${up.upstream} (not pushed yet)` : `git: ${up.branch} is up to date with ${up.upstream}`, [], { stage: 'project' });
+      return;
+    }
+    if (!ab.ahead) {
+      const text = `${up.upstream} has ${plural(ab.behind, 'commit')} your branch ${up.branch} does not have. Pull ${ab.behind === 1 ? 'it' : 'them'} first?`;
+      const detail = ['Pull brings your branch up to it (a fast-forward; your uncommitted changes stay as they are).', 'Go on as it is: Kurultay works on the code as it is on your disk.'];
+      log.step('wait', text, detail, { stage: 'project' });
+      if (!(await this.askUser(s, live, { text, detail, yes: 'Pull', no: 'Go on as it is' }, `${up.branch} is behind ${up.upstream}`))) {
+        log.step('info', `goes on with ${up.branch} as it is (your choice)`, [], { stage: 'project' });
+        return;
+      }
+      const err = await fastForward(root);
+      if (err) log.step('warn', `git: could not pull ${up.upstream} – going on as it is`, [err], { stage: 'project' });
+      else log.step('ok', `git: pulled ${plural(ab.behind, 'commit')} – ${up.branch} is up to date with ${up.upstream}`, [], { stage: 'project' });
+      return;
+    }
+    const text = `Your branch ${up.branch} and ${up.upstream} have diverged: ${plural(ab.ahead, 'commit')} only on yours, ${plural(ab.behind, 'commit')} only on ${up.upstream}. Kurultay does not merge them – go on with your branch as it is, or stop and bring them together yourself?`;
+    log.step('wait', text, [], { stage: 'project' });
+    if (!(await this.askUser(s, live, { text, detail: [], yes: 'Go on as it is', no: 'Stop' }, `${up.branch} and ${up.upstream} have diverged`))) ctl.abort(new Error(`stopped: ${up.branch} and ${up.upstream} have diverged – merge or rebase them, then send the request again`));
+    else log.step('info', `goes on with ${up.branch} as it is (your choice)`, [], { stage: 'project' });
+  }
+
+  /** Ask the user for a git server's credentials in the session; nothing when they skip. Stop rejects. */
+  private async askCredentials(s: SessionData, live: LiveTurn, c: NonNullable<SessionData['credentials']>): Promise<GitSecret | undefined> {
+    const { ctl } = live;
+    s.status = 'waiting';
+    s.credentials = c;
+    this.emit('notify', { title: 'Kurultay: credentials', body: `${basename(s.project)} – ${c.host} asks for ${c.kind === 'ssh' ? 'your SSH key\'s passphrase' : 'a user name and password'}` });
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
+    return new Promise<GitSecret | undefined>((res, rej) => {
+      const stop = () => rej(ctl.signal.reason instanceof Error ? ctl.signal.reason : new Error('stopped by you'));
+      if (ctl.signal.aborted) return stop();
+      ctl.signal.addEventListener('abort', stop, { once: true });
+      live.credentials = (v) => {
+        ctl.signal.removeEventListener('abort', stop);
+        res(v);
+      };
+    }).finally(() => {
+      live.credentials = undefined;
+      s.credentials = undefined;
+      s.status = 'running';
+      this.save(s);
+      this.changed('session', s.id);
+    });
+  }
+
   /** A project's app: it never uses the model the Jira work keeps, and runs on the session's model when one is chosen. */
   private analyses = new Map<string, { state: ProjectAnalysis; ctl: AbortController }>();
 
@@ -1340,7 +1466,37 @@ export class DesktopService extends EventEmitter {
     const cur = this.analyses.get(root);
     if (cur?.state.running) return cur.state;
     const ctl = new AbortController();
-    const state: ProjectAnalysis = { running: true, pct: 0, phase: 'opening the project' };
+    const tr = this.tracker(root, ctl);
+    void (async () => {
+      const bus = new EventBus();
+      tr.listen(bus);
+      try {
+        let app = await this.openProject(root, bus);
+        if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
+        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
+        if (missing.length) {
+          tr.show(1, `measuring ${plural(missing.length, 'new model')} once`, true);
+          await runProbe(app.config, bus, { models: missing, signal: ctl.signal }).catch((e: unknown) => {
+            if (ctl.signal.aborted) throw e;
+          });
+          app = await this.openProject(root, bus);
+        }
+        const index = await tr.index(app, ctl.signal);
+        tr.end(await architecture(app, index, bus, ctl.signal));
+      } catch (e) {
+        tr.end(undefined, ctl.signal.aborted ? 'stopped – the first task analyses the project' : errorMessage(e));
+      }
+    })();
+    return tr.state;
+  }
+
+  /**
+   * The bar of a project's analysis (projects.list → analysis): the index's and the analysis'
+   * progress as per cent and phase. A folder just opened and every turn that brings the analysis
+   * up to date show it the same way.
+   */
+  private tracker(root: string, ctl: AbortController, inTurn = false) {
+    const state: ProjectAnalysis = { running: true, pct: 0, phase: 'opening the project', ...(inTurn ? { inTurn } : {}) };
     this.analyses.set(root, { state, ctl });
     let shown = 0;
     const show = (pct: number, phase: string, force = false) => {
@@ -1350,51 +1506,48 @@ export class DesktopService extends EventEmitter {
       shown = Date.now();
       this.changed('projects');
     };
-    show(0, 'opening the project', true);
     const owner = `analysis:${root}`;
-    void (async () => {
-      const bus = new EventBus();
-      bus.on('event', this.track(owner, `${basename(root)}: analysis`, 'session'));
-      bus.on('event', (e) => {
-        if (e.type !== 'analyze.progress') return;
-        const d = (e.data ?? {}) as { phase?: string; done?: number; total?: number };
-        if (d.phase === 'files' && d.total) show(15 + (55 * (d.done ?? 0)) / d.total, `summarising the files: ${d.done} of ${d.total}`);
-        else if (d.phase === 'modules' && d.total) show(70 + (15 * (d.done ?? 0)) / d.total, `the modules: ${d.done} of ${d.total}`);
-        else if (d.phase === 'documents') show(88, 'writing the architecture and the flows', true);
-      });
-      try {
-        let app = await this.openProject(root, bus);
-        if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
-        if (missing.length) {
-          show(1, `measuring ${plural(missing.length, 'new model')} once`, true);
-          await runProbe(app.config, bus, { models: missing, signal: ctl.signal }).catch((e: unknown) => {
-            if (ctl.signal.aborted) throw e;
-          });
-          app = await this.openProject(root, bus);
-        }
-        show(3, 'indexing: listing the files', true);
-        const { index } = await loadOrBuildIndexAsync(app, {
-          signal: ctl.signal,
-          onProgress: (p) =>
-            p.phase === 'list'
-              ? show(3, `indexing: ${p.done.toLocaleString('en')} files found`)
-              : show((p.phase === 'check' ? 5 : 10) + (5 * p.done) / (p.total || 1), `indexing: ${p.phase === 'check' ? 'checking' : 'reading'} ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')} files`),
+    show(0, 'opening the project', true);
+    return {
+      state,
+      show,
+      listen: (bus: EventBus) => {
+        if (!inTurn) bus.on('event', this.track(owner, `${basename(root)}: analysis`, 'session'));
+        bus.on('event', (e) => {
+          if (e.type !== 'analyze.progress' || !state.running) return;
+          const d = (e.data ?? {}) as { phase?: string; done?: number; total?: number };
+          if (d.phase === 'files' && d.total) show(15 + (55 * (d.done ?? 0)) / d.total, `summarising the files: ${d.done} of ${d.total}`);
+          else if (d.phase === 'modules' && d.total) show(70 + (15 * (d.done ?? 0)) / d.total, `the modules: ${d.done} of ${d.total}`);
+          else if (d.phase === 'documents') show(88, 'writing the architecture and the flows', true);
         });
-        show(15, `summarising the files (${plural(index.files.length, 'file')} in the index)`, true);
-        const what = await architecture(app, index, bus, ctl.signal);
-        state.phase = what ?? 'the summaries of the changed files renewed';
-        state.pct = 100;
-      } catch (e) {
-        state.error = ctl.signal.aborted ? `stopped – the first task analyses the project` : errorMessage(e);
-      } finally {
+      },
+      /** the index, with its count on the bar (and on a log step) */
+      index: async (app: App, signal: AbortSignal, onStep?: (text: string) => void) => {
+        show(3, 'indexing: listing the files', true);
+        const r = await loadOrBuildIndexAsync(app, {
+          signal,
+          onProgress: (p) => {
+            const text = p.phase === 'list' ? `indexing: ${p.done.toLocaleString('en')} files found` : `indexing: ${p.phase === 'check' ? 'checking' : 'reading'} ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')} files`;
+            show(p.phase === 'list' ? 3 : (p.phase === 'check' ? 5 : 10) + (5 * p.done) / (p.total || 1), text);
+            onStep?.(text);
+          },
+        });
+        show(15, `summarising the files (${plural(r.index.files.length, 'file')} in the index)`, true);
+        return Object.assign(r.index, { lastStats: r.stats });
+      },
+      end: (what?: string, error?: string) => {
+        if (!state.running) return;
         state.running = false;
+        if (error) state.error = error;
+        else {
+          state.pct = 100;
+          state.phase = what ?? 'done';
+        }
         state.at = new Date().toISOString();
-        this.endUsage(owner);
+        if (!inTurn) this.endUsage(owner);
         this.changed('projects');
-      }
-    })();
-    return state;
+      },
+    };
   }
 
   private async openProject(root: string, bus: EventBus, s?: SessionData): Promise<App> {

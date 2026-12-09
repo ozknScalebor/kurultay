@@ -743,8 +743,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     sendBtn.disabled = busy;
     if (busy) input.placeholder = 'Kurultay analyses the project – you can write when it is done …';
     else if (input.placeholder.startsWith('Kurultay analyses')) setMode(mode.value);
-    const recent = a && !a.running && a.at && Date.now() - Date.parse(a.at) < 60_000;
-    if (!a || (!busy && !recent && !a.error)) {
+    // a folder's analysis shows its end for a minute; a turn's update says it in the turn's log
+    const recent = a && !a.running && !a.inTurn && a.at && Date.now() - Date.parse(a.at) < 60_000;
+    if (!a || (!busy && !recent && !(a.error && !a.inTurn))) {
       anBar.style.display = 'none';
       return;
     }
@@ -752,11 +753,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     anBar.className = `anbar${a.error ? ' fail' : busy ? '' : ' ok'}`;
     set(anBar,
       h('div', { class: 'anrow' },
-        h('b', {}, a.error ? 'The analysis did not finish' : busy ? 'Analysing the project' : 'The project is analysed'),
+        h('b', {}, a.error ? 'The analysis did not finish' : busy ? (a.inTurn ? 'Updating the analysis' : 'Analysing the project') : 'The analysis is up to date'),
         h('span', { class: 'muted anphase', title: a.error ?? a.phase }, a.error ?? a.phase),
         h('span', { class: 'grow' }),
         busy ? h('span', { class: 'anpct' }, `${a.pct} %`) : null,
-        busy ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('projects.stopAnalysis', { path: root })) }, 'Stop') : null),
+        busy && !a.inTurn ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('projects.stopAnalysis', { path: root })) }, 'Stop') : null),
       busy || !a.error ? h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Analysis of the project', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(busy ? a.pct : 100) }, h('div', { style: `width:${busy ? a.pct : 100}%` })) : null);
   };
   // from Projects: the project is chosen already – no picker
@@ -872,6 +873,27 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('div', { class: 'result wait question' }, h('span', { class: 'txt' }, q.text), h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: false })) }, q.no), h('button', { class: 'btn small green', onclick: (e) => act(e.currentTarget, () => call('sessions.answer', { id, yes: true })) }, q.yes));
   }
 
+  /** A git server asks for credentials before the branch is compared with it: typed here, kept in memory only. */
+  let creds;
+  function credentialsBar() {
+    const c = data.credentials;
+    // the session renders again while it waits (its log): what is typed stays
+    const key = JSON.stringify(c);
+    if (creds?.key === key) return creds.el;
+    const ssh = c.kind === 'ssh';
+    const user = ssh ? null : h('input', { type: 'text', value: c.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off', spellcheck: 'false' });
+    const pass = h('input', { type: 'password', 'aria-label': ssh ? 'SSH key passphrase' : 'Git password or token', placeholder: ssh ? 'passphrase of your SSH key' : 'password or access token', autocomplete: 'off' });
+    const go = (skip) => act(null, () => call('sessions.credentials', skip ? { id, skip: true } : { id, user: user?.value.trim() ?? '', pass: pass.value }));
+    pass.addEventListener('keydown', (e) => e.key === 'Enter' && go(false));
+    const text = `${c.retry ? 'That did not work. ' : ''}${ssh ? `SSH asks for the passphrase of your key to reach ${c.host} (${c.remote}).` : `${c.host} asks for a user name and password – or an access token – to fetch ${c.remote}.`}`;
+    window.queueMicrotask(() => (user && !user.value ? user : pass).focus());
+    const el = h('div', { class: 'result wait creds', role: 'group', 'aria-label': 'Git credentials' },
+      h('div', { class: 'ctext' }, h('span', { class: 'txt' }, text), h('span', { class: 'muted', style: 'font-size:12px' }, 'Kept in memory until Kurultay closes; never written to disk. Skip goes on without comparing the branch with the server.')),
+      h('div', { class: 'cfields' }, user, pass, h('button', { class: 'btn small', onclick: () => go(true) }, 'Skip'), h('button', { class: 'btn small green', onclick: () => go(false) }, 'Fetch')));
+    creds = { key, el };
+    return el;
+  }
+
   function resultBar(t, live) {
     const r = t.result;
     if (!r) return null;
@@ -940,7 +962,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       // a task whose request is still being read: no stages until it is settled whether it runs as a task
       const deciding = !!(t.deciding && live);
       const label = `${q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task'}${t.autoMode ? ' · sent as a task' : ''}`;
-      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);

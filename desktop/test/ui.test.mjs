@@ -2,6 +2,7 @@
 // model server, a fake Jira and GitLab, and a local "GitLab" repository. Run: npm test (in desktop/,
 // after "npm run build" in the repository). On Linux without a display: xvfb-run -a npm test.
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -332,7 +333,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the folder is analysed at once, in the project's chat: a bar over the box, which waits for it
   await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p && !document.querySelector('select[aria-label="Project"]').disabled, project);
   const bar = w.getByRole('progressbar', { name: 'Analysis of the project' });
-  await w.locator('.anbar', { hasText: 'Analysing the project' }).or(w.locator('.anbar', { hasText: 'The project is analysed' })).waitFor();
+  await w.locator('.anbar', { hasText: 'Analysing the project' }).or(w.locator('.anbar', { hasText: 'The analysis is up to date' })).waitFor();
   // read at once: while it says "Analysing", the box is locked and the bar shows its per cent
   const now = await w.evaluate(() => ({ busy: /Analysing the project/.test(document.querySelector('.anbar')?.textContent ?? ''), locked: document.querySelector('textarea[aria-label="Task or question"]')?.disabled, pct: document.querySelector('.anbar .anpct')?.textContent }));
   if (now.busy) {
@@ -340,7 +341,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
     assert.match(now.pct ?? '', /^\d+ %$/);
     await shot('04b-analysing');
   }
-  await w.locator('.anbar', { hasText: 'The project is analysed' }).waitFor({ timeout: 120_000 });
+  await w.locator('.anbar', { hasText: 'The analysis is up to date' }).waitFor({ timeout: 120_000 });
   assert.equal(await bar.getAttribute('aria-valuenow'), '100');
   assert.equal(await w.getByLabel('Task or question').isDisabled(), false);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
@@ -776,6 +777,42 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
   await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
   assert.deepEqual(errors, []);
+});
+
+test('a git server that asks for a password: typed in the session, then the work goes on', async () => {
+  const want = `Basic ${Buffer.from('ozkan:p@ss').toString('base64')}`;
+  const http = createServer((req, res) => (req.headers.authorization === want ? res.writeHead(404).end() : res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end()));
+  await new Promise((r) => http.listen(0, '127.0.0.1', r));
+  try {
+    const proj = write(tmp('k-ui-creds-'), PROJECT);
+    git(proj, 'init', '-q', '-b', 'dev');
+    git(proj, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
+    git(proj, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+    git(proj, 'remote', 'add', 'origin', `http://ozkan@127.0.0.1:${http.address().port}/team/app.git`);
+    git(proj, 'config', 'branch.dev.remote', 'origin');
+    git(proj, 'config', 'branch.dev.merge', 'refs/heads/dev');
+    git(proj, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), proj);
+    await go('#/new');
+    await w.locator('.side .proj', { hasText: proj.split(/[\\/]/).pop() }).waitFor();
+    await go(`#/new/${encodeURIComponent(proj)}`);
+    await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, proj);
+    await w.getByLabel('Task or question').fill('Where is clamp defined?');
+    await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
+    await w.getByRole('button', { name: 'Send' }).click();
+    const box = w.getByRole('group', { name: 'Git credentials' });
+    await box.waitFor({ timeout: 60_000 });
+    assert.match(await box.textContent(), /127\.0\.0\.1 asks for a user name and password/);
+    assert.equal(await w.getByLabel('Git user name').inputValue(), 'ozkan');
+    assert.equal(await w.getByLabel('Git password or token').getAttribute('type'), 'password');
+    await w.getByLabel('Git password or token').fill('p@ss');
+    await shot('12b-git-credentials');
+    await box.getByRole('button', { name: 'Fetch' }).click();
+    await w.locator('.turn').last().locator('.answer').waitFor({ timeout: 60_000 });
+    assert.equal(await box.count(), 0);
+  } finally {
+    http.close();
+  }
 });
 
 test('the bars fold to a rail and back; a session and a project are deleted from the disk', async () => {

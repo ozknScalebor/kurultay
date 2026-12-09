@@ -337,6 +337,10 @@ aside.details section { display: flex; flex-direction: column; gap: 8px; }
 .anbar.ok .meter div { background: var(--green); }
 .anbar.fail { border-color: var(--red); }
 .anbar.fail b { color: var(--red); }
+.result.creds { flex-direction: column; align-items: stretch; gap: 10px; }
+.result.creds .ctext { display: flex; flex-direction: column; gap: 4px; }
+.result.creds .cfields { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.result.creds input { flex: 1; min-width: 160px; }
 .composer textarea:disabled { opacity: .6; cursor: not-allowed; }
 .welcome { margin: auto; max-width: 680px; text-align: center; color: var(--muted); line-height: 1.6; display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 24px 0 8px; }
 .welcome h2 { color: var(--text); margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.4px; }
@@ -502,8 +506,9 @@ input.switch:checked::after { left: 17px; }
 .acts { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
 
 /* ---------- the panel of each place ---------- */
-.side .ptitle { flex: 1; font-size: 16px; font-weight: 700; }
-.side .logo .acts { display: inline-flex; gap: 6px; margin-right: 26px; }
+.side .ptitle { font-size: 16px; font-weight: 700; }
+/* the panel's buttons stand right after its title ("Projects +"), not at the far edge */
+.side .logo .acts { display: inline-flex; gap: 6px; }
 .side .day { padding: 12px 18px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; color: var(--dim); text-transform: uppercase; }
 .side a.q { display: flex; align-items: center; gap: 8px; margin: 1px 8px; padding: 7px 10px; border-radius: 4px; color: var(--text2); text-decoration: none; white-space: nowrap; overflow: hidden; }
 .side a.q span { overflow: hidden; text-overflow: ellipsis; }

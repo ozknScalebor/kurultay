@@ -17,7 +17,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
-import { filesToSummarise, ProjectAnalyzer } from '../analyze/summarizer.js';
+import { filesToSummarise, ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
 import { ProjectIndex } from '../index/project-index.js';
 import { runProbe } from '../probe/profile.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
@@ -859,8 +859,8 @@ ${mine[0].excerpt.slice(-1500)}
     try {
       if (has && !pending) this.log(`analysis\tthe project's analysis is up to date (${p.target})`, 'info');
       else if (has && pending < limit) {
-        this.log(`analysis\t${plural(pending, 'file')} changed on ${p.target} since – summarised again`, 'info');
-        await analyzer.updateSummaries(signal);
+        const r = await analyzer.refresh({ signal, pipelineVars: false });
+        this.log(`analysis\t${refreshText(r, `on ${p.target}`)}`, 'info');
       } else {
         this.log(`analysis\t${has ? `${plural(pending, 'file')} changed on ${p.target} – the analysis is made again` : `first issue of this repository: analysing the project at ${p.target} (${plural(pending, 'file')}) – once, for all its issues`}`, 'info');
         const r = await analyzer.run({ signal, pipelineVars: false });

@@ -352,7 +352,7 @@ describe('desktop service', () => {
     }, 90_000, 'the end of the analysis');
     assert.equal(done.error, undefined, done.error);
     assert.equal(done.pct, 100);
-    assert.match(done.phase, /architecture analysis: \d+ files? summarised/);
+    assert.match(done.phase, /^analysed: \d+ files? summarised, \d+ modules?/);
     assert.ok(existsSync(join(proj, '.kurultay', 'ARCHITECTURE.md')));
     assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'the bar only goes forward');
     // the task after it finds the analysis up to date
@@ -368,6 +368,68 @@ describe('desktop service', () => {
       return a && !a.running ? a : undefined;
     }, 30_000, 'the stopped analysis');
     assert.match(stopped.error ?? '', /stopped – the first task analyses the project/);
+  });
+
+  it('a branch behind its server: asks to pull first; a server that wants credentials asks for them', async () => {
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const server = tmpProject({}, { prefix: 'k-desktop-fresh-server-' });
+    g(server, 'init', '-q', '--bare', '-b', 'dev');
+    const seed = tmpProject(PROJECT, { prefix: 'k-desktop-fresh-seed-' });
+    g(seed, 'init', '-q', '-b', 'dev');
+    g(seed, 'add', '.');
+    g(seed, 'commit', '-qm', 'one');
+    g(seed, 'remote', 'add', 'origin', server);
+    g(seed, 'push', '-q', '-u', 'origin', 'dev');
+    const proj = tmpProject({}, { prefix: 'k-desktop-fresh-' });
+    g(proj, 'clone', '-q', server, '.');
+    writeFileSync(join(seed, 'NOTES.md'), 'from the server\n');
+    g(seed, 'add', '.');
+    g(seed, 'commit', '-qm', 'two');
+    g(seed, 'push', '-q');
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    const q = await until(async () => {
+      const x = await session(id);
+      return x.question ? x : undefined;
+    }, 60_000, 'the question whether to pull');
+    assert.match(q.question?.text ?? '', /origin\/dev has 1 commit your branch dev does not have/);
+    assert.deepEqual([q.question?.yes, q.question?.no], ['Pull', 'Go on as it is']);
+    await svc.call('sessions.answer', { id, yes: true });
+    const done = await until(async () => {
+      const x = await session(id);
+      return x.running ? undefined : x;
+    }, 60_000, 'the answer after the pull');
+    assert.equal(readFileSync(join(proj, 'NOTES.md'), 'utf8'), 'from the server\n');
+    assert.ok(stage(done.turns[0].log, 'project').lines.some((l) => /git: pulled 1 commit/.test(l.what)));
+    // a server that wants a password: asked in the session, sent to git, not kept on disk
+    const auths: Array<string | undefined> = [];
+    const http = createServer((req, res) => {
+      auths.push(req.headers.authorization);
+      // like a real server: a wrong (or empty) password is asked for again
+      if (req.headers.authorization !== `Basic ${Buffer.from('ozkan:p@ss').toString('base64')}`) return res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end();
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    try {
+      g(proj, 'remote', 'set-url', 'origin', `http://ozkan@127.0.0.1:${(http.address() as { port: number }).port}/team/app.git`);
+      await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+      const asked = await until(async () => {
+        const x = await session(id);
+        return x.credentials ? x : undefined;
+      }, 60_000, 'the credentials');
+      assert.deepEqual([asked.credentials?.kind, asked.credentials?.host, asked.credentials?.user, asked.status], ['https', '127.0.0.1', 'ozkan', 'waiting']);
+      await assert.rejects(svc.call('sessions.credentials', { id, pass: '' }), /write the password/);
+      await svc.call('sessions.credentials', { id, user: 'ozkan', pass: 'p@ss' });
+      const after2 = await until(async () => {
+        const x = await session(id);
+        return x.running ? undefined : x;
+      }, 60_000, 'the answer after the credentials');
+      assert.ok(auths.includes(`Basic ${Buffer.from('ozkan:p@ss').toString('base64')}`));
+      assert.ok(stage(after2.turns[1].log, 'project').lines.some((l) => /git: could not fetch origin – going on without comparing/.test(l.what)));
+      assert.ok(!JSON.stringify(after2).includes('p@ss'), 'the password is in no session file');
+      assert.equal(after2.turns[1].result?.status, 'answered');
+    } finally {
+      http.close();
+    }
   });
 
   it('a task sent while an answer is still being written is the next turn, never lost', async () => {
