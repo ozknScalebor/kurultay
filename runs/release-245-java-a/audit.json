@@ -1,0 +1,137 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "linux",
+      "seconds": 772.706,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 772.122
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem, sent as a task",
+      "platform": "linux",
+      "seconds": 989.311,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 988.143
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "platform": "linux",
+      "seconds": 94.025,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan or question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/SelectionTable/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 94.016
+        }
+      ]
+    }
+  ]
+}
