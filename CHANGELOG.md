@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Releases: the files carry no version in their names – `kurultay-cli.tgz`, `kurultay-cli-portable-win32-x64.zip`, `kurultay-cli-portable-linux-x64.tar.gz`, `Kurultay-desktop-x86_64.AppImage`, `Kurultay.exe`, `Kurultay.json`; the release they belong to says which version they are.
+
 ## v0.3.13
 
 - Windows: git works with paths longer than 260 characters (deep Java packages under the Jira work folder). Before, the clone of such a repository failed with "Filename too long". Every git command of Kurultay turns `core.longpaths` on, and a clone keeps it in its config, so the agent's and the build's git commands in it work too; an existing clone gets it at its next fetch.

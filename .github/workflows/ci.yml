@@ -390,6 +390,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
+          # the release's files carry no version in their names (the release says which one it is):
+          # kurultay-cli.tgz, kurultay-cli-portable-win32-x64.zip, Kurultay-desktop-x86_64.AppImage…
+          ver=$(node -p "require('./package.json').version")
+          mkdir -p assets
+          named=""
+          for f in $files; do
+            n=$(basename "$f")
+            n="${n/-$ver/}"
+            cp "$f" "assets/$n"
+            named="$named assets/$n"
+          done
+          files="$named"
           # the Windows app as Kurultay.exe (the name the download server keeps) with its update file Kurultay.json
           exe=$(find dist-artifacts -type f -name 'Kurultay-*-desktop-portable.exe' | head -1)
           if [ -n "$exe" ]; then
