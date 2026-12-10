@@ -41,7 +41,7 @@ export function windowsTls(platform: NodeJS.Platform = process.platform, run: (a
  * agent's, the build's, yours) can check such files out too.
  */
 export function longPaths(platform: NodeJS.Platform = process.platform): string[] {
-  return platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+  return platform === 'win32' && false ? ['-c', 'core.longpaths=true'] : [];
 }
 
 function gitConfigCode(args: string[]): Promise<number> {
