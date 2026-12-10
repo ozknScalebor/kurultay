@@ -1,0 +1,77 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-10T07:42:55.933Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.007,
+      "stopLatency": 0.007,
+      "at": "2026-12-10T07:42:55.933Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 935,
+          "tokensPerSec": 127.1,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T07:43:15.938Z"
+        },
+        {
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "key": "mistralai/mistral-large-4-1t-a52b@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "nativeTools": false,
+          "editFormat": "search_replace",
+          "contextWindow": 8192,
+          "notes": [
+            "streaming failed: aborted",
+            "tool calling error: aborted",
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T07:43:15.940Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 98,
+          "tokensPerSec": 140.7,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 8192,
+          "notes": [
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T07:43:15.939Z"
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.008
+}
