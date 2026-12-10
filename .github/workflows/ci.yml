@@ -103,6 +103,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/ci-run.mjs integration
+        env:
+          KURULTAY_CHECK_NO_FIX: '1'
 
   # 4) the real CLI end to end (child processes, exit codes, files on disk)
   cli:
