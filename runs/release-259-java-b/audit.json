@@ -1,0 +1,160 @@
+{
+  "summary": "4 scenarios: 2 pass, 1 warn, 1 fail",
+  "results": [
+    {
+      "id": "J5-plan-implement",
+      "title": "Plan, then Implement",
+      "platform": "linux",
+      "seconds": 2707.231,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: there is no plan to implement"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "RotateSelectionPane.java NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "plan → implement",
+          "detail": "plan: stopped"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "stopped",
+          "files": [],
+          "seconds": 2705.8
+        }
+      ]
+    },
+    {
+      "id": "J6-step-budget",
+      "title": "Few steps for a wide change: the agent must hear its budget and finish",
+      "platform": "linux",
+      "seconds": 2705.528,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "step limit",
+          "detail": "1 agent(s) hit the step limit – with a report"
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "after the budget note",
+          "detail": "4 read/search call(s) after \"3 steps left\""
+        },
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "budget note",
+          "detail": "the agent was told its steps run out"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "step limit",
+          "detail": "no work lost at the step limit"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "stopped",
+          "files": [],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 2705.511
+        }
+      ]
+    },
+    {
+      "id": "J7-live-message",
+      "title": "A message while the agent works",
+      "platform": "linux",
+      "seconds": 838.551,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ExtractSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "message read",
+          "detail": "the agent read the message while it worked"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 838.542
+        }
+      ]
+    },
+    {
+      "id": "J8-stop-agent",
+      "title": "Pause while the agent works",
+      "platform": "linux",
+      "seconds": 34.07,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "stopped",
+          "files": [],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 34.062
+        }
+      ]
+    }
+  ]
+}

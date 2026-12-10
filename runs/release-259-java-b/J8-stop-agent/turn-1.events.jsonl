@@ -1,0 +1,12 @@
+{"ts":1796917563686,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":131072,"maxTokens":32768}}
+{"ts":1796917567482,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":3796,"in":179,"out":425,"finish":"stop","window":131072}}
+{"ts":1796917568200,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796917568203,"type":"run.start","message":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","data":{"sessionId":"desktop-2026-12-10T15-46-03-1","models":3}}
+{"ts":1796917568204,"type":"run.plan","data":{"mode":"single","subtasks":["Alternate mix aracının dosya tablosundan Pace sütununu kaldır"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796917568204,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796917568205,"type":"subtask.start","source":"T1","data":{"title":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","models":["minimaxai/minimax-m3.1-flash@nvidia2"]}}
+{"ts":1796917568675,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia2","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":200000,"maxTokens":32768}}
+{"ts":1796917595748,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia2","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"localize.files","retry":false}}
+{"ts":1796917595748,"type":"log.warn","source":"T1","message":"localisation skipped: aborted"}
+{"ts":1796917595769,"type":"worker.start","source":"T1-1","data":{"model":"minimaxai/minimax-m3.1-flash@nvidia2","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796917595769,"type":"worker.end","source":"T1-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}

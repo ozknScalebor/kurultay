@@ -1,0 +1,89 @@
+## Project – index · analysis · skills · test command (45:01) [failed]
+0:00 INFO folder /home/runner/work/_temp/run-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL measuring 3 new models once: moonshotai/kimi-k3.1-pro, minimaxai/minimax-m3.1-flash, nvidia/nemotron-3.5-lightning-30b-a3b
+    minimaxai/minimax-m3.1-flash: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    moonshotai/kimi-k3.1-pro: speed
+    minimaxai/minimax-m3.1-flash: speed
+    moonshotai/kimi-k3.1-pro: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    minimaxai/minimax-m3.1-flash: tool calling
+    moonshotai/kimi-k3.1-pro: JSON
+    minimaxai/minimax-m3.1-flash: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    moonshotai/kimi-k3.1-pro: instructions
+    moonshotai/kimi-k3.1-pro: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    minimaxai/minimax-m3.1-flash: instructions
+    moonshotai/kimi-k3.1-pro: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    moonshotai/kimi-k3.1-pro: editing
+    minimaxai/minimax-m3.1-flash: context window
+    minimaxai/minimax-m3.1-flash: coding
+    minimaxai/minimax-m3.1-flash: editing
+0:30 WAIT still working
+5:05 WARN concurrency 4 failed: HTTP 429 (nvidia/nemotron-3.5-lightning-30b-a3b@helper): {"status":429,"title":"Too Many Requests"}
+5:35 WAIT still working
+11:34 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+11:34 MODEL works on minimaxai/minimax-m3.1-flash (the best free model)
+11:34 ANALYSIS index: 726 files (726 new)
+11:34 ANALYSIS 644/652 files summarised
+12:05 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 25 s
+13:17 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+13:22 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+13:27 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (120 s)
+13:32 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (240 s)
+13:37 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (240 s)
+13:38 WARN moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (30 s)
+13:45 WARN moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (60 s)
+13:47 WARN moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (120 s)
+13:53 WARN All models are unreachable; retrying in 5 s
+14:25 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 11 s
+14:49 WARN moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (240 s)
+14:50 WARN moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (240 s)
+15:05 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+15:10 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+15:40 WAIT still working
+17:25 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+17:35 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+18:05 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 9 s
+20:14 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+20:24 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+20:29 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (120 s)
+21:00 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 33 s
+24:12 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+24:45 WAIT still working
+25:55 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+26:25 WAIT still working
+29:22 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+29:27 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+30:00 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 48 s
+32:07 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+32:40 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 8 s
+32:52 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+33:02 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+33:07 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (120 s)
+33:40 WAIT still working
+37:18 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (30 s)
+37:28 WARN nvidia/nemotron-3.5-lightning-30b-a3b@helper circuit breaker open (60 s)
+38:00 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 7 s
+45:01 WARN stopped by you
+
+## Agent [next]
+PEND starts when the project is ready
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done

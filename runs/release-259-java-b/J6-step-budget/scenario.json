@@ -1,0 +1,40 @@
+{
+  "id": "J6-step-budget",
+  "group": "java",
+  "title": "Few steps for a wide change: the agent must hear its budget and finish",
+  "expect": {
+    "budgetNote": true,
+    "noLimitWithoutReport": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T14:46:59.598Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T14-46-59-1",
+      "text": "Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "files": [],
+        "status": "stopped",
+        "error": "stopped by you"
+      },
+      "hasAnswer": false,
+      "events": 689,
+      "seconds": 2705.511
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2700522,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 2705.528
+}
