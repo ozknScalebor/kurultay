@@ -225,8 +225,12 @@ test('settings: Jira and GitLab with their tests', async () => {
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved/);
+  // the GitLab section is in the file once the save is done (a "Saved" of an earlier screen may still show)
+  const saved = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  for (let i = 0; i < 100 && !saved().gitlab?.token; i++) await w.waitForTimeout(100);
   // the GitLab API address (here the fake server) is an expert setting: kept when the screen saves
-  const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+  const cfg = saved();
+  assert.ok(cfg.gitlab, 'the GitLab settings are saved');
   cfg.gitlab.url = fake.url;
   writeFileSync(join(home, 'config.json'), JSON.stringify(cfg));
   await w.getByRole('button', { name: 'Test' }).click();
