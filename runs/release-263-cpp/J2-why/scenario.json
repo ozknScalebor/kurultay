@@ -1,0 +1,44 @@
+{
+  "id": "J2-why",
+  "group": "java",
+  "title": "A question about a problem, sent as a task",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-10T22:47:09.052Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T22-47-09-1",
+      "text": "Merge aracında bir PDF ekledikten sonra Pages sütunu bir süre boş kalıyor, sonra doluyor. Bunun nedeni ne olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "z-ai/glm-5.3-flash",
+      "result": {
+        "files": [],
+        "status": "failed",
+        "error": "the plan failed: repeat"
+      },
+      "hasAnswer": false,
+      "events": 141,
+      "seconds": 986.249
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 12011,
+      "what": "asked: This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task? – answered \"Go on in Plan\""
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 986.26
+}

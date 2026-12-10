@@ -1,0 +1,271 @@
+{
+  "summary": "5 scenarios: 1 pass, 0 warn, 4 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 1188.669,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "failing tools",
+          "detail": "6 tool calls failed in a row"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "todo list",
+          "detail": "none of 5 items done at the end"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked to go on",
+          "detail": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "missing code known",
+          "detail": "the work went on knowing the submodules are not here"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "broken build told",
+          "detail": "the build cannot run here and the agent was not told"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 1188.208
+        }
+      ]
+    },
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "platform": "linux",
+      "seconds": 2706.546,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "broken build told",
+          "detail": "the build did not fail here (nothing to tell)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "stopped",
+          "files": [],
+          "model": "z-ai/glm-5.3-flash",
+          "seconds": 2705.453
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem, sent as a task",
+      "platform": "linux",
+      "seconds": 986.26,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "repeated calls",
+          "detail": "read_file {\"path\":\"pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDescriptorLoadingStatus.java\"} ×6; read_file {\"path\":\"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/LoadingStat ×6; read_file {\"path\":\"pdfsam-service/src/main/java/org/pdfsam/service/pdf/BookmarksLevelSAMBoxLoader.ja ×6; read_file {\"path\":\"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/Se ×6; search_code {\"query\":\"descriptor.pages( set pages Platform.runLater loader\"} ×6"
+        },
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "no result",
+          "detail": "nothing changed and nothing answered (failed)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ NOT found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "failed",
+          "files": [],
+          "model": "z-ai/glm-5.3-flash",
+          "seconds": 986.249
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "platform": "linux",
+      "seconds": 734.156,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "no answer",
+          "detail": "a question without an answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question (switched from task) – expected plan or question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/SelectionTable/ NOT found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": true,
+          "status": "answered",
+          "files": [],
+          "seconds": 734.147
+        }
+      ]
+    },
+    {
+      "id": "J5-plan-implement",
+      "title": "Plan, then Implement",
+      "platform": "linux",
+      "seconds": 1350.633,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 2,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "RotateSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "plan → implement",
+          "detail": "plan: planned → task (from the plan): dry-run"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": false,
+          "status": "planned",
+          "files": [],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 318.049
+        },
+        {
+          "n": 2,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java"
+          ],
+          "model": "z-ai/glm-5.3-flash",
+          "seconds": 1032.562
+        }
+      ]
+    }
+  ]
+}
