@@ -1,0 +1,75 @@
+{
+  "id": "M5-dead-endpoint",
+  "group": "models",
+  "title": "An endpoint that does not answer: the quick test says why in plain words",
+  "expect": {
+    "deadRow": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T06:59:55.791Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 119.435,
+      "at": "2026-12-10T06:59:55.791Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 753,
+          "tokensPerSec": 153.7,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T07:00:03.109Z"
+        },
+        {
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "key": "mistralai/mistral-large-4-1t-a52b@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 545,
+          "tokensPerSec": 6,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T07:01:55.225Z"
+        },
+        {
+          "name": "dead-model",
+          "key": "dead-model@dead",
+          "role": "backup",
+          "reachable": false,
+          "error": "Not connected – nothing answers at this address and port – is the server running, is the port right?",
+          "detail": "connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)",
+          "notes": [
+            "unreachable: connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 196,
+          "tokensPerSec": 144.7,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T07:00:07.673Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 119.435
+}
