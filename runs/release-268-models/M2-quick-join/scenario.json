@@ -1,0 +1,65 @@
+{
+  "id": "M2-quick-join",
+  "group": "models",
+  "title": "Quick test pressed twice while it runs: one test, one result",
+  "expect": {
+    "joined": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T22:38:29.069Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 29.991,
+      "at": "2026-12-10T22:38:29.069Z",
+      "rows": [
+        {
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "key": "mistralai/mistral-large-4-1t-a52b@nvidia",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 416,
+          "tokensPerSec": 44.2,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:38:59.060Z"
+        },
+        {
+          "name": "nvidia/nemotron-3-ultra-550b-a55b",
+          "key": "nvidia/nemotron-3-ultra-550b-a55b@nvidia2",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 378,
+          "tokensPerSec": 49.1,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:38:38.768Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 107,
+          "tokensPerSec": 147.6,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:38:39.879Z"
+        }
+      ],
+      "joined": true
+    }
+  ],
+  "events": [],
+  "seconds": 29.992
+}

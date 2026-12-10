@@ -1,0 +1,65 @@
+{
+  "id": "M1-quick-startup",
+  "group": "models",
+  "title": "Start-up checks: the quick test of every model",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 240
+  },
+  "platform": "linux",
+  "started": "2026-12-10T22:37:47.736Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "startup",
+      "seconds": 41.332,
+      "at": "2026-12-10T22:37:47.739Z",
+      "rows": [
+        {
+          "name": "mistralai/mistral-large-4-1t-a52b",
+          "key": "mistralai/mistral-large-4-1t-a52b@nvidia",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 3840,
+          "tokensPerSec": 32.8,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:38:29.068Z"
+        },
+        {
+          "name": "nvidia/nemotron-3-ultra-550b-a55b",
+          "key": "nvidia/nemotron-3-ultra-550b-a55b@nvidia2",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 468,
+          "tokensPerSec": 82.1,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:38:04.340Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 144,
+          "tokensPerSec": 133.9,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T22:37:56.573Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 41.333
+}
