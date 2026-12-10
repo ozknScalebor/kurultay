@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG, parseConfig } from '../../src/config.js';
 import { failure, remoteHost, remoteKind, remoteUser } from '../../src/desktop/git-fresh.js';
 import { scanProject } from '../../src/index/scanner.js';
 import { fromEnvironment, variablesIn } from '../../src/orchestrator/pipeline.js';
-import { kindOf } from '../../src/orchestrator/request-kind.js';
+import { kindOf, requestKind } from '../../src/orchestrator/request-kind.js';
 import { parseYaml } from '../../src/orchestrator/yaml.js';
 import { connectionText, errorMessage, httpText, mapLimit, networkHint, runSteps, runStepsYielding, Semaphore, settleQuorum, sleep, withTimeout } from '../../src/util/async.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../../src/util/frontmatter.js';
@@ -560,6 +560,43 @@ describe('configuration: environment variables in values', () => {
 });
 
 describe('the kind of a request', () => {
+  type Call = { maxTokens?: number; exclude?: string[] };
+  const fake = (answers: Array<{ model: string; content: string } | Error>) => {
+    const calls: Call[] = [];
+    const router = {
+      chat: async (req: { maxTokens?: number }, opts: { exclude?: string[] }) => {
+        calls.push({ maxTokens: req.maxTokens, exclude: [...(opts.exclude ?? [])] });
+        const a = answers[calls.length - 1];
+        if (!a || a instanceof Error) throw a ?? new Error('no model');
+        return { ...a, thinking: '', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 1, completionTokens: 1 }, ttftMs: 1, durationMs: 1 };
+      },
+    };
+    return { router: router as never, calls };
+  };
+
+  it('a reasoning model gets room to think; one that gives no kind (its thinking ran out) – the next model is asked (was: the task ran as a task)', async () => {
+    const one = fake([{ model: 'thinker@e', content: '' }, { model: 'other@e', content: 'problem' }]);
+    assert.equal(await requestKind(one.router, 'Why is the Pages column empty for a while?'), 'problem');
+    assert.deepEqual(one.calls, [{ maxTokens: 4000, exclude: [] }, { maxTokens: 4000, exclude: ['thinker@e'] }]);
+    // twice no kind: undefined (the task runs as asked); an error: undefined, no second call
+    const none = fake([{ model: 'a@e', content: 'hmm' }, { model: 'b@e', content: 'I cannot tell' }]);
+    assert.equal(await requestKind(none.router, 'x'), undefined);
+    assert.equal(none.calls.length, 2);
+    const err = fake([new Error('down')]);
+    assert.equal(await requestKind(err.router, 'x'), undefined);
+    assert.equal(err.calls.length, 1);
+    // the first answer is enough
+    const first = fake([{ model: 'a@e', content: 'change' }]);
+    assert.equal(await requestKind(first.router, 'add a button'), 'change');
+    assert.equal(first.calls.length, 1);
+  });
+
+  it('a stop while it asks is a stop, not "no kind"', async () => {
+    const ac = new AbortController();
+    const router = { chat: async () => { ac.abort(new Error('stopped')); throw new Error('aborted'); } } as never;
+    await assert.rejects(requestKind(router, 'x', ac.signal), /stopped/);
+  });
+
   it('the word the answer starts with, else the last one it names; its thinking is not the answer (was: "change – not a question" read as question)', () => {
     assert.equal(kindOf('change'), 'change');
     assert.equal(kindOf('Change.'), 'change');

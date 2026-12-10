@@ -173,6 +173,20 @@ export function grade(g, project, work, id, mode, diff = '') {
 
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
 
+/**
+ * The agent asks (ask_user) and nobody is there: what a user who goes with the suggestion answers –
+ * the recommended option (all of them where several are allowed), else the first; a question
+ * without options lets the agent decide.
+ */
+export function suggestedAnswers(questions) {
+  return questions.map((q) => {
+    const opts = q.options ?? [];
+    const rec = opts.filter((o) => o.recommended).map((o) => o.label);
+    const pick = rec.length ? (q.multiSelect ? rec : rec.slice(0, 1)) : opts.slice(0, 1).map((o) => o.label);
+    return pick.join(', ') || 'You decide – go with what you think is best.';
+  });
+}
+
 async function main() {
   const f = flags(process.argv.slice(2));
   const out = resolve(f.out ?? 'scenario-out');
@@ -373,6 +387,12 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       const yes = step.answer !== 'no';
       rec.events.push({ at: Date.now() - t0, what: `asked: ${s.question.text} – answered "${yes ? s.question.yes : s.question.no}"` });
       await svc.call('sessions.answer', { id, yes });
+      continue;
+    }
+    if (s.ask?.questions?.length) {
+      const answers = suggestedAnswers(s.ask.questions);
+      rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – answered: ${answers.join(' | ')}` });
+      await svc.call('sessions.reply', { id, answers });
       continue;
     }
     if (s.waitingApply) {

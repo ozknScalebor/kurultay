@@ -22,16 +22,24 @@ What does it ask for?
 - problem: the cause of a problem or a judgement, without asking for the change yet – why something goes wrong or behaves so, whether something is missing, wrong or could be better.
 - question: facts about the code – where something is, how something works, what something does – with nothing to fix.
 Answer with one word: change, problem or question.`;
-  try {
-    const r = await router.chat(
-      { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 400, purpose: 'request.kind', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) },
-      { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
-    );
-    return kindOf(r.content);
-  } catch {
-    if (signal?.aborted) throw signal.reason;
-    return undefined;
+  // a reasoning model thinks before its one word: room for that; a model that gives no kind (its
+  // thinking ran out of room, it answered something else) – the next one is asked, twice at most
+  const tried: string[] = [];
+  for (let round = 0; round < 2; round++) {
+    try {
+      const r = await router.chat(
+        { messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 4000, purpose: 'request.kind', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000) },
+        { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1, exclude: tried },
+      );
+      const kind = kindOf(r.content);
+      if (kind) return kind;
+      tried.push(r.model);
+    } catch {
+      if (signal?.aborted) throw signal.reason;
+      return undefined;
+    }
   }
+  return undefined;
 }
 
 /**

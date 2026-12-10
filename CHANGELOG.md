@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The mode check gives a reasoning model room to think before its one word (4000 tokens, not 400), and asks the next model when one gives no kind. Before, a model whose thinking ran out of room left a question sent as a task running as a task.
+- Scenarios: when the agent asks (ask_user) and nobody is there, the run answers as a user who goes with the suggestion – the recommended option(s), else the first. Before, such a run waited until its 45-minute limit and was stopped.
+
 ## v0.3.10
 
 - Safety: a recursive delete of the system root, the home folder or what lies above the project is refused in any spelling – `rm -fr /`, `rm -r -f ~`, `sudo rm -Rf --no-preserve-root /*`, `rm -rf ../..`, `rd /s /q C:\`, `del /s /q C:\*`, `Remove-Item -Recurse $env:USERPROFILE` – and so is formatting a drive; before, only `rm -rf /` written exactly so was. `git push` is refused with options before it too (`git -C dir push`). In allow-list mode `rm`, `cp`, `mv`, `mkdir`, `touch` and `ln` may not name a path outside the project (`rm -rf build /`, `cp a /etc/x`).
