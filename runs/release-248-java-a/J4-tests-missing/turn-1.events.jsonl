@@ -1,0 +1,16 @@
+{"ts":1796886945634,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":131072,"maxTokens":32768}}
+{"ts":1796886961915,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":16280,"in":183,"out":2156,"finish":"stop","window":131072}}
+{"ts":1796886964255,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1617,"window":131072,"maxTokens":32768}}
+{"ts":1796887005371,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","ms":41116,"in":1956,"out":4157,"finish":"stop","window":131072}}
+{"ts":1796887005727,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask","attempt":1,"prompt":4155,"window":202752,"maxTokens":32768}}
+{"ts":1796887005728,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","attempt":1,"prompt":4155,"window":8192,"maxTokens":3781}}
+{"ts":1796887039339,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask","ms":33612,"in":3687,"out":2611,"finish":"stop","window":202752}}
+{"ts":1796887327893,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","ms":322165,"in":3852,"out":3781,"finish":"length","window":8192}}
+{"ts":1796887327894,"type":"llm.truncated","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","maxTokens":3781,"structured":false}}
+{"ts":1796887327894,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","attempt":1,"prompt":4696,"window":8192,"maxTokens":3781}}
+{"ts":1796887608913,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","ms":281019,"in":4503,"out":3781,"finish":"length","window":8192}}
+{"ts":1796887608913,"type":"log.info","source":"router","message":"minimaxai/minimax-m3.1-flash@nvidia held 8284 tokens – its window is larger than 8192; using 200000"}
+{"ts":1796887608914,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","attempt":1,"prompt":7512,"window":200000,"maxTokens":3781}}
+{"ts":1796887679092,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","ms":70178,"in":8175,"out":1218,"finish":"stop","window":200000}}
+{"ts":1796887679092,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask.chair","attempt":1,"prompt":4569,"window":202752,"maxTokens":32768}}
+{"ts":1796887687920,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask.chair","ms":8828,"in":4736,"out":742,"finish":"stop","window":202752}}
