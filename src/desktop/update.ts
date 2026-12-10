@@ -141,16 +141,28 @@ export async function downloadExe(url: string, dest: string, m: Pick<UpdateManif
   const hash = createHash('sha256');
   let done = 0;
   const out = createWriteStream(part);
+  let failed: unknown;
   const closed = new Promise<void>((resolve, reject) => {
     out.on('close', resolve);
-    out.on('error', reject);
+    out.on('error', (e) => {
+      failed = e;
+      reject(e);
+    });
   });
+  // an error of the file (a folder that cannot be written) is thrown where it is awaited
+  closed.catch(() => undefined);
   try {
+    // the file is opened before the download is read: a folder that cannot be written fails here
+    await new Promise<void>((resolve, reject) => {
+      out.once('open', () => resolve());
+      out.once('error', reject);
+    });
     if (!res.body) throw new Error(`${url}: the answer is empty`);
     const reader = res.body.getReader();
     for (;;) {
       const { done: end, value } = await reader.read();
       if (end) break;
+      if (failed) throw failed;
       hash.update(value);
       done += value.length;
       if (done > m.size) throw new Error(`the download is larger than the update file says (${m.size} bytes)`);
@@ -164,6 +176,7 @@ export async function downloadExe(url: string, dest: string, m: Pick<UpdateManif
     if (sum !== m.sha256) throw new Error(`the download's SHA-256 (${sum.slice(0, 12)}…) is not the one of the update file (${m.sha256.slice(0, 12)}…)`);
     renameSync(part, dest);
   } catch (e) {
+    await res.body?.cancel().catch(() => undefined);
     out.destroy();
     await closed.catch(() => undefined);
     rmSync(part, { force: true });
