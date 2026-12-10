@@ -14,7 +14,7 @@ import { markRepetition, readStream } from '../../src/llm/client.js';
 import { WorkLog } from '../../src/desktop/worklog.js';
 import { applyFields, fromScreen, readSettingsView, saveSettings, toScreen } from '../../src/desktop/settings.js';
 import { ensureSettingsFile, loadConfig } from '../../src/config.js';
-import { getPath, SETTINGS_CATALOG } from '../../src/settings-catalog.js';
+import { getPath, SETTINGS_CATALOG, UPDATE_URL } from '../../src/settings-catalog.js';
 import { config, tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -402,9 +402,11 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'tools.commandPolicy': 'deny', 'tools.allowPatterns': [], 'tools.allowNetworkCommands': false, 'tools.scrubEnv': true, 'tools.envPassthrough': [], 'tools.osSandbox': 'off', 'tools.osSandboxNetwork': false, 'tools.osSandboxWritable': [],
         'verify.fromPipeline': true, 'verify.fromBuildSystem': true, 'verify.fixFailures': true, 'verify.earlyBaseline': true, 'verify.variables': {},
         'embeddings.mode': 'auto', 'lsp.servers': {}, 'mcp.servers': {}, 'tools.mcpToolBudgetTokens': 1500,
+        // the desktop app reads these from the settings view, with the same defaults
+        'update.url': UPDATE_URL, 'update.check': true,
       };
       // "Kurultay decides" and empty texts are the same as leaving the setting out
-      const unset = new Set(['tools.editFormat', 'tools.readWindow', 'orchestrator.primaryModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'verify.pipelineFile', 'embeddings.endpoint', 'embeddings.model']);
+      const unset = new Set(['tools.editFormat', 'tools.readWindow', 'orchestrator.primaryModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'verify.pipelineFile', 'embeddings.endpoint', 'embeddings.model', 'update.token', 'update.user']);
       for (const d of SETTINGS_CATALOG) {
         const a = getPath(without, d.path);
         const b = getPath(withAll, d.path);

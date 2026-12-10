@@ -1846,8 +1846,27 @@ function settingsScreen(tabArg) {
     card('Text size', 'the work log, the questions and the answers in the middle · "ui.textSize"', sizeBtns, sample),
   );
   const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;max-width:980px' });
+  // --- general: the version and its updates
+  const updState = h('span', { class: 'updstate', style: 'flex:1;min-width:240px;font-size:13px;line-height:1.5' });
+  const checkNow = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+    const u = await call('update.check');
+    S.update = u;
+    showUpdate();
+    if (u.state === 'error') toast(u.error, true);
+  }) }, 'Check now');
+  const restartNow = h('button', { class: 'btn primary small', style: 'display:none', onclick: (e) => act(e.currentTarget, () => api.restartForUpdate()) }, 'Restart now');
+  function showUpdate() {
+    const u = S.update;
+    updState.textContent = updateText(u);
+    updState.className = `updstate${u?.state === 'error' ? ' c-fail' : u?.state === 'ready' ? ' c-ok' : ''}`;
+    checkNow.disabled = u?.state === 'checking' || u?.state === 'downloading';
+    restartNow.style.display = u?.state === 'ready' ? '' : 'none';
+  }
+  const versionCard = card('Version', `Kurultay ${S.info?.version ?? ''} · updates from "Update file" below`, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, updState, checkNow, restartNow));
+  showUpdate();
   panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:980px' }, search),
+    versionCard,
     tabFields.general,
     more,
   );
@@ -1937,7 +1956,7 @@ function settingsScreen(tabArg) {
     tab = TAB_NAMES[t] ? t : 'models';
     showTab();
   };
-  return { el, setTab, refresh: (topic, id) => (topic === 'test' && id ? (progress.textContent = id) : undefined) };
+  return { el, setTab, refresh: (topic, id) => (topic === 'update' ? showUpdate() : topic === 'test' && id ? (progress.textContent = id) : undefined) };
 }
 
 // ---------- skills ----------
@@ -2048,6 +2067,45 @@ function skillsScreen(arg) {
   return { el, refresh: (topic) => (topic === 'skills' ? refresh() : undefined) };
 }
 
+// ---------- updates ----------
+
+/** what the updater does, in a line (Settings › General and the bar) */
+function updateText(u) {
+  if (!u) return '';
+  const when = u.checkedAt ? ` · looked ${relTime(u.checkedAt)}` : '';
+  switch (u.state) {
+    case 'checking': return 'Looking for a new version …';
+    case 'current': return `Up to date – the server has ${u.latest}${when}`;
+    case 'available': return `Kurultay ${u.latest} is on the server. Only the Windows exe replaces itself – download it from the update server${when}`;
+    case 'downloading': return `Downloading Kurultay ${u.latest} … ${Math.round((u.progress ?? 0) * 100)} %`;
+    case 'ready': return `Kurultay ${u.latest} is ready – it opens with the restart`;
+    case 'error': return `Could not update: ${u.error}${when}`;
+    default: return u.exe ? 'Not looked yet' : 'Not looked yet – only the Windows exe looks by itself';
+  }
+}
+
+/** "vX is ready – Restart now / Later": the new exe is in place; Later opens it the next time */
+async function refreshUpdate() {
+  S.update = await call('update.status').catch(() => S.update);
+  const u = S.update;
+  document.querySelector('.updatebar')?.remove();
+  if (u?.state === 'ready' && S.updateLater !== u.latest) {
+    const restart = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, async () => {
+      if (!(await api.restartForUpdate())) toast('The restart was cancelled – the new version opens the next time.');
+    }) }, 'Restart now');
+    const later = h('button', { class: 'btn small', onclick: () => {
+      S.updateLater = u.latest;
+      bar.remove();
+      toast(`Kurultay ${u.latest} opens the next time you start it.`);
+    } }, 'Later');
+    const bar = h('div', { class: 'updatebar', role: 'status' },
+      h('div', { class: 'txt' }, h('b', {}, `Kurultay ${u.latest} is ready`), u.notes ? h('span', { class: 'muted' }, u.notes.split('\n')[0].replace(/^[-*]\s*/, '').replace(/\*\*|`/g, '')) : null),
+      restart, later);
+    document.body.append(bar);
+  }
+  S.screen?.refresh?.('update');
+}
+
 // ---------- routing ----------
 
 function show() {
@@ -2085,6 +2143,7 @@ const refreshStatus = debounce(async () => {
 api.onChange((c) => {
   if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
+  if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id);
 });
 window.addEventListener('hashchange', show);
@@ -2106,6 +2165,7 @@ document.addEventListener('click', (e) => {
     toast(e.message, true);
   }
   await loadSide();
+  void refreshUpdate();
   if (!location.hash) history.replaceState(null, '', S.info && !S.info.configured ? '#/settings/models' : '#/new');
   show();
 })();

@@ -8,7 +8,7 @@ import { Inbox } from '../agent/inbox.js';
 import { ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
-import { ConfigError, ensureSettingsFile, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
+import { ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
@@ -32,6 +32,7 @@ import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, typ
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
+import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agent/tools.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
@@ -151,6 +152,10 @@ export interface DesktopOptions {
   discoverTimeoutMs?: number;
   /** how often a session waiting for a free model looks again (default 2 s; tests) */
   reservedPollMs?: number;
+  /** the exe updates replace (default: the portable exe, PORTABLE_EXECUTABLE_FILE); null = none */
+  updateExe?: string | null;
+  /** how often the app looks for an update while it runs (default 6 h) */
+  updateEveryMs?: number;
 }
 
 const short = (m: string) => m.split('@')[0];
@@ -364,7 +369,18 @@ export class DesktopService extends EventEmitter {
       this.meterBusy = busy;
     }, 1000);
     this.meter.unref?.();
+    this.updater = new Updater({
+      current: this.version(),
+      exe: this.opts.updateExe === null ? undefined : (this.opts.updateExe ?? (process.env.PORTABLE_EXECUTABLE_FILE || undefined)),
+      settings: () => this.updateSettings(),
+      fetchImpl: this.opts.fetch,
+      onChange: () => this.changed('update'),
+    });
   }
+
+  /** updates of the portable exe (Settings › General › Updates) */
+  private readonly updater: Updater;
+  private updateTimer?: ReturnType<typeof setInterval>;
 
   private meter: ReturnType<typeof setInterval>;
   private meterBusy = false;
@@ -499,6 +515,11 @@ export class DesktopService extends EventEmitter {
         return this.importSkills(s('scope'), s('project'), s('folder'));
       case 'log.text':
         return { text: WorkLog.text(p.log as WorkLogSnapshot) };
+      case 'update.status':
+        return this.updateStatus();
+      case 'update.check':
+        await this.updater.check(this.startupCtl.signal);
+        return this.updateStatus();
       default:
         throw new Error(`unknown request: ${method}`);
     }
@@ -522,6 +543,7 @@ export class DesktopService extends EventEmitter {
   /** Stop everything (the window closes). */
   async dispose(): Promise<void> {
     clearInterval(this.meter);
+    clearInterval(this.updateTimer);
     for (const r of this.running.values()) {
       r.apply?.(false);
       r.ctl.abort(new Error('Kurultay was closed'));
@@ -541,10 +563,42 @@ export class DesktopService extends EventEmitter {
     return loadConfig(kurultayHome(), userConfigPath()).config;
   }
 
-  private info() {
-    const pkg = readJson<{ version: string }>(fileURLToPath(new URL('../../../package.json', import.meta.url)));
+  /** the running version (package.json) */
+  private version(): string {
+    return readJson<{ version: string }>(fileURLToPath(new URL('../../../package.json', import.meta.url)))?.version ?? '?';
+  }
+
+  /** where updates come from and the sign-in for them: update.token, else CONFLUENCE_TOKEN; update.user, else the Jira user */
+  private updateSettings(): { url: string; auth: { token?: string; user?: string } } {
     const v = readSettingsView();
-    return { version: pkg?.version ?? '?', home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
+    const text = (x: unknown) => (typeof x === 'string' ? String(interpolateEnv(x)).trim() : '');
+    const field = (path: string) => text(v.fields.find((f) => f.path === path)?.value);
+    return {
+      url: field('update.url'),
+      auth: { token: field('update.token') || text(process.env.CONFLUENCE_TOKEN) || undefined, user: field('update.user') || text(v.access.jira.username) || undefined },
+    };
+  }
+
+  private updateStatus(): UpdateStatus & { busy: boolean } {
+    return { ...this.updater.status(), busy: this.running.size > 0 || !!this.jira };
+  }
+
+  /** look for an update now and then: the portable exe only, unless "update.check" is off */
+  private watchUpdates(): Promise<unknown> | undefined {
+    if (!this.updater.status().exe || this.disposed) return undefined;
+    const on = () => readSettingsView().fields.find((f) => f.path === 'update.check')?.value !== false;
+    if (!on()) return undefined;
+    clearInterval(this.updateTimer);
+    this.updateTimer = setInterval(() => {
+      if (on()) void this.updater.check(this.startupCtl.signal);
+    }, this.opts.updateEveryMs ?? 6 * 3600_000);
+    this.updateTimer.unref?.();
+    return this.updater.check(this.startupCtl.signal);
+  }
+
+  private info() {
+    const v = readSettingsView();
+    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
   }
 
   /** whether Jira is watched: kept in jira-state.json with the issues */
@@ -2027,10 +2081,13 @@ export class DesktopService extends EventEmitter {
   async startupChecks(): Promise<void> {
     // settings.json has every setting, the new ones of this version too
     ensureSettingsFile();
+    // updates do not wait for the settings: a new version may be what fixes them
+    const update = this.watchUpdates();
     let cfg: KurultayConfig;
     try {
       cfg = this.userConfig();
     } catch {
+      await update;
       return; // not set up yet
     }
     const run = async (method: string, params: Record<string, unknown> = {}) => {
@@ -2049,7 +2106,7 @@ export class DesktopService extends EventEmitter {
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
       if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
     };
-    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo ? run('test.gitlab') : undefined, models()]);
+    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo ? run('test.gitlab') : undefined, models(), update]);
   }
 
   /** ends the wait of the start-up checks when the app closes */

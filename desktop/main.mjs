@@ -11,7 +11,12 @@ import { browserNetwork } from './network.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const test = process.env.KURULTAY_DESKTOP_TEST === '1';
 
-if (!test && !app.requestSingleInstanceLock()) app.quit();
+// After an update the new exe starts while the old one is still closing: it waits for the old one
+// to let go of the window (a few seconds at most) instead of handing over to it.
+const afterUpdate = process.argv.includes('--kurultay-updated') || process.env.KURULTAY_UPDATED === '1';
+delete process.env.KURULTAY_UPDATED;
+let single = test || app.requestSingleInstanceLock();
+if (!single && !afterUpdate) app.quit();
 
 /** For the UI tests: what the app would have opened in the browser, and the folder a "pick" returns. */
 const opened = [];
@@ -176,6 +181,24 @@ async function start() {
     clipboard.writeText(String(text ?? ''));
     return true;
   });
+  // the new version is in place of the exe (src/desktop/update.ts): open it, close this one
+  ipcMain.handle('restartForUpdate', async () => {
+    const st = await service.call('update.status');
+    if (st?.state !== 'ready' || !st.exe) return false;
+    if (st.busy && !test) {
+      const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'Restart'], defaultId: 1, cancelId: 0, message: 'A task is running.', detail: 'It stops now and can be continued after the restart.' });
+      if (r.response !== 1) return false;
+    }
+    if (test) {
+      opened.push(`restart:${st.exe}`);
+      return true;
+    }
+    app.releaseSingleInstanceLock();
+    process.env.KURULTAY_UPDATED = '1';
+    app.relaunch({ execPath: st.exe, args: ['--kurultay-updated'] });
+    app.quit();
+    return true;
+  });
   ipcMain.handle('confirm', async (_e, message) => {
     if (test) return true;
     const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'OK'], defaultId: 1, cancelId: 0, message: String(message) });
@@ -234,7 +257,19 @@ app.on('before-quit', (e) => {
 });
 app.on('window-all-closed', () => app.quit());
 
-app.whenReady().then(start).catch((e) => {
+/** the new exe of an update: the lock of the old one, once it has closed */
+async function waitForLock() {
+  for (let i = 0; !single && afterUpdate && i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    single = app.requestSingleInstanceLock();
+  }
+  return single;
+}
+
+app.whenReady().then(async () => {
+  if (!(await waitForLock())) return app.quit();
+  await start();
+}).catch((e) => {
   dialog.showErrorBox('Kurultay could not start', `${e instanceof Error ? e.stack ?? e.message : String(e)}\n\n${readVersion()}`);
   app.exit(1);
 });

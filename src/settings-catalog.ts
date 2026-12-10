@@ -51,6 +51,9 @@ export interface SettingDef {
 const s = 1000;
 const min = 60_000;
 
+/** where the desktop app finds its updates (Kurultay.json, Kurultay.exe next to it) */
+export const UPDATE_URL = 'https://argejira02.arge2004.com.tr/download/attachments/144161681/Kurultay.json';
+
 const DENY = [
   '\\brm\\s+-rf\\s+/(\\s|$)',
   '\\bmkfs\\b',
@@ -420,6 +423,20 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'When the MCP tools\' descriptions would take more than this per request, the model gets two small tools (mcp_describe, mcp_call) and a list of names instead.',
     values: 'Tokens.' },
 
+  // ---------------------------------------------------------------- general: updates
+  { path: 'update.url', tab: 'general', section: 'Updates', label: 'Update file', type: 'text', default: UPDATE_URL, example: UPDATE_URL,
+    help: 'The address of Kurultay.json, the small file that says which version is on the download server; Kurultay.exe is next to it. The app reads it when it opens and every 6 hours. A newer version is downloaded, checked (size, SHA-256) and put in the place of the running Kurultay.exe; "Restart now" opens it, otherwise it opens the next time. When the server wants a sign-in, the token in CONFLUENCE_TOKEN (or "update.token") is sent, then the Jira user name with it.',
+    values: 'An http(s) address of the JSON file. Empty = no updates.' },
+  { path: 'update.check', tab: 'general', section: 'Updates', label: 'Look for updates', type: 'boolean', default: true,
+    help: 'Read the update file when the app opens and every 6 hours (the Windows exe only). Off: only "Check now" looks.',
+    values: 'On or off.' },
+  { path: 'update.token', tab: 'general', section: 'Updates', label: 'Update server token', type: 'text', default: '', advanced: true,
+    help: 'The personal access token for the download server when it wants a sign-in. Empty = the CONFLUENCE_TOKEN environment variable. "${NAME}" takes another environment variable.',
+    values: 'A token or ${ENV_VAR}. Empty = CONFLUENCE_TOKEN.' },
+  { path: 'update.user', tab: 'general', section: 'Updates', label: 'Update server user', type: 'text', default: '', advanced: true,
+    help: 'The user name sent with the token when the server does not take the token alone (Basic sign-in). Empty = the Jira user name of config.json.',
+    values: 'A user name. Empty = jira.username.' },
+
   // ---------------------------------------------------------------- general: other
   { path: 'stateDir', tab: 'general', section: 'Other', label: 'Project state folder', type: 'text', default: '.kurultay', example: '.kurultay',
     help: 'The folder in every project where Kurultay keeps its index, sessions and sandboxes (never committed – it is added to .git/info/exclude). Changing it leaves the old folder behind.',
@@ -470,5 +487,6 @@ const SHOWN = new Set([
   'tools.allowCommands', 'tools.commandTimeoutMs', 'tools.allowNetworkCommands',
   'index.exclude', 'index.summaryLanguage',
   'skills.paths', 'mcp.servers',
+  'update.url', 'update.check',
 ]);
 for (const d of SETTINGS_CATALOG) if (!SHOWN.has(d.path)) d.advanced = true;

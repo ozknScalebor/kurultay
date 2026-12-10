@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Desktop: the Windows exe updates itself. It reads Kurultay.json on the download server (Settings › General › *Update file*) when it opens and every 6 hours; a newer version is downloaded, checked (size, SHA-256) and put in place of the running exe, which becomes `Kurultay.exe.old`. A bar offers **Restart now** (it asks first when a task runs) or **Later** (the new version opens the next time). A server that wants a sign-in gets the token of `CONFLUENCE_TOKEN` (or `update.token`) as Bearer, then with the Jira user name. Every release carries Kurultay.exe and Kurultay.json to upload side by side.
+
 ## v0.3.11
 
 - Desktop: a session deleted while something of it was still finishing (a stopped run's last words) is no longer written back to the disk.

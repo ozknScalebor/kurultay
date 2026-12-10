@@ -1,0 +1,324 @@
+import { createHash } from 'node:crypto';
+import { createWriteStream, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { errorMessage } from '../util/async.js';
+
+/**
+ * Updates of the desktop app (the portable Kurultay.exe). A small JSON file next to the exe on
+ * the download server says which version is there:
+ *
+ *   {"version": "0.3.12", "exe": "Kurultay.exe", "sha256": "…", "size": 97508046, "notes": "…"}
+ *
+ * The app reads it when it opens (and every few hours). A newer version is downloaded next to the
+ * running exe, checked (size, SHA-256) and swapped in: Windows lets a running exe be renamed but
+ * not overwritten, so the running one becomes "Kurultay.exe.old" and the new one takes its name.
+ * The window then offers a restart; without one the new version opens the next time. The ".old"
+ * file is deleted when the new version starts.
+ *
+ * The server may want a sign-in (a Confluence or Jira attachment): every request is tried without
+ * one first, then with the token as "Authorization: Bearer" (a personal access token), then as
+ * user name and token (Basic).
+ */
+
+export interface UpdateManifest {
+  version: string;
+  /** the exe's address, relative to the manifest's address or a full URL */
+  exe: string;
+  sha256: string;
+  size: number;
+  notes?: string;
+  published?: string;
+}
+
+export interface UpdateAuth {
+  token?: string;
+  user?: string;
+}
+
+type Fetch = typeof fetch;
+type Via = 'anonymous' | 'bearer' | 'basic';
+
+/** -1, 0, 1 like a sort: "0.3.10" > "0.3.9"; a pre-release ("0.4.0-rc.1") is older than its release. */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [core = '', pre] = v.trim().replace(/^v/i, '').split(/-(.*)/s);
+    return { nums: core.split('.').map((x) => Number.parseInt(x, 10) || 0), pre };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < Math.max(x.nums.length, y.nums.length); i++) {
+    const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
+    if (d) return Math.sign(d);
+  }
+  if (x.pre === y.pre) return 0;
+  if (x.pre === undefined) return 1;
+  if (y.pre === undefined) return -1;
+  return x.pre.localeCompare(y.pre, 'en', { numeric: true }) < 0 ? -1 : 1;
+}
+
+/** The manifest, checked: a missing or wrong field is named in the error. */
+export function parseManifest(text: string): UpdateManifest {
+  let v: unknown;
+  try {
+    v = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error(`the update file is not JSON: ${text.trim().slice(0, 80)}`);
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('the update file is not a JSON object');
+  const o = v as Record<string, unknown>;
+  const version = typeof o.version === 'string' ? o.version.trim().replace(/^v/i, '') : '';
+  if (!/^\d+(\.\d+)*(-[\w.]+)?$/.test(version)) throw new Error('the update file has no "version" such as "0.3.12"');
+  const exe = typeof o.exe === 'string' && o.exe.trim() ? o.exe.trim() : 'Kurultay.exe';
+  const sha256 = typeof o.sha256 === 'string' ? o.sha256.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('the update file has no "sha256" of the exe');
+  const size = typeof o.size === 'number' ? o.size : Number(o.size);
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error('the update file has no "size" of the exe');
+  return {
+    version,
+    exe,
+    sha256,
+    size,
+    ...(typeof o.notes === 'string' && o.notes.trim() ? { notes: o.notes.trim() } : {}),
+    ...(typeof o.published === 'string' ? { published: o.published } : {}),
+  };
+}
+
+/** The exe's address: relative to the manifest's (same folder), or as written. */
+export function exeUrl(manifestUrl: string, m: Pick<UpdateManifest, 'exe'>): string {
+  return new URL(m.exe, manifestUrl).href;
+}
+
+/** What a server answers when it wants a sign-in: 401/403, or a (login) web page instead of the file. */
+function wantsLogin(res: Response): boolean {
+  if (res.status === 401 || res.status === 403) return true;
+  return res.ok && /text\/html/i.test(res.headers.get('content-type') ?? '');
+}
+
+const authHeader = (via: Via, auth: UpdateAuth): Record<string, string> =>
+  via === 'bearer' ? { Authorization: `Bearer ${auth.token}` } : via === 'basic' ? { Authorization: `Basic ${Buffer.from(`${auth.user}:${auth.token}`).toString('base64')}` } : {};
+
+/**
+ * GET with the sign-in the server wants: without one, then the token (Bearer), then user name and
+ * token (Basic). `first` starts with the way that worked before (the exe after the manifest).
+ */
+export async function fetchWithLogin(url: string, auth: UpdateAuth, opts: { fetchImpl?: Fetch; signal?: AbortSignal; first?: Via } = {}): Promise<{ res: Response; via: Via }> {
+  const f = opts.fetchImpl ?? fetch;
+  const ways: Via[] = ['anonymous'];
+  if (auth.token) ways.push('bearer');
+  if (auth.token && auth.user) ways.push('basic');
+  if (opts.first && ways.includes(opts.first)) ways.sort((a, b) => Number(b === opts.first) - Number(a === opts.first));
+  let last: Response | undefined;
+  for (const via of ways) {
+    const res = await f(url, { headers: authHeader(via, auth), redirect: 'follow', signal: opts.signal });
+    if (!wantsLogin(res)) {
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}${res.status === 404 ? ' – no such file' : ''}`);
+      return { res, via };
+    }
+    await res.body?.cancel().catch(() => undefined);
+    last = res;
+  }
+  const code = last && last.status >= 400 ? `HTTP ${last.status}` : 'a sign-in page';
+  if (!auth.token) throw new Error(`${url} wants a sign-in (${code}): set the CONFLUENCE_TOKEN environment variable to a personal access token (or "update.token" in settings.json)`);
+  throw new Error(`${url} did not take the token (${code}): check CONFLUENCE_TOKEN${auth.user ? '' : ' – or the Jira user name for a sign-in with user name and token'}`);
+}
+
+/** Read the manifest. */
+export async function fetchManifest(url: string, auth: UpdateAuth, opts: { fetchImpl?: Fetch; signal?: AbortSignal } = {}): Promise<{ manifest: UpdateManifest; via: Via }> {
+  const { res, via } = await fetchWithLogin(url, auth, opts);
+  const text = await res.text();
+  // a page of HTML with another content type: a sign-in the server did not mark as one
+  if (/^\s*</.test(text)) throw new Error(`${url} answered with a web page, not the update file – a sign-in may be needed: set CONFLUENCE_TOKEN`);
+  return { manifest: parseManifest(text), via };
+}
+
+/**
+ * Download the exe to `dest`: to "<dest>.part" first, checked against the manifest's size and
+ * SHA-256, then renamed. A wrong file never takes the name.
+ */
+export async function downloadExe(url: string, dest: string, m: Pick<UpdateManifest, 'size' | 'sha256'>, auth: UpdateAuth, opts: { fetchImpl?: Fetch; signal?: AbortSignal; first?: Via; onProgress?: (done: number, total: number) => void } = {}): Promise<void> {
+  const { res } = await fetchWithLogin(url, auth, opts);
+  const part = `${dest}.part`;
+  const hash = createHash('sha256');
+  let done = 0;
+  const out = createWriteStream(part);
+  const closed = new Promise<void>((resolve, reject) => {
+    out.on('close', resolve);
+    out.on('error', reject);
+  });
+  try {
+    if (!res.body) throw new Error(`${url}: the answer is empty`);
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done: end, value } = await reader.read();
+      if (end) break;
+      hash.update(value);
+      done += value.length;
+      if (done > m.size) throw new Error(`the download is larger than the update file says (${m.size} bytes)`);
+      if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()));
+      opts.onProgress?.(done, m.size);
+    }
+    out.end();
+    await closed;
+    if (done !== m.size) throw new Error(`the download has ${done} bytes, the update file says ${m.size}`);
+    const sum = hash.digest('hex');
+    if (sum !== m.sha256) throw new Error(`the download's SHA-256 (${sum.slice(0, 12)}…) is not the one of the update file (${m.sha256.slice(0, 12)}…)`);
+    renameSync(part, dest);
+  } catch (e) {
+    out.destroy();
+    await closed.catch(() => undefined);
+    rmSync(part, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * Put the downloaded exe in the place of the running one: the running one is renamed (Windows
+ * allows that, not overwriting it) to "<exe>.old", the new one takes its name. When that fails
+ * the old one gets its name back.
+ */
+export function replaceExe(current: string, downloaded: string): { old: string } {
+  let old = `${current}.old`;
+  if (existsSync(old)) {
+    try {
+      rmSync(old, { force: true });
+    } catch {
+      // the old one of an earlier update still runs (or is locked): a name of its own
+      old = `${current}.old-${Date.now()}`;
+    }
+  }
+  renameSync(current, old);
+  try {
+    renameSync(downloaded, current);
+  } catch (e) {
+    renameSync(old, current);
+    throw e;
+  }
+  return { old };
+}
+
+/** Delete what earlier updates left next to the exe (".old", a broken ".part"); a locked file stays. */
+export function cleanupUpdate(current: string): string[] {
+  const dir = dirname(current);
+  const name = basename(current);
+  const gone: string[] = [];
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return gone;
+  }
+  for (const e of entries) {
+    if (!e.startsWith(`${name}.old`) && !e.startsWith(`${name}.download`)) continue;
+    try {
+      rmSync(join(dir, e), { force: true });
+      gone.push(e);
+    } catch {
+      /* still in use: next time */
+    }
+  }
+  return gone;
+}
+
+export type UpdateState = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error';
+
+export interface UpdateStatus {
+  state: UpdateState;
+  /** the running version */
+  current: string;
+  /** the version on the server */
+  latest?: string;
+  notes?: string;
+  /** 0–1 while downloading */
+  progress?: number;
+  error?: string;
+  checkedAt?: string;
+  /** the exe that is replaced (the portable Kurultay.exe); without one the app is told, not updated */
+  exe?: string;
+  url: string;
+}
+
+export interface UpdaterOptions {
+  current: string;
+  /** the running exe, when this build can replace itself */
+  exe?: string;
+  settings: () => { url: string; auth: UpdateAuth };
+  fetchImpl?: Fetch;
+  onChange?: () => void;
+}
+
+/** One updater per app: one check at a time, a downloaded version is not downloaded again. */
+export class Updater {
+  private st: UpdateStatus;
+  private running?: Promise<UpdateStatus>;
+  private lastProgress = 0;
+
+  constructor(private readonly o: UpdaterOptions) {
+    this.st = { state: 'idle', current: o.current, url: '', ...(o.exe ? { exe: o.exe } : {}) };
+    if (o.exe) cleanupUpdate(o.exe);
+  }
+
+  status(): UpdateStatus {
+    return { ...this.st };
+  }
+
+  check(signal?: AbortSignal): Promise<UpdateStatus> {
+    this.running ??= this.run(signal).finally(() => (this.running = undefined));
+    return this.running;
+  }
+
+  private set(s: Partial<UpdateStatus>, replace = false): void {
+    this.st = replace ? ({ current: this.o.current, url: this.st.url, ...(this.o.exe ? { exe: this.o.exe } : {}), ...s } as UpdateStatus) : { ...this.st, ...s };
+    this.o.onChange?.();
+  }
+
+  private async run(signal?: AbortSignal): Promise<UpdateStatus> {
+    // a version waiting for the restart is not checked again
+    if (this.st.state === 'ready') return this.status();
+    const { url, auth } = this.o.settings();
+    this.st.url = url;
+    if (!url) {
+      this.set({ state: 'error', error: 'no address for updates: set "update.url" in Settings › General' }, true);
+      return this.status();
+    }
+    this.set({ state: 'checking', latest: this.st.latest, checkedAt: this.st.checkedAt }, true);
+    try {
+      const { manifest: m, via } = await fetchManifest(url, auth, { fetchImpl: this.o.fetchImpl, signal });
+      const at = new Date().toISOString();
+      const notes = m.notes ? { notes: m.notes } : {};
+      if (compareVersions(m.version, this.o.current) <= 0) {
+        this.set({ state: 'current', latest: m.version, checkedAt: at, ...notes }, true);
+        return this.status();
+      }
+      if (!this.o.exe) {
+        this.set({ state: 'available', latest: m.version, checkedAt: at, ...notes }, true);
+        return this.status();
+      }
+      this.lastProgress = 0;
+      this.set({ state: 'downloading', latest: m.version, checkedAt: at, progress: 0, ...notes }, true);
+      const exe = this.o.exe;
+      const dest = `${exe}.download`;
+      await downloadExe(exeUrl(url, m), dest, m, auth, {
+        fetchImpl: this.o.fetchImpl,
+        signal,
+        first: via,
+        onProgress: (done, total) => {
+          const p = Math.floor((done / total) * 100) / 100;
+          if (p - this.lastProgress < 0.05 && done < total) return;
+          this.lastProgress = p;
+          this.set({ progress: p });
+        },
+      });
+      try {
+        replaceExe(exe, dest);
+      } catch (e) {
+        rmSync(dest, { force: true });
+        throw new Error(`the new version could not take the place of ${exe}: ${errorMessage(e)} – put Kurultay.exe in a folder you can write to`);
+      }
+      this.set({ state: 'ready', latest: m.version, checkedAt: at, ...notes }, true);
+    } catch (e) {
+      this.set({ state: 'error', latest: this.st.latest, checkedAt: new Date().toISOString(), error: errorMessage(e) }, true);
+    }
+    return this.status();
+  }
+}
+

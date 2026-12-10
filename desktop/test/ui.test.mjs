@@ -3,6 +3,7 @@
 // after "npm run build" in the repository). On Linux without a display: xvfb-run -a npm test.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -76,6 +77,13 @@ async function fakeServers() {
       }
       return json(200, issues.find((i) => i.key === m[1]) ?? {});
     }
+    // the download server of the updates (a Confluence attachment): it wants the token
+    if (url.startsWith('/download/')) {
+      if (req.headers.authorization !== 'Bearer conf-token') return void res.writeHead(302, { location: '/login.action' }).end();
+      if (url.endsWith('/Kurultay.json')) return json(200, update.manifest());
+      if (url.endsWith('/Kurultay.exe')) return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(update.exe);
+    }
+    if (url === '/login.action') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Log in</html>');
     if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
     if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
     if (url.includes('/merge_requests')) {
@@ -91,6 +99,17 @@ async function fakeServers() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, close: () => server.close() };
 }
+
+/** what the download server has: the version of this app at first, a newer one when a test says so */
+const appVersion = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version;
+const update = {
+  version: appVersion,
+  exe: Buffer.from('MZ the next Kurultay '.repeat(3000)),
+  manifest() {
+    return { version: this.version, exe: 'Kurultay.exe', sha256: createHash('sha256').update(this.exe).digest('hex'), size: this.exe.length, notes: '- **Updates**: the app updates itself' };
+  },
+};
+const portableExe = join(write(tmp('k-ui-exe-'), { 'Kurultay.exe': 'MZ this version' }), 'Kurultay.exe');
 
 let app;
 let w;
@@ -122,12 +141,14 @@ before(async () => {
   mock = await startMockServer(DEFAULT_MOCK_MODELS);
   fake = await fakeServers();
   // KURULTAY_APP_EXE: test the packaged app (release/linux-unpacked/kurultay, release/win-unpacked/Kurultay.exe)
+  // the updates come from the fake download server; the "portable exe" they replace is a file of the test
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ update: { url: `${fake.url}/download/attachments/1/Kurultay.json` } }));
   const packaged = process.env.KURULTAY_APP_EXE;
   const exe = packaged ?? (await import('electron')).default;
   app = await _electron.launch({
     executablePath: exe,
     args: [...(packaged ? [] : [appDir]), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1' },
+    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token' },
   });
   w = await app.firstWindow();
   w.on('pageerror', (e) => errors.push(e.message));
@@ -983,5 +1004,43 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.ok(!existsSync(join(project, '.kurultay')), "Kurultay's folder in the project is gone");
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
+  assert.deepEqual(errors, []);
+});
+
+test('updates: a newer version on the download server is put in place of the exe, then the restart', async () => {
+  // the app looked when it opened: the server had this version
+  await go('#/settings/general');
+  const state = w.locator('.updstate');
+  await state.filter({ hasText: `Up to date – the server has ${appVersion}` }).waitFor();
+  assert.equal(await w.locator('.updatebar').count(), 0);
+  assert.equal(readFileSync(portableExe, 'utf8'), 'MZ this version');
+  // the address is a setting of the General tab
+  assert.match(await w.locator('.setrow[data-path="update.url"] input').inputValue(), /\/download\/attachments\/1\/Kurultay\.json$/);
+  // a newer one: "Check now" downloads it (with the token – the server sends a sign-in page without one) and puts it in place
+  update.version = '99.0.0';
+  await w.getByRole('button', { name: 'Check now' }).click();
+  await state.filter({ hasText: 'Kurultay 99.0.0 is ready – it opens with the restart' }).waitFor();
+  assert.deepEqual(readFileSync(portableExe), update.exe);
+  assert.equal(readFileSync(`${portableExe}.old`, 'utf8'), 'MZ this version');
+  // the bar offers the restart, with the first line of the notes
+  const bar = w.locator('.updatebar');
+  await bar.waitFor();
+  assert.match(await bar.innerText(), /Kurultay 99\.0\.0 is ready\s+Updates: the app updates itself/);
+  await shot('40-update-ready');
+  // on every screen
+  await go('#/new');
+  await bar.waitFor();
+  await bar.getByRole('button', { name: 'Restart now' }).click();
+  for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.startsWith('restart:')))); i++) await w.waitForTimeout(50);
+  assert.deepEqual(await app.evaluate(() => globalThis.__kurultayOpened.filter((x) => x.startsWith('restart:'))), [`restart:${portableExe}`]);
+  // Later: the bar goes, the new version opens the next time
+  await bar.getByRole('button', { name: 'Later' }).click();
+  await toast(/Kurultay 99\.0\.0 opens the next time/);
+  assert.equal(await w.locator('.updatebar').count(), 0);
+  // a check now does not download it again
+  await go('#/settings/general');
+  await w.getByRole('button', { name: 'Check now' }).click();
+  await state.filter({ hasText: 'Kurultay 99.0.0 is ready' }).waitFor();
+  assert.equal(await w.locator('.updatebar').count(), 0);
   assert.deepEqual(errors, []);
 });
