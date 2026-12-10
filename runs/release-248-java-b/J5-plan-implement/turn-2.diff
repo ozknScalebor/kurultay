@@ -1,0 +1,47 @@
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -48,8 +48,7 @@
+     public RotateSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                 IntColumn.PAGES,
+-                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                LongColumn.LAST_MODIFIED);
++                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+@@ -28,8 +28,10 @@
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
++import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.sejda.conversion.exception.ConversionException;
+ 
++import javafx.scene.control.TableColumn;
+ import java.io.File;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+@@ -37,6 +39,7 @@
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+@@ -77,6 +80,13 @@
+         victim.apply(builder, onError);
+         verify(onError).accept(anyString());
+         verify(builder, never()).addInput(any(), any());
++    }
++
++    @Test
++    public void noLastModifiedColumn() {
++        var titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
++        assertFalse(titles.contains(LongColumn.LAST_MODIFIED.getColumnTitle()));
++        assertEquals(6, titles.size());
+     }
+ 
+     @Test

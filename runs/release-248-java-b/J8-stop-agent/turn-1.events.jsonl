@@ -1,0 +1,30 @@
+{"ts":1796888851382,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":131072,"maxTokens":32768}}
+{"ts":1796888854318,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":2936,"in":179,"out":422,"finish":"stop","window":131072}}
+{"ts":1796888855093,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796888855095,"type":"run.start","message":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","data":{"sessionId":"desktop-2026-12-10T07-47-31-1","models":3}}
+{"ts":1796888855096,"type":"run.plan","data":{"mode":"single","subtasks":["Alternate mix aracının dosya tablosundan Pace sütununu kaldır"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796888855096,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796888855096,"type":"subtask.start","source":"T1","data":{"title":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","models":["glm-4.5-air@zai"]}}
+{"ts":1796888855549,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796888856092,"type":"log.info","source":"router","message":"zai answers \"too many requests\": 2 parallel requests to it for now"}
+{"ts":1796888856092,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}","data":{"kind":"rate_limit","attempt":1,"purpose":"localize.files","retry":true}}
+{"ts":1796888856093,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"rate_limit","ms":5000,"purpose":"localize.files"}}
+{"ts":1796888861093,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"localize.files","attempt":2,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796888861409,"type":"log.info","source":"router","message":"zai answers \"too many requests\": 1 parallel request to it for now"}
+{"ts":1796888861409,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}","data":{"kind":"rate_limit","attempt":2,"purpose":"localize.files","retry":true}}
+{"ts":1796888861409,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"rate_limit","ms":10000,"purpose":"localize.files"}}
+{"ts":1796888871409,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"localize.files","attempt":3,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796888871791,"type":"log.warn","source":"router","message":"glm-4.5-air@zai circuit breaker open (30 s)","data":{"error":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}"}}
+{"ts":1796888871791,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}","data":{"kind":"rate_limit","attempt":3,"purpose":"localize.files","retry":false}}
+{"ts":1796888871791,"type":"log.info","source":"router","message":"glm-4.5-air@zai failed (rate_limit), trying the next model"}
+{"ts":1796888871791,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":131072,"maxTokens":32768}}
+{"ts":1796888875373,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"localize.files","ms":3582,"in":1323,"out":118,"finish":"stop","window":131072}}
+{"ts":1796888875373,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"localize.elements","attempt":1,"prompt":654,"window":131072,"maxTokens":32768}}
+{"ts":1796888878462,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"localize.elements","ms":3089,"in":613,"out":127,"finish":"stop","window":131072}}
+{"ts":1796888878462,"type":"log.info","source":"T1","message":"localised: pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixParametersBuilder.java, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:AlternateMixSelectionPane, pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:AlternateMixSelectionPaneTest, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java:PaceColumn"}
+{"ts":1796888878480,"type":"worker.start","source":"T1-1","data":{"model":"glm-4.5-air@zai","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796888878481,"type":"worker.failover","source":"T1-1","message":"glm-4.5-air@zai → nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"from":"glm-4.5-air@zai","to":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","reason":"No suitable model found"}}
+{"ts":1796888878481,"type":"log.warn","source":"T1-1","message":"glm-4.5-air@zai stopped answering (No suitable model found); continuing on nvidia/nemotron-3-ultra-550b-a55b@nvidia, glm-4.5-air@zai is not used again for this subtask"}
+{"ts":1796888878482,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":33330,"window":131072,"maxTokens":32768,"parts":{"system":1211,"tools":1844,"task":32119,"history":0}}}
+{"ts":1796888883563,"type":"llm.error","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796888883563,"type":"worker.end","source":"T1-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}

@@ -1,0 +1,1132 @@
+{"ts":1796887804046,"type":"probe.model","source":"glm-4.5-air@zai","data":{"reachable":true,"seconds":49.8}}
+{"ts":1796887846261,"type":"probe.model","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"reachable":true,"seconds":92.5}}
+{"ts":1796887852522,"type":"probe.model","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reachable":true,"seconds":98.7}}
+{"ts":1796887853415,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 1: 107.5 tok/s in total"}
+{"ts":1796887854406,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 2: 193.7 tok/s in total"}
+{"ts":1796887855485,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 4: 355.9 tok/s in total"}
+{"ts":1796887855493,"type":"log.info","source":"verify","message":"build/test commands from .github/workflows/build.yml: build `mvn --batch-mode --update-snapshots -DskipTests verify` · test `xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify` – when its build fails: pom.xml's (build `mvn -B -q -DskipTests package` · test `mvn -B -q test`)","data":{"source":".github/workflows/build.yml","build":"mvn --batch-mode --update-snapshots -DskipTests verify","test":"xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify","fallback":{"build":"mvn -B -q -DskipTests package","test":"mvn -B -q test","source":"pom.xml"}}}
+{"ts":1796887856408,"type":"analyze.start","message":"652 files to summarise","data":{"files":652,"models":3}}
+{"ts":1796887856416,"type":"log.info","source":"analyze","message":"summarising 652 files in 62 batches on 18 parallel slots"}
+{"ts":1796887856421,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6504,"window":131072,"maxTokens":32768}}
+{"ts":1796887856422,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":6795,"window":202752,"maxTokens":32768}}
+{"ts":1796887856423,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9694,"window":131072,"maxTokens":32768}}
+{"ts":1796887856423,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9007,"window":131072,"maxTokens":32768}}
+{"ts":1796887856423,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":6571,"window":202752,"maxTokens":32768}}
+{"ts":1796887856424,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10390,"window":131072,"maxTokens":32768}}
+{"ts":1796887856424,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7450,"window":202752,"maxTokens":32768}}
+{"ts":1796887856425,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7279,"window":131072,"maxTokens":32768}}
+{"ts":1796887856425,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9084,"window":131072,"maxTokens":32768}}
+{"ts":1796887856425,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":10534,"window":202752,"maxTokens":32768}}
+{"ts":1796887858086,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1664,"in":3959,"out":192,"finish":"stop","window":131072}}
+{"ts":1796887858086,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":1666,"purpose":"summary.file"}}
+{"ts":1796887858087,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8394,"window":131072,"maxTokens":32768}}
+{"ts":1796887858088,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887858088,"type":"analyze.progress","data":{"phase":"files","done":2,"total":652}}
+{"ts":1796887866324,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8237,"in":7279,"out":938,"finish":"stop","window":131072}}
+{"ts":1796887866324,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":9904,"purpose":"summary.file"}}
+{"ts":1796887866324,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9732,"window":131072,"maxTokens":32768}}
+{"ts":1796887866326,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887866326,"type":"analyze.progress","data":{"phase":"files","done":12,"total":652}}
+{"ts":1796887867802,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11379,"in":7810,"out":1112,"finish":"stop","window":131072}}
+{"ts":1796887867802,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":11382,"purpose":"summary.file"}}
+{"ts":1796887867802,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10044,"window":131072,"maxTokens":32768}}
+{"ts":1796887867803,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887867803,"type":"analyze.progress","data":{"phase":"files","done":24,"total":652}}
+{"ts":1796887867804,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":10220,"window":131072,"maxTokens":32768}}
+{"ts":1796887867998,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11574,"in":8823,"out":1004,"finish":"stop","window":131072}}
+{"ts":1796887867998,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":11577,"purpose":"summary.file"}}
+{"ts":1796887867998,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9710,"window":131072,"maxTokens":32768}}
+{"ts":1796887867999,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887867999,"type":"analyze.progress","data":{"phase":"files","done":35,"total":652}}
+{"ts":1796887868000,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":6870,"window":131072,"maxTokens":32768}}
+{"ts":1796887868650,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":12227,"in":8302,"out":1011,"finish":"stop","window":131072}}
+{"ts":1796887868650,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":12229,"purpose":"summary.file"}}
+{"ts":1796887868650,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10984,"window":131072,"maxTokens":32768}}
+{"ts":1796887868651,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887868651,"type":"analyze.progress","data":{"phase":"files","done":47,"total":652}}
+{"ts":1796887868717,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":12292,"in":6606,"out":1018,"finish":"stop","window":131072}}
+{"ts":1796887868717,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":10628,"purpose":"summary.file"}}
+{"ts":1796887868717,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":11218,"window":131072,"maxTokens":32768}}
+{"ts":1796887868718,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887868718,"type":"analyze.progress","data":{"phase":"files","done":59,"total":652}}
+{"ts":1796887869323,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":12898,"in":8140,"out":1343,"finish":"stop","window":131072}}
+{"ts":1796887869323,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":2997,"purpose":"summary.file"}}
+{"ts":1796887869323,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10498,"window":131072,"maxTokens":32768}}
+{"ts":1796887869324,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887869324,"type":"analyze.progress","data":{"phase":"files","done":71,"total":652}}
+{"ts":1796887869482,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":13059,"in":5264,"out":1231,"finish":"stop","window":202752}}
+{"ts":1796887869482,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":13062,"purpose":"summary.file"}}
+{"ts":1796887869482,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8584,"window":202752,"maxTokens":32768}}
+{"ts":1796887869484,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887869484,"type":"analyze.progress","data":{"phase":"files","done":83,"total":652}}
+{"ts":1796887870355,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":13931,"in":5885,"out":1121,"finish":"stop","window":202752}}
+{"ts":1796887870355,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":13935,"purpose":"summary.file"}}
+{"ts":1796887870355,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":10478,"window":202752,"maxTokens":32768}}
+{"ts":1796887870356,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887870356,"type":"analyze.progress","data":{"phase":"files","done":95,"total":652}}
+{"ts":1796887872470,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":16048,"in":5931,"out":1486,"finish":"stop","window":202752}}
+{"ts":1796887872470,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":16049,"purpose":"summary.file"}}
+{"ts":1796887872470,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":11420,"window":202752,"maxTokens":32768}}
+{"ts":1796887872471,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887872471,"type":"analyze.progress","data":{"phase":"files","done":107,"total":652}}
+{"ts":1796887872573,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":16148,"in":8404,"out":1549,"finish":"stop","window":202752}}
+{"ts":1796887872573,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":2217,"purpose":"summary.file"}}
+{"ts":1796887872573,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":4949,"window":202752,"maxTokens":32768}}
+{"ts":1796887872574,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887872574,"type":"analyze.progress","data":{"phase":"files","done":119,"total":652}}
+{"ts":1796887875898,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7900,"in":8405,"out":1009,"finish":"stop","window":131072}}
+{"ts":1796887875899,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7247,"purpose":"summary.file"}}
+{"ts":1796887875899,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":4274,"window":131072,"maxTokens":32768}}
+{"ts":1796887875900,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887875900,"type":"analyze.progress","data":{"phase":"files","done":129,"total":652}}
+{"ts":1796887876261,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7544,"in":9341,"out":947,"finish":"stop","window":131072}}
+{"ts":1796887876261,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7522,"purpose":"summary.file"}}
+{"ts":1796887876261,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7639,"window":131072,"maxTokens":32768}}
+{"ts":1796887876261,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887876262,"type":"analyze.progress","data":{"phase":"files","done":139,"total":652}}
+{"ts":1796887876995,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":10670,"in":8186,"out":1307,"finish":"stop","window":131072}}
+{"ts":1796887876995,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7671,"purpose":"summary.file"}}
+{"ts":1796887876995,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6596,"window":131072,"maxTokens":32768}}
+{"ts":1796887876995,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887876995,"type":"analyze.progress","data":{"phase":"files","done":151,"total":652}}
+{"ts":1796887878628,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9305,"in":8873,"out":1028,"finish":"stop","window":131072}}
+{"ts":1796887878628,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":9144,"purpose":"summary.file"}}
+{"ts":1796887878628,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":5325,"window":131072,"maxTokens":32768}}
+{"ts":1796887878629,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887878629,"type":"analyze.progress","data":{"phase":"files","done":161,"total":652}}
+{"ts":1796887880333,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11683,"in":9592,"out":1150,"finish":"stop","window":131072}}
+{"ts":1796887880333,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":4433,"purpose":"summary.file"}}
+{"ts":1796887880333,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6541,"window":131072,"maxTokens":32768}}
+{"ts":1796887880334,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887880334,"type":"analyze.progress","data":{"phase":"files","done":173,"total":652}}
+{"ts":1796887883309,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7410,"in":4035,"out":1019,"finish":"stop","window":131072}}
+{"ts":1796887883309,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7047,"purpose":"summary.file"}}
+{"ts":1796887883310,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8036,"window":131072,"maxTokens":32768}}
+{"ts":1796887883310,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887883310,"type":"analyze.progress","data":{"phase":"files","done":185,"total":652}}
+{"ts":1796887885799,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":17997,"in":8593,"out":1313,"finish":"stop","window":131072}}
+{"ts":1796887885799,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":8789,"purpose":"summary.file"}}
+{"ts":1796887885799,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10756,"window":131072,"maxTokens":32768}}
+{"ts":1796887885800,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887885800,"type":"analyze.progress","data":{"phase":"files","done":197,"total":652}}
+{"ts":1796887885936,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":16454,"in":6687,"out":1540,"finish":"stop","window":202752}}
+{"ts":1796887885936,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":13451,"purpose":"summary.file"}}
+{"ts":1796887885936,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":5317,"window":202752,"maxTokens":32768}}
+{"ts":1796887885938,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887885938,"type":"analyze.progress","data":{"phase":"files","done":209,"total":652}}
+{"ts":1796887886179,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9917,"in":6773,"out":1017,"finish":"stop","window":131072}}
+{"ts":1796887886179,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7550,"purpose":"summary.file"}}
+{"ts":1796887886179,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9412,"window":131072,"maxTokens":32768}}
+{"ts":1796887886179,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887886179,"type":"analyze.progress","data":{"phase":"files","done":221,"total":652}}
+{"ts":1796887886279,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7650,"in":4874,"out":1070,"finish":"stop","window":131072}}
+{"ts":1796887886279,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":5945,"purpose":"summary.file"}}
+{"ts":1796887886279,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":8393,"window":131072,"maxTokens":32768}}
+{"ts":1796887886279,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887886279,"type":"analyze.progress","data":{"phase":"files","done":233,"total":652}}
+{"ts":1796887886692,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":6359,"in":5733,"out":966,"finish":"stop","window":131072}}
+{"ts":1796887886692,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":3381,"purpose":"summary.file"}}
+{"ts":1796887886692,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10790,"window":131072,"maxTokens":32768}}
+{"ts":1796887886693,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887886693,"type":"analyze.progress","data":{"phase":"files","done":245,"total":652}}
+{"ts":1796887887535,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":15065,"in":8735,"out":1376,"finish":"stop","window":202752}}
+{"ts":1796887887535,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":14961,"purpose":"summary.file"}}
+{"ts":1796887887535,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7149,"window":202752,"maxTokens":32768}}
+{"ts":1796887887536,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887887536,"type":"analyze.progress","data":{"phase":"files","done":257,"total":652}}
+{"ts":1796887887675,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":15102,"in":4156,"out":1092,"finish":"stop","window":202752}}
+{"ts":1796887887675,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":1723,"purpose":"summary.file"}}
+{"ts":1796887887675,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7814,"window":202752,"maxTokens":32768}}
+{"ts":1796887887676,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887887676,"type":"analyze.progress","data":{"phase":"files","done":269,"total":652}}
+{"ts":1796887889253,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":18898,"in":8074,"out":1782,"finish":"stop","window":202752}}
+{"ts":1796887889253,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":1703,"purpose":"summary.file"}}
+{"ts":1796887889253,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9996,"window":202752,"maxTokens":32768}}
+{"ts":1796887889254,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887889254,"type":"analyze.progress","data":{"phase":"files","done":281,"total":652}}
+{"ts":1796887891713,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8403,"in":7100,"out":993,"finish":"stop","window":131072}}
+{"ts":1796887891713,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":5913,"purpose":"summary.file"}}
+{"ts":1796887891713,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":11160,"window":131072,"maxTokens":32768}}
+{"ts":1796887891714,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887891714,"type":"analyze.progress","data":{"phase":"files","done":293,"total":652}}
+{"ts":1796887891740,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":23740,"in":6364,"out":1149,"finish":"stop","window":131072}}
+{"ts":1796887891740,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887891740,"type":"analyze.progress","data":{"phase":"files","done":305,"total":652}}
+{"ts":1796887891754,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":9952,"window":131072,"maxTokens":32768}}
+{"ts":1796887894916,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9116,"in":9531,"out":1070,"finish":"stop","window":131072}}
+{"ts":1796887894916,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":8736,"purpose":"summary.file"}}
+{"ts":1796887894916,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":5662,"window":131072,"maxTokens":32768}}
+{"ts":1796887894916,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887894916,"type":"analyze.progress","data":{"phase":"files","done":316,"total":652}}
+{"ts":1796887894917,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":9704,"window":131072,"maxTokens":32768}}
+{"ts":1796887895171,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8479,"in":9267,"out":873,"finish":"stop","window":131072}}
+{"ts":1796887895171,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":8891,"purpose":"summary.file"}}
+{"ts":1796887895171,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9880,"window":131072,"maxTokens":32768}}
+{"ts":1796887895172,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":0.875}}
+{"ts":1796887895172,"type":"analyze.progress","data":{"phase":"files","done":324,"total":652}}
+{"ts":1796887895423,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9244,"in":8130,"out":1117,"finish":"stop","window":131072}}
+{"ts":1796887895423,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":8730,"purpose":"summary.file"}}
+{"ts":1796887895423,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10661,"window":131072,"maxTokens":32768}}
+{"ts":1796887895424,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887895424,"type":"analyze.progress","data":{"phase":"files","done":336,"total":652}}
+{"ts":1796887898747,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":12810,"in":4411,"out":1196,"finish":"stop","window":202752}}
+{"ts":1796887898747,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":11071,"purpose":"summary.file"}}
+{"ts":1796887898747,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":11055,"window":202752,"maxTokens":32768}}
+{"ts":1796887898748,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887898749,"type":"analyze.progress","data":{"phase":"files","done":348,"total":652}}
+{"ts":1796887899025,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":7312,"in":9413,"out":910,"finish":"stop","window":131072}}
+{"ts":1796887899025,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7310,"purpose":"summary.file"}}
+{"ts":1796887899025,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":11403,"window":131072,"maxTokens":32768}}
+{"ts":1796887899026,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887899026,"type":"analyze.progress","data":{"phase":"files","done":358,"total":652}}
+{"ts":1796887902520,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":25525,"in":5850,"out":1478,"finish":"stop","window":131072}}
+{"ts":1796887902520,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7348,"purpose":"summary.file"}}
+{"ts":1796887902520,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9339,"window":131072,"maxTokens":32768}}
+{"ts":1796887902520,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887902520,"type":"analyze.progress","data":{"phase":"files","done":370,"total":652}}
+{"ts":1796887903137,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":15602,"in":5837,"out":1386,"finish":"stop","window":202752}}
+{"ts":1796887903137,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":13883,"purpose":"summary.file"}}
+{"ts":1796887903137,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":11154,"window":202752,"maxTokens":32768}}
+{"ts":1796887903138,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887903138,"type":"analyze.progress","data":{"phase":"files","done":382,"total":652}}
+{"ts":1796887904123,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":14870,"in":8162,"out":1369,"finish":"stop","window":202752}}
+{"ts":1796887904124,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":5375,"purpose":"summary.file"}}
+{"ts":1796887904124,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":10019,"window":202752,"maxTokens":32768}}
+{"ts":1796887904124,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887904124,"type":"analyze.progress","data":{"phase":"files","done":392,"total":652}}
+{"ts":1796887904982,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":10066,"in":5373,"out":1203,"finish":"stop","window":131072}}
+{"ts":1796887904983,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":9559,"purpose":"summary.file"}}
+{"ts":1796887904983,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10945,"window":131072,"maxTokens":32768}}
+{"ts":1796887904983,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887904983,"type":"analyze.progress","data":{"phase":"files","done":404,"total":652}}
+{"ts":1796887905240,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":17565,"in":6270,"out":1392,"finish":"stop","window":202752}}
+{"ts":1796887905240,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":2101,"purpose":"summary.file"}}
+{"ts":1796887905240,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7783,"window":202752,"maxTokens":32768}}
+{"ts":1796887905241,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887905241,"type":"analyze.progress","data":{"phase":"files","done":416,"total":652}}
+{"ts":1796887906136,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":38332,"in":8696,"out":1138,"finish":"stop","window":131072}}
+{"ts":1796887906136,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887906136,"type":"analyze.progress","data":{"phase":"files","done":428,"total":652}}
+{"ts":1796887906136,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":11461,"window":131072,"maxTokens":32768}}
+{"ts":1796887906510,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11087,"in":9447,"out":1320,"finish":"stop","window":131072}}
+{"ts":1796887906510,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":7470,"purpose":"summary.file"}}
+{"ts":1796887906510,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10540,"window":131072,"maxTokens":32768}}
+{"ts":1796887906511,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887906511,"type":"analyze.progress","data":{"phase":"files","done":440,"total":652}}
+{"ts":1796887906511,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","attempt":1,"prompt":11635,"window":131072,"maxTokens":32768}}
+{"ts":1796887907546,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8521,"in":9739,"out":951,"finish":"stop","window":131072}}
+{"ts":1796887907546,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":5025,"purpose":"summary.file"}}
+{"ts":1796887907546,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":3778,"window":131072,"maxTokens":32768}}
+{"ts":1796887907547,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887907547,"type":"analyze.progress","data":{"phase":"files","done":448,"total":652}}
+{"ts":1796887908688,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":13517,"in":9135,"out":1312,"finish":"stop","window":131072}}
+{"ts":1796887908688,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":3691,"purpose":"summary.file"}}
+{"ts":1796887908688,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9888,"window":131072,"maxTokens":32768}}
+{"ts":1796887908689,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":0.3333333333333333}}
+{"ts":1796887908689,"type":"analyze.progress","data":{"phase":"files","done":460,"total":652}}
+{"ts":1796887909847,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":23568,"in":7084,"out":1091,"finish":"stop","window":131072}}
+{"ts":1796887909847,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":2300,"purpose":"summary.file"}}
+{"ts":1796887909847,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10382,"window":131072,"maxTokens":32768}}
+{"ts":1796887909848,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887909848,"type":"analyze.progress","data":{"phase":"files","done":472,"total":652}}
+{"ts":1796887910639,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":5399,"in":5735,"out":401,"finish":"stop","window":202752}}
+{"ts":1796887910639,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":6514,"purpose":"summary.file"}}
+{"ts":1796887910639,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8351,"window":202752,"maxTokens":32768}}
+{"ts":1796887910640,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887910640,"type":"analyze.progress","data":{"phase":"files","done":474,"total":652}}
+{"ts":1796887911864,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":4318,"in":3244,"out":512,"finish":"stop","window":131072}}
+{"ts":1796887911864,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":3161,"purpose":"summary.file"}}
+{"ts":1796887911864,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7495,"window":131072,"maxTokens":32768}}
+{"ts":1796887911865,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887911865,"type":"analyze.progress","data":{"phase":"files","done":478,"total":652}}
+{"ts":1796887915619,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":3755,"in":6285,"out":491,"finish":"stop","window":131072}}
+{"ts":1796887915619,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":5771,"purpose":"summary.file"}}
+{"ts":1796887915619,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9585,"window":131072,"maxTokens":32768}}
+{"ts":1796887915620,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887915620,"type":"analyze.progress","data":{"phase":"files","done":482,"total":652}}
+{"ts":1796887915757,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":17010,"in":9027,"out":1560,"finish":"stop","window":202752}}
+{"ts":1796887915757,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":10516,"purpose":"summary.file"}}
+{"ts":1796887915757,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9222,"window":202752,"maxTokens":32768}}
+{"ts":1796887915758,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887915758,"type":"analyze.progress","data":{"phase":"files","done":493,"total":652}}
+{"ts":1796887916281,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11298,"in":9392,"out":975,"finish":"stop","window":131072}}
+{"ts":1796887916281,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":4416,"purpose":"summary.file"}}
+{"ts":1796887916281,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":639,"window":131072,"maxTokens":32768}}
+{"ts":1796887916281,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887916281,"type":"analyze.progress","data":{"phase":"files","done":503,"total":652}}
+{"ts":1796887916718,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":24964,"in":8924,"out":1221,"finish":"stop","window":131072}}
+{"ts":1796887916718,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887916718,"type":"analyze.progress","data":{"phase":"files","done":512,"total":652}}
+{"ts":1796887917418,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8730,"in":8474,"out":980,"finish":"stop","window":131072}}
+{"ts":1796887917419,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887917419,"type":"analyze.progress","data":{"phase":"files","done":522,"total":652}}
+{"ts":1796887917477,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":1196,"in":572,"out":116,"finish":"stop","window":131072}}
+{"ts":1796887917477,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887917477,"type":"analyze.progress","data":{"phase":"files","done":523,"total":652}}
+{"ts":1796887917514,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":11004,"in":8858,"out":1278,"finish":"stop","window":131072}}
+{"ts":1796887917514,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887917514,"type":"analyze.progress","data":{"phase":"files","done":535,"total":652}}
+{"ts":1796887919533,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":9686,"in":9073,"out":1252,"finish":"stop","window":131072}}
+{"ts":1796887919534,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887919534,"type":"analyze.progress","data":{"phase":"files","done":547,"total":652}}
+{"ts":1796887919690,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":15566,"in":7841,"out":1537,"finish":"stop","window":202752}}
+{"ts":1796887919690,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":9050,"purpose":"summary.file"}}
+{"ts":1796887919690,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":8187,"window":202752,"maxTokens":32768}}
+{"ts":1796887919691,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887919691,"type":"analyze.progress","data":{"phase":"files","done":559,"total":652}}
+{"ts":1796887919706,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":17186,"in":8308,"out":1615,"finish":"stop","window":131072}}
+{"ts":1796887919706,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887919706,"type":"analyze.progress","data":{"phase":"files","done":571,"total":652}}
+{"ts":1796887919902,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":16765,"in":9109,"out":1531,"finish":"stop","window":202752}}
+{"ts":1796887919902,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887919902,"type":"analyze.progress","data":{"phase":"files","done":582,"total":652}}
+{"ts":1796887921974,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":6355,"in":8159,"out":889,"finish":"stop","window":131072}}
+{"ts":1796887921974,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796887921974,"type":"analyze.progress","data":{"phase":"files","done":590,"total":652}}
+{"ts":1796887927206,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":16567,"in":6495,"out":1483,"finish":"stop","window":202752}}
+{"ts":1796887927206,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887927206,"type":"analyze.progress","data":{"phase":"files","done":601,"total":652}}
+{"ts":1796887928325,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":33408,"in":8884,"out":1422,"finish":"stop","window":131072}}
+{"ts":1796887928325,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887928325,"type":"analyze.progress","data":{"phase":"files","done":612,"total":652}}
+{"ts":1796887929578,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":23067,"in":10054,"out":1108,"finish":"stop","window":131072}}
+{"ts":1796887929578,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887929578,"type":"analyze.progress","data":{"phase":"files","done":623,"total":652}}
+{"ts":1796887930725,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":11035,"in":6392,"out":894,"finish":"stop","window":202752}}
+{"ts":1796887930725,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887930725,"type":"analyze.progress","data":{"phase":"files","done":630,"total":652}}
+{"ts":1796887933498,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","ms":17741,"in":7360,"out":1575,"finish":"stop","window":202752}}
+{"ts":1796887933498,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"summarizer","ok":1}}
+{"ts":1796887933498,"type":"analyze.progress","data":{"phase":"files","done":642,"total":652}}
+{"ts":1796887937365,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.file","ms":31229,"in":9924,"out":1166,"finish":"stop","window":131072}}
+{"ts":1796887937365,"type":"model.outcome","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"role":"summarizer","ok":1}}
+{"ts":1796887937365,"type":"analyze.progress","data":{"phase":"files","done":652,"total":652}}
+{"ts":1796887937414,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":483,"window":131072,"maxTokens":32768}}
+{"ts":1796887937415,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":187,"window":202752,"maxTokens":32768}}
+{"ts":1796887937415,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2184,"window":131072,"maxTokens":32768}}
+{"ts":1796887937415,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":252,"window":202752,"maxTokens":32768}}
+{"ts":1796887937415,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":3248,"window":131072,"maxTokens":32768}}
+{"ts":1796887937416,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":607,"window":131072,"maxTokens":32768}}
+{"ts":1796887937416,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":217,"window":202752,"maxTokens":32768}}
+{"ts":1796887937416,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":7712,"window":131072,"maxTokens":32768}}
+{"ts":1796887937417,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":222,"window":202752,"maxTokens":32768}}
+{"ts":1796887937417,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":7964,"window":131072,"maxTokens":32768}}
+{"ts":1796887937419,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":4836,"window":131072,"maxTokens":32768}}
+{"ts":1796887937419,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":328,"window":131072,"maxTokens":32768}}
+{"ts":1796887937421,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":12621,"window":131072,"maxTokens":32768}}
+{"ts":1796887937422,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":1192,"window":131072,"maxTokens":32768}}
+{"ts":1796887937423,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":3930,"window":131072,"maxTokens":32768}}
+{"ts":1796887937423,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":2046,"window":131072,"maxTokens":32768}}
+{"ts":1796887941112,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":3698,"in":404,"out":370,"finish":"stop","window":131072}}
+{"ts":1796887941112,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":3698,"purpose":"summary.module"}}
+{"ts":1796887941112,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":1587,"window":131072,"maxTokens":32768}}
+{"ts":1796887941113,"type":"analyze.progress","data":{"phase":"modules","module":"(root)","done":1,"total":30}}
+{"ts":1796887942152,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":4737,"in":173,"out":343,"finish":"stop","window":202752}}
+{"ts":1796887942152,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":4738,"purpose":"summary.module"}}
+{"ts":1796887942152,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":6490,"window":202752,"maxTokens":32768}}
+{"ts":1796887942154,"type":"analyze.progress","data":{"phase":"modules","module":".github","done":2,"total":30}}
+{"ts":1796887942777,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":5362,"in":219,"out":390,"finish":"stop","window":202752}}
+{"ts":1796887942777,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":623,"purpose":"summary.module"}}
+{"ts":1796887942778,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":992,"window":202752,"maxTokens":32768}}
+{"ts":1796887942778,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-core","done":3,"total":30}}
+{"ts":1796887943063,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":5646,"in":198,"out":379,"finish":"stop","window":202752}}
+{"ts":1796887943063,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":285,"purpose":"summary.module"}}
+{"ts":1796887943063,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":1600,"window":202752,"maxTokens":32768}}
+{"ts":1796887943063,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-model","done":4,"total":30}}
+{"ts":1796887943885,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":6469,"in":197,"out":460,"finish":"stop","window":202752}}
+{"ts":1796887943885,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":821,"purpose":"summary.module"}}
+{"ts":1796887943885,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":2079,"window":202752,"maxTokens":32768}}
+{"ts":1796887943885,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-gui","done":5,"total":30}}
+{"ts":1796887947390,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":6277,"in":1252,"out":728,"finish":"stop","window":131072}}
+{"ts":1796887947390,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":6277,"purpose":"summary.module"}}
+{"ts":1796887947390,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":1175,"window":131072,"maxTokens":32768}}
+{"ts":1796887947391,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-persistence","done":6,"total":30}}
+{"ts":1796887947965,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":10548,"in":6160,"out":1040,"finish":"stop","window":131072}}
+{"ts":1796887947965,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":574,"purpose":"summary.module"}}
+{"ts":1796887947965,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2177,"window":131072,"maxTokens":32768}}
+{"ts":1796887947966,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-model/src/main","done":7,"total":30}}
+{"ts":1796887948246,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":10830,"in":532,"out":581,"finish":"stop","window":131072}}
+{"ts":1796887948246,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":280,"purpose":"summary.module"}}
+{"ts":1796887948246,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2429,"window":131072,"maxTokens":32768}}
+{"ts":1796887948246,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-fonts","done":8,"total":30}}
+{"ts":1796887951107,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":13692,"in":2510,"out":1160,"finish":"stop","window":131072}}
+{"ts":1796887951107,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":2860,"purpose":"summary.module"}}
+{"ts":1796887951107,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2277,"window":131072,"maxTokens":32768}}
+{"ts":1796887951108,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-core/src/test","done":9,"total":30}}
+{"ts":1796887951587,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":14168,"in":311,"out":449,"finish":"stop","window":131072}}
+{"ts":1796887951587,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-docs","done":10,"total":30}}
+{"ts":1796887951587,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","attempt":1,"prompt":250,"window":131072,"maxTokens":32768}}
+{"ts":1796887951788,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":14373,"in":2016,"out":899,"finish":"stop","window":131072}}
+{"ts":1796887951788,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":680,"purpose":"summary.module"}}
+{"ts":1796887951788,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":2285,"window":131072,"maxTokens":32768}}
+{"ts":1796887951789,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-basic","done":11,"total":30}}
+{"ts":1796887953181,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":5791,"in":1033,"out":822,"finish":"stop","window":131072}}
+{"ts":1796887953181,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":1392,"purpose":"summary.module"}}
+{"ts":1796887953181,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":10648,"window":131072,"maxTokens":32768}}
+{"ts":1796887953182,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-themes","done":12,"total":30}}
+{"ts":1796887953243,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":10465,"in":929,"out":838,"finish":"stop","window":202752}}
+{"ts":1796887953243,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"slot","ms":9357,"purpose":"summary.module"}}
+{"ts":1796887953243,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","attempt":1,"prompt":2189,"window":202752,"maxTokens":32768}}
+{"ts":1796887953244,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-alternate-mix","done":13,"total":30}}
+{"ts":1796887953596,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":16180,"in":6110,"out":2104,"finish":"stop","window":131072}}
+{"ts":1796887953596,"type":"llm.wait","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reason":"slot","ms":414,"purpose":"summary.module"}}
+{"ts":1796887953596,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":8492,"window":131072,"maxTokens":32768}}
+{"ts":1796887953597,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-gui/src/test","done":14,"total":30}}
+{"ts":1796887956158,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":7912,"in":2014,"out":1099,"finish":"stop","window":131072}}
+{"ts":1796887956158,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-simple-split","done":15,"total":30}}
+{"ts":1796887956346,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":8381,"in":1832,"out":966,"finish":"stop","window":131072}}
+{"ts":1796887956346,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-rotate","done":16,"total":30}}
+{"ts":1796887956347,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":12462,"in":1666,"out":1133,"finish":"stop","window":202752}}
+{"ts":1796887956347,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-extract","done":17,"total":30}}
+{"ts":1796887956849,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":13786,"in":1342,"out":1160,"finish":"stop","window":202752}}
+{"ts":1796887956849,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-backpages","done":18,"total":30}}
+{"ts":1796887957006,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":14854,"in":4898,"out":1207,"finish":"stop","window":202752}}
+{"ts":1796887957006,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-service","done":19,"total":30}}
+{"ts":1796887957718,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":6611,"in":1842,"out":834,"finish":"stop","window":131072}}
+{"ts":1796887957718,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-split-by-bookmarks","done":20,"total":30}}
+{"ts":1796887958887,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":7099,"in":1953,"out":839,"finish":"stop","window":131072}}
+{"ts":1796887958887,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-split-by-size","done":21,"total":30}}
+{"ts":1796887959223,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":7636,"in":228,"out":417,"finish":"stop","window":131072}}
+{"ts":1796887959223,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-ui-components","done":22,"total":30}}
+{"ts":1796887966609,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.module","ms":13366,"in":1839,"out":1262,"finish":"stop","window":202752}}
+{"ts":1796887966610,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-merge","done":23,"total":30}}
+{"ts":1796887967789,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":30366,"in":1657,"out":1387,"finish":"stop","window":131072}}
+{"ts":1796887967790,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-test","done":24,"total":30}}
+{"ts":1796887970949,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":33527,"in":1138,"out":1132,"finish":"stop","window":131072}}
+{"ts":1796887970950,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-i18n","done":25,"total":30}}
+{"ts":1796887978574,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":25393,"in":8198,"out":3641,"finish":"stop","window":131072}}
+{"ts":1796887978575,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-ui-components/src/main","done":26,"total":30}}
+{"ts":1796887980894,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":27298,"in":6536,"out":3126,"finish":"stop","window":131072}}
+{"ts":1796887980894,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-ui-components/src/test","done":27,"total":30}}
+{"ts":1796887991641,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":54218,"in":3046,"out":1929,"finish":"stop","window":131072}}
+{"ts":1796887991642,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-model/src/test","done":28,"total":30}}
+{"ts":1796888037312,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":99891,"in":9808,"out":3457,"finish":"stop","window":131072}}
+{"ts":1796888037312,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-gui/src/main","done":29,"total":30}}
+{"ts":1796888048172,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.module","ms":110753,"in":3665,"out":1820,"finish":"stop","window":131072}}
+{"ts":1796888048172,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-core/src/main","done":30,"total":30}}
+{"ts":1796888048173,"type":"analyze.progress","data":{"phase":"documents"}}
+{"ts":1796888048185,"type":"log.info","source":"analyze","message":"3 independent drafts of the architecture document: glm-4.5-air@zai, nvidia/nemotron-3.5-lightning-30b-a3b@helper, nvidia/nemotron-3-ultra-550b-a55b@nvidia"}
+{"ts":1796888048194,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":11767,"window":202752,"maxTokens":32768}}
+{"ts":1796888048195,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":11767,"window":131072,"maxTokens":32768}}
+{"ts":1796888048195,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"analyze.notes","attempt":1,"prompt":8539,"window":202752,"maxTokens":32768}}
+{"ts":1796888048196,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"analyze.flows.structure","attempt":1,"prompt":11268,"window":202752,"maxTokens":32768}}
+{"ts":1796888048197,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.architecture.draft","attempt":1,"prompt":11767,"window":131072,"maxTokens":32768}}
+{"ts":1796888058882,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"analyze.flows.structure","ms":10686,"in":9098,"out":1125,"finish":"stop","window":202752}}
+{"ts":1796888058884,"type":"log.info","source":"analyze","message":"writing 5 flow documents on all models"}
+{"ts":1796888058885,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":6706,"window":131072,"maxTokens":32768}}
+{"ts":1796888058886,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":3729,"window":131072,"maxTokens":32768}}
+{"ts":1796888058886,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":903,"window":202752,"maxTokens":32768}}
+{"ts":1796888058886,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":5671,"window":131072,"maxTokens":32768}}
+{"ts":1796888058888,"type":"llm.request","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","attempt":1,"prompt":6994,"window":131072,"maxTokens":32768}}
+{"ts":1796888062585,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"analyze.notes","ms":14390,"in":7134,"out":1147,"finish":"stop","window":202752}}
+{"ts":1796888068791,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"analyze.flows.page","ms":9905,"in":836,"out":807,"finish":"stop","window":202752}}
+{"ts":1796888069437,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","ms":10551,"in":5726,"out":1234,"finish":"stop","window":131072}}
+{"ts":1796888070569,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.architecture.draft","ms":22374,"in":9866,"out":2972,"finish":"stop","window":131072}}
+{"ts":1796888071505,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","ms":12619,"in":3895,"out":1432,"finish":"stop","window":131072}}
+{"ts":1796888073340,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"analyze.flows.page","ms":14455,"in":7014,"out":1539,"finish":"stop","window":131072}}
+{"ts":1796888090098,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.architecture.draft","ms":41904,"in":9518,"out":3922,"finish":"stop","window":202752}}
+{"ts":1796888102398,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"analyze.flows.page","ms":43510,"in":7357,"out":2657,"finish":"stop","window":131072}}
+{"ts":1796888204423,"type":"llm.response","source":"nvidia/nemotron-3-ultra-550b-a55b@nvidia","data":{"purpose":"summary.architecture.draft","ms":156225,"in":9866,"out":4712,"finish":"stop","window":131072}}
+{"ts":1796888204423,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.architecture.chair","attempt":1,"prompt":19311,"window":202752,"maxTokens":32768}}
+{"ts":1796888235100,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"summary.architecture.chair","ms":30677,"in":16058,"out":3855,"finish":"stop","window":202752}}
+{"ts":1796888235109,"type":"analyze.done","data":{"usage":{"nvidia/nemotron-3.5-lightning-30b-a3b@helper":55,"glm-4.5-air@zai":33,"nvidia/nemotron-3-ultra-550b-a55b@nvidia":15},"failures":0}}
+{"ts":1796888235635,"type":"worker.start","source":"plan","data":{"model":"glm-4.5-air@zai","task":"Rotate aracının dosya tablosundan Last modified sütununu kaldır","skills":[]}}
+{"ts":1796888235637,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":30695,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":0}}}
+{"ts":1796888239260,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":3623,"in":24958,"out":191,"finish":"tool_calls","window":202752}}
+{"ts":1796888239261,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java"},"call":"c3d5b6a5d440"}}
+{"ts":1796888239287,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java (69 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 16/apr/2014\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.tools.rotate;\n20│ \n21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;\n22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;\n23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;\n24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;\n25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;\n26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;\n27│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;\n28│ import org.sejda.conversion.exception.ConversionException;\n29│ import org.slf4j.Logger;\n… 49 more lines"}}
+{"ts":1796888239287,"type":"worker.tool","source":"plan","data":{"tool":"find_symbol","args":{"name":"SelectionTable"},"call":"187fb892271c"}}
+{"ts":1796888239290,"type":"worker.tool.done","source":"plan","data":{"tool":"find_symbol","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:117 [class] public class SelectionTable extends TableView<SelectionTableRowData> implements ToolBound, RestorableView\n   used by: pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java, pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/home/ToolsHomeTile.java\npdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java:37 [interface] public interface SelectionTableColumn<T> extends TableColumnProvider<T>\n   used by: pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PageRangesColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java\npdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java:39 [class] public final class SelectionTableRowData\n   used by: pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java\npdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java:48 [method] public SelectionTableRowData(PdfDocumentDescriptor descriptor)\n   used by: pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java, pdfsam-ui-components/src/main/java/org/\n…"}}
+{"ts":1796888239291,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":34087,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":3392}}}
+{"ts":1796888242714,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":3423,"in":27906,"out":243,"finish":"tool_calls","window":202752}}
+{"ts":1796888242715,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java","start_line":55,"end_line":130},"call":"e5971d76f94f"}}
+{"ts":1796888242731,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)\n 55│ \n 56│     public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,\n 57│             TableColumnProvider<?>... columns) {\n 58│         requireArg(columns.length > 0, \"No column has been selected\");\n 59│         this.toolBinding = defaultString(toolBinding);\n 60│         setTop(new SelectionTableToolbar(toolBinding, canMove));\n 61│         table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);\n 62│         setCenter(table);\n 63│     }\n 64│ \n 65│     public void showTotalPagesLabel() {\n 66│         var total = new Label();\n 67│         total.setId(\"total-label\");\n 68│         total.setAccessibleRoleDescription(i18n().tr(\"Number of total pages\"));\n 69│         totalValue.addListener((observable, oldValue, newValue) -> Platform.runLater(() -> {\n 70│             total.setText(i18n().tr(\"Total pages: {0}\", newValue.toString()));\n 71│             total.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);\n 72│         }));\n 73│         totalValue.set(0);\n 74│         setBottom(total);\n 75│         eventStudio().add(PdfLoadRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,\n 76│                 ReferenceStrength.STRONG);\n 77│         eventStudio().add(DuplicateSelectedEvent.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,\n 78│                 ReferenceStrength.STRONG);\n 79│         eventStudio().add(ClearToolRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,\n 80│                 ReferenceStrength.STRONG);\n 81│         eventStudio().add(RemoveSelectedEvent.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,\n 82│                 ReferenceStrength.STRONG);\n 83│ \n… 42 more lines"}}
+{"ts":1796888242732,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"LAST_MODIFIED|LongColumn","path_filter":"pdfsam-tools/pdfsam-rotate/**"},"call":"e12a51fe395c"}}
+{"ts":1796888242733,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:25: import org.pdfsam.ui.components.selection.multiple.LongColumn;\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:49: super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:52: LongColumn.LAST_MODIFIED);"}}
+{"ts":1796888242734,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":35422,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":4727}}}
+{"ts":1796888246234,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":3500,"in":29231,"out":177,"finish":"tool_calls","window":202752}}
+{"ts":1796888246234,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"path_filter":"pdfsam-tools/pdfsam-rotate/**","pattern":"table\\.|getColumns|LAST"},"call":"55d3ffd4e932"}}
+{"ts":1796888246235,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:52: LongColumn.LAST_MODIFIED);"}}
+{"ts":1796888246235,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"end_line":160,"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java","start_line":117},"call":"d4de839b6705"}}
+{"ts":1796888246253,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)\n117│ public class SelectionTable extends TableView<SelectionTableRowData> implements ToolBound, RestorableView {\n118│ \n119│     private static final Logger LOG = LoggerFactory.getLogger(SelectionTable.class);\n120│     private static final PseudoClass DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(\n121│             \"drag-hovered-row-top\");\n122│     private static final PseudoClass DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(\n123│             \"drag-hovered-row-bottom\");\n124│     private static final DataFormat DND_TABLE_SELECTION_MIME_TYPE = new DataFormat(\n125│             \"application/x-java-table-selection-list\");\n126│ \n127│     private final String toolBinding;\n128│     private final ObservableSet<SelectionTableRowData> draggedItems = FXCollections.observableSet();\n129│     private final Label placeHolder = new Label(i18n().tr(\"Drag and drop PDF files here or use the Add button above\"));\n130│     private final PasswordFieldPopup passwordPopup;\n131│     private final IntegerProperty hoverIndex = new SimpleIntegerProperty(-1);\n132│     private Consumer<SelectionChangedEvent> selectionChangedConsumer;\n133│ \n134│     private final Timeline scrollTimeline = new Timeline();\n135│     private double scrollDirection = 0;\n136│ \n137│     public SelectionTable(String toolBinding, boolean canDuplicateItems, boolean canMove,\n138│             TableColumnProvider<?>... columns) {\n139│         this.toolBinding = defaultString(toolBinding);\n140│         setEditable(true);\n141│         getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);\n142│         getColumns().add(new IndexColumn());\n143│         Arrays.stream(columns).forEach(c -> getColumns().add(c.getTableColumn()));\n144│         setColumnResizePolicy(CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);\n145│         getStyleClass().add(\"selection-table\");\n… 26 more lines"}}
+{"ts":1796888246255,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":36716,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":6021}}}
+{"ts":1796888251019,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":4764,"in":30352,"out":318,"finish":"tool_calls","window":202752}}
+{"ts":1796888251019,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"path_filter":"pdfsam-tools/pdfsam-rotate/**","pattern":"SelectionPane|SelectionTable|showTotalPagesLabel"},"call":"5dc951274ec9"}}
+{"ts":1796888251020,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:26: import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:43: public class RotateSelectionPane extends MultipleSelectionPane\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:46: private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:48: public RotateSelectionPane(String ownerModule) {\npdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateToolPanel.java:48: private final RotateSelectionPane selectionPane = new RotateSelectionPane(TOOL_ID);\npdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java:55: public class RotateSelectionPaneTest {\npdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java:64: private RotateSelectionPane victim;\npdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java:72: victim = new RotateSelectionPane(TOOL);"}}
+{"ts":1796888251021,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":37118,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":6423}}}
+{"ts":1796888256530,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796888256562,"type":"worker.token","source":"plan","data":{"t":" Finding"}}
+{"ts":1796888256599,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796888256599,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":" ar"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":"ac"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":" dos"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":"ya"}}
+{"ts":1796888256648,"type":"worker.token","source":"plan","data":{"t":" tab"}}
+{"ts":1796888256684,"type":"worker.token","source":"plan","data":{"t":"los"}}
+{"ts":1796888256684,"type":"worker.token","source":"plan","data":{"t":"und"}}
+{"ts":1796888256701,"type":"worker.token","source":"plan","data":{"t":"aki"}}
+{"ts":1796888256701,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888256701,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888256702,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888256702,"type":"worker.token","source":"plan","data":{"t":"lar"}}
+{"ts":1796888256737,"type":"worker.token","source":"plan","data":{"t":" tek"}}
+{"ts":1796888256737,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796888256738,"type":"worker.token","source":"plan","data":{"t":" yer"}}
+{"ts":1796888256738,"type":"worker.token","source":"plan","data":{"t":"de"}}
+{"ts":1796888256798,"type":"worker.token","source":"plan","data":{"t":" tan"}}
+{"ts":1796888256799,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888256809,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796888256810,"type":"worker.token","source":"plan","data":{"t":"an"}}
+{"ts":1796888256841,"type":"worker.token","source":"plan","data":{"t":"ıyor"}}
+{"ts":1796888256842,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796888256842,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888256842,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888256842,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888256842,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888256878,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888256878,"type":"worker.token","source":"plan","data":{"t":" kur"}}
+{"ts":1796888256931,"type":"worker.token","source":"plan","data":{"t":"ucus"}}
+{"ts":1796888256932,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796888256932,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796888256932,"type":"worker.token","source":"plan","data":{"t":"pdf"}}
+{"ts":1796888256965,"type":"worker.token","source":"plan","data":{"t":"sam"}}
+{"ts":1796888256965,"type":"worker.token","source":"plan","data":{"t":"-tools"}}
+{"ts":1796888256966,"type":"worker.token","source":"plan","data":{"t":"/p"}}
+{"ts":1796888256966,"type":"worker.token","source":"plan","data":{"t":"dfs"}}
+{"ts":1796888256966,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796888256966,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888257007,"type":"worker.token","source":"plan","data":{"t":"rotate"}}
+{"ts":1796888257007,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796888257007,"type":"worker.token","source":"plan","data":{"t":"/main"}}
+{"ts":1796888257007,"type":"worker.token","source":"plan","data":{"t":"/java"}}
+{"ts":1796888257008,"type":"worker.token","source":"plan","data":{"t":"/org"}}
+{"ts":1796888257008,"type":"worker.token","source":"plan","data":{"t":"/p"}}
+{"ts":1796888257085,"type":"worker.token","source":"plan","data":{"t":"dfs"}}
+{"ts":1796888257085,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796888257085,"type":"worker.token","source":"plan","data":{"t":"/tools"}}
+{"ts":1796888257086,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888257086,"type":"worker.token","source":"plan","data":{"t":"rotate"}}
+{"ts":1796888257086,"type":"worker.token","source":"plan","data":{"t":"/R"}}
+{"ts":1796888257086,"type":"worker.token","source":"plan","data":{"t":"otate"}}
+{"ts":1796888257087,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888257087,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888257087,"type":"worker.token","source":"plan","data":{"t":".java"}}
+{"ts":1796888257087,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796888257087,"type":"worker.token","source":"plan","data":{"t":"48"}}
+{"ts":1796888257115,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888257115,"type":"worker.token","source":"plan","data":{"t":"53"}}
+{"ts":1796888257115,"type":"worker.token","source":"plan","data":{"t":"`)"}}
+{"ts":1796888257115,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888257150,"type":"worker.token","source":"plan","data":{"t":"Multiple"}}
+{"ts":1796888257150,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888257150,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888257150,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888257151,"type":"worker.token","source":"plan","data":{"t":" →"}}
+{"ts":1796888257185,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888257185,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888257232,"type":"worker.token","source":"plan","data":{"t":"Table"}}
+{"ts":1796888257232,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888257233,"type":"worker.token","source":"plan","data":{"t":" kur"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":"ucus"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":"una"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":" şu"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888257299,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"ları"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":" ver"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"iyor"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":":\n\n"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"```"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"java"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"\n"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"super"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"(owner"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":"Module"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":" false"}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257423,"type":"worker.token","source":"plan","data":{"t":" false"}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":" new"}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":" Loading"}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":"(owner"}}
+{"ts":1796888257455,"type":"worker.token","source":"plan","data":{"t":"Module"}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":"),"}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":" File"}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":".NAME"}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257490,"type":"worker.token","source":"plan","data":{"t":" Long"}}
+{"ts":1796888257523,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257523,"type":"worker.token","source":"plan","data":{"t":".SIZE"}}
+{"ts":1796888257523,"type":"worker.token","source":"plan","data":{"t":",\n"}}
+{"ts":1796888257523,"type":"worker.token","source":"plan","data":{"t":"       "}}
+{"ts":1796888257523,"type":"worker.token","source":"plan","data":{"t":" Int"}}
+{"ts":1796888257524,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257553,"type":"worker.token","source":"plan","data":{"t":".P"}}
+{"ts":1796888257554,"type":"worker.token","source":"plan","data":{"t":"AGES"}}
+{"ts":1796888257554,"type":"worker.token","source":"plan","data":{"t":",\n"}}
+{"ts":1796888257554,"type":"worker.token","source":"plan","data":{"t":"       "}}
+{"ts":1796888257554,"type":"worker.token","source":"plan","data":{"t":" new"}}
+{"ts":1796888257554,"type":"worker.token","source":"plan","data":{"t":" Page"}}
+{"ts":1796888257588,"type":"worker.token","source":"plan","data":{"t":"Ranges"}}
+{"ts":1796888257588,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257588,"type":"worker.token","source":"plan","data":{"t":"(i"}}
+{"ts":1796888257589,"type":"worker.token","source":"plan","data":{"t":"18"}}
+{"ts":1796888257589,"type":"worker.token","source":"plan","data":{"t":"n"}}
+{"ts":1796888257637,"type":"worker.token","source":"plan","data":{"t":"()."}}
+{"ts":1796888257637,"type":"worker.token","source":"plan","data":{"t":"tr"}}
+{"ts":1796888257638,"type":"worker.token","source":"plan","data":{"t":"(\""}}
+{"ts":1796888257638,"type":"worker.token","source":"plan","data":{"t":"Set"}}
+{"ts":1796888257638,"type":"worker.token","source":"plan","data":{"t":" pages"}}
+{"ts":1796888257638,"type":"worker.token","source":"plan","data":{"t":" you"}}
+{"ts":1796888257746,"type":"worker.token","source":"plan","data":{"t":" want"}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":" to"}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":" rotate"}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":"ex"}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796888257747,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":" or"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"5"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"23"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":" or"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"5"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888257748,"type":"worker.token","source":"plan","data":{"t":"7"}}
+{"ts":1796888257751,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888257751,"type":"worker.token","source":"plan","data":{"t":"12"}}
+{"ts":1796888257786,"type":"worker.token","source":"plan","data":{"t":"-)"}}
+{"ts":1796888257786,"type":"worker.token","source":"plan","data":{"t":"\")),\n"}}
+{"ts":1796888257787,"type":"worker.token","source":"plan","data":{"t":"       "}}
+{"ts":1796888257787,"type":"worker.token","source":"plan","data":{"t":" Long"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":".L"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":"AST"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":"_MODIFIED"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":");\n"}}
+{"ts":1796888257820,"type":"worker.token","source":"plan","data":{"t":"``"}}
+{"ts":1796888257853,"type":"worker.token","source":"plan","data":{"t":"`\n\n"}}
+{"ts":1796888257870,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888257870,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888257870,"type":"worker.token","source":"plan","data":{"t":"Table"}}
+{"ts":1796888257871,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888257871,"type":"worker.token","source":"plan","data":{"t":" kur"}}
+{"ts":1796888257886,"type":"worker.token","source":"plan","data":{"t":"ucus"}}
+{"ts":1796888257886,"type":"worker.token","source":"plan","data":{"t":"u"}}
+{"ts":1796888257886,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796888257887,"type":"worker.token","source":"plan","data":{"t":"pdf"}}
+{"ts":1796888257918,"type":"worker.token","source":"plan","data":{"t":"sam"}}
+{"ts":1796888257918,"type":"worker.token","source":"plan","data":{"t":"-ui"}}
+{"ts":1796888257919,"type":"worker.token","source":"plan","data":{"t":"-components"}}
+{"ts":1796888257919,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888257954,"type":"worker.token","source":"plan","data":{"t":"..."}}
+{"ts":1796888257954,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888257954,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888257954,"type":"worker.token","source":"plan","data":{"t":"Table"}}
+{"ts":1796888257955,"type":"worker.token","source":"plan","data":{"t":".java"}}
+{"ts":1796888257955,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796888258005,"type":"worker.token","source":"plan","data":{"t":"137"}}
+{"ts":1796888258005,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888258005,"type":"worker.token","source":"plan","data":{"t":"146"}}
+{"ts":1796888258019,"type":"worker.token","source":"plan","data":{"t":"`)"}}
+{"ts":1796888258019,"type":"worker.token","source":"plan","data":{"t":" bu"}}
+{"ts":1796888258059,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888258059,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888258060,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888258060,"type":"worker.token","source":"plan","data":{"t":"ları"}}
+{"ts":1796888258060,"type":"worker.token","source":"plan","data":{"t":" olduğu"}}
+{"ts":1796888258099,"type":"worker.token","source":"plan","data":{"t":" gibi"}}
+{"ts":1796888258131,"type":"worker.token","source":"plan","data":{"t":" tab"}}
+{"ts":1796888258162,"type":"worker.token","source":"plan","data":{"t":"loy"}}
+{"ts":1796888258163,"type":"worker.token","source":"plan","data":{"t":"a"}}
+{"ts":1796888258163,"type":"worker.token","source":"plan","data":{"t":" ek"}}
+{"ts":1796888258195,"type":"worker.token","source":"plan","data":{"t":"li"}}
+{"ts":1796888258227,"type":"worker.token","source":"plan","data":{"t":"yor"}}
+{"ts":1796888258227,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888258227,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888258227,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888258262,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888258262,"type":"worker.token","source":"plan","data":{"t":".L"}}
+{"ts":1796888258262,"type":"worker.token","source":"plan","data":{"t":"AST"}}
+{"ts":1796888258263,"type":"worker.token","source":"plan","data":{"t":"_MODIFIED"}}
+{"ts":1796888258263,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888258263,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"pdf"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"sam"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"-ui"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"-components"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888258293,"type":"worker.token","source":"plan","data":{"t":"..."}}
+{"ts":1796888258329,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888258329,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888258359,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888258359,"type":"worker.token","source":"plan","data":{"t":".java"}}
+{"ts":1796888258359,"type":"worker.token","source":"plan","data":{"t":"`)"}}
+{"ts":1796888258390,"type":"worker.token","source":"plan","data":{"t":" sadece"}}
+{"ts":1796888258421,"type":"worker.token","source":"plan","data":{"t":" bu"}}
+{"ts":1796888258454,"type":"worker.token","source":"plan","data":{"t":" listed"}}
+{"ts":1796888258489,"type":"worker.token","source":"plan","data":{"t":"en"}}
+{"ts":1796888258490,"type":"worker.token","source":"plan","data":{"t":" gel"}}
+{"ts":1796888258538,"type":"worker.token","source":"plan","data":{"t":"m"}}
+{"ts":1796888258538,"type":"worker.token","source":"plan","data":{"t":"ekte"}}
+{"ts":1796888258557,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":" Rotate"}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":"ül"}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":"ünde"}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888258594,"type":"worker.token","source":"plan","data":{"t":"test"}}
+{"ts":1796888258627,"type":"worker.token","source":"plan","data":{"t":" dah"}}
+{"ts":1796888258655,"type":"worker.token","source":"plan","data":{"t":"il"}}
+{"ts":1796888258655,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796888258688,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888258688,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888258688,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888258689,"type":"worker.token","source":"plan","data":{"t":" say"}}
+{"ts":1796888258721,"type":"worker.token","source":"plan","data":{"t":"ıs"}}
+{"ts":1796888258721,"type":"worker.token","source":"plan","data":{"t":"ına"}}
+{"ts":1796888258721,"type":"worker.token","source":"plan","data":{"t":" ya"}}
+{"ts":1796888258754,"type":"worker.token","source":"plan","data":{"t":" da"}}
+{"ts":1796888258754,"type":"worker.token","source":"plan","data":{"t":" LAST"}}
+{"ts":1796888258809,"type":"worker.token","source":"plan","data":{"t":"_MODIFIED"}}
+{"ts":1796888258809,"type":"worker.token","source":"plan","data":{"t":"'a"}}
+{"ts":1796888258840,"type":"worker.token","source":"plan","data":{"t":" ba"}}
+{"ts":1796888258840,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796888258840,"type":"worker.token","source":"plan","data":{"t":"ml"}}
+{"ts":1796888258872,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888258872,"type":"worker.token","source":"plan","data":{"t":" başka"}}
+{"ts":1796888258872,"type":"worker.token","source":"plan","data":{"t":" kod"}}
+{"ts":1796888258902,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796888258933,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796888258964,"type":"worker.token","source":"plan","data":{"t":"grep"}}
+{"ts":1796888258964,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888258964,"type":"worker.token","source":"plan","data":{"t":" ile"}}
+{"ts":1796888259000,"type":"worker.token","source":"plan","data":{"t":" doğ"}}
+{"ts":1796888259000,"type":"worker.token","source":"plan","data":{"t":"r"}}
+{"ts":1796888259000,"type":"worker.token","source":"plan","data":{"t":"ul"}}
+{"ts":1796888259031,"type":"worker.token","source":"plan","data":{"t":"andı"}}
+{"ts":1796888259032,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888259032,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888259032,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888259070,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888259070,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888259070,"type":"worker.token","source":"plan","data":{"t":"Test"}}
+{"ts":1796888259070,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888259070,"type":"worker.token","source":"plan","data":{"t":" y"}}
+{"ts":1796888259101,"type":"worker.token","source":"plan","data":{"t":"al"}}
+{"ts":1796888259101,"type":"worker.token","source":"plan","data":{"t":"n"}}
+{"ts":1796888259286,"type":"worker.token","source":"plan","data":{"t":"ız"}}
+{"ts":1796888259286,"type":"worker.token","source":"plan","data":{"t":"ca"}}
+{"ts":1796888259286,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888259286,"type":"worker.token","source":"plan","data":{"t":"apply"}}
+{"ts":1796888259287,"type":"worker.token","source":"plan","data":{"t":"()`"}}
+{"ts":1796888259287,"type":"worker.token","source":"plan","data":{"t":" dav"}}
+{"ts":1796888259311,"type":"worker.token","source":"plan","data":{"t":"ran"}}
+{"ts":1796888259311,"type":"worker.token","source":"plan","data":{"t":"ış"}}
+{"ts":1796888259311,"type":"worker.token","source":"plan","data":{"t":"ını"}}
+{"ts":1796888259311,"type":"worker.token","source":"plan","data":{"t":" test"}}
+{"ts":1796888259312,"type":"worker.token","source":"plan","data":{"t":" ediyor"}}
+{"ts":1796888259312,"type":"worker.token","source":"plan","data":{"t":")."}}
+{"ts":1796888259312,"type":"worker.token","source":"plan","data":{"t":" Workspace"}}
+{"ts":1796888259317,"type":"worker.token","source":"plan","data":{"t":" kay"}}
+{"ts":1796888259317,"type":"worker.token","source":"plan","data":{"t":"dı"}}
+{"ts":1796888259317,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888259343,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":" gör"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"ünü"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"rl"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"ğ"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":"ünü"}}
+{"ts":1796888259505,"type":"worker.token","source":"plan","data":{"t":" değil"}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":" seç"}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":"im"}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":" met"}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796888259506,"type":"worker.token","source":"plan","data":{"t":"lerini"}}
+{"ts":1796888259507,"type":"worker.token","source":"plan","data":{"t":" sak"}}
+{"ts":1796888259507,"type":"worker.token","source":"plan","data":{"t":"lı"}}
+{"ts":1796888259525,"type":"worker.token","source":"plan","data":{"t":"yor"}}
+{"ts":1796888259525,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":" et"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"ki"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":" yok"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":" Goal"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":" ar"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"ac"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":" dos"}}
+{"ts":1796888259818,"type":"worker.token","source":"plan","data":{"t":"ya"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":" seç"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":"im"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":" tab"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":"los"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":"unda"}}
+{"ts":1796888259820,"type":"worker.token","source":"plan","data":{"t":" \""}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":"Last"}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":" modified"}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":"\""}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888259821,"type":"worker.token","source":"plan","data":{"t":"unu"}}
+{"ts":1796888259824,"type":"worker.token","source":"plan","data":{"t":" görün"}}
+{"ts":1796888259824,"type":"worker.token","source":"plan","data":{"t":"mez"}}
+{"ts":1796888259824,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888259824,"type":"worker.token","source":"plan","data":{"t":" diğer"}}
+{"ts":1796888259828,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888259828,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888259828,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888259828,"type":"worker.token","source":"plan","data":{"t":"lar"}}
+{"ts":1796888259855,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888259855,"type":"worker.token","source":"plan","data":{"t":"Loading"}}
+{"ts":1796888259855,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888259855,"type":"worker.token","source":"plan","data":{"t":" Name"}}
+{"ts":1796888259887,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888259887,"type":"worker.token","source":"plan","data":{"t":" Size"}}
+{"ts":1796888259887,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888259887,"type":"worker.token","source":"plan","data":{"t":" Pages"}}
+{"ts":1796888259986,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888259986,"type":"worker.token","source":"plan","data":{"t":" page"}}
+{"ts":1796888259986,"type":"worker.token","source":"plan","data":{"t":" ranges"}}
+{"ts":1796888259987,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796888259987,"type":"worker.token","source":"plan","data":{"t":" olduğu"}}
+{"ts":1796888259987,"type":"worker.token","source":"plan","data":{"t":" gibi"}}
+{"ts":1796888259987,"type":"worker.token","source":"plan","data":{"t":" kal"}}
+{"ts":1796888260086,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796888260086,"type":"worker.token","source":"plan","data":{"t":".\n\n"}}
+{"ts":1796888260086,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796888260086,"type":"worker.token","source":"plan","data":{"t":" Steps"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"1"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":" **"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888260087,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888260116,"type":"worker.token","source":"plan","data":{"t":" kur"}}
+{"ts":1796888260116,"type":"worker.token","source":"plan","data":{"t":"ucus"}}
+{"ts":1796888260116,"type":"worker.token","source":"plan","data":{"t":"unda"}}
+{"ts":1796888260148,"type":"worker.token","source":"plan","data":{"t":" s"}}
+{"ts":1796888260148,"type":"worker.token","source":"plan","data":{"t":"üt"}}
+{"ts":1796888260148,"type":"worker.token","source":"plan","data":{"t":"unu"}}
+{"ts":1796888260182,"type":"worker.token","source":"plan","data":{"t":" listed"}}
+{"ts":1796888260213,"type":"worker.token","source":"plan","data":{"t":"en"}}
+{"ts":1796888260213,"type":"worker.token","source":"plan","data":{"t":" çıkar"}}
+{"ts":1796888260246,"type":"worker.token","source":"plan","data":{"t":"**"}}
+{"ts":1796888260246,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"pdf"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"sam"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"-tools"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"/p"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"dfs"}}
+{"ts":1796888260278,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"rotate"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"/src"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"/main"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"/java"}}
+{"ts":1796888260314,"type":"worker.token","source":"plan","data":{"t":"/org"}}
+{"ts":1796888260362,"type":"worker.token","source":"plan","data":{"t":"/p"}}
+{"ts":1796888260362,"type":"worker.token","source":"plan","data":{"t":"dfs"}}
+{"ts":1796888260362,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796888260362,"type":"worker.token","source":"plan","data":{"t":"/tools"}}
+{"ts":1796888260363,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888260363,"type":"worker.token","source":"plan","data":{"t":"rotate"}}
+{"ts":1796888260377,"type":"worker.token","source":"plan","data":{"t":"/R"}}
+{"ts":1796888260377,"type":"worker.token","source":"plan","data":{"t":"otate"}}
+{"ts":1796888260378,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888260378,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888260378,"type":"worker.token","source":"plan","data":{"t":".java"}}
+{"ts":1796888260378,"type":"worker.token","source":"plan","data":{"t":"`,"}}
+{"ts":1796888260410,"type":"worker.token","source":"plan","data":{"t":" constructor"}}
+{"ts":1796888260488,"type":"worker.token","source":"plan","data":{"t":"):"}}
+{"ts":1796888260524,"type":"worker.token","source":"plan","data":{"t":" var"}}
+{"ts":1796888260557,"type":"worker.token","source":"plan","data":{"t":"args"}}
+{"ts":1796888260557,"type":"worker.token","source":"plan","data":{"t":" list"}}
+{"ts":1796888260590,"type":"worker.token","source":"plan","data":{"t":"es"}}
+{"ts":1796888260590,"type":"worker.token","source":"plan","data":{"t":"inden"}}
+{"ts":1796888260591,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888260591,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888260591,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888260591,"type":"worker.token","source":"plan","data":{"t":".L"}}
+{"ts":1796888260628,"type":"worker.token","source":"plan","data":{"t":"AST"}}
+{"ts":1796888260628,"type":"worker.token","source":"plan","data":{"t":"_MODIFIED"}}
+{"ts":1796888260628,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888260628,"type":"worker.token","source":"plan","data":{"t":" arg"}}
+{"ts":1796888260673,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796888260673,"type":"worker.token","source":"plan","data":{"t":"man"}}
+{"ts":1796888260704,"type":"worker.token","source":"plan","data":{"t":"ını"}}
+{"ts":1796888260704,"type":"worker.token","source":"plan","data":{"t":" sil"}}
+{"ts":1796888260737,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796888260737,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888260737,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888260737,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888260737,"type":"worker.token","source":"plan","data":{"t":".SIZE"}}
+{"ts":1796888260769,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888260769,"type":"worker.token","source":"plan","data":{"t":" h"}}
+{"ts":1796888260802,"type":"worker.token","source":"plan","data":{"t":"âl"}}
+{"ts":1796888260803,"type":"worker.token","source":"plan","data":{"t":"â"}}
+{"ts":1796888260838,"type":"worker.token","source":"plan","data":{"t":" kullan"}}
+{"ts":1796888260838,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888260839,"type":"worker.token","source":"plan","data":{"t":"ld"}}
+{"ts":1796888260884,"type":"worker.token","source":"plan","data":{"t":"ığı"}}
+{"ts":1796888260886,"type":"worker.token","source":"plan","data":{"t":" için"}}
+{"ts":1796888260886,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888260886,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888260886,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888260886,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888260901,"type":"worker.token","source":"plan","data":{"t":" import"}}
+{"ts":1796888260902,"type":"worker.token","source":"plan","data":{"t":"'u"}}
+{"ts":1796888260936,"type":"worker.token","source":"plan","data":{"t":" kal"}}
+{"ts":1796888260936,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796888260936,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888260973,"type":"worker.token","source":"plan","data":{"t":" başka"}}
+{"ts":1796888260973,"type":"worker.token","source":"plan","data":{"t":" tem"}}
+{"ts":1796888261022,"type":"worker.token","source":"plan","data":{"t":"iz"}}
+{"ts":1796888261022,"type":"worker.token","source":"plan","data":{"t":"lene"}}
+{"ts":1796888261022,"type":"worker.token","source":"plan","data":{"t":"cek"}}
+{"ts":1796888261043,"type":"worker.token","source":"plan","data":{"t":" şey"}}
+{"ts":1796888261043,"type":"worker.token","source":"plan","data":{"t":" oluş"}}
+{"ts":1796888261075,"type":"worker.token","source":"plan","data":{"t":"maz"}}
+{"ts":1796888261075,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796888261076,"type":"worker.token","source":"plan","data":{"t":"2"}}
+{"ts":1796888261076,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796888261076,"type":"worker.token","source":"plan","data":{"t":" Baş"}}
+{"ts":1796888261126,"type":"worker.token","source":"plan","data":{"t":"ka"}}
+{"ts":1796888261126,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796888261126,"type":"worker.token","source":"plan","data":{"t":" de"}}
+{"ts":1796888261166,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796888261166,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796888261166,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796888261198,"type":"worker.token","source":"plan","data":{"t":"lik"}}
+{"ts":1796888261217,"type":"worker.token","source":"plan","data":{"t":" gerek"}}
+{"ts":1796888261217,"type":"worker.token","source":"plan","data":{"t":"mez"}}
+{"ts":1796888261217,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796888261217,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888261217,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888261257,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888261259,"type":"worker.token","source":"plan","data":{"t":".L"}}
+{"ts":1796888261294,"type":"worker.token","source":"plan","data":{"t":"AST"}}
+{"ts":1796888261294,"type":"worker.token","source":"plan","data":{"t":"_MODIFIED"}}
+{"ts":1796888261294,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888261294,"type":"worker.token","source":"plan","data":{"t":" sab"}}
+{"ts":1796888261322,"type":"worker.token","source":"plan","data":{"t":"iti"}}
+{"ts":1796888261355,"type":"worker.token","source":"plan","data":{"t":" diğer"}}
+{"ts":1796888261406,"type":"worker.token","source":"plan","data":{"t":" pan"}}
+{"ts":1796888261437,"type":"worker.token","source":"plan","data":{"t":"eler"}}
+{"ts":1796888261479,"type":"worker.token","source":"plan","data":{"t":" tarafından"}}
+{"ts":1796888261479,"type":"worker.token","source":"plan","data":{"t":" da"}}
+{"ts":1796888261479,"type":"worker.token","source":"plan","data":{"t":" kullan"}}
+{"ts":1796888261479,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888261479,"type":"worker.token","source":"plan","data":{"t":"lab"}}
+{"ts":1796888261510,"type":"worker.token","source":"plan","data":{"t":"ildi"}}
+{"ts":1796888261511,"type":"worker.token","source":"plan","data":{"t":"ğ"}}
+{"ts":1796888261548,"type":"worker.token","source":"plan","data":{"t":"inden"}}
+{"ts":1796888261549,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888261599,"type":"worker.token","source":"plan","data":{"t":"Long"}}
+{"ts":1796888261599,"type":"worker.token","source":"plan","data":{"t":"Column"}}
+{"ts":1796888261599,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888261599,"type":"worker.token","source":"plan","data":{"t":" içinde"}}
+{"ts":1796888261613,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796888261646,"type":"worker.token","source":"plan","data":{"t":"alm"}}
+{"ts":1796888261646,"type":"worker.token","source":"plan","data":{"t":"alı"}}
+{"ts":1796888261679,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888261711,"type":"worker.token","source":"plan","data":{"t":"k"}}
+{"ts":1796888261711,"type":"worker.token","source":"plan","data":{"t":"ald"}}
+{"ts":1796888261745,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796888261745,"type":"worker.token","source":"plan","data":{"t":"ma"}}
+{"ts":1796888261778,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888261811,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888261829,"type":"worker.token","source":"plan","data":{"t":"sl"}}
+{"ts":1796888261846,"type":"worker.token","source":"plan","data":{"t":"ah"}}
+{"ts":1796888261846,"type":"worker.token","source":"plan","data":{"t":" yapı"}}
+{"ts":1796888261878,"type":"worker.token","source":"plan","data":{"t":"lm"}}
+{"ts":1796888261878,"type":"worker.token","source":"plan","data":{"t":"az"}}
+{"ts":1796888261915,"type":"worker.token","source":"plan","data":{"t":").\n\n"}}
+{"ts":1796888261915,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796888261916,"type":"worker.token","source":"plan","data":{"t":" Checks"}}
+{"ts":1796888261962,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796888261978,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888261978,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888261979,"type":"worker.token","source":"plan","data":{"t":"mv"}}
+{"ts":1796888261979,"type":"worker.token","source":"plan","data":{"t":"n"}}
+{"ts":1796888261979,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888261995,"type":"worker.token","source":"plan","data":{"t":"batch"}}
+{"ts":1796888261995,"type":"worker.token","source":"plan","data":{"t":"-mode"}}
+{"ts":1796888262012,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888262013,"type":"worker.token","source":"plan","data":{"t":"update"}}
+{"ts":1796888262013,"type":"worker.token","source":"plan","data":{"t":"-s"}}
+{"ts":1796888262013,"type":"worker.token","source":"plan","data":{"t":"nap"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":"shots"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":"D"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":"skip"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":"Tests"}}
+{"ts":1796888262044,"type":"worker.token","source":"plan","data":{"t":" verify"}}
+{"ts":1796888262069,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888262069,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888262070,"type":"worker.token","source":"plan","data":{"t":"der"}}
+{"ts":1796888262070,"type":"worker.token","source":"plan","data":{"t":"leme"}}
+{"ts":1796888262070,"type":"worker.token","source":"plan","data":{"t":" kontrol"}}
+{"ts":1796888262098,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796888262098,"type":"worker.token","source":"plan","data":{"t":")\n"}}
+{"ts":1796888262098,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888262098,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888262099,"type":"worker.token","source":"plan","data":{"t":"x"}}
+{"ts":1796888262099,"type":"worker.token","source":"plan","data":{"t":"v"}}
+{"ts":1796888262125,"type":"worker.token","source":"plan","data":{"t":"fb"}}
+{"ts":1796888262125,"type":"worker.token","source":"plan","data":{"t":"-run"}}
+{"ts":1796888262125,"type":"worker.token","source":"plan","data":{"t":" mv"}}
+{"ts":1796888262125,"type":"worker.token","source":"plan","data":{"t":"n"}}
+{"ts":1796888262126,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796888262126,"type":"worker.token","source":"plan","data":{"t":"D"}}
+{"ts":1796888262156,"type":"worker.token","source":"plan","data":{"t":"java"}}
+{"ts":1796888262156,"type":"worker.token","source":"plan","data":{"t":".awt"}}
+{"ts":1796888262157,"type":"worker.token","source":"plan","data":{"t":".head"}}
+{"ts":1796888262157,"type":"worker.token","source":"plan","data":{"t":"less"}}
+{"ts":1796888262157,"type":"worker.token","source":"plan","data":{"t":"=true"}}
+{"ts":1796888262157,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":"D"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":"test"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":"fx"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":".robot"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":"=g"}}
+{"ts":1796888262203,"type":"worker.token","source":"plan","data":{"t":"lass"}}
+{"ts":1796888262241,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796888262241,"type":"worker.token","source":"plan","data":{"t":"D"}}
+{"ts":1796888262241,"type":"worker.token","source":"plan","data":{"t":"test"}}
+{"ts":1796888262241,"type":"worker.token","source":"plan","data":{"t":"fx"}}
+{"ts":1796888262242,"type":"worker.token","source":"plan","data":{"t":".head"}}
+{"ts":1796888262242,"type":"worker.token","source":"plan","data":{"t":"less"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":"=true"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":"D"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":"pr"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":"ism"}}
+{"ts":1796888262276,"type":"worker.token","source":"plan","data":{"t":".order"}}
+{"ts":1796888262311,"type":"worker.token","source":"plan","data":{"t":"="}}
+{"ts":1796888262333,"type":"worker.token","source":"plan","data":{"t":"sw"}}
+{"ts":1796888262333,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888262333,"type":"worker.token","source":"plan","data":{"t":"batch"}}
+{"ts":1796888262333,"type":"worker.token","source":"plan","data":{"t":"-mode"}}
+{"ts":1796888262333,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888262344,"type":"worker.token","source":"plan","data":{"t":"update"}}
+{"ts":1796888262344,"type":"worker.token","source":"plan","data":{"t":"-s"}}
+{"ts":1796888262344,"type":"worker.token","source":"plan","data":{"t":"nap"}}
+{"ts":1796888262345,"type":"worker.token","source":"plan","data":{"t":"shots"}}
+{"ts":1796888262345,"type":"worker.token","source":"plan","data":{"t":" verify"}}
+{"ts":1796888262345,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888262380,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888262380,"type":"worker.token","source":"plan","data":{"t":"UI"}}
+{"ts":1796888262416,"type":"worker.token","source":"plan","data":{"t":" test"}}
+{"ts":1796888262416,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796888262451,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888262484,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888262484,"type":"worker.token","source":"plan","data":{"t":"Rotate"}}
+{"ts":1796888262484,"type":"worker.token","source":"plan","data":{"t":"Selection"}}
+{"ts":1796888262484,"type":"worker.token","source":"plan","data":{"t":"Pane"}}
+{"ts":1796888262484,"type":"worker.token","source":"plan","data":{"t":"Test"}}
+{"ts":1796888262485,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796888262517,"type":"worker.token","source":"plan","data":{"t":" dah"}}
+{"ts":1796888262517,"type":"worker.token","source":"plan","data":{"t":"il"}}
+{"ts":1796888262517,"type":"worker.token","source":"plan","data":{"t":")\n"}}
+{"ts":1796888262565,"type":"worker.token","source":"plan","data":{"t":"-"}}
+{"ts":1796888262565,"type":"worker.token","source":"plan","data":{"t":" Son"}}
+{"ts":1796888262566,"type":"worker.token","source":"plan","data":{"t":" olarak"}}
+{"ts":1796888262612,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796888262612,"type":"worker.token","source":"plan","data":{"t":"mv"}}
+{"ts":1796888262612,"type":"worker.token","source":"plan","data":{"t":"n"}}
+{"ts":1796888262613,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888262613,"type":"worker.token","source":"plan","data":{"t":"batch"}}
+{"ts":1796888262613,"type":"worker.token","source":"plan","data":{"t":"-mode"}}
+{"ts":1796888262647,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796888262648,"type":"worker.token","source":"plan","data":{"t":"update"}}
+{"ts":1796888262648,"type":"worker.token","source":"plan","data":{"t":"-s"}}
+{"ts":1796888262648,"type":"worker.token","source":"plan","data":{"t":"nap"}}
+{"ts":1796888262648,"type":"worker.token","source":"plan","data":{"t":"shots"}}
+{"ts":1796888262648,"type":"worker.token","source":"plan","data":{"t":" verify"}}
+{"ts":1796888262683,"type":"worker.token","source":"plan","data":{"t":"`\n\n"}}
+{"ts":1796888262683,"type":"worker.token","source":"plan","data":{"t":"##"}}
+{"ts":1796888262683,"type":"worker.token","source":"plan","data":{"t":" Ris"}}
+{"ts":1796888262683,"type":"worker.token","source":"plan","data":{"t":"ks"}}
+{"ts":1796888262683,"type":"worker.token","source":"plan","data":{"t":" and"}}
+{"ts":1796888262684,"type":"worker.token","source":"plan","data":{"t":" open"}}
+{"ts":1796888262717,"type":"worker.token","source":"plan","data":{"t":" questions"}}
+{"ts":1796888262717,"type":"worker.token","source":"plan","data":{"t":"\n\n"}}
+{"ts":1796888262718,"type":"worker.token","source":"plan","data":{"t":"Y"}}
+{"ts":1796888262752,"type":"worker.token","source":"plan","data":{"t":"ok"}}
+{"ts":1796888262752,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796888262752,"type":"worker.token","source":"plan","data":{"t":" De"}}
+{"ts":1796888262787,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796888262787,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796888262787,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796888262787,"type":"worker.token","source":"plan","data":{"t":"lik"}}
+{"ts":1796888262787,"type":"worker.token","source":"plan","data":{"t":" tek"}}
+{"ts":1796888262822,"type":"worker.token","source":"plan","data":{"t":" sat"}}
+{"ts":1796888262857,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796888262858,"type":"worker.token","source":"plan","data":{"t":"rl"}}
+{"ts":1796888262893,"type":"worker.token","source":"plan","data":{"t":"ık"}}
+{"ts":1796888262893,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796888262927,"type":"worker.token","source":"plan","data":{"t":" arg"}}
+{"ts":1796888262927,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796888262928,"type":"worker.token","source":"plan","data":{"t":"man"}}
+{"ts":1796888262928,"type":"worker.token","source":"plan","data":{"t":" kald"}}
+{"ts":1796888262962,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796888262962,"type":"worker.token","source":"plan","data":{"t":"ma"}}
+{"ts":1796888262996,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796888262996,"type":"worker.token","source":"plan","data":{"t":" tab"}}
+{"ts":1796888263050,"type":"worker.token","source":"plan","data":{"t":"lon"}}
+{"ts":1796888263050,"type":"worker.token","source":"plan","data":{"t":"un"}}
+{"ts":1796888263050,"type":"worker.token","source":"plan","data":{"t":" iş"}}
+{"ts":1796888263070,"type":"worker.token","source":"plan","data":{"t":"lev"}}
+{"ts":1796888263070,"type":"worker.token","source":"plan","data":{"t":"ine"}}
+{"ts":1796888263102,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796888263102,"type":"worker.token","source":"plan","data":{"t":"param"}}
+{"ts":1796888263140,"type":"worker.token","source":"plan","data":{"t":"etre"}}
+{"ts":1796888263140,"type":"worker.token","source":"plan","data":{"t":" ü"}}
+{"ts":1796888263184,"type":"worker.token","source":"plan","data":{"t":"ret"}}
+{"ts":1796888263185,"type":"worker.token","source":"plan","data":{"t":"imi"}}
+{"ts":1796888263185,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796888263185,"type":"worker.token","source":"plan","data":{"t":" workspace"}}
+{"ts":1796888263214,"type":"worker.token","source":"plan","data":{"t":" kay"}}
+{"ts":1796888263253,"type":"worker.token","source":"plan","data":{"t":"ıt"}}
+{"ts":1796888263288,"type":"worker.token","source":"plan","data":{"t":"/"}}
+{"ts":1796888263412,"type":"worker.token","source":"plan","data":{"t":"ger"}}
+{"ts":1796888263412,"type":"worker.token","source":"plan","data":{"t":"i"}}
+{"ts":1796888263412,"type":"worker.token","source":"plan","data":{"t":" y"}}
+{"ts":1796888263412,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796888263413,"type":"worker.token","source":"plan","data":{"t":"kle"}}
+{"ts":1796888263413,"type":"worker.token","source":"plan","data":{"t":"me"}}
+{"ts":1796888263413,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796888263413,"type":"worker.token","source":"plan","data":{"t":" etk"}}
+{"ts":1796888263413,"type":"worker.token","source":"plan","data":{"t":"isi yok."}}
+{"ts":1796888263446,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":12425,"in":30972,"out":829,"finish":"stop","window":202752}}
+{"ts":1796888263446,"type":"worker.issue","source":"glm-4.5-air@zai","data":{"kind":"no_tool_call","worker":"plan"}}
+{"ts":1796888263447,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"toolshim","attempt":1,"prompt":1269,"window":131072,"maxTokens":32768}}
+{"ts":1796888263979,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"toolshim","ms":532,"in":1218,"out":51,"finish":"stop","window":131072}}
+{"ts":1796888263979,"type":"worker.toolshim","source":"plan","data":{"tools":["read_file"]}}
+{"ts":1796888263980,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java","start_line":40,"end_line":60},"call":"c440f25e1ecc"}}
+{"ts":1796888263992,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java (69 lines)\n40│  *\n41│  * @author Andrea Vacondio\n42│  */\n43│ public class RotateSelectionPane extends MultipleSelectionPane\n44│         implements TaskParametersBuildStep<RotateParametersBuilder> {\n45│ \n46│     private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);\n47│ \n48│     public RotateSelectionPane(String ownerModule) {\n49│         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,\n50│                 IntColumn.PAGES,\n51│                 new PageRangesColumn(i18n().tr(\"Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)\")),\n52│                 LongColumn.LAST_MODIFIED);\n53│     }\n54│ \n55│     @Override\n56│     public void apply(RotateParametersBuilder builder, Consumer<String> onError) {\n57│         try {\n58│             table().getItems().stream().filter(s -> !Objects.equals(\"0\", trim(s.pageSelection.get())))\n59│                     .forEach(i -> builder.addInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()));\n60│             if (!builder.hasInput()) {\n… (showing lines 40-60 of 69; continue with start_line=61)\n\nUsed here, defined elsewhere in the project:\n- public static I18nContext i18n()  (pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:103)\n- public void pages(int newValue)  (pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java:97)\n- public SelectionTable table()  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:100)\n- public boolean equals(Object other)  (pdfsam-model/src/main/java/org/pdfsam/model/task/BulkRotateParameters.java:88)\n- private void trim()  (pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/log/LogsMessagesBuffer.java:104)\n… 3 more lines"}}
+{"ts":1796888263993,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","attempt":1,"prompt":38374,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":29144,"history":7679}}}
+{"ts":1796888273306,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:plan","ms":9313,"in":32217,"out":876,"finish":"tool_calls","window":202752}}
+{"ts":1796888273307,"type":"worker.tool","source":"plan","data":{"tool":"finish","args":{"summary":"## Plan: Rotate aracının dosya tablosundan \"Last modified\" sütununu kaldırma\n\n##…","status":"done"},"call":"427401a68e77"}}
+{"ts":1796888273307,"type":"worker.end","source":"plan","data":{"status":"done","steps":6,"files":0,"models":["glm-4.5-air@zai"],"skills":[]}}
