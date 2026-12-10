@@ -752,6 +752,9 @@ export class DesktopService extends EventEmitter {
   }
 
   private save(s: SessionData): void {
+    // a session deleted while something of it was still finishing (a stopped run's last words, a
+    // late answer) is not written back – its file stays deleted
+    if (this.sessions.get(s.id) !== s) return;
     s.updatedAt = new Date().toISOString();
     writeJson(join(sessionsDir(), `${safe(s.id)}.json`), s);
   }

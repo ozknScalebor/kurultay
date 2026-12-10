@@ -617,8 +617,12 @@ describe('desktop service', () => {
     const crashed = (await again.call('sessions.get', { id: 'crash' })) as SessionData;
     assert.equal(crashed.status, 'stopped');
     assert.match(crashed.turns[0].result?.error ?? '', /closed while it worked/);
+    // something of it still finishing when it is deleted (a stopped run's last words) does not write it back
+    const late = (again as unknown as { sessions: Map<string, SessionData> }).sessions.get('crash')!;
     await again.call('sessions.remove', { id: 'crash' });
     assert.ok(!existsSync(file));
+    (again as unknown as { save: (s: SessionData) => void }).save(late);
+    assert.ok(!existsSync(file), 'a deleted session is not written back');
     await assert.rejects(() => again.call('sessions.get', { id: 'crash' }), /no such session/);
     await again.dispose();
     assert.ok(existsSync(join(slowProject, '.kurultay')));

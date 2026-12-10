@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop: a session deleted while something of it was still finishing (a stopped run's last words) is no longer written back to the disk.
 - Desktop packages: smaller – Chromium's messages only in English and Turkish (the app's own texts are English) and the strongest compression – so the portable exe stays under the 100 MB a Confluence attachment may have by default. The Windows build fails if the exe grows over 100 MB (`KURULTAY_MAX_EXE_MB` sets another limit).
 
 ## v0.3.10
