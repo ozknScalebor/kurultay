@@ -977,11 +977,11 @@ describe('desktop service: the Jira work keeps its model', () => {
     assert.equal((await session(id)).model, undefined);
   });
 
-  it('the start-up test runs once more a little later when a model did not answer', async () => {
+  it('the start-up test runs once more a little later when no model answered', async () => {
     const cfgFile = join(home, 'config.json');
     const saved = readFileSync(cfgFile, 'utf8');
     const raw = JSON.parse(saved);
-    raw.models = ['mock-coder-strong', 'no-such-model'];
+    raw.models = ['no-such-model', 'nor-this-one'];
     writeFileSync(cfgFile, JSON.stringify(raw));
     try {
       const late = new DesktopService({ startupRetryMs: 20 });
@@ -990,7 +990,7 @@ describe('desktop service: the Jira work keeps its model', () => {
       await late.startupChecks();
       assert.equal(tests, 2, 'the quick test and its repeat');
       const rows = ((await late.call('settings.get')) as { checks: { models: { rows: Array<{ name: string; reachable: boolean }> } } }).checks.models.rows;
-      assert.deepEqual(rows.map((r) => [r.name, r.reachable]), [['mock-coder-strong', true], ['no-such-model', false]]);
+      assert.deepEqual(rows.map((r) => [r.name, r.reachable]), [['no-such-model', false], ['nor-this-one', false]]);
       await late.dispose();
     } finally {
       writeFileSync(cfgFile, saved);

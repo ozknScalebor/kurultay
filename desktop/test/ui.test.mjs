@@ -114,6 +114,7 @@ const portableExe = join(write(tmp('k-ui-exe-'), { 'Kurultay.exe': 'MZ this vers
 let app;
 let w;
 let mock;
+let testHoldMs = 0;
 let fake;
 const errors = [];
 const bare = remote();
@@ -138,7 +139,8 @@ async function hoverClick(row, button) {
 }
 
 before(async () => {
-  mock = await startMockServer(DEFAULT_MOCK_MODELS);
+  // the first question of a model test (PONG) can be held back: a test that lasts as long as a test of the app needs
+  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => (testHoldMs && /PONG/.test(JSON.stringify(r.messages)) ? { content: 'PONG', delayMs: testHoldMs } : undefined) })));
   fake = await fakeServers();
   // KURULTAY_APP_EXE: test the packaged app (release/linux-unpacked/kurultay, release/win-unpacked/Kurultay.exe)
   // the updates come from the fake download server; the "portable exe" they replace is a file of the test
@@ -1005,6 +1007,57 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
   assert.deepEqual(errors, []);
+});
+
+test('while the models are tested: the sidebar says so, the marks are grey, the boxes are closed – and open again with the colours', async () => {
+  const side = w.locator('.side .status');
+  const marks = () => side.locator('.model .mline i').evaluateAll((els) => els.map((e) => e.dataset.ok));
+  // before: every model has its colour (tested earlier in this run), nothing says "testing"
+  await go('#/settings/models');
+  await w.getByRole('button', { name: /Quick test/ }).click();
+  await w.getByText(/^measured /).waitFor({ timeout: 60_000 });
+  await w.waitForFunction(() => [...document.querySelectorAll('.side .status .model .mline i')].every((e) => e.dataset.ok === 'yes'));
+  assert.equal(await side.locator('.testing').count(), 0);
+
+  testHoldMs = 4000;
+  await w.getByRole('button', { name: /Quick test/ }).click();
+  // the line is there only while the test runs; the marks lose their colour for that time
+  await side.locator('.testing', { hasText: 'Testing the models …' }).waitFor();
+  assert.ok((await marks()).every((m) => m === 'unknown'), 'grey during the test');
+  assert.match(await side.locator('.model').first().getAttribute('title'), /^being tested/);
+  // a new session: the box is closed and says why
+  await go('#/new');
+  const box = w.getByLabel('Task or question');
+  await box.waitFor();
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Task or question"]')?.disabled === true);
+  assert.equal(await box.getAttribute('placeholder'), 'The models are being tested – you can write when the test is done …');
+  assert.equal(await w.getByRole('button', { name: 'Send' }).isDisabled(), true);
+  // a question with no project: the same
+  await go('#/ask');
+  const q = w.getByLabel('Question', { exact: true });
+  await q.waitFor();
+  assert.equal(await q.isDisabled(), true);
+  assert.equal(await q.getAttribute('placeholder'), 'The models are being tested – you can write when the test is done …');
+  assert.equal(await w.getByRole('button', { name: 'Send' }).isDisabled(), true);
+  // Jira: Run is refused with the reason
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Run all waiting' }).click();
+  await toast(/the models are being tested – press Run when the test is done/);
+  await shot('45-testing');
+  assert.equal(await side.locator('.testing').count(), 1, 'all of it while the test ran');
+
+  // the test ends: the line goes, the colours come, the boxes open with their own words
+  await side.locator('.testing').waitFor({ state: 'detached', timeout: 60_000 });
+  await w.waitForFunction(() => [...document.querySelectorAll('.side .status .model .mline i')].every((e) => e.dataset.ok === 'yes'));
+  assert.equal(await side.getByText(/Testing the models/).count(), 0);
+  await go('#/ask');
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.disabled === false);
+  assert.equal(await q.getAttribute('placeholder'), 'Ask anything – no project needed …');
+  await go('#/new');
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Task or question"]')?.disabled === false);
+  assert.match(await box.getAttribute('placeholder'), /^Describe a task/);
+  testHoldMs = 0;
+  await shot('46-tested');
 });
 
 test('updates: a newer version is downloaded, then put in place of the exe by "Restart now"', async () => {

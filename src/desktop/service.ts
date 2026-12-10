@@ -354,6 +354,14 @@ export class DesktopService extends EventEmitter {
    * the middle of the work turns red there, not only after a test.
    */
   private readonly live = new Map<string, { ok: boolean; at: number; error?: string }>();
+  /**
+   * The models a test of this run of the app finished, and when: only they have a mark. A result
+   * of an earlier run says nothing about now – when the app opens, every mark is grey until the
+   * start-up test ends.
+   */
+  private readonly tested = new Map<string, number>();
+  /** the app is closing: nothing new starts */
+  private closing = false;
   private best?: { at: number; model?: string };
   private readonly jiraLogs = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
@@ -553,6 +561,7 @@ export class DesktopService extends EventEmitter {
 
   /** Stop everything (the window closes). */
   async dispose(): Promise<void> {
+    this.closing = true;
     clearInterval(this.meter);
     clearInterval(this.updateTimer);
     for (const r of this.running.values()) {
@@ -665,15 +674,17 @@ export class DesktopService extends EventEmitter {
     const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
       const r = currentRow(key, rows, c.models);
-      // what the work saw last, when it is newer than the last test
+      // a mark only from this run of the app: a test that finished (not while one runs – its
+      // results show when it is done), or what the work saw since
+      const at = this.tested.get(key);
       const live = this.live.get(short(key));
-      const tested = Math.max(Date.parse(r?.at ?? '') || 0, c.models?.rows?.some((x) => x.key === key) ? Date.parse(c.models.at ?? '') || 0 : 0);
-      const seen = live && live.at > tested ? live : undefined;
-      const ok = seen ? seen.ok : r ? r.reachable : undefined;
-      const error = seen ? seen.error : r && !r.reachable ? r.error : undefined;
+      const seen = live && live.at > (at ?? 0) ? live : undefined;
+      const known = at !== undefined && r ? r : undefined;
+      const ok = this.modelTest ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
+      const error = seen ? seen.error : known && !known.reachable ? known.error : undefined;
       return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
+    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -700,6 +711,31 @@ export class DesktopService extends EventEmitter {
   }
 
   /**
+   * While the models are tested no new work starts: the test measures speeds, and work beside it
+   * makes them wrong – and the work would start on models nobody knows the state of. What a person
+   * asks for is refused with this reason (the window closes its boxes meanwhile); what the app
+   * starts by itself (the Jira queue and watch, a folder's analysis, a turn that was queued) waits
+   * with whenTested().
+   */
+  private notTesting(what: string): void {
+    if (this.modelTest) throw new Error(`the models are being tested – ${what} when the test is done (Settings › Models › Stop ends it)`);
+  }
+
+  /** Does a model answer, as this run of the app knows it (its mark): true, false, or undefined when nothing is known. */
+  private answers(key: string): boolean | undefined {
+    const at = this.tested.get(key);
+    const live = this.live.get(short(key));
+    if (live && live.at > (at ?? 0)) return live.ok;
+    if (at === undefined) return undefined;
+    return currentRow(key, this.profileRows(), this.checks().models)?.reachable;
+  }
+
+  /** Resolves when no model test runs (at once when none does). */
+  private async whenTested(): Promise<void> {
+    while (this.modelTest) await this.modelTest.done.catch(() => undefined);
+  }
+
+  /**
    * Quick test or full probe of the models. One runs at a time: pressing the button while one runs
    * (the one of the start-up, say) waits for it – a full probe answers a quick test too; a full
    * probe asked during a quick test starts when that one ends. A quick test is stopped after
@@ -718,6 +754,8 @@ export class DesktopService extends EventEmitter {
     timer?.unref?.();
     const test = { kind, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined };
     this.modelTest = test;
+    // the marks turn grey and the boxes close for the time of the test
+    this.changed('status');
     test.done = (async () => {
       await Promise.resolve();
       try {
@@ -727,7 +765,9 @@ export class DesktopService extends EventEmitter {
         // the models whose test ended before a stop: what they showed stands
         const finished = new Set<string>();
         bus.on('event', (e: KEvent) => {
-          if (e.type === 'probe.model' && e.source && !ctl.signal.aborted) finished.add(e.source);
+          if (e.type !== 'probe.model' || !e.source || ctl.signal.aborted) return;
+          finished.add(e.source);
+          this.tested.set(e.source, Date.now());
         });
         const r = await testModels(cfg, kind, bus, {
           signal: ctl.signal,
@@ -743,11 +783,13 @@ export class DesktopService extends EventEmitter {
           const done = r.rows.filter((x) => finished.has(x.key));
           if (done.length) {
             const before = this.checks().models?.rows ?? [];
-            this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key)), ...done] });
+            // (of the models that are still set up: a row of a removed model is not carried on)
+            this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key) && r.rows.some((y) => y.key === x.key)), ...done] });
           }
           const rows = r.rows.map((x) => (finished.has(x.key) ? x : { name: x.name, key: x.key, role: x.role, reachable: false, stopped: true, notes: [] }));
           return { ...r, rows, error: errorMessage(ctl.signal.reason) };
         }
+        for (const x of r.rows) this.tested.set(x.key, Date.now());
         this.saveCheck('models', r);
         return r;
       } catch (e) {
@@ -758,6 +800,8 @@ export class DesktopService extends EventEmitter {
         if (this.modelTest === test) this.modelTest = undefined;
         this.changed('status');
         this.emit('change', { topic: 'test', id: '' });
+        // the Jira queue waited for the test
+        this.pumpQueue();
       }
     })();
     return test.done;
@@ -864,6 +908,7 @@ export class DesktopService extends EventEmitter {
     this.checkChoice(model);
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
+    this.notTesting('write');
     this.notAnalysing(root);
     const now = new Date().toISOString();
     const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}) };
@@ -893,6 +938,7 @@ export class DesktopService extends EventEmitter {
       live.next = live.next ? { text: `${live.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
       return { queued: true, next: true };
     }
+    this.notTesting('write');
     this.notAnalysing(s.project);
     this.turn(s, text.trim(), mode);
     return { queued: false };
@@ -902,6 +948,7 @@ export class DesktopService extends EventEmitter {
   private implement(id: string, turnId: string) {
     const s = this.get(id);
     if (this.running.has(id)) throw new Error('the session is still working – wait until it is done');
+    this.notTesting('press Implement');
     this.notAnalysing(s.project);
     const p = s.turns.find((t) => t.id === turnId && t.mode === 'plan');
     if (!p?.answer) throw new Error('there is no plan to implement');
@@ -1170,6 +1217,12 @@ export class DesktopService extends EventEmitter {
     const root = s.project;
     try {
       log.begin('project');
+      // a turn that was queued behind another one may start while the models are tested: it waits
+      if (this.modelTest) {
+        log.step('info', 'waiting for the test of the models to end', [], { stage: 'project' });
+        await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
+        ctl.signal.throwIfAborted();
+      }
       log.step('info', `folder ${root}`, [], { stage: 'project' });
       let app = await this.openProject(root, bus, s);
       // the whole turn in the session's event log: the model measurement, the analysis and an Ask
@@ -1635,12 +1688,21 @@ export class DesktopService extends EventEmitter {
       const bus = new EventBus();
       tr.listen(bus);
       try {
+        // a folder opened while the models are tested: its analysis starts when the test ends
+        if (this.modelTest) {
+          tr.show(0, 'waiting for the test of the models to end', true);
+          await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
+          ctl.signal.throwIfAborted();
+        }
         let app = await this.openProject(root, bus);
         if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
+        // a model this run's test found silent is not measured now: it would hold the analysis for minutes
+        const missing = (await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[])).filter((key) => this.answers(key) !== false);
         if (missing.length) {
-          tr.show(1, `measuring ${plural(missing.length, 'new model')} once`, true);
-          await runProbe(app.config, bus, { models: missing, signal: ctl.signal }).catch((e: unknown) => {
+          const what = `measuring ${plural(missing.length, 'new model')} once`;
+          tr.show(1, what, true);
+          // which model and which step: the bar stays at 1 % for minutes, and must say what it does
+          await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, step, i, n) => tr.show(1, `${what} – ${short(key)}: ${step} (${i}/${n})`, true) }).catch((e: unknown) => {
             if (ctl.signal.aborted) throw e;
           });
           app = await this.openProject(root, bus);
@@ -1719,7 +1781,13 @@ export class DesktopService extends EventEmitter {
     app.router.reserved = () => this.reservedIn(app.router);
     app.router.pinned = s?.model;
     if (this.opts.reservedPollMs) app.router.reservedPollMs = this.opts.reservedPollMs;
+    this.pauseSilent(app.router);
     return app;
+  }
+
+  /** What this run knows goes into the work: a model with a red mark is not the one the work waits for first. */
+  private pauseSilent(router: Router): void {
+    for (const h of router.list()) if (this.answers(h.caps.key) === false) router.markSilent(h.caps.key);
   }
 
   /** Say which model the work runs on; with every model kept by the Jira work, wait for one. */
@@ -1814,6 +1882,7 @@ export class DesktopService extends EventEmitter {
   /** Work on one issue, or on every waiting one (one after another). */
   private jiraRun(key?: string) {
     if (this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
+    this.notTesting('press Run');
     this.userConfig();
     const ctl = new AbortController();
     const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve() };
@@ -1934,6 +2003,7 @@ export class DesktopService extends EventEmitter {
   /** A question (new, or the next one of a thread): the model answers from what it knows – no project is read. */
   private askSend(id: string | undefined, text: string, model?: string) {
     if (!text.trim()) throw new Error('write the question first');
+    this.notTesting('ask');
     const now = new Date().toISOString();
     const t: AskThread = id ? (readJson<AskThread>(this.askFile(id)) ?? (() => { throw new Error('no such question'); })()) : { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${Math.random().toString(36).slice(2, 8)}`, title: text.trim().split('\n')[0].slice(0, 120), at: now, turns: [] };
     if (this.asking.has(t.id)) throw new Error('the answer to the last question is still coming');
@@ -1952,6 +2022,7 @@ export class DesktopService extends EventEmitter {
         const app = await createApp({ root: join(askDir(), 'work'), requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
         app.router.reserved = () => this.reservedIn(app.router);
         app.router.pinned = t.model;
+        this.pauseSilent(app.router);
         const history = t.turns.slice(0, -1).filter((x) => x.a).slice(-6).flatMap((x) => [{ role: 'user' as const, content: x.q }, { role: 'assistant' as const, content: x.a! }]);
         const r = await app.router.chat(
           {
@@ -2055,7 +2126,8 @@ export class DesktopService extends EventEmitter {
 
   /** Start the first issue of the queue when nothing else is worked on. */
   private pumpQueue(): void {
-    if (this.jira) return;
+    // a model test: the queue goes on when it ends
+    if (this.jira || this.modelTest || this.closing) return;
     const q = this.queue();
     const next = q.items[0];
     if (q.paused || !next) return;
@@ -2108,6 +2180,8 @@ export class DesktopService extends EventEmitter {
       this.watchCtl = ctl;
       void (async () => {
         while (!ctl.signal.aborted) {
+          await this.whenTested();
+          if (ctl.signal.aborted) break;
           if (!this.jira) {
             try {
               this.jiraRun();
@@ -2157,8 +2231,11 @@ export class DesktopService extends EventEmitter {
     const models = async () => {
       if (!cfg.endpoints.some((e) => !e.disabled)) return;
       const r = (await this.call('test.models', { kind: 'quick' }).catch((e: unknown) => ({ rows: [], error: errorMessage(e) }))) as ModelTestResult;
-      // right after the PC starts, the network (VPN, Wi-Fi) or the model server may not be ready yet: once more a bit later
-      if (!r.error && r.rows.every((x) => x.reachable)) return;
+      // right after the PC starts, the network (VPN, Wi-Fi) or the model server may not be ready
+      // yet: when no model answered, once more a bit later. One silent model among others is that
+      // model's trouble – its mark follows the work, and a second test would close the boxes again
+      // a minute after the app opened.
+      if (r.rows.some((x) => x.reachable) || /^stopped$/.test(r.error ?? '')) return;
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
       if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
     };

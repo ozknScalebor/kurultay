@@ -123,8 +123,9 @@ async function inProcessCore() {
     on: (ev, fn) => s.on(ev, fn),
     call: (method, params) => (method === 'host.info' ? Promise.resolve({ network, process: 'main', pid: process.pid }) : s.call(method, params)),
     resumeWatch: () => {
-      s.resumeWatch();
+      // the checks first: the models' test starts at once, and the Jira queue and watch wait for it
       if (process.env.KURULTAY_NO_STARTUP_CHECKS !== '1') void s.startupChecks();
+      s.resumeWatch();
     },
     dispose: () => s.dispose(),
   };

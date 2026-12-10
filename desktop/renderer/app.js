@@ -194,7 +194,12 @@ async function loadSide(refreshJira = false) {
   ]);
   Object.assign(S, { status, projects, jira, queue, goals, asks, skills });
   renderSide();
+  S.screen?.status?.();
 }
+
+/** While the models are tested no new work starts: the boxes are closed, and say so. */
+const WAIT_TEST = 'The models are being tested – you can write when the test is done …';
+const testingNow = () => !!S.status?.testing;
 
 /** The panel's head: its name, an action or two, and the button that folds it. */
 function panelHead(title, ...actions) {
@@ -314,12 +319,14 @@ function renderSide() {
     head,
     body,
     h('div', { class: 'status' },
+      // only while a test runs; when it ends the marks say the rest
+      status.testing ? h('div', { class: 'testing', role: 'status', 'data-testing': status.testing }, mark('running', 'testing'), status.testing === 'full' ? 'Measuring the models …' : 'Testing the models …') : null,
       status.models.length
         ? status.models.map((m) => {
             const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
             const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
-            return h('div', { class: 'model', 'data-usage': m.name, title: `${m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
-              h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
+            return h('div', { class: 'model', 'data-usage': m.name, title: `${status.testing ? 'being tested\n' : m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : m.ok === undefined ? 'not tested yet\n' : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
+              h('div', { class: 'mline' }, h('i', { 'data-ok': m.ok === true ? 'yes' : m.ok === false ? 'no' : 'unknown', style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
           })
         : h('div', {}, h('i', {}), 'no model set up'),
@@ -815,10 +822,16 @@ function sessionScreen(id, projectArg, opts = {}) {
     const root = rootOf();
     const a = (projects ?? S.projects ?? []).find((x) => x.path === root)?.analysis;
     const busy = !!a?.running;
-    input.disabled = busy;
-    sendBtn.disabled = busy;
+    // a model test closes the box too – unless an agent works here: what is written goes to it
+    const testing = testingNow() && !data?.running;
+    input.disabled = busy || testing;
+    sendBtn.disabled = busy || testing;
     if (busy) input.placeholder = 'Kurultay analyses the project – you can write when it is done …';
-    else if (input.placeholder.startsWith('Kurultay analyses')) setMode(mode.value);
+    else if (testing) input.placeholder = WAIT_TEST;
+    else if (input.placeholder.startsWith('Kurultay analyses') || input.placeholder === WAIT_TEST) {
+      setMode(mode.value);
+      syncComposer();
+    }
     // a folder's analysis shows its end for a minute; a turn's update says it in the turn's log
     const recent = a && !a.running && !a.inTurn && a.at && Date.now() - Date.parse(a.at) < 60_000;
     if (!a || (!busy && !recent && !(a.error && !a.inTurn))) {
@@ -918,6 +931,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   projSelect.addEventListener('change', () => showAnalysis());
   const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
+  let wasTesting = testingNow();
   async function send() {
     if (asking && !asking.aside) return asking.answer();
     const text = input.value.trim();
@@ -950,7 +964,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (live || t.result?.status !== 'planned') return t.result?.error ? h('div', { class: `result ${t.result.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, `${t.result.status === 'stopped' ? 'Stopped' : 'Failed'}: ${t.result.error}`)) : null;
     if (t.implemented) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, 'Implemented – the task follows this plan.'));
     return h('div', { class: 'result wait' }, h('span', { class: 'txt' }, 'Implement this plan? The agent works it through as a task; you still apply the changes yourself.'),
-      h('button', { class: 'btn small green', disabled: data.running, onclick: (e) => act(e.currentTarget, async () => {
+      h('button', { class: 'btn small green', disabled: data.running || testingNow(), title: testingNow() ? 'The models are being tested – press it when the test is done' : '', onclick: (e) => act(e.currentTarget, async () => {
         await call('sessions.implement', { id, turn: t.id });
         await refresh();
       }) }, 'Implement'));
@@ -1214,6 +1228,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
       if (topic === 'projects') void call('projects.list').then((p) => showAnalysis(p)).catch(() => undefined);
+    },
+    // a model test began or ended: the box and the Implement button follow
+    status: () => {
+      if (wasTesting === testingNow()) return;
+      wasTesting = testingNow();
+      return refresh();
     },
     focus: () => input.focus(),
   };
@@ -1532,6 +1552,14 @@ function askScreen(id) {
   const el = h('main', { class: 'screen' },
     h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'muted', style: 'font-size:12px' }, 'no project · nothing is read or changed'), del),
     h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Questions and answers' }, turns, h('div', { class: 'box' }, composer)));
+  const ASK = input.placeholder;
+  let askRunning = false;
+  /** the box is closed while the models are tested, the button also while an answer comes */
+  function gate() {
+    input.disabled = testingNow();
+    input.placeholder = testingNow() ? WAIT_TEST : ASK;
+    sendBtn.disabled = askRunning || testingNow();
+  }
   async function send() {
     const text = input.value.trim();
     if (!text) return input.focus();
@@ -1557,15 +1585,17 @@ function askScreen(id) {
     titleEl.textContent = t.title;
     chosen = t.model ?? '';
     modelBtn.value = chosen;
-    sendBtn.disabled = !!t.running;
+    askRunning = !!t.running;
+    gate();
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn' },
       markdownEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode' }, x.model) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
       x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …') : null)));
     turns.scrollTop = turns.scrollHeight;
   }
+  gate();
   void refresh();
-  return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : undefined), focus: () => input.focus() };
+  return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : undefined), status: gate, focus: () => input.focus() };
 }
 
 // ---------- settings ----------
@@ -2140,6 +2170,7 @@ const refreshSide = debounce(() => void loadSide(), 250);
 const refreshStatus = debounce(async () => {
   S.status = await call('status.get').catch(() => S.status);
   renderSide();
+  S.screen?.status?.();
 }, 300);
 api.onChange((c) => {
   if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills'].includes(c.topic)) refreshSide();

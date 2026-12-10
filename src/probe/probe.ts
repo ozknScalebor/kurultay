@@ -147,7 +147,8 @@ class ModelProber {
         break;
       } catch (e) {
         lastErr = e;
-        if (!(e instanceof LlmError) || !e.retryable || attempt === 3 || (e.kind === 'timeout' && this.opts.timeoutEndsTest)) break;
+        // no answer in time: asked twice at most (call() has done that already when a timeout ends the test)
+        if (!(e instanceof LlmError) || !e.retryable || attempt === 3 || (e.kind === 'timeout' && (this.opts.timeoutEndsTest || attempt === 2))) break;
         await sleep(Math.min(10_000, (this.opts.retryDelayMs ?? 1000) * 2 ** (attempt - 1)), this.opts.signal);
       }
     }

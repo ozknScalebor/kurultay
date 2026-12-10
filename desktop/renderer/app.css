@@ -444,6 +444,7 @@ textarea.md { resize: vertical; min-height: 280px; border-radius: 4px; border: 1
 .smark.failed { background: var(--red); }
 .smark.waiting { border: 2px solid var(--muted); background: transparent; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--orange) 10%, transparent); } }
+.side .status .testing { display: flex; align-items: center; gap: 8px; color: var(--text2); }
 .side .status .model { display: flex; flex-direction: column; gap: 4px; }
 .side .status .mline { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .side .status .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

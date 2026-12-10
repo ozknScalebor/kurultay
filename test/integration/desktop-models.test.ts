@@ -88,9 +88,12 @@ describe('desktop service: models that stop answering', () => {
     assert.match(r.error ?? '', /stopped/);
     assert.deepEqual(r.rows.map((x) => [x.name, x.reachable, !!x.stopped]), [['last', true, false], ['mute', false, true], ['good', false, true]]);
     assert.equal(r.rows[1].error, undefined, 'no error is made up for a model that was not tested');
-    // the finished model's result is kept for its mark; the others keep what they had
+    // the finished model has its mark; the others were not tested in this run of the app: grey
     const st = (await svc.call('status.get')) as Status;
-    assert.deepEqual(st.models.map((m) => [m.name, m.ok]), [['last', true], ['mute', false], ['good', true]]);
+    assert.deepEqual(st.models.map((m) => [m.name, m.ok]), [['last', true], ['mute', undefined], ['good', undefined]]);
+    // Settings still shows what is known of them from before
+    const kept = ((await svc.call('settings.get')) as { checks: { models: { rows: Row[] } } }).checks.models.rows;
+    assert.deepEqual(kept.map((x) => [x.name, x.reachable]).sort(), [['good', true], ['last', true], ['mute', false]]);
   });
 
   it('a model that stops answering during the work turns red without a test, and green again when it answers', async () => {

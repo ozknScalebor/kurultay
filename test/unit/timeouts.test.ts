@@ -6,6 +6,7 @@ import { ConfigError, parseConfig, validateConfig } from '../../src/config.js';
 import { OpenAICompatClient, Watchdog } from '../../src/llm/client.js';
 import { type LlmError, type ChatMessage } from '../../src/llm/types.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { probeAll } from '../../src/probe/probe.js';
 import { councilReview, type Candidate } from '../../src/orchestrator/council.js';
 import { caps, config, lastUser, recordingBus, routerFor } from '../helpers.js';
 
@@ -157,6 +158,45 @@ describe('router: models that stop answering', () => {
     assert.deepEqual(all.map((x) => x.model), Array(4).fill('alive@f'));
     assert.equal(hits, 1, 'only the first request waited for the hung model');
     assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+  });
+
+  it('a model a test found silent is paused: the work starts on the others and tries it again after the pause', async () => {
+    let hits = 0;
+    const s = await mock([
+      { id: 'silent', quality: 'good', tools: true, ctx: 32768, handler: () => (hits++, undefined) },
+      { id: 'alive', quality: 'good', tools: true, ctx: 32768 },
+    ]);
+    const bus = recordingBus();
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], llm: { timeoutCooldownMs: 200 } }), [caps('silent', 'e'), caps('alive', 'e')], bus);
+    r.markSilent('silent@e');
+    r.markSilent('no-such-model@e');
+    assert.equal(r.stats().find((x) => x.key === 'silent@e')!.circuitOpen, true);
+    // also when it is the model asked for
+    assert.equal((await r.chat(PING, { prefer: ['silent@e'] })).model, 'alive@e');
+    assert.equal(hits, 0);
+    await new Promise((res) => setTimeout(res, 250));
+    assert.equal((await r.chat(PING, { prefer: ['silent@e'] })).model, 'silent@e', 'after the pause it is tried again');
+    // with no pause set up (timeoutCooldownMs 0) nothing is paused
+    const off = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], llm: { timeoutCooldownMs: 0 } }), [caps('silent', 'e')]);
+    off.markSilent('silent@e');
+    assert.equal(off.stats()[0].circuitOpen, false);
+    // the only model there is: the work does not fail on the pause, it tries the model
+    const one = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], llm: { timeoutCooldownMs: 60_000 } }), [caps('silent', 'e')]);
+    one.markSilent('silent@e');
+    assert.equal((await one.chat(PING, { recoveryIntervalMs: 10 })).model, 'silent@e');
+  });
+
+  it('the probe asks a model that gives no answer in time twice, not three times', async () => {
+    let hits = 0;
+    const s = await mock([{ id: 'hung', quality: 'good', tools: true, ctx: 32768, handler: () => (hits++, { hangMs: 3000 }) }]);
+    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url, models: ['hung'] }] });
+    const full = await probeAll(cfg, undefined, { requestTimeoutMs: 150, retryDelayMs: 1 });
+    assert.deepEqual([full.models[0].reachable, hits], [false, 2]);
+    assert.match(full.models[0].notes.join(' '), /unreachable: timeout/);
+    // the quick test's rule (a timeout ends the test) asks twice as well
+    hits = 0;
+    const quick = await probeAll(cfg, undefined, { requestTimeoutMs: 150, retryDelayMs: 1, minimal: true, timeoutEndsTest: true });
+    assert.deepEqual([quick.models[0].reachable, hits], [false, 2]);
   });
 
   it('timeoutRetries and timeoutCooldownMs are configurable', async () => {

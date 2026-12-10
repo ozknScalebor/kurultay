@@ -249,6 +249,19 @@ export class Router {
     this.bus?.warn('router', `${key} answers too late; not used for new work for ${Math.round(ms / 60_000)} min`);
   }
 
+  /**
+   * A model that is known not to answer now (a test just found it silent): paused as after a
+   * timeout, so the work starts on the others and tries it again later instead of waiting for it
+   * first.
+   */
+  markSilent(key: string): void {
+    const h = this.models.get(key);
+    const ms = this.llm.timeoutCooldownMs;
+    if (!h || ms <= 0) return;
+    h.health.circuitOpenUntil = Math.max(h.health.circuitOpenUntil, Date.now() + ms);
+    this.bus?.info('router', `${key} did not answer the last test; not used for ${Math.round(ms / 1000)} s, then tried again`);
+  }
+
   /** Score for picking a model for a role, discounted by current load. */
   /** learned per-role quality (set by createApp; tests run without) */
   learned: ModelStats | undefined;

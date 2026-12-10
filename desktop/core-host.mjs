@@ -27,9 +27,10 @@ port.on('message', async (e) => {
       port.postMessage({ type: 'reply', id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   } else if (m.type === 'resumeWatch') {
-    service.resumeWatch();
-    // Jira, GitLab and the models are tested by themselves when the app opens
+    // Jira, GitLab and the models are tested by themselves when the app opens – first: the models'
+    // test starts at once, and the Jira queue and watch wait for it
     if (process.env.KURULTAY_NO_STARTUP_CHECKS !== '1') void service.startupChecks();
+    service.resumeWatch();
   }
   else if (m.type === 'dispose') {
     await service.dispose().catch(() => undefined);
