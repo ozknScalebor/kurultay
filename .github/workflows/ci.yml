@@ -389,8 +389,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.exe' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
-          # the desktop app's updates: Kurultay.exe and Kurultay.json side by side on the download server
+          files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
+          # the Windows app as Kurultay.exe (the name the download server keeps) with its update file Kurultay.json
           exe=$(find dist-artifacts -type f -name 'Kurultay-*-desktop-portable.exe' | head -1)
           if [ -n "$exe" ]; then
             mkdir -p update
