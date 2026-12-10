@@ -39,6 +39,11 @@
       "package.json"
     ],
     "asar": false,
+    "electronLanguages": [
+      "en-US",
+      "tr"
+    ],
+    "compression": "maximum",
     "win": {
       "target": [
         {

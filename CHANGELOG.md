@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Desktop packages: smaller – Chromium's messages only in English and Turkish (the app's own texts are English) and the strongest compression – so the portable exe stays under the 100 MB a Confluence attachment may have by default. The Windows build fails if the exe grows over 100 MB (`KURULTAY_MAX_EXE_MB` sets another limit).
+
 ## v0.3.10
 
 - The mode check gives a reasoning model room to think before its one word (4000 tokens, not 400), and asks the next model when one gives no kind. Before, a model whose thinking ran out of room left a question sent as a task running as a task.
