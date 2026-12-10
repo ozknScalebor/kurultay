@@ -1,0 +1,42 @@
+{
+  "id": "J3-where",
+  "group": "java",
+  "title": "A question about the code, sent as a task",
+  "expect": {
+    "mode": "question",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-10T09:37:33.087Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T09-37-33-1",
+      "text": "Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı hangi sınıfta okunuyor?",
+      "mode": "question",
+      "autoMode": true,
+      "implemented": false,
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 302.602
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6028,
+      "what": "asked: This looks like a question about the code – it asks no change. Go on in Ask or as a task? – answered \"Go on in Ask\""
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "architecture": true,
+  "seconds": 302.619
+}
