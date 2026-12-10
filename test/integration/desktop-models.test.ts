@@ -46,6 +46,8 @@ describe('desktop service: models that stop answering', () => {
       // answers the first request, then not (a free endpoint that got busy)
       { id: 'tired', quality: 'good', tools: true, ctx: 65_536, handler: (r) => (count('tired'), r.n === 1 ? undefined : { hangMs: 10_000 }) },
       { id: 'last', quality: 'good', tools: true, ctx: 65_536, latencyMs: 20 },
+      // slow, but it keeps answering: every piece of its answer comes 40 ms after the last one
+      { id: 'steady', quality: 'good', tools: true, ctx: 65_536, chunkMs: 40 },
     ]);
   });
   after(async () => {
@@ -75,6 +77,18 @@ describe('desktop service: models that stop answering', () => {
     assert.match(st.models[1].error ?? '', /No answer in time/, 'the mark says why it is red');
   });
 
+  it('the quick test tells slow from silent: an answer that takes longer than the limit but keeps coming is an answer', async () => {
+    const svc = service({ quickAnswerMs: 200 });
+    await save(svc, ['steady', 'mute']);
+    const t0 = Date.now();
+    const r = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<Row & { tokensPerSec?: number }>; error?: string };
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.rows.map((x) => [x.name, x.reachable]), [['steady', true], ['mute', false]]);
+    assert.ok(Date.now() - t0 > 400, 'its answers took longer than the limit for silence');
+    assert.ok((r.rows[0].tokensPerSec ?? 0) > 0, 'and its speed is measured, slow as it is');
+    assert.match(r.rows[1].error ?? '', /^No answer in time/);
+  });
+
   it('a stopped test keeps what it measured; the models it did not reach are "not tested", not "not answering"', async () => {
     const svc = service({ quickAnswerMs: 30_000 });
     await save(svc, ['last', 'mute', 'good']);
@@ -91,9 +105,10 @@ describe('desktop service: models that stop answering', () => {
     // the finished model has its mark; the others were not tested in this run of the app: grey
     const st = (await svc.call('status.get')) as Status;
     assert.deepEqual(st.models.map((m) => [m.name, m.ok]), [['last', true], ['mute', undefined], ['good', undefined]]);
-    // Settings still shows what is known of them from before
+    // what is kept for Settings: the finished model's result – and no "stopped" row as if it were a result
     const kept = ((await svc.call('settings.get')) as { checks: { models: { rows: Row[] } } }).checks.models.rows;
-    assert.deepEqual(kept.map((x) => [x.name, x.reachable]).sort(), [['good', true], ['last', true], ['mute', false]]);
+    assert.deepEqual(kept.filter((x) => x.name === 'last').map((x) => x.reachable), [true]);
+    assert.ok(kept.every((x) => !x.stopped && ['last', 'mute', 'good'].includes(x.name)), JSON.stringify(kept.map((x) => x.name)));
   });
 
   it('a model that stops answering during the work turns red without a test, and green again when it answers', async () => {

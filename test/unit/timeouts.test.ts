@@ -176,6 +176,14 @@ describe('router: models that stop answering', () => {
     assert.equal(hits, 0);
     await new Promise((res) => setTimeout(res, 250));
     assert.equal((await r.chat(PING, { prefer: ['silent@e'] })).model, 'silent@e', 'after the pause it is tried again');
+    // found silent longer ago than the pause lasts: the work tries it – a model that is back is used again
+    r.markSilent('silent@e', Date.now() - 500);
+    assert.equal(r.stats().find((x) => x.key === 'silent@e')!.circuitOpen, false);
+    // found silent a moment ago: the rest of the pause
+    r.markSilent('silent@e', Date.now() - 100);
+    assert.equal(r.stats().find((x) => x.key === 'silent@e')!.circuitOpen, true);
+    await new Promise((res) => setTimeout(res, 150));
+    assert.equal(r.stats().find((x) => x.key === 'silent@e')!.circuitOpen, false);
     // with no pause set up (timeoutCooldownMs 0) nothing is paused
     const off = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], llm: { timeoutCooldownMs: 0 } }), [caps('silent', 'e')]);
     off.markSilent('silent@e');

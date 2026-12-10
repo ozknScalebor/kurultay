@@ -250,16 +250,16 @@ export class Router {
   }
 
   /**
-   * A model that is known not to answer now (a test just found it silent): paused as after a
-   * timeout, so the work starts on the others and tries it again later instead of waiting for it
-   * first.
+   * A model that is known not to answer (a test, or other work, found it silent at `since`):
+   * paused as after a timeout that happened then, so the work starts on the others and tries it
+   * again when the pause is over instead of waiting for it first.
    */
-  markSilent(key: string): void {
+  markSilent(key: string, since = Date.now()): void {
     const h = this.models.get(key);
-    const ms = this.llm.timeoutCooldownMs;
-    if (!h || ms <= 0) return;
-    h.health.circuitOpenUntil = Math.max(h.health.circuitOpenUntil, Date.now() + ms);
-    this.bus?.info('router', `${key} did not answer the last test; not used for ${Math.round(ms / 1000)} s, then tried again`);
+    const until = since + this.llm.timeoutCooldownMs;
+    if (!h || until <= Date.now()) return;
+    h.health.circuitOpenUntil = Math.max(h.health.circuitOpenUntil, until);
+    this.bus?.info('router', `${key} did not answer a moment ago; not used for ${Math.ceil((until - Date.now()) / 1000)} s, then tried again`);
   }
 
   /** Score for picking a model for a role, discounted by current load. */

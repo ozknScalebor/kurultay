@@ -16,6 +16,8 @@ export interface MockModel {
   /** fail the first N chat requests with HTTP 503 */
   failFirst?: number;
   latencyMs?: number;
+  /** pause between the chunks of a streamed answer (a slow model that keeps answering) */
+  chunkMs?: number;
   /** emit <think> blocks */
   thinks?: boolean;
   /** reject requests carrying `tools` with HTTP 400 (servers without function calling) */
@@ -53,7 +55,7 @@ export interface MockRequest {
 }
 
 export type MockReply =
-  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number }
+  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown> }
   | { content?: string; toolCall: { name: string; args: Record<string, unknown> }; completionTokens?: number }
   | { status: number; error: string; retryAfter?: string }
   | { hangMs: number }
@@ -168,7 +170,8 @@ function respond(model: MockModel, body: { messages: Msg[]; tools?: unknown[]; r
     return { content: step.text ?? '' };
   }
   if (/PONG/.test(u)) return { content: 'PONG' };
-  if (/Count from 1 to 150/.test(u)) return { content: Array.from({ length: 150 }, (_, i) => i + 1).join(' ') };
+  const count = /Count from 1 to (\d+)/.exec(u);
+  if (count) return { content: Array.from({ length: Math.min(500, Number(count[1])) }, (_, i) => i + 1).join(' ') };
   if (/weather in Ankara/.test(u)) {
     if (model.tools && body.tools?.length) return { content: '', toolCall: { name: 'get_weather', args: { city: 'Ankara' } } };
     return { content: 'I cannot check the weather.' };
@@ -353,16 +356,35 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       res.writeHead(custom.status, { 'content-type': 'application/json', ...(custom.retryAfter ? { 'retry-after': custom.retryAfter } : {}) }).end(JSON.stringify({ error: { message: custom.error } }));
       return;
     }
-    if (custom && 'delayMs' in custom && custom.delayMs) await new Promise((r) => setTimeout(r, custom.delayMs));
+    // a wait ends early when the client has gone (it gave up, or the test closed the server):
+    // a long hang does not keep a finished test alive
+    const wait = (ms: number) =>
+      new Promise<void>((r) => {
+        const done = () => {
+          clearTimeout(t);
+          res.off('close', done);
+          r();
+        };
+        const t = setTimeout(done, ms);
+        res.once('close', done);
+      });
+    if (custom && 'delayMs' in custom && custom.delayMs) {
+      await wait(custom.delayMs);
+      if (res.destroyed) return;
+    }
+    if (custom && 'after' in custom && custom.after) {
+      await Promise.race([custom.after, wait(10 * 60_000)]);
+      if (res.destroyed) return;
+    }
     if (custom && 'hangMs' in custom) {
-      await new Promise((r) => setTimeout(r, custom.hangMs));
+      await wait(custom.hangMs);
       if (!res.writableEnded && !req.destroyed) res.writeHead(504).end('timeout');
       return;
     }
     if (custom && 'stallAfter' in custom) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const t of custom.stallAfter) res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: t } }] })}\n\n`);
-      await new Promise((r) => setTimeout(r, custom.stallMs));
+      await wait(custom.stallMs);
       if (!res.writableEnded && !req.destroyed) res.end('data: [DONE]\n\n');
       return;
     }
@@ -421,7 +443,11 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
         for (let i = 0; i < args.length; i += 16) sse(res, { id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, i + 16) } }] } }] });
         sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: out.finish ?? 'tool_calls' }] });
       } else {
-        for (let i = 0; i < content.length; i += 12) sse(res, { id, choices: [{ index: 0, delta: { content: content.slice(i, i + 12) } }] });
+        for (let i = 0; i < content.length; i += 12) {
+          if (model.chunkMs && i) await wait(model.chunkMs);
+          if (res.destroyed) return;
+          sse(res, { id, choices: [{ index: 0, delta: { content: content.slice(i, i + 12) } }] });
+        }
         sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: out.finish ?? 'stop' }] });
       }
       sse(res, { id, choices: [], usage });

@@ -107,7 +107,7 @@ class ModelProber {
     for (let attempt = 1; ; attempt++) {
       await this.opts.limiter?.take(this.opts.signal);
       try {
-        return await this.client.chat(this.caps.model, { timeoutMs: this.opts.requestTimeoutMs ?? 120_000, signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
+        return await this.client.chat(this.caps.model, { ...this.clocks(req), signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
       } catch (e) {
         if (e instanceof LlmError && e.kind === 'timeout' && this.opts.timeoutEndsTest) {
           if (++timeouts < 2) continue;
@@ -118,6 +118,18 @@ class ModelProber {
         await sleep(Math.min(120_000, Math.max(base, e.retryAfterMs ?? 0)), this.opts.signal);
       }
     }
+  }
+
+  /**
+   * How long a request may take. When a timeout ends the test (the quick test) the limit is on
+   * silence, not on the whole answer: a streamed answer must begin within requestTimeoutMs and
+   * may not pause longer than that – a slow model that keeps answering (a reasoning model thinking
+   * for a minute) is slow, not silent. An answer that comes in one piece has only the limit itself.
+   */
+  private clocks(req: ChatRequest): Pick<ChatRequest, 'timeoutMs' | 'firstTokenTimeoutMs' | 'idleTimeoutMs'> {
+    const limit = this.opts.requestTimeoutMs ?? 120_000;
+    if (!this.opts.timeoutEndsTest || req.stream === false) return { timeoutMs: limit };
+    return { timeoutMs: limit * 4, firstTokenTimeoutMs: limit, idleTimeoutMs: limit };
   }
 
   /** Ollama serves its OpenAI-compatible API on port 11434 by default. */
