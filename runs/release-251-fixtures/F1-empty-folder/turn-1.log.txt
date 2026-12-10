@@ -1,0 +1,187 @@
+## Project – 0 files · 0 skills (4:41) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/empty-1796892759352/boş proje
+0:03 INFO git: not a git repository – not compared with a server
+0:03 MODEL measuring 3 new models once: glm-4.5-air, moonshotai/kimi-k3.1-pro, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-4.5-air: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-4.5-air: speed
+    glm-4.5-air: tool calling
+    glm-4.5-air: JSON
+    moonshotai/kimi-k3.1-pro: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-4.5-air: instructions
+    glm-4.5-air: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    glm-4.5-air: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    moonshotai/kimi-k3.1-pro: tool calling
+    glm-4.5-air: editing
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    moonshotai/kimi-k3.1-pro: JSON
+    moonshotai/kimi-k3.1-pro: instructions
+    moonshotai/kimi-k3.1-pro: context window
+    moonshotai/kimi-k3.1-pro: coding
+    moonshotai/kimi-k3.1-pro: editing
+0:35 WAIT still working
+4:41 MODEL works on glm-4.5-air (the best free model)
+4:41 ANALYSIS index: 0 files
+4:41 ANALYSIS 0 files to summarise
+    done
+4:41 ANALYSIS analysed: 0 files summarised, 0 modules
+    /home/runner/work/_temp/run-work/empty-1796892759352/boş proje/.kurultay/ARCHITECTURE.md
+4:41 SKILL no skills
+
+## Agent – 6 steps · 8 tool calls · 2 files (0:34) [done]
+4:41 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+4:41 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: glm-4.5-air
+4:41 MODEL the agent starts on glm-4.5-air
+4:55 SEARCH browsing .
+    Empty or not found: .
+4:55 TODO 3 items
+    [>] CLI aracı average.py yaz (argparse ile sayıları al, ortalamayı yazdır)
+    [ ] test_average.py test dosyasını yaz (unittest + subprocess ile CLI)
+    [ ] .kurultay-scratch/ altına self-check koy ve run_command ile çalıştır
+5:02 WRITE writing average.py
+    @@ -0,0 +1,25 @@
+    +#!/usr/bin/env python3
+    +"""Komut satırından verilen sayıların ortalamasını yazdırır."""
+    +
+    +import argparse
+    +import sys
+    +
+    +
+    +def average(numbers):
+    +    if not numbers:
+    +        raise ValueError("en az bir sayı gerekli")
+    +    return sum(numbers) / len(numbers)
+    +
+    +
+    +def main(argv=None):
+    +    parser = argparse.ArgumentParser(
+    +        description="Komut satırından verilen sayıların ortalamasını yazdırır."
+    +    )
+    +    parser.add_argument("numbers", nargs="+", type=float, help="sayılar")
+    +    args = parser.parse_args(argv)
+    +    print(average(args.numbers))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+5:02 WRITE writing test_average.py
+    @@ -0,0 +1,55 @@
+    +"""average.py için testler: python test_average.py ile çalışır."""
+    +
+    +import subprocess
+    +import sys
+    +import unittest
+    +
+    +from average import average
+    +
+    +
+    +class AverageFunctionTest(unittest.TestCase):
+    +    def test_four_numbers(self):
+    +        self.assertEqual(average([1, 2, 3, 4]), 2.5)
+    +
+    +    def test_single_number(self):
+    +        self.assertEqual(average([10]), 10.0)
+    +
+    +    def test_negative_and_floats(self):
+    +        self.assertEqual(average([-2, 0.5, 1.5]), 0.0)
+    +
+    +    def test_empty_raises(self):
+    +        with self.assertRaises(ValueError):
+    +            average([])
+    +
+    +
+    +class CommandLineTest(unittest.TestCase):
+    +    def run_cli(self, *args):
+    +        return subprocess.run(
+    +            [sys.executable, "average.py", *args],
+    +            capture_output=True,
+    +            text=True,
+    +        )
+    +
+    +    def test_prints_average(self):
+    +        result = self.run_cli("1", "2", "3", "4")
+    +        self.assertEqual(result.returncode, 0)
+    +        self.assertEqual(result.stdout, "2.5\n")
+    +
+    +    def test_prints_single_number_as_float(self):
+    +        result = self.run_cli("10")
+    +        self.assertEqual(result.returncode, 0)
+    +        self.assertEqual(result.stdout, "10.0\n")
+    +
+    +    def test_rejects_no_arguments(self):
+    +        result = self.run_cli()
+    +        self.assertNotEqual(result.returncode, 0)
+    +        self.assertTrue(result.stderr)
+    +
+    +    def test_rejects_non_numeric_input(self):
+    +        result = self.run_cli("1", "abc")
+    +        self.assertNotEqual(result.returncode, 0)
+    +        self.assertTrue(result.stderr)
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main(verbosity=2)
+5:05 WRITE writing selfcheck.sh
+    @@ -0,0 +1,19 @@
+    +#!/usr/bin/env bash
+    +set -euo pipefail
+    +cd "$(dirname "$0")/.."
+    +
+    +echo "--- unittest ---"
+    +python3 test_average.py
+    +
+    +echo "--- CLI örnekleri ---"
+    +out=$(python3 average.py 1 2 3 4)
+    +[ "$out" = "2.5" ] || { echo "beklenen 2.5, gelen: $out"; exit 1; }
+    +
+    +out=$(python3 average.py -3 3)
+    +[ "$out" = "0.0" ] || { echo "beklenen 0.0, gelen: $out"; exit 1; }
+    +
+    +if python3 average.py > /dev/null 2>&1; then
+    +  echo "argümansız çağrı hata vermeliydi"; exit 1
+    +fi
+    +
+    +echo "self-check OK"
+5:06 RUN running `bash .kurultay-scratch/selfcheck.sh`
+    $ bash .kurultay-scratch/selfcheck.sh
+    $ bash .kurultay-scratch/selfcheck.sh
+    [exit code 0]
+    --- unittest ---
+    test_empty_raises (__main__.AverageFunctionTest.test_empty_raises) ... ok
+    test_four_numbers (__main__.AverageFunctionTest.test_four_numbers) ... ok
+    test_negative_and_floats (__main__.AverageFunctionTest.test_negative_and_floats) ... ok
+    test_single_number (__main__.AverageFunctionTest.test_single_number) ... ok
+    test_prints_average (__main__.CommandLineTest.test_prints_average) ... ok
+    test_prints_single_number_as_float (__main__.CommandLineTest.test_prints_single_number_as_float) ... ok
+    test_rejects_no_arguments (__main__.CommandLineTest.test_rejects_no_arguments) ... ok
+    test_rejects_non_numeric_input (__main__.CommandLineTest.test_rejects_non_numeric_input) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 8 tests in 0.166s
+    
+    OK
+    --- CLI örnekleri ---
+    self-check OK
+5:09 TODO 3 items
+    [x] CLI aracı average.py yaz (argparse ile sayıları al, ortalamayı yazdır)
+    [x] test_average.py test dosyasını yaz (unittest + subprocess ile CLI)
+    [x] .kurultay-scratch/ altına self-check koy ve run_command ile çalıştır
+5:15 OK finishing up
+5:15 OK the agent is done – 2 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+5:15 WARN no build/test commands – the changes are not compiled or tested
+
+## Apply – discarded (0:01) [done]
+5:15 WAIT 2 files, +80/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+5:16 WARN discarded – your folder is unchanged

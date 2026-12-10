@@ -1,0 +1,3 @@
+stats.js'teki `average` fonksiyonu, `max`'takiyle aynı ternary stiline uygun şekilde `xs.length ? sum(xs) / xs.length : 0` olarak düzeltildi; boş dizi artık NaN yerine 0 döndürüyor.
+
+Doğrulama: Önce mevcut testi çalıştırıp hatayı yeniden ürettim (test.js:6'daki `assert.equal(average([]), 0)` → "NaN !== 0", exit=1). test.js'te boş dizi davranışı zaten açıkça test edildiği için (assert/strict ile birebir 0 beklemesi) yeni test eklemeye gerek kalmadı; mevcut testi silmeden/zayıflatmadan düzeltmeyi

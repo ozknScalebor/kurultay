@@ -1,0 +1,395 @@
+{"ts":1796893231477,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":202752,"maxTokens":32768}}
+{"ts":1796893233066,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","ms":1589,"in":183,"out":73,"finish":"stop","window":202752}}
+{"ts":1796893233077,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796893233077,"type":"log.info","source":"orchestrator","message":"much slower than glm-4.5-air@zai: moonshotai/kimi-k3.1-pro@nvidia – kept out of the steps that wait for everyone until the fast models fail"}
+{"ts":1796893233077,"type":"run.start","message":"median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz","data":{"sessionId":"desktop-2026-12-10T09-00-31-1","models":3}}
+{"ts":1796893233078,"type":"run.plan","data":{"mode":"single","subtasks":["median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796893233078,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796893233078,"type":"subtask.start","source":"T1","data":{"title":"median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz","models":["glm-4.5-air@zai"]}}
+{"ts":1796893233078,"type":"worker.start","source":"T1-1","data":{"model":"glm-4.5-air@zai","task":"Overall goal: median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz\n\nYour subtask (T1 – median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e test","skills":[]}}
+{"ts":1796893233079,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":4075,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":0}}}
+{"ts":1796893238147,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","ms":5068,"in":5148,"out":188,"finish":"tool_calls","window":202752}}
+{"ts":1796893238148,"type":"worker.tool","source":"T1-1","data":{"tool":"todo_write","args":{"todos":[{"id":"R1","content":"stats.js'e median fonksiyonunu ekle","status":"pending"},{"id":"R2","content":"test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi)","status":"pending"},{"id":"R3","content":"node test.js ile test paketini çalıştır ve geçirdiğini doğrula","status":"pending"}]},"call":"6ee98e0b37ae"}}
+{"ts":1796893238148,"type":"worker.tool.done","source":"T1-1","data":{"tool":"todo_write","error":false,"output":"Todo list (0/3 done):\n[ ] R1. stats.js'e median fonksiyonunu ekle\n[ ] R2. test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi)\n[ ] R3. node test.js ile test paketini çalıştır ve geçirdiğini doğrula"}}
+{"ts":1796893238148,"type":"worker.todos","source":"T1-1","data":{"todos":[{"content":"stats.js'e median fonksiyonunu ekle","status":"pending"},{"content":"test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi)","status":"pending"},{"content":"node test.js ile test paketini çalıştır ve geçirdiğini doğrula","status":"pending"}]}}
+{"ts":1796893238148,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"stats.js"},"call":"4cce33336abb"}}
+{"ts":1796893238148,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"stats.js (15 lines)\n 1│ // Small statistics helpers.\n 2│ function sum(xs) {\n 3│   return xs.reduce((a, b) => a + b, 0);\n 4│ }\n 5│ \n 6│ function average(xs) {\n 7│   return sum(xs) / xs.length;\n 8│ }\n 9│ \n10│ function max(xs) {\n11│   return xs.length ? Math.max(...xs) : undefined;\n12│ }\n13│ \n14│ module.exports = { sum, average, max };\n15│"}}
+{"ts":1796893238148,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"test.js"},"call":"54f53cfe8b8e"}}
+{"ts":1796893238148,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"test.js (9 lines)\n1│ const assert = require('node:assert/strict');\n2│ const { sum, average, max } = require('./stats');\n3│ \n4│ assert.equal(sum([1, 2, 3]), 6);\n5│ assert.equal(average([2, 4]), 3);\n6│ assert.equal(average([]), 0);\n7│ assert.equal(max([3, 9, 1]), 9);\n8│ console.log('ok');\n9│ \n\nUsed here, defined elsewhere in the project:\n- function sum(xs)  (stats.js:2)\n- function average(xs)  (stats.js:6)\n- function max(xs)  (stats.js:10)"}}
+{"ts":1796893238148,"type":"worker.tool","source":"T1-1","data":{"tool":"read_file","args":{"path":"package.json"},"call":"cb56bf9acc6a"}}
+{"ts":1796893238148,"type":"worker.tool.done","source":"T1-1","data":{"tool":"read_file","error":false,"output":"package.json (2 lines)\n1│ { \"name\": \"kutuphane-projesi\", \"version\": \"1.0.0\", \"private\": true, \"scripts\": { \"test\": \"node test.js\" } }\n2│"}}
+{"ts":1796893238149,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":4625,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":550}}}
+{"ts":1796893254997,"type":"worker.token","source":"T1-1","data":{"t":"M"}}
+{"ts":1796893254997,"type":"worker.token","source":"T1-1","data":{"t":"ev"}}
+{"ts":1796893255032,"type":"worker.token","source":"T1-1","data":{"t":"cut"}}
+{"ts":1796893255032,"type":"worker.token","source":"T1-1","data":{"t":" kod"}}
+{"ts":1796893255066,"type":"worker.token","source":"T1-1","data":{"t":"u"}}
+{"ts":1796893255081,"type":"worker.token","source":"T1-1","data":{"t":" in"}}
+{"ts":1796893255115,"type":"worker.token","source":"T1-1","data":{"t":"celed"}}
+{"ts":1796893255115,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893255115,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893255149,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893255149,"type":"worker.token","source":"T1-1","data":{"t":"stats"}}
+{"ts":1796893255185,"type":"worker.token","source":"T1-1","data":{"t":".js"}}
+{"ts":1796893255185,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893255185,"type":"worker.token","source":"T1-1","data":{"t":" üç"}}
+{"ts":1796893255239,"type":"worker.token","source":"T1-1","data":{"t":" yard"}}
+{"ts":1796893255258,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893255258,"type":"worker.token","source":"T1-1","data":{"t":"mc"}}
+{"ts":1796893255311,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893255311,"type":"worker.token","source":"T1-1","data":{"t":" fon"}}
+{"ts":1796893255311,"type":"worker.token","source":"T1-1","data":{"t":"ks"}}
+{"ts":1796893255311,"type":"worker.token","source":"T1-1","data":{"t":"iy"}}
+{"ts":1796893255311,"type":"worker.token","source":"T1-1","data":{"t":"onu"}}
+{"ts":1796893255329,"type":"worker.token","source":"T1-1","data":{"t":" Common"}}
+{"ts":1796893255366,"type":"worker.token","source":"T1-1","data":{"t":"JS"}}
+{"ts":1796893255366,"type":"worker.token","source":"T1-1","data":{"t":" ile"}}
+{"ts":1796893255410,"type":"worker.token","source":"T1-1","data":{"t":" dış"}}
+{"ts":1796893255410,"type":"worker.token","source":"T1-1","data":{"t":"a"}}
+{"ts":1796893255451,"type":"worker.token","source":"T1-1","data":{"t":" akt"}}
+{"ts":1796893255451,"type":"worker.token","source":"T1-1","data":{"t":"arı"}}
+{"ts":1796893255451,"type":"worker.token","source":"T1-1","data":{"t":"yor"}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":","}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":"test"}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":".js"}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893255484,"type":"worker.token","source":"T1-1","data":{"t":" sı"}}
+{"ts":1796893255517,"type":"worker.token","source":"T1-1","data":{"t":"ral"}}
+{"ts":1796893255517,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893255517,"type":"worker.token","source":"T1-1","data":{"t":" assertion"}}
+{"ts":1796893255553,"type":"worker.token","source":"T1-1","data":{"t":"'"}}
+{"ts":1796893255590,"type":"worker.token","source":"T1-1","data":{"t":"lar"}}
+{"ts":1796893255590,"type":"worker.token","source":"T1-1","data":{"t":" çalış"}}
+{"ts":1796893255590,"type":"worker.token","source":"T1-1","data":{"t":"tır"}}
+{"ts":1796893255627,"type":"worker.token","source":"T1-1","data":{"t":"ıyor"}}
+{"ts":1796893255627,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796893255627,"type":"worker.token","source":"T1-1","data":{"t":" Not"}}
+{"ts":1796893255662,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893255662,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796893255700,"type":"worker.token","source":"T1-1","data":{"t":"vc"}}
+{"ts":1796893255700,"type":"worker.token","source":"T1-1","data":{"t":"ut"}}
+{"ts":1796893255700,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893255700,"type":"worker.token","source":"T1-1","data":{"t":"assert"}}
+{"ts":1796893255735,"type":"worker.token","source":"T1-1","data":{"t":".equal"}}
+{"ts":1796893255735,"type":"worker.token","source":"T1-1","data":{"t":"("}}
+{"ts":1796893255735,"type":"worker.token","source":"T1-1","data":{"t":"average"}}
+{"ts":1796893255735,"type":"worker.token","source":"T1-1","data":{"t":"([]"}}
+{"ts":1796893255736,"type":"worker.token","source":"T1-1","data":{"t":"),"}}
+{"ts":1796893255736,"type":"worker.token","source":"T1-1","data":{"t":" "}}
+{"ts":1796893255775,"type":"worker.token","source":"T1-1","data":{"t":"0"}}
+{"ts":1796893255775,"type":"worker.token","source":"T1-1","data":{"t":")`"}}
+{"ts":1796893255775,"type":"worker.token","source":"T1-1","data":{"t":" sat"}}
+{"ts":1796893255775,"type":"worker.token","source":"T1-1","data":{"t":"ır"}}
+{"ts":1796893255776,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893255776,"type":"worker.token","source":"T1-1","data":{"t":" z"}}
+{"ts":1796893255815,"type":"worker.token","source":"T1-1","data":{"t":"aten"}}
+{"ts":1796893255815,"type":"worker.token","source":"T1-1","data":{"t":" baş"}}
+{"ts":1796893255863,"type":"worker.token","source":"T1-1","data":{"t":"ar"}}
+{"ts":1796893255864,"type":"worker.token","source":"T1-1","data":{"t":"ıs"}}
+{"ts":1796893255886,"type":"worker.token","source":"T1-1","data":{"t":"ız"}}
+{"ts":1796893255886,"type":"worker.token","source":"T1-1","data":{"t":" ("}}
+{"ts":1796893255886,"type":"worker.token","source":"T1-1","data":{"t":"fon"}}
+{"ts":1796893255923,"type":"worker.token","source":"T1-1","data":{"t":"ks"}}
+{"ts":1796893255923,"type":"worker.token","source":"T1-1","data":{"t":"iy"}}
+{"ts":1796893255923,"type":"worker.token","source":"T1-1","data":{"t":"on"}}
+{"ts":1796893255923,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893255923,"type":"worker.token","source":"T1-1","data":{"t":"NaN"}}
+{"ts":1796893255957,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893255974,"type":"worker.token","source":"T1-1","data":{"t":" d"}}
+{"ts":1796893255975,"type":"worker.token","source":"T1-1","data":{"t":"ö"}}
+{"ts":1796893255975,"type":"worker.token","source":"T1-1","data":{"t":"nd"}}
+{"ts":1796893256012,"type":"worker.token","source":"T1-1","data":{"t":"ürü"}}
+{"ts":1796893256012,"type":"worker.token","source":"T1-1","data":{"t":"yor"}}
+{"ts":1796893256012,"type":"worker.token","source":"T1-1","data":{"t":")"}}
+{"ts":1796893256026,"type":"worker.token","source":"T1-1","data":{"t":" —"}}
+{"ts":1796893256026,"type":"worker.token","source":"T1-1","data":{"t":" bu"}}
+{"ts":1796893256026,"type":"worker.token","source":"T1-1","data":{"t":" ben"}}
+{"ts":1796893256078,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893256078,"type":"worker.token","source":"T1-1","data":{"t":" alt"}}
+{"ts":1796893256110,"type":"worker.token","source":"T1-1","data":{"t":" görev"}}
+{"ts":1796893256111,"type":"worker.token","source":"T1-1","data":{"t":"imin"}}
+{"ts":1796893256144,"type":"worker.token","source":"T1-1","data":{"t":" dış"}}
+{"ts":1796893256144,"type":"worker.token","source":"T1-1","data":{"t":"ında"}}
+{"ts":1796893256144,"type":"worker.token","source":"T1-1","data":{"t":","}}
+{"ts":1796893256144,"type":"worker.token","source":"T1-1","data":{"t":" mim"}}
+{"ts":1796893256192,"type":"worker.token","source":"T1-1","data":{"t":"ari"}}
+{"ts":1796893256210,"type":"worker.token","source":"T1-1","data":{"t":" not"}}
+{"ts":1796893256226,"type":"worker.token","source":"T1-1","data":{"t":"larına"}}
+{"ts":1796893256259,"type":"worker.token","source":"T1-1","data":{"t":" göre"}}
+{"ts":1796893256259,"type":"worker.token","source":"T1-1","data":{"t":" başka"}}
+{"ts":1796893256293,"type":"worker.token","source":"T1-1","data":{"t":" bir"}}
+{"ts":1796893256293,"type":"worker.token","source":"T1-1","data":{"t":" m"}}
+{"ts":1796893256328,"type":"worker.token","source":"T1-1","data":{"t":"üh"}}
+{"ts":1796893256328,"type":"worker.token","source":"T1-1","data":{"t":"end"}}
+{"ts":1796893256328,"type":"worker.token","source":"T1-1","data":{"t":"isin"}}
+{"ts":1796893256361,"type":"worker.token","source":"T1-1","data":{"t":" iş"}}
+{"ts":1796893256395,"type":"worker.token","source":"T1-1","data":{"t":"i"}}
+{"ts":1796893256395,"type":"worker.token","source":"T1-1","data":{"t":";"}}
+{"ts":1796893256431,"type":"worker.token","source":"T1-1","data":{"t":" ben"}}
+{"ts":1796893256431,"type":"worker.token","source":"T1-1","data":{"t":" sadece"}}
+{"ts":1796893256463,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893256463,"type":"worker.token","source":"T1-1","data":{"t":"median"}}
+{"ts":1796893256463,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893256463,"type":"worker.token","source":"T1-1","data":{"t":" ek"}}
+{"ts":1796893256516,"type":"worker.token","source":"T1-1","data":{"t":"ley"}}
+{"ts":1796893256516,"type":"worker.token","source":"T1-1","data":{"t":"eceğ"}}
+{"ts":1796893256516,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893256516,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796893257771,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","ms":19622,"in":5747,"out":1787,"finish":"tool_calls","window":202752}}
+{"ts":1796893257772,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"path":"stats.js","old_text":"function max(xs) {\n  return xs.length ? Math.max(...xs) : undefined;\n}\n\nmodule.e…","new_text":"function max(xs) {\n  return xs.length ? Math.max(...xs) : undefined;\n}\n\nfunction…"},"call":"51fdc6a107b3"}}
+{"ts":1796893257772,"type":"tool.edit","source":"T1-1","data":{"path":"stats.js","diff":"@@ -11,4 +11,11 @@\n   return xs.length ? Math.max(...xs) : undefined;\n }\n \n-module.exports = { sum, average, max };\n+function median(xs) {\n+  if (!xs.length) return undefined;\n+  const sorted = [...xs].sort((a, b) => a - b);\n+  const mid = Math.floor(sorted.length / 2);\n+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;\n+}\n+\n+module.exports = { sum, average, max, median };"}}
+{"ts":1796893257772,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: stats.js"}}
+{"ts":1796893257772,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"path":"test.js","old_text":"const { sum, average, max } = require('./stats');","new_text":"const { sum, average, max, median } = require('./stats');"},"call":"2440e769c88d"}}
+{"ts":1796893257773,"type":"tool.edit","source":"T1-1","data":{"path":"test.js","diff":"@@ -1,5 +1,5 @@\n const assert = require('node:assert/strict');\n-const { sum, average, max } = require('./stats');\n+const { sum, average, max, median } = require('./stats');\n \n assert.equal(sum([1, 2, 3]), 6);\n assert.equal(average([2, 4]), 3);"}}
+{"ts":1796893257773,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: test.js"}}
+{"ts":1796893257773,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":4987,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":911}}}
+{"ts":1796893259120,"type":"worker.token","source":"T1-1","data":{"t":"Ş"}}
+{"ts":1796893259149,"type":"worker.token","source":"T1-1","data":{"t":"imdi"}}
+{"ts":1796893259149,"type":"worker.token","source":"T1-1","data":{"t":" median"}}
+{"ts":1796893259184,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893259184,"type":"worker.token","source":"T1-1","data":{"t":"lerini"}}
+{"ts":1796893259184,"type":"worker.token","source":"T1-1","data":{"t":" me"}}
+{"ts":1796893259231,"type":"worker.token","source":"T1-1","data":{"t":"vc"}}
+{"ts":1796893259231,"type":"worker.token","source":"T1-1","data":{"t":"ut"}}
+{"ts":1796893259231,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893259231,"type":"worker.token","source":"T1-1","data":{"t":"lerin"}}
+{"ts":1796893259280,"type":"worker.token","source":"T1-1","data":{"t":" stil"}}
+{"ts":1796893259281,"type":"worker.token","source":"T1-1","data":{"t":"inde"}}
+{"ts":1796893259281,"type":"worker.token","source":"T1-1","data":{"t":" ek"}}
+{"ts":1796893259324,"type":"worker.token","source":"T1-1","data":{"t":"li"}}
+{"ts":1796893259324,"type":"worker.token","source":"T1-1","data":{"t":"yorum"}}
+{"ts":1796893259324,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893260048,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","ms":2275,"in":7521,"out":149,"finish":"tool_calls","window":202752}}
+{"ts":1796893260049,"type":"worker.tool","source":"T1-1","data":{"tool":"edit_file","args":{"new_text":"assert.equal(max([3, 9, 1]), 9);\nassert.equal(median([3, 1, 2]), 2);\nassert.equa…","old_text":"assert.equal(max([3, 9, 1]), 9);\nconsole.log('ok');","path":"test.js"},"call":"f6d91c4f95f1"}}
+{"ts":1796893260049,"type":"tool.edit","source":"T1-1","data":{"path":"test.js","diff":"@@ -5,4 +5,8 @@\n assert.equal(average([2, 4]), 3);\n assert.equal(average([]), 0);\n assert.equal(max([3, 9, 1]), 9);\n+assert.equal(median([3, 1, 2]), 2);\n+assert.equal(median([4, 1, 3, 2]), 2.5);\n+assert.equal(median([5]), 5);\n+assert.equal(median([]), undefined);\n console.log('ok');"}}
+{"ts":1796893260049,"type":"worker.tool.done","source":"T1-1","data":{"tool":"edit_file","error":false,"output":"Edited: test.js"}}
+{"ts":1796893260049,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":5125,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":1050}}}
+{"ts":1796893264388,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","ms":4339,"in":7678,"out":317,"finish":"tool_calls","window":202752}}
+{"ts":1796893264389,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"node test.js; echo \"exit=$?\""},"call":"aaa0a68cd669"}}
+{"ts":1796893264389,"type":"tool.command","source":"T1-1","message":"node test.js; echo \"exit=$?\""}
+{"ts":1796893264605,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ node test.js; echo \"exit=$?\"\n[exit code 0]\nnode:assert:150\n  throw new AssertionError(obj);\n  ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\nNaN !== 0\n\n    at Object.<anonymous> (/home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi/test.js:6:8)\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\n    at Object..js (node:internal/modules/cjs/loader:1913:10)\n    at Module.load (node:internal/modules/cjs/loader:1505:32)\n    at Function._load (node:internal/modules/cjs/loader:1309:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n    at node:internal/main/run_main_module:36:49 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: NaN,\n  expected: 0,\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.23.5\nexit=1"}}
+{"ts":1796893264606,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"node -e \"const {median}=require('./stats');const assert=require('node:assert/str…"},"call":"a1eda758cc70"}}
+{"ts":1796893264606,"type":"tool.command","source":"T1-1","message":"node -e \"const {median}=require('./stats');const assert=require('node:assert/strict');assert.equal(median([3,1,2]),2);assert.equal(median([4,1,3,2]),2.5);assert.equal(median([5]),5);assert.equal(median([]),undefined);const input=[9,7];median(input);assert.deepEqual(input,[9,7]);console.log('median ok')\""}
+{"ts":1796893264812,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ node -e \"const {median}=require('./stats');const assert=require('node:assert/strict');assert.equal(median([3,1,2]),2);assert.equal(median([4,1,3,2]),2.5);assert.equal(median([5]),5);assert.equal(median([]),undefined);const input=[9,7];median(input);assert.deepEqual(input,[9,7]);console.log('median ok')\"\n[exit code 0]\nmedian ok"}}
+{"ts":1796893264813,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":5634,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":1558}}}
+{"ts":1796893276336,"type":"worker.token","source":"T1-1","data":{"t":"B"}}
+{"ts":1796893276364,"type":"worker.token","source":"T1-1","data":{"t":"ek"}}
+{"ts":1796893276365,"type":"worker.token","source":"T1-1","data":{"t":"led"}}
+{"ts":1796893276445,"type":"worker.token","source":"T1-1","data":{"t":"i"}}
+{"ts":1796893276445,"type":"worker.token","source":"T1-1","data":{"t":"ğ"}}
+{"ts":1796893276445,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893276445,"type":"worker.token","source":"T1-1","data":{"t":" gibi"}}
+{"ts":1796893276445,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":"node"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":".js"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893276490,"type":"worker.token","source":"T1-1","data":{"t":" **"}}
+{"ts":1796893276508,"type":"worker.token","source":"T1-1","data":{"t":"ö"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":"nc"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":"eden"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":" var"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":" olan"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":"**"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":" `"}}
+{"ts":1796893276653,"type":"worker.token","source":"T1-1","data":{"t":"average"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":"([]"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":")`"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":" assertion"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":"'"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":"ında"}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":" ("}}
+{"ts":1796893276663,"type":"worker.token","source":"T1-1","data":{"t":"test"}}
+{"ts":1796893276664,"type":"worker.token","source":"T1-1","data":{"t":".js"}}
+{"ts":1796893276664,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893276701,"type":"worker.token","source":"T1-1","data":{"t":"6"}}
+{"ts":1796893276701,"type":"worker.token","source":"T1-1","data":{"t":")"}}
+{"ts":1796893276701,"type":"worker.token","source":"T1-1","data":{"t":" düş"}}
+{"ts":1796893276737,"type":"worker.token","source":"T1-1","data":{"t":"üyor"}}
+{"ts":1796893276737,"type":"worker.token","source":"T1-1","data":{"t":" —"}}
+{"ts":1796893276780,"type":"worker.token","source":"T1-1","data":{"t":" bu"}}
+{"ts":1796893276780,"type":"worker.token","source":"T1-1","data":{"t":" sat"}}
+{"ts":1796893276812,"type":"worker.token","source":"T1-1","data":{"t":"ır"}}
+{"ts":1796893276812,"type":"worker.token","source":"T1-1","data":{"t":" ben"}}
+{"ts":1796893276852,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893276852,"type":"worker.token","source":"T1-1","data":{"t":" median"}}
+{"ts":1796893276892,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893276927,"type":"worker.token","source":"T1-1","data":{"t":"ler"}}
+{"ts":1796893276927,"type":"worker.token","source":"T1-1","data":{"t":"imin"}}
+{"ts":1796893276962,"type":"worker.token","source":"T1-1","data":{"t":" ön"}}
+{"ts":1796893276996,"type":"worker.token","source":"T1-1","data":{"t":"ünde"}}
+{"ts":1796893277036,"type":"worker.token","source":"T1-1","data":{"t":" olduğ"}}
+{"ts":1796893277036,"type":"worker.token","source":"T1-1","data":{"t":"undan"}}
+{"ts":1796893277036,"type":"worker.token","source":"T1-1","data":{"t":" pak"}}
+{"ts":1796893277081,"type":"worker.token","source":"T1-1","data":{"t":"et"}}
+{"ts":1796893277081,"type":"worker.token","source":"T1-1","data":{"t":" on"}}
+{"ts":1796893277117,"type":"worker.token","source":"T1-1","data":{"t":"dan"}}
+{"ts":1796893277150,"type":"worker.token","source":"T1-1","data":{"t":" il"}}
+{"ts":1796893277185,"type":"worker.token","source":"T1-1","data":{"t":"eri"}}
+{"ts":1796893277185,"type":"worker.token","source":"T1-1","data":{"t":"ye"}}
+{"ts":1796893277222,"type":"worker.token","source":"T1-1","data":{"t":" çalış"}}
+{"ts":1796893277260,"type":"worker.token","source":"T1-1","data":{"t":"m"}}
+{"ts":1796893277261,"type":"worker.token","source":"T1-1","data":{"t":"ıyor"}}
+{"ts":1796893277261,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796893277261,"type":"worker.token","source":"T1-1","data":{"t":" Bu"}}
+{"ts":1796893277296,"type":"worker.token","source":"T1-1","data":{"t":" h"}}
+{"ts":1796893277337,"type":"worker.token","source":"T1-1","data":{"t":"ata"}}
+{"ts":1796893277337,"type":"worker.token","source":"T1-1","data":{"t":" ben"}}
+{"ts":1796893277374,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893277375,"type":"worker.token","source":"T1-1","data":{"t":" de"}}
+{"ts":1796893277412,"type":"worker.token","source":"T1-1","data":{"t":"ği"}}
+{"ts":1796893277412,"type":"worker.token","source":"T1-1","data":{"t":"ş"}}
+{"ts":1796893277412,"type":"worker.token","source":"T1-1","data":{"t":"ik"}}
+{"ts":1796893277448,"type":"worker.token","source":"T1-1","data":{"t":"liğ"}}
+{"ts":1796893277448,"type":"worker.token","source":"T1-1","data":{"t":"im"}}
+{"ts":1796893277448,"type":"worker.token","source":"T1-1","data":{"t":"den"}}
+{"ts":1796893277820,"type":"worker.token","source":"T1-1","data":{"t":" önce"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" de"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" vard"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" ve"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" tal"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":"imat"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" gere"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":"ği"}}
+{"ts":1796893278047,"type":"worker.token","source":"T1-1","data":{"t":" başka"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":" bir"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":" m"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":"üh"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":"end"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":"isin"}}
+{"ts":1796893278084,"type":"worker.token","source":"T1-1","data":{"t":" alt"}}
+{"ts":1796893278127,"type":"worker.token","source":"T1-1","data":{"t":" görev"}}
+{"ts":1796893278128,"type":"worker.token","source":"T1-1","data":{"t":"i"}}
+{"ts":1796893278128,"type":"worker.token","source":"T1-1","data":{"t":" ("}}
+{"ts":1796893278128,"type":"worker.token","source":"T1-1","data":{"t":"me"}}
+{"ts":1796893278169,"type":"worker.token","source":"T1-1","data":{"t":"vc"}}
+{"ts":1796893278169,"type":"worker.token","source":"T1-1","data":{"t":"ut"}}
+{"ts":1796893278169,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893278205,"type":"worker.token","source":"T1-1","data":{"t":"i"}}
+{"ts":1796893278205,"type":"worker.token","source":"T1-1","data":{"t":" z"}}
+{"ts":1796893278241,"type":"worker.token","source":"T1-1","data":{"t":"ayı"}}
+{"ts":1796893278242,"type":"worker.token","source":"T1-1","data":{"t":"flat"}}
+{"ts":1796893278297,"type":"worker.token","source":"T1-1","data":{"t":"am"}}
+{"ts":1796893278343,"type":"worker.token","source":"T1-1","data":{"t":"am"}}
+{"ts":1796893278377,"type":"worker.token","source":"T1-1","data":{"t":" veya"}}
+{"ts":1796893278414,"type":"worker.token","source":"T1-1","data":{"t":" kendi"}}
+{"ts":1796893278449,"type":"worker.token","source":"T1-1","data":{"t":" görev"}}
+{"ts":1796893278483,"type":"worker.token","source":"T1-1","data":{"t":"imin"}}
+{"ts":1796893278521,"type":"worker.token","source":"T1-1","data":{"t":" dış"}}
+{"ts":1796893278521,"type":"worker.token","source":"T1-1","data":{"t":"ındaki"}}
+{"ts":1796893278521,"type":"worker.token","source":"T1-1","data":{"t":" dav"}}
+{"ts":1796893278569,"type":"worker.token","source":"T1-1","data":{"t":"ran"}}
+{"ts":1796893278569,"type":"worker.token","source":"T1-1","data":{"t":"ışı"}}
+{"ts":1796893278592,"type":"worker.token","source":"T1-1","data":{"t":" de"}}
+{"ts":1796893278592,"type":"worker.token","source":"T1-1","data":{"t":"ği"}}
+{"ts":1796893278592,"type":"worker.token","source":"T1-1","data":{"t":"şt"}}
+{"ts":1796893278629,"type":"worker.token","source":"T1-1","data":{"t":"ire"}}
+{"ts":1796893278630,"type":"worker.token","source":"T1-1","data":{"t":"mem"}}
+{"ts":1796893278630,"type":"worker.token","source":"T1-1","data":{"t":")."}}
+{"ts":1796893278630,"type":"worker.token","source":"T1-1","data":{"t":" Median"}}
+{"ts":1796893278664,"type":"worker.token","source":"T1-1","data":{"t":" dav"}}
+{"ts":1796893278700,"type":"worker.token","source":"T1-1","data":{"t":"ran"}}
+{"ts":1796893278701,"type":"worker.token","source":"T1-1","data":{"t":"ış"}}
+{"ts":1796893278701,"type":"worker.token","source":"T1-1","data":{"t":"ım"}}
+{"ts":1796893278736,"type":"worker.token","source":"T1-1","data":{"t":" ise"}}
+{"ts":1796893278771,"type":"worker.token","source":"T1-1","data":{"t":" geç"}}
+{"ts":1796893278806,"type":"worker.token","source":"T1-1","data":{"t":"ti"}}
+{"ts":1796893278806,"type":"worker.token","source":"T1-1","data":{"t":"."}}
+{"ts":1796893278858,"type":"worker.token","source":"T1-1","data":{"t":" Pak"}}
+{"ts":1796893278898,"type":"worker.token","source":"T1-1","data":{"t":"et"}}
+{"ts":1796893278898,"type":"worker.token","source":"T1-1","data":{"t":"in"}}
+{"ts":1796893278898,"type":"worker.token","source":"T1-1","data":{"t":" geri"}}
+{"ts":1796893278927,"type":"worker.token","source":"T1-1","data":{"t":" k"}}
+{"ts":1796893278927,"type":"worker.token","source":"T1-1","data":{"t":"alan"}}
+{"ts":1796893278927,"type":"worker.token","source":"T1-1","data":{"t":"ının"}}
+{"ts":1796893278960,"type":"worker.token","source":"T1-1","data":{"t":" ("}}
+{"ts":1796893278960,"type":"worker.token","source":"T1-1","data":{"t":"median"}}
+{"ts":1796893279008,"type":"worker.token","source":"T1-1","data":{"t":" test"}}
+{"ts":1796893279008,"type":"worker.token","source":"T1-1","data":{"t":"leri"}}
+{"ts":1796893279050,"type":"worker.token","source":"T1-1","data":{"t":" dah"}}
+{"ts":1796893279051,"type":"worker.token","source":"T1-1","data":{"t":"il"}}
+{"ts":1796893279051,"type":"worker.token","source":"T1-1","data":{"t":")"}}
+{"ts":1796893279051,"type":"worker.token","source":"T1-1","data":{"t":" o"}}
+{"ts":1796893279084,"type":"worker.token","source":"T1-1","data":{"t":" ön"}}
+{"ts":1796893279120,"type":"worker.token","source":"T1-1","data":{"t":"-existing"}}
+{"ts":1796893279156,"type":"worker.token","source":"T1-1","data":{"t":" sat"}}
+{"ts":1796893279190,"type":"worker.token","source":"T1-1","data":{"t":"ır"}}
+{"ts":1796893279191,"type":"worker.token","source":"T1-1","data":{"t":" çöz"}}
+{"ts":1796893279245,"type":"worker.token","source":"T1-1","data":{"t":"ü"}}
+{"ts":1796893279270,"type":"worker.token","source":"T1-1","data":{"t":"ld"}}
+{"ts":1796893279270,"type":"worker.token","source":"T1-1","data":{"t":"ü"}}
+{"ts":1796893279270,"type":"worker.token","source":"T1-1","data":{"t":"ğ"}}
+{"ts":1796893279270,"type":"worker.token","source":"T1-1","data":{"t":"ünde"}}
+{"ts":1796893279298,"type":"worker.token","source":"T1-1","data":{"t":" geç"}}
+{"ts":1796893279298,"type":"worker.token","source":"T1-1","data":{"t":"ti"}}
+{"ts":1796893279367,"type":"worker.token","source":"T1-1","data":{"t":"ğini"}}
+{"ts":1796893279368,"type":"worker.token","source":"T1-1","data":{"t":" doğ"}}
+{"ts":1796893279368,"type":"worker.token","source":"T1-1","data":{"t":"r"}}
+{"ts":1796893279368,"type":"worker.token","source":"T1-1","data":{"t":"ul"}}
+{"ts":1796893279368,"type":"worker.token","source":"T1-1","data":{"t":"am"}}
+{"ts":1796893279379,"type":"worker.token","source":"T1-1","data":{"t":"ak"}}
+{"ts":1796893279379,"type":"worker.token","source":"T1-1","data":{"t":" için"}}
+{"ts":1796893279379,"type":"worker.token","source":"T1-1","data":{"t":","}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":" `."}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":"kur"}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":"ult"}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":"ay"}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":"-s"}}
+{"ts":1796893279424,"type":"worker.token","source":"T1-1","data":{"t":"cratch"}}
+{"ts":1796893279458,"type":"worker.token","source":"T1-1","data":{"t":"/"}}
+{"ts":1796893279458,"type":"worker.token","source":"T1-1","data":{"t":"`"}}
+{"ts":1796893279458,"type":"worker.token","source":"T1-1","data":{"t":" alt"}}
+{"ts":1796893279502,"type":"worker.token","source":"T1-1","data":{"t":"ında"}}
+{"ts":1796893279503,"type":"worker.token","source":"T1-1","data":{"t":" tek"}}
+{"ts":1796893279536,"type":"worker.token","source":"T1-1","data":{"t":" se"}}
+{"ts":1796893279598,"type":"worker.token","source":"T1-1","data":{"t":"fer"}}
+{"ts":1796893279598,"type":"worker.token","source":"T1-1","data":{"t":"lik"}}
+{"ts":1796893279605,"type":"worker.token","source":"T1-1","data":{"t":" bir"}}
+{"ts":1796893279605,"type":"worker.token","source":"T1-1","data":{"t":" sim"}}
+{"ts":1796893279605,"type":"worker.token","source":"T1-1","data":{"t":"ül"}}
+{"ts":1796893279605,"type":"worker.token","source":"T1-1","data":{"t":"asyon"}}
+{"ts":1796893279639,"type":"worker.token","source":"T1-1","data":{"t":" çalış"}}
+{"ts":1796893279640,"type":"worker.token","source":"T1-1","data":{"t":"tır"}}
+{"ts":1796893279640,"type":"worker.token","source":"T1-1","data":{"t":"ı"}}
+{"ts":1796893279640,"type":"worker.token","source":"T1-1","data":{"t":"yorum"}}
+{"ts":1796893279640,"type":"worker.token","source":"T1-1","data":{"t":":"}}
+{"ts":1796893280183,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","ms":15370,"in":8376,"out":1163,"finish":"tool_calls","window":202752}}
+{"ts":1796893280183,"type":"worker.tool","source":"T1-1","data":{"tool":"run_command","args":{"command":"mkdir -p .kurultay-scratch && sed -e \"/assert.equal(average(\\[\\]), 0);/d\" -e \"s|…"},"call":"c31dd71276ed"}}
+{"ts":1796893280184,"type":"tool.command","source":"T1-1","message":"mkdir -p .kurultay-scratch && sed -e \"/assert.equal(average(\\[\\]), 0);/d\" -e \"s|require('./stats')|require('../stats')|\" test.js > .kurultay-scratch/test-sim.js && node .kurultay-scratch/test-sim.js; echo \"exit=$?\""}
+{"ts":1796893280401,"type":"worker.tool.done","source":"T1-1","data":{"tool":"run_command","error":false,"output":"$ mkdir -p .kurultay-scratch && sed -e \"/assert.equal(average(\\[\\]), 0);/d\" -e \"s|require('./stats')|require('../stats')|\" test.js > .kurultay-scratch/test-sim.js && node .kurultay-scratch/test-sim.js; echo \"exit=$?\"\n[exit code 0]\nok\nexit=0"}}
+{"ts":1796893280401,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"worker:T1-1","attempt":1,"prompt":5961,"window":202752,"maxTokens":32768,"parts":{"system":1148,"tools":1844,"task":2928,"history":1886}}}
+{"ts":1796893310401,"type":"worker.hedge","source":"T1-1","data":{"model":"glm-4.5-air@zai","backup":"moonshotai/kimi-k3.1-pro@nvidia","afterMs":30000}}
+{"ts":1796893310402,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":5961,"window":8192,"maxTokens":1975,"parts":{"system":1148,"tools":1844,"task":2928,"history":1886}}}
+{"ts":1796893325655,"type":"llm.error","source":"moonshotai/kimi-k3.1-pro@nvidia","message":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}","data":{"kind":"server","attempt":1,"purpose":"worker:T1-1","retry":true}}
+{"ts":1796893326766,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","attempt":2,"prompt":5961,"window":8192,"maxTokens":1975,"parts":{"system":1148,"tools":1844,"task":2928,"history":1886}}}
+{"ts":1796893341972,"type":"llm.error","source":"moonshotai/kimi-k3.1-pro@nvidia","message":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}","data":{"kind":"server","attempt":2,"purpose":"worker:T1-1","retry":true}}
+{"ts":1796893343553,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","attempt":3,"prompt":5961,"window":8192,"maxTokens":1975,"parts":{"system":1148,"tools":1844,"task":2928,"history":1886}}}
+{"ts":1796893358728,"type":"log.warn","source":"router","message":"moonshotai/kimi-k3.1-pro@nvidia circuit breaker open (30 s)","data":{"error":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}"}}
+{"ts":1796893358728,"type":"llm.error","source":"moonshotai/kimi-k3.1-pro@nvidia","message":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15000, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15000,\"limit\":15000}}","data":{"kind":"server","attempt":3,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796893358729,"type":"log.info","source":"router","message":"moonshotai/kimi-k3.1-pro@nvidia failed (server), trying the next model"}
+{"ts":1796893472324,"type":"model.quarantine","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token within 192 s","data":{"ms":120000}}
+{"ts":1796893472325,"type":"log.warn","source":"router","message":"glm-4.5-air@zai stopped answering; paused for 120 s, work moves to the other models","data":{"error":"timeout (glm-4.5-air@zai): no first token within 192 s"}}
+{"ts":1796893472325,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token within 192 s","data":{"kind":"timeout","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796893472325,"type":"log.info","source":"router","message":"glm-4.5-air@zai failed (timeout), trying the next model"}
+{"ts":1796893472325,"type":"worker.failover","source":"T1-1","message":"glm-4.5-air@zai → moonshotai/kimi-k3.1-pro@nvidia","data":{"from":"glm-4.5-air@zai","to":"moonshotai/kimi-k3.1-pro@nvidia","reason":"timeout (glm-4.5-air@zai): no first token within 192 s"}}
+{"ts":1796893472326,"type":"log.warn","source":"T1-1","message":"glm-4.5-air@zai stopped answering (timeout (glm-4.5-air@zai): no first token within 192 s); continuing on moonshotai/kimi-k3.1-pro@nvidia, glm-4.5-air@zai is not used again for this subtask"}
+{"ts":1796893472326,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":5961,"window":8192,"maxTokens":1975,"parts":{"system":1148,"tools":1844,"task":2928,"history":1886}}}
+{"ts":1796893564947,"type":"llm.response","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","ms":92621,"in":10039,"out":616,"finish":"tool_calls","window":8192}}
+{"ts":1796893564947,"type":"log.info","source":"router","message":"moonshotai/kimi-k3.1-pro@nvidia held 10655 tokens – its window is larger than 8192; using 262144"}
+{"ts":1796893564948,"type":"worker.tool","source":"T1-1","data":{"tool":"todo_write","args":{"todos":[{"id":"R1","content":"stats.js'e median fonksiyonunu ekle","status":"completed","note":"Sıralı kopya üzerinden ortanca; tek uzunlukta orta eleman, çift uzunlukta iki orta elemanın ortalaması, boş dizide undefined (max ile tutarlı)."},{"id":"R2","content":"test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi)","status":"completed","note":"median([3,1,2])=2, median([4,1,3,2])=2.5, median([5])=5, median([])=undefined assertion'ları eklendi."},{"id":"R3","content":"node test.js ile test paketini çalıştır ve geçirdiğini doğrula","status":"completed","note":"Paket çalıştırıldı; tek hata, değişikliğimden önce de var olan average([]) assertion'ı (test.js:6, NaN !== 0) — paralel mühendisin görevi. O satır hariç tutulduğunda tüm paket (median testleri dahil) .kurultay-scratch simülasyonunda 'ok' ile geçti."}]},"call":"e6c32f5cbf4a"}}
+{"ts":1796893564948,"type":"worker.tool.done","source":"T1-1","data":{"tool":"todo_write","error":false,"output":"Todo list (3/3 done):\n[x] R1. stats.js'e median fonksiyonunu ekle – Sıralı kopya üzerinden ortanca; tek uzunlukta orta eleman, çift uzunlukta iki orta elemanın ortalaması, boş dizide undefined (max ile tutarlı).\n[x] R2. test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi) – median([3,1,2])=2, median([4,1,3,2])=2.5, median([5])=5, median([])=undefined assertion'ları eklendi.\n[x] R3. node test.js ile test paketini çalıştır ve geçirdiğini doğrula – Paket çalıştırıldı; tek hata, değişikliğimden önce de var olan average([]) assertion'ı (test.js:6, NaN !== 0) — paralel mühendisin görevi. O satır hariç tutulduğunda tüm paket (median testleri dahil) .kurultay-scratch simülasyonunda 'ok' ile geçti."}}
+{"ts":1796893564948,"type":"worker.todos","source":"T1-1","data":{"todos":[{"content":"stats.js'e median fonksiyonunu ekle","status":"completed"},{"content":"test.js'e median testlerini yaz (tek/çift uzunluk, sırasız dizi)","status":"completed"},{"content":"node test.js ile test paketini çalıştır ve geçirdiğini doğrula","status":"completed"}]}}
+{"ts":1796893564948,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":6437,"window":262144,"maxTokens":16384,"parts":{"system":1148,"tools":1844,"task":2928,"history":2361}}}
+{"ts":1796893620734,"type":"llm.response","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"worker:T1-1","ms":55786,"in":10937,"out":589,"finish":"tool_calls","window":262144}}
+{"ts":1796893620735,"type":"worker.tool","source":"T1-1","data":{"tool":"finish","args":{"summary":"`median` fonksiyonu eklendi ve testleri yazıldı.\n\n**Değişiklikler:**\n- `stats.js…","status":"done"},"call":"8ee9a315fafb"}}
+{"ts":1796893620735,"type":"worker.end","source":"T1-1","data":{"status":"done","steps":7,"files":2,"models":["glm-4.5-air@zai","moonshotai/kimi-k3.1-pro@nvidia"],"skills":[]}}
+{"ts":1796893620951,"type":"subtask.winner","source":"T1","data":{"worker":"T1-1","models":["glm-4.5-air@zai","moonshotai/kimi-k3.1-pro@nvidia"]}}
+{"ts":1796893620952,"type":"model.outcome","source":"glm-4.5-air@zai","data":{"role":"coder","ok":false}}
+{"ts":1796893620952,"type":"model.outcome","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"role":"coder","ok":false}}
+{"ts":1796893621385,"type":"run.verify","data":{"ok":false,"skipped":false,"steps":[{"name":"test","command":"node test.js","ok":false,"ms":216,"tail":"    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n    at node:internal/main/run_main_module:36:49 {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: NaN,\n  expected: 0,\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.23.5"}]}}
+{"ts":1796893621385,"type":"log.warn","source":"verify","message":"`node test.js` fails the same way without the changes – the build/test step is skipped (a problem of the environment or the build command, not of this work)"}
+{"ts":1796893621385,"type":"run.verify","data":{"ok":true,"skipped":true,"note":"`node test.js` fails the same way without the changes","steps":[]}}
+{"ts":1796893621545,"type":"run.end","data":{"status":"dry-run","files":2,"timing":{"totalSeconds":388.3,"planning":0,"planCouncil":false,"coding":387.7,"slowerCandidates":0,"selection":0,"fixes":0,"verify":0.7,"requirements":0,"rateLimitWait":0,"slotWait":0,"models":2,"multiModel":0,"multiModelShare":0}}}
