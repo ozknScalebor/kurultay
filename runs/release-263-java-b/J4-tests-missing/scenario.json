@@ -1,0 +1,45 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "expect": {
+    "mode": [
+      "plan",
+      "question"
+    ],
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-10T21:12:08.987Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T21-12-08-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "mode": "question",
+      "autoMode": true,
+      "implemented": false,
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 288.037
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6006,
+      "what": "asked: This looks like a question about the code – it asks no change. Go on in Ask or as a task? – answered \"Go on in Ask\""
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 288.044
+}
