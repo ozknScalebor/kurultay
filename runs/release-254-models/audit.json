@@ -1,0 +1,81 @@
+{
+  "summary": "4 scenarios: 4 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "M1-quick-startup",
+      "title": "Start-up checks: the quick test of every model",
+      "platform": "linux",
+      "seconds": 210.208,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "models (startup)",
+          "detail": "glm-4.5-air: 121.2 tok/s · minimaxai/minimax-m3.1-flash: 32.6 tok/s · nvidia/nemotron-3.5-lightning-30b-a3b: 146.2 tok/s"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "time (startup)",
+          "detail": "210 s (limit 240 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "M2-quick-join",
+      "title": "Quick test pressed twice while it runs: one test, one result",
+      "platform": "linux",
+      "seconds": 280.945,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "one test for two presses",
+          "detail": "the second press got the same result"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "M4-full-stop",
+      "title": "Full probe stopped after 20 s",
+      "platform": "linux",
+      "seconds": 20.004,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 0.0 s after Pause (limit 15 s)"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "M5-dead-endpoint",
+      "title": "An endpoint that does not answer: the quick test says why in plain words",
+      "platform": "linux",
+      "seconds": 277.059,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "dead endpoint",
+          "detail": "unreachable: \"Not connected – nothing answers at this address and port – is the server running, is the port right?\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the others",
+          "detail": "the other models still measured"
+        }
+      ],
+      "turns": []
+    }
+  ]
+}

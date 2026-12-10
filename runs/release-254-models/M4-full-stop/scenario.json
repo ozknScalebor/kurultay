@@ -1,0 +1,70 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-10T08:56:40.059Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.004,
+      "stopLatency": 0.004,
+      "at": "2026-12-10T08:56:40.059Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 3748,
+          "tokensPerSec": 151.5,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 8192,
+          "notes": [
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T08:57:00.062Z"
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia",
+          "role": "backup",
+          "reachable": false,
+          "error": "aborted",
+          "notes": [
+            "unreachable: aborted"
+          ]
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 127,
+          "tokensPerSec": 176.7,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 8192,
+          "notes": [
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T08:57:00.062Z"
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.004
+}
