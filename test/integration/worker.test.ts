@@ -185,6 +185,31 @@ describe('AgentWorker', () => {
     assert.match(msgs[msgs.length - 1].content, /did not call any tool/);
   });
 
+  it('a model that replies three times without a tool call (an empty reply of an overloaded server) is replaced, and the work goes on', async () => {
+    const seen: Array<Array<{ role: string; content: string }>> = [];
+    const { make, s } = await setup([
+      { id: 'empty', script: () => text('') },
+      {
+        id: 'backup',
+        script: (n, q) => {
+          seen.push(q.messages as Array<{ role: string; content: string }>);
+          return [call('read_file', { path: 'src/a.c' }), call('edit_file', { path: 'src/a.c', old_text: 'int a = 1;', new_text: 'int a = 2;' }), call('finish', { summary: 'a is 2 now' })][n];
+        },
+      },
+    ]);
+    const { w, overlay } = make('empty');
+    const r = await w.run();
+    assert.equal(r.status, 'done');
+    assert.equal(r.summary, 'a is 2 now');
+    assert.equal(overlay.read('src/a.c'), 'int a = 2;\n');
+    assert.equal(s.log.filter((q) => q.model === 'empty').length, 3, 'the empty model is not asked again');
+    assert.equal(r.failovers.length, 1);
+    assert.deepEqual([r.failovers[0].from, r.failovers[0].to], ['empty@e', 'backup@e']);
+    assert.match(r.failovers[0].reason, /gave empty replies 3 times without calling a tool/);
+    // the new model does not get the empty replies and the nudges about them
+    assert.ok(!seen[0].some((m) => /\(empty reply\)|did not call any tool/.test(String(m.content))), JSON.stringify(seen[0].map((m) => m.content)));
+  });
+
   it('stops at the step limit', async () => {
     const { make } = await setup([{ id: 'loop', script: () => call('list_dir', { path: '.' }) }]);
     const { w } = make('loop', { maxSteps: 4 });

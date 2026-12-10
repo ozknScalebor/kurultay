@@ -565,6 +565,22 @@ describe('desktop service', () => {
     assert.match(stopped.turns[1].result?.status ?? '', /stopped/);
   });
 
+  it('a plan whose agent fails is shown as failed, not as a plan', async () => {
+    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-plan-fails-' });
+    // the only model replies with nothing (an overloaded server): no model is left to go on with
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Plan the clamp change. SAY NOTHING.', mode: 'plan' })) as { id: string };
+    const failed = await until(async () => {
+      const x = await session(id);
+      return !x.running && x.turns.length === 1 ? x : undefined;
+    }, 60_000, 'the end of the plan');
+    const t = failed.turns[0];
+    assert.equal(t.result?.status, 'failed');
+    assert.match(t.result?.error ?? '', /the plan failed: .*without calling a tool/);
+    assert.ok(!/without calling a tool/.test(t.answer ?? ''), 'the error is not shown as the plan');
+    assert.ok(!stage(t.log, 'agent').lines.some((l) => /the plan is ready/.test(l.what)), 'not "the plan is ready"');
+    await assert.rejects(() => svc.call('sessions.implement', { id, turn: t.id }), /no plan to implement/);
+  });
+
   it('a task sent while an answer is still being written is the next turn, never lost', async () => {
     const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-next-' });
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };

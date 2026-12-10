@@ -100,6 +100,8 @@ function agentStep(model: MockModel, messages: Msg[], canAsk = false): { text?: 
   const sys = messages[0]?.content ?? '';
   const first = messages.find((m) => m.role === 'user')?.content ?? '';
   let toolResults = messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
+  // a request that says "SAY NOTHING": empty replies, as an overloaded server sends them
+  if (/SAY NOTHING/.test(first)) return { text: '' };
   // a request that says "ASK THE USER": the agent asks first (ask_user), then works as usual
   if (canAsk && /ASK THE USER/.test(first)) {
     if (toolResults === 0)

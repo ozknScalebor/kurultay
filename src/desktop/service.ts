@@ -1209,6 +1209,8 @@ export class DesktopService extends EventEmitter {
         // stopped: what the agent had written is no plan
         ctl.signal.throwIfAborted();
         if (!r.plan) throw new Error(`no plan came back (${r.status}${r.error ? `: ${r.error}` : ''})`);
+        // a failed agent wrote no plan: what it left (an error, a note) is not shown as one
+        if (r.status === 'failed') throw new Error(`the plan failed: ${r.error || r.plan.split('\n')[0]}`);
         t.answer = r.plan;
         log.step('ok', 'the plan is ready – nothing in the project was changed', [], { stage: 'agent' });
         for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a plan');

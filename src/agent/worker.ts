@@ -800,6 +800,8 @@ export class AgentWorker {
       { role: 'user', content: this.firstUserMessage() },
     ];
     let idle = 0;
+    // where the replies without a tool call began: dropped when the work moves to another model
+    let idleFrom = 0;
     let finalText = '';
     this.bus?.emitEvent('worker.start', { source: this.spec.id, data: { model: this.spec.model, task: this.spec.task.slice(0, 200), skills: this.spec.skills?.preload.map((s) => s.name) ?? [] } });
     // the checklist the agent starts with (the task's acceptance criteria), before it writes its own
@@ -855,9 +857,23 @@ export class AgentWorker {
       }
 
       if (!calls.length) {
+        if (!idle) idleFrom = this.messages.length;
         idle++;
         this.messages.push({ role: 'assistant', content: r.content || '(empty reply)' });
-        if (idle >= 3) return this.result('failed', ['the model stopped without calling a tool', this.fallbackReport()].filter(Boolean).join('\n\n'), step, finalText);
+        if (idle >= 3) {
+          // a model that answers without using the tools three times (often an empty reply from an
+          // overloaded server) is not used again: the work goes on on another model, if there is one
+          const failed = this.currentModel;
+          this.failedModels.add(failed);
+          const next = this.replacementModel();
+          if (next) {
+            if (idleFrom > 1 && idleFrom <= this.messages.length) this.messages.splice(idleFrom);
+            this.switchModel(next, `${r.content.trim() ? 'answered' : 'gave empty replies'} ${idle} times without calling a tool`);
+            idle = 0;
+            continue;
+          }
+          return this.result('failed', ['the model stopped without calling a tool', this.fallbackReport()].filter(Boolean).join('\n\n'), step, finalText);
+        }
         this.messages.push({
           role: 'user',
           content:
