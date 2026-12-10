@@ -1,0 +1,61 @@
+--- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
++++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+@@ -47,10 +46,10 @@
+     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+ 
+     public MergeSelectionPane(String ownerModule) {
+-        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
++        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                 IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
++                new SelectedPagesColumn());
+         this.showTotalPagesLabel();
+     }
+ 
+--- a/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java
+@@ -28,12 +28,21 @@
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
++import org.pdfsam.ui.components.selection.multiple.FileColumn;
++import org.pdfsam.ui.components.selection.multiple.IntColumn;
++import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
++import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
++import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.sejda.model.input.PdfMergeInput;
+ 
++import javafx.scene.control.TableColumn;
++
+ import java.io.File;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.List;
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+@@ -107,6 +116,13 @@
+         ArgumentCaptor<PdfMergeInput> input = ArgumentCaptor.forClass(PdfMergeInput.class);
+         verify(builder).addInput(input.capture());
+         assertEquals(2, input.getValue().getPageSelection().size());
++    }
++
++    @Test
++    public void columns() {
++        List<String> titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
++        assertEquals(Arrays.asList("#", null, FileColumn.NAME.getColumnTitle(), IntColumn.PAGES.getColumnTitle(),
++                new PageRangesColumn().getColumnTitle(), new SelectedPagesColumn().getColumnTitle()), titles);
+     }
+ 
+     @Test
