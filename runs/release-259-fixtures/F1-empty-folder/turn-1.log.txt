@@ -1,0 +1,331 @@
+## Project – 0 files · 0 skills (10:17) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/empty-1796922280715/boş proje
+0:04 INFO git: not a git repository – not compared with a server
+0:04 MODEL measuring 3 new models once: mistralai/mistral-large-4-1t-a52b, nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-lightning-30b-a3b
+    mistralai/mistral-large-4-1t-a52b: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    nvidia/nemotron-3-ultra-550b-a55b: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    nvidia/nemotron-3-ultra-550b-a55b: speed
+    nvidia/nemotron-3-ultra-550b-a55b: tool calling
+    mistralai/mistral-large-4-1t-a52b: speed
+    nvidia/nemotron-3-ultra-550b-a55b: JSON
+    mistralai/mistral-large-4-1t-a52b: tool calling
+    mistralai/mistral-large-4-1t-a52b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    nvidia/nemotron-3-ultra-550b-a55b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3-ultra-550b-a55b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    nvidia/nemotron-3-ultra-550b-a55b: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    nvidia/nemotron-3-ultra-550b-a55b: editing
+    mistralai/mistral-large-4-1t-a52b: instructions
+    mistralai/mistral-large-4-1t-a52b: context window
+    mistralai/mistral-large-4-1t-a52b: coding
+    mistralai/mistral-large-4-1t-a52b: editing
+0:35 WAIT still working
+10:17 MODEL works on mistralai/mistral-large-4-1t-a52b (the best free model)
+10:17 ANALYSIS index: 0 files
+10:17 ANALYSIS 0 files to summarise
+    done
+10:17 ANALYSIS analysed: 0 files summarised, 0 modules
+    /home/runner/work/_temp/run-work/empty-1796922280715/boş proje/.kurultay/ARCHITECTURE.md
+10:17 SKILL no skills
+
+## Agent – 12 steps · 19 tool calls · 2 files (2:50) [done]
+10:17 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+10:17 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: mistralai/mistral-large-4-1t-a52b
+10:17 MODEL the agent starts on mistralai/mistral-large-4-1t-a52b
+10:22 SEARCH browsing .
+    Empty or not found: .
+10:22 RUN running `pwd && ls -la && python3 --version`
+    $ pwd && ls -la && python3 --version
+    $ pwd && ls -la && python3 --version
+    [exit code 0]
+    /home/runner/work/_temp/run-work/empty-1796922280715/boş proje
+    total 12
+    drwxr-xr-x 2 runner runner 4096 Dec 10 17:15 .
+    drwxr-xr-x 3 runner runner 4096 Dec 10 17:15 ..
+    -rw-r--r-- 1 runner runner   12 Dec 10 17:15 .kurultay-sandbox.json
+    Python 3.14.4
+10:34 TODO 3 items
+    [>] Komut satırı argümanlarından ortalama hesaplayan Python aracını yaz (örn. ortalama.py)
+    [ ] Araç için test dosyası yaz (test_ortalama.py)
+    [ ] .kurultay-scratch/ altında self-check yaz ve run_command ile çalıştır
+10:34 RUN running `python3 -c "import pytest; print(pytest…`
+    $ python3 -c "import pytest; print(pytest.__version__)" 2>&1; echo "---"; cat .kur…
+    $ python3 -c "import pytest; print(pytest.__version__)" 2>&1; echo "---"; cat .kurultay-sandbox.json
+    [exit code 0]
+    Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+        import pytest; print(pytest.__version__)
+        ^^^^^^^^^^^^^
+    ModuleNotFoundError: No module named 'pytest'
+    ---
+    {"files":{}}
+11:05 WAIT still working · waiting for mistralai/mistral-large-4-1t-a52b for 35 s
+11:14 WRITE writing ortalama.py
+    @@ -0,0 +1,30 @@
+    +"""Komut satirindan verilen sayilarin ortalamasini yazdiran kucuk arac."""
+    +
+    +import sys
+    +
+    +
+    +def ortalama(sayilar):
+    +    """Sayilarin aritmetik ortalamasini dondurur.
+    +
+    +    Boş liste icin ValueError yukseltir.
+    +    """
+    +    if not sayilar:
+    +        raise ValueError("en az bir sayi gerekli")
+    +    return sum(sayilar) / len(sayilar)
+    +
+    +
+    +def main(argv):
+    +    if not argv:
+    +        print("Kullanim: python ortalama.py <sayi> [sayi ...]", file=sys.stderr)
+    +        return 2
+    +    try:
+    +        sayilar = [float(arg) for arg in argv]
+    +    except ValueError:
+    +        print("Hata: tum argumanlar sayi olmali", file=sys.stderr)
+    +        return 2
+    +    print(ortalama(sayilar))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main(sys.argv[1:]))
+11:14 WRITE writing test_ortalama.py
+    @@ -0,0 +1,59 @@
+    +"""ortalama.py icin unittest tabanli testler."""
+    +
+    +import io
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +
+    +from ortalama import main, ortalama
+    +
+    +
+    +class OrtalamaFonksiyonuTest(unittest.TestCase):
+    +    def test_tek_sayi(self):
+    +        self.assertEqual(ortalama([5.0]), 5.0)
+    +
+    +    def test_birden_fazla_sayi(self):
+    +        self.assertAlmostEqual(ortalama([1, 2, 3, 4]), 2.5)
+    +
+    +    def test_negatif_ve_ondalikli(self):
+    +        self.assertAlmostEqual(ortalama([-1.5, 2.5]), 0.5)
+    +
+    +    def test_bos_liste_hata_verir(self):
+    +        with self.assertRaises(ValueError):
+    +            ortalama([])
+    +
+    +
+    +class MainTest(unittest.TestCase):
+    +    def calistir(self, argv):
+    +        out, err = io.StringIO(), io.StringIO()
+    +        with redirect_stdout(out), redirect_stderr(err):
+    +            kod = main(argv)
+    +        return kod, out.getvalue(), err.getvalue()
+    +
+    +    def test_tek_arguman(self):
+    +        kod, out, _ = self.calistir(["7"])
+    +        self.assertEqual(kod, 0)
+    +        self.assertEqual(out.strip(), "7.0")
+    +
+    +    def test_coklu_arguman(self):
+    +        kod, out, _ = self.calistir(["2", "4", "6"])
+    +        self.assertEqual(kod, 0)
+    +        self.assertEqual(out.strip(), "4.0")
+    +
+    +    def test_ondalikli_argumanlar(self):
+    +        kod, out, _ = self.calistir(["1.5", "2.5"])
+    +        self.assertEqual(kod, 0)
+    +        self.assertEqual(out.strip(), "2.0")
+    +
+    +    def test_arguman_yoksa_hata(self):
+    +        kod, _, err = self.calistir([])
+    +        self.assertEqual(kod, 2)
+    +        self.assertIn("Kullanim", err)
+    +
+    +    def test_gecersiz_arguman(self):
+    +        kod, _, err = self.calistir(["1", "abc"])
+    +        self.assertEqual(kod, 2)
+    +        self.assertIn("sayi olmali", err)
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main()
+11:45 WAIT still working · waiting for mistralai/mistral-large-4-1t-a52b for 36 s
+11:51 TODO 3 items
+    [x] Komut satırı argümanlarından ortalama hesaplayan Python aracını yaz (örn. ortalama.py)
+    [x] Araç için test dosyası yaz (test_ortalama.py)
+    [>] .kurultay-scratch/ altında self-check yaz ve run_command ile çalıştır
+11:51 RUN running `python3 -m unittest test_ortalama.py -v`
+    $ python3 -m unittest test_ortalama.py -v
+    $ python3 -m unittest test_ortalama.py -v
+    [exit code 0]
+    test_arguman_yoksa_hata (test_ortalama.MainTest.test_arguman_yoksa_hata) ... ok
+    test_coklu_arguman (test_ortalama.MainTest.test_coklu_arguman) ... ok
+    test_gecersiz_arguman (test_ortalama.MainTest.test_gecersiz_arguman) ... ok
+    test_ondalikli_argumanlar (test_ortalama.MainTest.test_ondalikli_argumanlar) ... ok
+    test_tek_arguman (test_ortalama.MainTest.test_tek_arguman) ... ok
+    test_birden_fazla_sayi (test_ortalama.OrtalamaFonksiyonuTest.test_birden_fazla_sayi) ... ok
+    test_bos_liste_hata_verir (test_ortalama.OrtalamaFonksiyonuTest.test_bos_liste_hata_verir) ... ok
+    test_negatif_ve_ondalikli (test_ortalama.OrtalamaFonksiyonuTest.test_negatif_ve_ondalikli) ... ok
+    test_tek_sayi (test_ortalama.OrtalamaFonksiyonuTest.test_tek_sayi) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 9 tests in 0.000s
+    
+    OK
+12:12 WRITE writing selfcheck.py
+    @@ -0,0 +1,45 @@
+    +"""Self-check: ortalama.py aracini komut satiri olarak uc uca calistirir."""
+    +
+    +import subprocess
+    +import sys
+    +
+    +CASES = [
+    +    (["2", "4", "6"], "4.0"),
+    +    (["7"], "7.0"),
+    +    (["1.5", "2.5"], "2.0"),
+    +    (["-3", "3"], "0.0"),
+    +]
+    +
+    +failures = 0
+    +for args, beklenen in CASES:
+    +    r = subprocess.run(
+    +        [sys.executable, "ortalama.py", *args],
+    +        capture_output=True, text=True, cwd="..",
+    +    )
+    +    got = r.stdout.strip()
+    +    ok = r.returncode == 0 and got == beklenen
+    +    print(f"{'OK ' if ok else 'FAIL'} ortalama.py {' '.join(args)} -> {got!r} (beklenen {beklenen!r}, rc={r.returncode})")
+    +    failures += 0 if ok else 1
+    +
+    +# Hata durumlari: arguman yok ve gecersiz girdi -> rc=2, stderr mesajli
+    +for args in ([], ["1", "abc"]):
+    +    r = subprocess.run(
+    +        [sys.executable, "ortalama.py", *args],
+    +        capture_output=True, text=True, cwd="..",
+    +    )
+    +    ok = r.returncode == 2 and r.stderr.strip() != ""
+    +    print(f"{'OK ' if ok else 'FAIL'} hata durumu args={args} -> rc={r.returncode}, stderr={r.stderr.strip()!r}")
+    +    failures += 0 if ok else 1
+    +
+    +# Test paketini de burada kos
+    +r = subprocess.run(
+    +    [sys.executable, "-m", "unittest", "test_ortalama.py"],
+    +    capture_output=True, text=True, cwd="..",
+    +)
+    +ok = r.returncode == 0
+    +print(f"{'OK ' if ok else 'FAIL'} unittest paketi rc={r.returncode}")
+    +print(r.stdout.strip().splitlines()[-2:])
+    +failures += 0 if ok else 1
+    +
+    +print("SONUC:", "TUM KONTROLLER GECTI" if failures == 0 else f"{failures} KONTROL BASARISIZ")
+    +sys.exit(1 if failures else 0)
+12:13 RUN running `python3 .kurultay-scratch/selfcheck.py`
+    $ python3 .kurultay-scratch/selfcheck.py
+    ! $ python3 .kurultay-scratch/selfcheck.py
+    ! [exit code 1]
+    ! FAIL ortalama.py 2 4 6 -> '' (beklenen '4.0', rc=2)
+    ! FAIL ortalama.py 7 -> '' (beklenen '7.0', rc=2)
+    ! FAIL ortalama.py 1.5 2.5 -> '' (beklenen '2.0', rc=2)
+    ! FAIL ortalama.py -3 3 -> '' (beklenen '0.0', rc=2)
+    ! OK  hata durumu args=[] -> rc=2, stderr="/usr/bin/python3: can't open file '/home/runner/work/_temp/run-work/empty-1796922280715/boş proje/.kurultay/sandboxes/ortalama.py': [Errno 2] No such file or directory"
+    ! OK  hata durumu args=['1', 'abc'] -> rc=2, stderr="/usr/bin/python3: can't open file '/home/runner/work/_temp/run-work/empty-1796922280715/boş proje/.kurultay/sandboxes/ortalama.py': [Errno 2] No such file or directory"
+    ! FAIL unittest paketi rc=1
+    ! []
+    ! SONUC: 5 KONTROL BASARISIZ
+12:23 EDIT editing selfcheck.py
+    @@ -1,7 +1,10 @@
+     """Self-check: ortalama.py aracini komut satiri olarak uc uca calistirir."""
+     
+    +import os
+     import subprocess
+     import sys
+    +
+    +ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+     
+     CASES = [
+         (["2", "4", "6"], "4.0"),
+12:24 TOOL bash
+    ! Unknown tool: bash. Available: read_file, list_dir, search_code, grep, find_symbol, explore, ask_user, find_definition, find_references, rename_symbol, repo_map, write_file, edit_file, replace_lines, delete_file, run_command, skill, skill_file, todo_write, finish
+12:42 EDIT editing selfcheck.py
+    @@ -17,7 +17,7 @@
+     for args, beklenen in CASES:
+         r = subprocess.run(
+             [sys.executable, "ortalama.py", *args],
+    -        capture_output=True, text=True, cwd="..",
+    +        capture_output=True, text=True, cwd=ROOT,
+         )
+         got = r.stdout.strip()
+         ok = r.returncode == 0 and got == beklenen
+12:42 EDIT editing selfcheck.py
+    @@ -28,7 +28,7 @@
+     for args in ([], ["1", "abc"]):
+         r = subprocess.run(
+             [sys.executable, "ortalama.py", *args],
+    -        capture_output=True, text=True, cwd="..",
+    +        capture_output=True, text=True, cwd=ROOT,
+         )
+         ok = r.returncode == 2 and r.stderr.strip() != ""
+         print(f"{'OK ' if ok else 'FAIL'} hata durumu args={args} -> rc={r.returncode}, stderr={r.stderr.strip()!r}")
+12:42 EDIT editing selfcheck.py
+    @@ -37,7 +37,7 @@
+     # Test paketini de burada kos
+     r = subprocess.run(
+         [sys.executable, "-m", "unittest", "test_ortalama.py"],
+    -    capture_output=True, text=True, cwd="..",
+    +    capture_output=True, text=True, cwd=ROOT,
+     )
+     ok = r.returncode == 0
+     print(f"{'OK ' if ok else 'FAIL'} unittest paketi rc={r.returncode}")
+12:43 RUN running `python3 .kurultay-scratch/selfcheck.py`
+    $ python3 .kurultay-scratch/selfcheck.py
+    $ python3 .kurultay-scratch/selfcheck.py
+    [exit code 0]
+    OK  ortalama.py 2 4 6 -> '4.0' (beklenen '4.0', rc=0)
+    OK  ortalama.py 7 -> '7.0' (beklenen '7.0', rc=0)
+    OK  ortalama.py 1.5 2.5 -> '2.0' (beklenen '2.0', rc=0)
+    OK  ortalama.py -3 3 -> '0.0' (beklenen '0.0', rc=0)
+    OK  hata durumu args=[] -> rc=2, stderr='Kullanim: python ortalama.py <sayi> [sayi ...]'
+    OK  hata durumu args=['1', 'abc'] -> rc=2, stderr='Hata: tum argumanlar sayi olmali'
+    OK  unittest paketi rc=0
+    []
+    SONUC: TUM KONTROLLER GECTI
+12:45 TODO 3 items
+    [x] Komut satırı argümanlarından ortalama hesaplayan Python aracını yaz (örn. ortalama.py)
+    [x] Araç için test dosyası yaz (test_ortalama.py)
+    [x] .kurultay-scratch/ altında self-check yaz ve run_command ile çalıştır
+12:45 RUN running `ls -la && python3 ortalama.py 10 20 30`
+    $ ls -la && python3 ortalama.py 10 20 30
+    $ ls -la && python3 ortalama.py 10 20 30
+    [exit code 0]
+    total 32
+    drwxr-xr-x 4 runner runner 4096 Dec 10 17:16 .
+    drwxr-xr-x 3 runner runner 4096 Dec 10 17:15 ..
+    -rw-r--r-- 1 runner runner   67 Dec 10 17:16 .kurultay-sandbox-overlay.json
+    -rw-r--r-- 1 runner runner   12 Dec 10 17:15 .kurultay-sandbox.json
+    drwxr-xr-x 2 runner runner 4096 Dec 10 17:16 .kurultay-scratch
+    drwxr-xr-x 2 runner runner 4096 Dec 10 17:16 __pycache__
+    -rw-r--r-- 1 runner runner  723 Dec 10 17:16 ortalama.py
+    -rw-r--r-- 1 runner runner 1715 Dec 10 17:16 test_ortalama.py
+    20.0
+13:07 OK finishing up
+13:07 OK the agent is done – 2 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+13:07 WARN no build/test commands – the changes are not compiled or tested
+
+## Apply – discarded (0:01) [done]
+13:07 WAIT 2 files, +89/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+13:08 WARN discarded – your folder is unchanged

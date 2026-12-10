@@ -1,0 +1,95 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,30 @@
++"""Komut satirindan verilen sayilarin ortalamasini yazdiran kucuk arac."""
++
++import sys
++
++
++def ortalama(sayilar):
++    """Sayilarin aritmetik ortalamasini dondurur.
++
++    Boş liste icin ValueError yukseltir.
++    """
++    if not sayilar:
++        raise ValueError("en az bir sayi gerekli")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv):
++    if not argv:
++        print("Kullanim: python ortalama.py <sayi> [sayi ...]", file=sys.stderr)
++        return 2
++    try:
++        sayilar = [float(arg) for arg in argv]
++    except ValueError:
++        print("Hata: tum argumanlar sayi olmali", file=sys.stderr)
++        return 2
++    print(ortalama(sayilar))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,59 @@
++"""ortalama.py icin unittest tabanli testler."""
++
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++from ortalama import main, ortalama
++
++
++class OrtalamaFonksiyonuTest(unittest.TestCase):
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5.0]), 5.0)
++
++    def test_birden_fazla_sayi(self):
++        self.assertAlmostEqual(ortalama([1, 2, 3, 4]), 2.5)
++
++    def test_negatif_ve_ondalikli(self):
++        self.assertAlmostEqual(ortalama([-1.5, 2.5]), 0.5)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class MainTest(unittest.TestCase):
++    def calistir(self, argv):
++        out, err = io.StringIO(), io.StringIO()
++        with redirect_stdout(out), redirect_stderr(err):
++            kod = main(argv)
++        return kod, out.getvalue(), err.getvalue()
++
++    def test_tek_arguman(self):
++        kod, out, _ = self.calistir(["7"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(out.strip(), "7.0")
++
++    def test_coklu_arguman(self):
++        kod, out, _ = self.calistir(["2", "4", "6"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(out.strip(), "4.0")
++
++    def test_ondalikli_argumanlar(self):
++        kod, out, _ = self.calistir(["1.5", "2.5"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(out.strip(), "2.0")
++
++    def test_arguman_yoksa_hata(self):
++        kod, _, err = self.calistir([])
++        self.assertEqual(kod, 2)
++        self.assertIn("Kullanim", err)
++
++    def test_gecersiz_arguman(self):
++        kod, _, err = self.calistir(["1", "abc"])
++        self.assertEqual(kod, 2)
++        self.assertIn("sayi olmali", err)
++
++
++if __name__ == "__main__":
++    unittest.main()

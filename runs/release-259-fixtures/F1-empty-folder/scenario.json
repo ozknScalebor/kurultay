@@ -1,0 +1,60 @@
+{
+  "id": "F1-empty-folder",
+  "group": "fixtures",
+  "title": "A new tool in an empty folder",
+  "expect": {
+    "mode": "task",
+    "changes": {
+      "include": [
+        "\\.py$"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-10T17:04:40.714Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T17-04-40-1",
+      "text": "Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir araç ve onun testini yaz",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "mistralai/mistral-large-4-1t-a52b",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "ortalama.py",
+            "added": 30,
+            "removed": 0
+          },
+          {
+            "path": "test_ortalama.py",
+            "added": 59,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/empty-1796922280715/boş proje/.kurultay/sessions/desktop-2026-12-10T17-04-40-1/changes.diff",
+        "tokens": 65588,
+        "requests": 12,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 163,
+      "seconds": 790.126
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 788131,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/empty-1796922280715/boş proje",
+  "architecture": true,
+  "seconds": 790.133
+}
