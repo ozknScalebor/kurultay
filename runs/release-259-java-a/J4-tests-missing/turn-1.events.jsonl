@@ -1,0 +1,11 @@
+{"ts":1796911005835,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":131072,"maxTokens":32768}}
+{"ts":1796911017608,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":11773,"in":183,"out":878,"finish":"stop","window":131072}}
+{"ts":1796911018299,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796911018598,"type":"worker.start","source":"plan","data":{"model":"mistralai/mistral-large-4-1t-a52b@nvidia2","task":"pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?","skills":[]}}
+{"ts":1796911018599,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":4189,"window":8192,"maxTokens":3747,"parts":{"system":2238,"tools":0,"task":1951,"history":0}}}
+{"ts":1796911040118,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":21519,"in":3691,"out":163,"finish":"stop","window":8192}}
+{"ts":1796911040119,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":4216,"window":8192,"maxTokens":3720,"parts":{"system":2238,"tools":0,"task":1951,"history":27}}}
+{"ts":1796911046703,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":6583,"in":3718,"out":122,"finish":"stop","window":8192}}
+{"ts":1796911046703,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":4243,"window":8192,"maxTokens":3693,"parts":{"system":2238,"tools":0,"task":1951,"history":54}}}
+{"ts":1796911057432,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":10729,"in":3745,"out":155,"finish":"stop","window":8192}}
+{"ts":1796911057433,"type":"worker.end","source":"plan","data":{"status":"failed","steps":3,"files":0,"models":["mistralai/mistral-large-4-1t-a52b@nvidia2"],"skills":[]}}

@@ -1,0 +1,42 @@
+## Project – index · analysis · skills · test command (0:46) [failed]
+0:00 INFO folder /home/runner/work/_temp/run-work/pdfsam-1796906806953/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:04 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:04 MODEL measuring 3 new models once: moonshotai/kimi-k3.1-pro, mistralai/mistral-large-4-1t-a52b, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    mistralai/mistral-large-4-1t-a52b: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    mistralai/mistral-large-4-1t-a52b: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    mistralai/mistral-large-4-1t-a52b: tool calling
+    mistralai/mistral-large-4-1t-a52b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    mistralai/mistral-large-4-1t-a52b: instructions
+    mistralai/mistral-large-4-1t-a52b: context window
+    mistralai/mistral-large-4-1t-a52b: coding
+    mistralai/mistral-large-4-1t-a52b: editing
+0:35 WAIT still working
+0:46 WARN unreachable: aborted
+0:46 WARN concurrency 1 failed: aborted
+0:46 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:46 MODEL works on mistralai/mistral-large-4-1t-a52b (the best free model)
+0:46 ANALYSIS index: listing the files …
+0:46 WARN stopped by you
+
+## Agent [next]
+PEND starts when the project is ready
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done

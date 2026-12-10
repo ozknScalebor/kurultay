@@ -1,0 +1,45 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "expect": {
+    "mode": "task",
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    },
+    "envNote": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T12:47:36.137Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T12-47-37-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "result": {
+        "files": [],
+        "status": "failed",
+        "error": "mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open"
+      },
+      "hasAnswer": false,
+      "events": 1054,
+      "seconds": 2220.327
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": false,
+  "seconds": 2221.361
+}

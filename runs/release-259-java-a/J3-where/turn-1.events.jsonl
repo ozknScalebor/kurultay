@@ -1,0 +1,6 @@
+{"ts":1796910675776,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":204,"window":131072,"maxTokens":32768}}
+{"ts":1796910680319,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":4543,"in":188,"out":526,"finish":"stop","window":131072}}
+{"ts":1796910682269,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1614,"window":131072,"maxTokens":32768}}
+{"ts":1796910706684,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","ms":24415,"in":1978,"out":2827,"finish":"stop","window":131072}}
+{"ts":1796910707003,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask","attempt":1,"prompt":4153,"window":8192,"maxTokens":3783}}
+{"ts":1796911005537,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask","ms":298530,"in":3658,"out":2194,"finish":"stop","window":8192}}

@@ -1,0 +1,63 @@
+## Project – index · analysis · skills · test command (36:58) [failed]
+0:00 INFO folder /home/runner/work/_temp/run-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:09 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:09 MODEL works on mistralai/mistral-large-4-1t-a52b (the best free model)
+0:09 ANALYSIS index: 726 files (726 new)
+0:10 ANALYSIS 652/652 files summarised
+    module (root)
+    module .github
+    module pdfsam-basic
+    module pdfsam-core
+    module pdfsam-core/src/main
+    module pdfsam-core/src/test
+    module pdfsam-docs
+    module pdfsam-fonts
+    module pdfsam-gui
+    module pdfsam-gui/src/main
+    module pdfsam-gui/src/test
+    module pdfsam-i18n
+    module pdfsam-model
+    module pdfsam-model/src/main
+    module pdfsam-model/src/test
+    module pdfsam-persistence
+    module pdfsam-service
+    module pdfsam-test
+    module pdfsam-themes
+    module pdfsam-tools/pdfsam-alternate-mix
+    module pdfsam-tools/pdfsam-backpages
+    module pdfsam-tools/pdfsam-extract
+    module pdfsam-tools/pdfsam-merge
+    module pdfsam-tools/pdfsam-rotate
+    module pdfsam-tools/pdfsam-simple-split
+    module pdfsam-tools/pdfsam-split-by-bookmarks
+    module pdfsam-tools/pdfsam-split-by-size
+    module pdfsam-ui-components
+    module pdfsam-ui-components/src/main
+    module pdfsam-ui-components/src/test
+0:40 WAIT still working · waiting for mistralai/mistral-large-4-1t-a52b for 4m 56s
+26:05 WARN mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open (30 s)
+26:06 WARN All models are unreachable; retrying in 5 s
+26:06 WARN All models are unreachable; retrying in 5 s
+26:40 WAIT still working · waiting for mistralai/mistral-large-4-1t-a52b for 4m 20s
+31:11 WARN mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open (60 s)
+31:11 WARN mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open (120 s)
+31:12 WARN could not write the flow documents: mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open
+31:12 WARN could not write PROJECT_NOTES: mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open
+31:45 WAIT still working
+31:50 WARN mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open (240 s)
+31:52 WARN All models are unreachable; retrying in 5 s
+32:25 WAIT still working · waiting for mistralai/mistral-large-4-1t-a52b for 4m 59s
+36:57 WARN mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open (240 s)
+36:58 FAIL mistralai/mistral-large-4-1t-a52b@nvidia2 circuit breaker open
+
+## Agent [next]
+PEND starts when the project is ready
+
+## Build & tests [next]
+PEND runs when the agent is done
+
+## Apply – copy the changes into your folder [next]
+PEND waits for you when the work is done
