@@ -1,0 +1,11 @@
+{"ts":1796921092202,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1613,"window":131072,"maxTokens":32768}}
+{"ts":1796921113971,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","ms":21769,"in":1541,"out":2021,"finish":"stop","window":131072}}
+{"ts":1796921114454,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask","attempt":1,"prompt":4151,"window":131072,"maxTokens":32768}}
+{"ts":1796921114455,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","attempt":1,"prompt":4151,"window":8192,"maxTokens":3785}}
+{"ts":1796921115738,"type":"llm.error","source":"moonshotai/kimi-k3.1-pro@nvidia","message":"HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"Service temporarily overloaded\",\"type\":\"Overloaded\",\"code\":503}","data":{"kind":"server","attempt":1,"purpose":"ask","retry":true}}
+{"ts":1796921116667,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","attempt":2,"prompt":4151,"window":8192,"maxTokens":3785}}
+{"ts":1796921381747,"type":"llm.response","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","ms":265080,"in":3653,"out":3785,"finish":"length","window":8192}}
+{"ts":1796921381748,"type":"llm.truncated","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"ask","maxTokens":3785,"structured":true}}
+{"ts":1796921566179,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask","ms":451725,"in":3652,"out":2979,"finish":"stop","window":131072}}
+{"ts":1796921566179,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask.chair","attempt":1,"prompt":2790,"window":131072,"maxTokens":32768}}
+{"ts":1796922019249,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"ask.chair","ms":453070,"in":2643,"out":4816,"finish":"stop","window":131072}}

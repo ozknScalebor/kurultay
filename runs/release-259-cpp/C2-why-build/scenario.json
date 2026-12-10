@@ -1,0 +1,43 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail? (sent as a task)",
+  "expect": {
+    "mode": "plan",
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-10T16:35:50.051Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T16-35-50-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "mistralai/mistral-large-4-1t-a52b",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 753,
+      "seconds": 542.095
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 12007,
+      "what": "asked: This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task? – answered \"Go on in Plan\""
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 542.099
+}

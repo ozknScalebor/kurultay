@@ -1,0 +1,753 @@
+{"ts":1796920550054,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":194,"window":131072,"maxTokens":32768}}
+{"ts":1796920560968,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":10914,"in":174,"out":1080,"finish":"stop","window":131072}}
+{"ts":1796920562119,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796920562601,"type":"worker.start","source":"plan","data":{"model":"mistralai/mistral-large-4-1t-a52b@nvidia2","task":"Bu proje bende derlenmiyor, neden olabilir?","skills":[]}}
+{"ts":1796920562602,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":20145,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":0}}}
+{"ts":1796920617715,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":55113,"in":19873,"out":100,"finish":"tool_calls","window":131072}}
+{"ts":1796920617715,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"CMakeLists.txt"},"call":"f05d57e938be"}}
+{"ts":1796920617730,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"CMakeLists.txt (577 lines)\n  1│ cmake_minimum_required (VERSION 2.8.12)\n  2│ \n  3│ if (POLICY CMP0048)\n  4│   # cmake warns if loaded from a min-3.0-required parent dir, so silence the warning:\n  5│   cmake_policy(SET CMP0048 NEW)\n  6│ endif()\n  7│ \n  8│ project(\"NanoGUI\")\n  9│ \n 10│ if (POLICY CMP0058)\n 11│   cmake_policy(SET CMP0058 NEW)\n 12│ endif()\n 13│ \n 14│ if (NOT IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/src\")\n 15│   message(FATAL_ERROR \"The NanoGUI dependency repositories (GLFW, etc.) are missing! \"\n 16│     \"You probably did not clone the project with --recursive. It is possible to recover \"\n 17│     \"by calling \\\"git submodule update --init --recursive\\\"\")\n 18│ endif()\n 19│ \n 20│ if (WIN32)\n 21│   set(NANOGUI_USE_GLAD_DEFAULT ON)\n 22│ else()\n 23│   set(NANOGUI_USE_GLAD_DEFAULT OFF)\n 24│ endif()\n 25│ \n 26│ option(NANOGUI_BUILD_EXAMPLE \"Build NanoGUI example application?\" ON)\n 27│ option(NANOGUI_BUILD_SHARED  \"Build NanoGUI as a shared library?\" ON)\n 28│ option(NANOGUI_BUILD_PYTHON  \"Build a Python plugin for NanoGUI?\" ON)\n 29│ option(NANOGUI_USE_GLAD      \"Use Glad OpenGL loader library?\" ${NANOGUI_USE_GLAD_DEFAULT})\n… 551 more lines"}}
+{"ts":1796920617730,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext"},"call":"10c5da705fb4"}}
+{"ts":1796920617731,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"coro/\neigen/\nglad/\nglfw/\nnanovg/\npybind11/"}}
+{"ts":1796920617731,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":24659,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":4513}}}
+{"ts":1796920628162,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":10431,"in":24898,"out":177,"finish":"tool_calls","window":131072}}
+{"ts":1796920628162,"type":"worker.tool","source":"plan","data":{"tool":"run_command","args":{"command":"ls ext/glfw ext/eigen ext/nanovg ext/pybind11 2>&1; echo \"---\"; cat .gitmodules …"},"call":"cc601446de81"}}
+{"ts":1796920628162,"type":"worker.tool.done","source":"plan","data":{"tool":"run_command","error":true,"output":"Tool not allowed for this worker: run_command"}}
+{"ts":1796920628162,"type":"worker.issue","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"kind":"bad_tool_call","worker":"plan"}}
+{"ts":1796920628162,"type":"worker.tool","source":"plan","data":{"tool":"run_command","args":{"command":"cmake --version 2>&1 | head -2; g++ --version 2>&1 | head -1; python3 --version …"},"call":"1f7452be441c"}}
+{"ts":1796920628162,"type":"worker.tool.done","source":"plan","data":{"tool":"run_command","error":true,"output":"Tool not allowed for this worker: run_command"}}
+{"ts":1796920628163,"type":"worker.issue","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"kind":"bad_tool_call","worker":"plan"}}
+{"ts":1796920628163,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":24809,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":4664}}}
+{"ts":1796920636193,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":8030,"in":25027,"out":100,"finish":"tool_calls","window":131072}}
+{"ts":1796920636193,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/glfw"},"call":"0144d3c94b58"}}
+{"ts":1796920636193,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/glfw"}}
+{"ts":1796920636193,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/eigen"},"call":"39ead4945e49"}}
+{"ts":1796920636193,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/eigen"}}
+{"ts":1796920636193,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/nanovg"},"call":"b8e403dde80b"}}
+{"ts":1796920636193,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/nanovg"}}
+{"ts":1796920636193,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"ext/pybind11"},"call":"dcc6d08df3d3"}}
+{"ts":1796920636193,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"Empty or not found: ext/pybind11"}}
+{"ts":1796920636193,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":".gitmodules"},"call":"e4cb748abc59"}}
+{"ts":1796920636195,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":".gitmodules (14 lines)\n 1│ [submodule \"ext/nanovg\"]\n 2│     path = ext/nanovg\n 3│     url = https://github.com/wjakob/nanovg\n 4│ [submodule \"ext/glfw\"]\n 5│     path = ext/glfw\n 6│     url = https://github.com/wjakob/glfw\n 7│ [submodule \"ext/eigen\"]\n 8│     path = ext/eigen\n 9│     url = https://github.com/eigenteam/eigen-git-mirror.git\n10│     shallow = true\n11│ [submodule \"ext/pybind\"]\n12│     path = ext/pybind11\n13│     url = https://github.com/pybind/pybind11\n14│"}}
+{"ts":1796920636196,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":25126,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":4981}}}
+{"ts":1796920645470,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":9274,"in":25315,"out":96,"finish":"tool_calls","window":131072}}
+{"ts":1796920645470,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"CMakeLists.txt","start_line":217,"end_line":447},"call":"39c5d3be6c43"}}
+{"ts":1796920645482,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"CMakeLists.txt (577 lines)\n217│   list(APPEND NANOGUI_EXTRA_INCS \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glad/include\")\n218│ endif()\n219│ \n220│ list(APPEND NANOGUI_EXTRA_INCS\n221│   \"${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw/include\"\n222│   \"${CMAKE_CURRENT_SOURCE_DIR}/ext/nanovg/src\"\n223│ )\n224│ \n225│ if (NOT NANOGUI_EIGEN_INCLUDE_DIR)\n226│   set(NANOGUI_EIGEN_INCLUDE_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/ext/eigen\")\n227│   list(APPEND NANOGUI_EXTRA_INCS \"${NANOGUI_EIGEN_INCLUDE_DIR}\")\n228│ endif()\n229│ \n230│ if (${CMAKE_SYSTEM_NAME} MATCHES \"BSD\")\n231│   include_directories(/usr/local/include)\n232│   link_directories(/usr/local/lib)\n233│   if(${CMAKE_SYSTEM_NAME} MATCHES \"OpenBSD\")\n234│     include_directories(/usr/X11R6/include/)\n235│     link_directories(/usr/X11R6/lib)\n236│   endif()\n237│ endif()\n238│ \n239│ # Required core libraries on various platforms\n240│ if (WIN32)\n241│   list(APPEND NANOGUI_EXTRA_LIBS opengl32)\n242│ elseif (APPLE)\n243│   find_library(cocoa_library Cocoa)\n244│   find_library(opengl_library OpenGL)\n245│   find_library(corevideo_library CoreVideo)\n… 207 more lines"}}
+{"ts":1796920645483,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":27894,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":7749}}}
+{"ts":1796920705726,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":60243,"in":28455,"out":476,"finish":"tool_calls","window":131072}}
+{"ts":1796920705726,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"docs/compilation.rst"},"call":"59e336d8d962"}}
+{"ts":1796920705738,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"docs/compilation.rst (331 lines)\n  1│ Compilation\n  2│ ========================================================================================\n  3│ \n  4│ NanoGUI uses a CMake build system to ensure portability. All dependencies are\n  5│ cloned and compiled in one batch, which should generally reduce the amount of\n  6│ configuration effort to zero. Assuming that NanoGUI was cloned into the current\n  7│ working directory, the following commands need to be executed:\n  8│ \n  9│ .. code-block:: bash\n 10│ \n 11│    # enter the top-level NanoGUI directory\n 12│    $ cd nanogui\n 13│ \n 14│    # make a build directory and enter that\n 15│    $ mkdir build\n 16│    $ cd build\n 17│ \n 18│    # generate your Makefile\n 19│    $ cmake ..\n 20│ \n 21│    # now that you have a Makefile, use that to build\n 22│    $ make -j 4\n 23│ \n 24│ For Windows, the process is nearly the same:\n 25│ \n 26│ .. code-block:: bash\n 27│ \n 28│    # enter the top-level NanoGUI directory\n 29│    $ cd nanogui\n… 302 more lines"}}
+{"ts":1796920705739,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":31834,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":11689}}}
+{"ts":1796920748945,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":43206,"in":32297,"out":315,"finish":"tool_calls","window":131072}}
+{"ts":1796920748945,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"resources"},"call":"1d9f041c0229"}}
+{"ts":1796920748945,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"icons/\nbin2c.cmake\ncheck-style.sh\nentypo.ttf\nRoboto-Bold.ttf\nRoboto-Regular.ttf\nscreenshot.png\nscreenshot2.png"}}
+{"ts":1796920748945,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"submodule|recursive|apt|dnf|yum|install","path":"README.rst","ignore_case":true},"call":"84c182c6def7"}}
+{"ts":1796920748951,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":".appveyor.yml:8: install:\n.appveyor.yml:9: - git submodule update --init --recursive\n.appveyor.yml:10: - cinstall: python\n.travis.yml:15: apt:\nCMakeLists.txt:16: \"You probably did not clone the project with --recursive. It is possible to recover \"\nCMakeLists.txt:17: \"by calling \\\"git submodule update --init --recursive\\\"\")\nCMakeLists.txt:30: option(NANOGUI_INSTALL       \"Install NanoGUI on `make install`?\" ON)\nCMakeLists.txt:71: set(GLFW_BUILD_INSTALL OFF CACHE BOOL \" \" FORCE)\nCMakeLists.txt:72: set(GLFW_INSTALL OFF CACHE BOOL \" \" FORCE)\nCMakeLists.txt:391: if (NANOGUI_INSTALL)\nCMakeLists.txt:392: install(TARGETS nanogui\nCMakeLists.txt:396: install(DIRECTORY include/nanogui DESTINATION include\nCMakeLists.txt:538: if (NANOGUI_INSTALL)\nCMakeLists.txt:539: install(TARGETS nanogui-python\ndocs/compilation.rst:62: | Generate an ``install`` target. | ``NANOGUI_INSTALL``       |\ndocs/compilation.rst:65: Users developing projects that reference NanoGUI as a ``git submodule`` (this\ndocs/compilation.rst:75: set(NANOGUI_INSTALL       OFF CACHE BOOL \" \" FORCE)\ndocs/compilation.rst:143: user does *not* have Eigen installed, you can fallback and use the one vendored with\ndocs/compilation.rst:304: 1. Install Doxygen for your operating system.  On Unix based systems, this\ndocs/compilation.rst:305: should be available through your package manager (apt-get, brew, dnf, etc).\ndocs/compilation.rst:307: 2. Install Sphinx, Breathe, Exhale, and the theme:\ndocs/compilation.rst:311: pip3 install -r <path/to/nanogui>/docs/requirements.txt\ndocs/conf.py:311: # not chapters.\ndocs/contributing.rst:139: documentation string, e.g. the for the :func:`nanogui::Screen::caption` method, it\ndocs/contributing.rst:144: /// Get the window title bar caption\ndocs/contributing.rst:145: const std::string &caption() const { return mCaption; }\ndocs/mkdoc_rst.py:44: # to support the fact that some `pip3` installable `clang` libraries are\ndocs/mkdoc_rst.py:50: # If user has `clang` already installed, try and use th\n\n… [6149 characters not shown] …\n… 29 more lines"}}
+{"ts":1796920748952,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":33124,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":12979}}}
+{"ts":1796920750315,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":1363,"in":33635,"out":13,"finish":"tool_calls","window":131072}}
+{"ts":1796920750315,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":".travis.yml"},"call":"f479304270b2"}}
+{"ts":1796920750322,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":".travis.yml (48 lines)\n 1│ language: cpp\n 2│ dist: trusty\n 3│ sudo: false\n 4│ \n 5│ # Only build master branch, other branches will have a Pull Request build.\n 6│ branches:\n 7│   only:\n 8│     - master\n 9│ \n10│ matrix:\n11│   include:\n12│     - os: linux\n13│       compiler: gcc-4.8\n14│       addons:\n15│         apt:\n16│           sources:\n17│             - ubuntu-toolchain-r-test\n18│             - deadsnakes\n19│             - kubuntu-backports\n20│           packages:\n21│             - g++-4.8\n22│             - python3.5\n23│             - python3.5-dev\n24│             - python3.5-venv\n25│             - libglu1-mesa-dev\n26│             - libxxf86vm-dev\n27│             - libxrandr-dev\n28│             - libxinerama-dev\n29│             - libxcursor-dev\n… 22 more lines"}}
+{"ts":1796920750323,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":33586,"window":131072,"maxTokens":32768,"parts":{"system":1509,"tools":1121,"task":18637,"history":13441}}}
+{"ts":1796920783952,"type":"worker.token","source":"plan","data":{"t":"## Finding"}}
+{"ts":1796920783997,"type":"worker.token","source":"plan","data":{"t":"\n\nBu proj"}}
+{"ts":1796920784030,"type":"worker.token","source":"plan","data":{"t":"ede"}}
+{"ts":1796920784071,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796920784110,"type":"worker.token","source":"plan","data":{"t":"leme"}}
+{"ts":1796920784149,"type":"worker.token","source":"plan","data":{"t":"yi"}}
+{"ts":1796920784188,"type":"worker.token","source":"plan","data":{"t":" eng"}}
+{"ts":1796920784224,"type":"worker.token","source":"plan","data":{"t":"elle"}}
+{"ts":1796920784286,"type":"worker.token","source":"plan","data":{"t":"yen"}}
+{"ts":1796920784354,"type":"worker.token","source":"plan","data":{"t":" **"}}
+{"ts":1796920784393,"type":"worker.token","source":"plan","data":{"t":"bir"}}
+{"ts":1796920784464,"type":"worker.token","source":"plan","data":{"t":"inc"}}
+{"ts":1796920784524,"type":"worker.token","source":"plan","data":{"t":"il"}}
+{"ts":1796920784789,"type":"worker.token","source":"plan","data":{"t":" neden"}}
+{"ts":1796920784875,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796920784917,"type":"worker.token","source":"plan","data":{"t":" git"}}
+{"ts":1796920784958,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796920784997,"type":"worker.token","source":"plan","data":{"t":" mod"}}
+{"ts":1796920785279,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796920785384,"type":"worker.token","source":"plan","data":{"t":"llerinin"}}
+{"ts":1796920785423,"type":"worker.token","source":"plan","data":{"t":" (sub"}}
+{"ts":1796920785462,"type":"worker.token","source":"plan","data":{"t":"modules) çek"}}
+{"ts":1796920785500,"type":"worker.token","source":"plan","data":{"t":"il"}}
+{"ts":1796920785953,"type":"worker.token","source":"plan","data":{"t":"memiş"}}
+{"ts":1796920786432,"type":"worker.token","source":"plan","data":{"t":" olması"}}
+{"ts":1796920786641,"type":"worker.token","source":"plan","data":{"t":"**."}}
+{"ts":1796920786691,"type":"worker.token","source":"plan","data":{"t":" De"}}
+{"ts":1796920786731,"type":"worker.token","source":"plan","data":{"t":"po"}}
+{"ts":1796920786772,"type":"worker.token","source":"plan","data":{"t":"yu"}}
+{"ts":1796920786812,"type":"worker.token","source":"plan","data":{"t":" kontrol"}}
+{"ts":1796920786867,"type":"worker.token","source":"plan","data":{"t":" etti"}}
+{"ts":1796920786908,"type":"worker.token","source":"plan","data":{"t":"ğ"}}
+{"ts":1796920786947,"type":"worker.token","source":"plan","data":{"t":"imde"}}
+{"ts":1796920786988,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920787027,"type":"worker.token","source":"plan","data":{"t":"ext/gl"}}
+{"ts":1796920787064,"type":"worker.token","source":"plan","data":{"t":"fw`, `ext"}}
+{"ts":1796920787108,"type":"worker.token","source":"plan","data":{"t":"/eigen`, `"}}
+{"ts":1796920787146,"type":"worker.token","source":"plan","data":{"t":"ext/nanov"}}
+{"ts":1796920787188,"type":"worker.token","source":"plan","data":{"t":"g`"}}
+{"ts":1796920787228,"type":"worker.token","source":"plan","data":{"t":" ve `ext/p"}}
+{"ts":1796920787272,"type":"worker.token","source":"plan","data":{"t":"ybind11`"}}
+{"ts":1796920787307,"type":"worker.token","source":"plan","data":{"t":" diz"}}
+{"ts":1796920787348,"type":"worker.token","source":"plan","data":{"t":"in"}}
+{"ts":1796920787388,"type":"worker.token","source":"plan","data":{"t":"lerinin"}}
+{"ts":1796920787429,"type":"worker.token","source":"plan","data":{"t":" **bo"}}
+{"ts":1796920787467,"type":"worker.token","source":"plan","data":{"t":"ş"}}
+{"ts":1796920787503,"type":"worker.token","source":"plan","data":{"t":"** olduğunu"}}
+{"ts":1796920787540,"type":"worker.token","source":"plan","data":{"t":" görd"}}
+{"ts":1796920787610,"type":"worker.token","source":"plan","data":{"t":"üm"}}
+{"ts":1796920787665,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796920787703,"type":"worker.token","source":"plan","data":{"t":" `.gitmodules`"}}
+{"ts":1796920787738,"type":"worker.token","source":"plan","data":{"t":" bu"}}
+{"ts":1796920787776,"type":"worker.token","source":"plan","data":{"t":" dört"}}
+{"ts":1796920787809,"type":"worker.token","source":"plan","data":{"t":" depo"}}
+{"ts":1796920787848,"type":"worker.token","source":"plan","data":{"t":"yu"}}
+{"ts":1796920787883,"type":"worker.token","source":"plan","data":{"t":" tanıml"}}
+{"ts":1796920787919,"type":"worker.token","source":"plan","data":{"t":"ıyor"}}
+{"ts":1796920787958,"type":"worker.token","source":"plan","data":{"t":"."}}
+{"ts":1796920787992,"type":"worker.token","source":"plan","data":{"t":" Ve"}}
+{"ts":1796920788028,"type":"worker.token","source":"plan","data":{"t":" `CMakeLists"}}
+{"ts":1796920788065,"type":"worker.token","source":"plan","data":{"t":".txt:14-"}}
+{"ts":1796920788101,"type":"worker.token","source":"plan","data":{"t":"18` tam"}}
+{"ts":1796920788153,"type":"worker.token","source":"plan","data":{"t":" da"}}
+{"ts":1796920788197,"type":"worker.token","source":"plan","data":{"t":" bu durumda"}}
+{"ts":1796920788229,"type":"worker.token","source":"plan","data":{"t":" configure"}}
+{"ts":1796920788265,"type":"worker.token","source":"plan","data":{"t":" aş"}}
+{"ts":1796920788323,"type":"worker.token","source":"plan","data":{"t":"amasında"}}
+{"ts":1796920788669,"type":"worker.token","source":"plan","data":{"t":" sert"}}
+{"ts":1796920788971,"type":"worker.token","source":"plan","data":{"t":" hata"}}
+{"ts":1796920789480,"type":"worker.token","source":"plan","data":{"t":" verir"}}
+{"ts":1796920790382,"type":"worker.token","source":"plan","data":{"t":":\n\n```cmake"}}
+{"ts":1796920790893,"type":"worker.token","source":"plan","data":{"t":"\nif (NOT"}}
+{"ts":1796920790988,"type":"worker.token","source":"plan","data":{"t":" IS"}}
+{"ts":1796920791037,"type":"worker.token","source":"plan","data":{"t":"_DIRECTORY \"${"}}
+{"ts":1796920791064,"type":"worker.token","source":"plan","data":{"t":"CMAKE_CURRENT_SOURCE"}}
+{"ts":1796920791101,"type":"worker.token","source":"plan","data":{"t":"_DIR}/ext/gl"}}
+{"ts":1796920791378,"type":"worker.token","source":"plan","data":{"t":"fw/src\")\n "}}
+{"ts":1796920791468,"type":"worker.token","source":"plan","data":{"t":" message(FATAL"}}
+{"ts":1796920791508,"type":"worker.token","source":"plan","data":{"t":"_ERROR \"The"}}
+{"ts":1796920791549,"type":"worker.token","source":"plan","data":{"t":" NanoGUI dependency"}}
+{"ts":1796920791587,"type":"worker.token","source":"plan","data":{"t":" repositories (GLFW"}}
+{"ts":1796920791626,"type":"worker.token","source":"plan","data":{"t":", etc"}}
+{"ts":1796920791665,"type":"worker.token","source":"plan","data":{"t":".) are missing!"}}
+{"ts":1796920791702,"type":"worker.token","source":"plan","data":{"t":" \"\n    \"You"}}
+{"ts":1796920791742,"type":"worker.token","source":"plan","data":{"t":" probably did"}}
+{"ts":1796920791777,"type":"worker.token","source":"plan","data":{"t":" not clone the"}}
+{"ts":1796920792056,"type":"worker.token","source":"plan","data":{"t":" project with --rec"}}
+{"ts":1796920792386,"type":"worker.token","source":"plan","data":{"t":"ursive. ..."}}
+{"ts":1796920792470,"type":"worker.token","source":"plan","data":{"t":"\")\nendif()\n"}}
+{"ts":1796920792506,"type":"worker.token","source":"plan","data":{"t":"```\n\nY"}}
+{"ts":1796920792549,"type":"worker.token","source":"plan","data":{"t":"ani `cm"}}
+{"ts":1796920792587,"type":"worker.token","source":"plan","data":{"t":"ake` daha"}}
+{"ts":1796920792627,"type":"worker.token","source":"plan","data":{"t":" başlam"}}
+{"ts":1796920792667,"type":"worker.token","source":"plan","data":{"t":"adan"}}
+{"ts":1796920792704,"type":"worker.token","source":"plan","data":{"t":" \"The"}}
+{"ts":1796920792986,"type":"worker.token","source":"plan","data":{"t":" NanoGUI dependency repositories"}}
+{"ts":1796920793342,"type":"worker.token","source":"plan","data":{"t":" (GLFW,"}}
+{"ts":1796920793571,"type":"worker.token","source":"plan","data":{"t":" etc.) are missing"}}
+{"ts":1796920793605,"type":"worker.token","source":"plan","data":{"t":"!\" diy"}}
+{"ts":1796920793718,"type":"worker.token","source":"plan","data":{"t":"erek"}}
+{"ts":1796920793796,"type":"worker.token","source":"plan","data":{"t":" çık"}}
+{"ts":1796920793849,"type":"worker.token","source":"plan","data":{"t":"ıy"}}
+{"ts":1796920793896,"type":"worker.token","source":"plan","data":{"t":"ord"}}
+{"ts":1796920793936,"type":"worker.token","source":"plan","data":{"t":"ur"}}
+{"ts":1796920793975,"type":"worker.token","source":"plan","data":{"t":". Ç"}}
+{"ts":1796920794017,"type":"worker.token","source":"plan","data":{"t":"özüm"}}
+{"ts":1796920794055,"type":"worker.token","source":"plan","data":{"t":": `git clone"}}
+{"ts":1796920794097,"type":"worker.token","source":"plan","data":{"t":" --recursive ..."}}
+{"ts":1796920794139,"type":"worker.token","source":"plan","data":{"t":"` ile"}}
+{"ts":1796920794394,"type":"worker.token","source":"plan","data":{"t":" kl"}}
+{"ts":1796920794736,"type":"worker.token","source":"plan","data":{"t":"on"}}
+{"ts":1796920795071,"type":"worker.token","source":"plan","data":{"t":"lamak"}}
+{"ts":1796920795230,"type":"worker.token","source":"plan","data":{"t":" ya"}}
+{"ts":1796920795313,"type":"worker.token","source":"plan","data":{"t":" da"}}
+{"ts":1796920795352,"type":"worker.token","source":"plan","data":{"t":" mevcut"}}
+{"ts":1796920795391,"type":"worker.token","source":"plan","data":{"t":" kl"}}
+{"ts":1796920795445,"type":"worker.token","source":"plan","data":{"t":"onda"}}
+{"ts":1796920795563,"type":"worker.token","source":"plan","data":{"t":" `git submodule"}}
+{"ts":1796920795582,"type":"worker.token","source":"plan","data":{"t":" update --init --"}}
+{"ts":1796920795624,"type":"worker.token","source":"plan","data":{"t":"recursive`"}}
+{"ts":1796920795665,"type":"worker.token","source":"plan","data":{"t":" çalışt"}}
+{"ts":1796920795707,"type":"worker.token","source":"plan","data":{"t":"ırmak"}}
+{"ts":1796920795747,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796920796006,"type":"worker.token","source":"plan","data":{"t":"bk"}}
+{"ts":1796920796137,"type":"worker.token","source":"plan","data":{"t":"z"}}
+{"ts":1796920796180,"type":"worker.token","source":"plan","data":{"t":". `.travis"}}
+{"ts":1796920796436,"type":"worker.token","source":"plan","data":{"t":".yml:9"}}
+{"ts":1796920796568,"type":"worker.token","source":"plan","data":{"t":"` ve"}}
+{"ts":1796920797133,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920797602,"type":"worker.token","source":"plan","data":{"t":"CM"}}
+{"ts":1796920797753,"type":"worker.token","source":"plan","data":{"t":"akeLists.txt:"}}
+{"ts":1796920797796,"type":"worker.token","source":"plan","data":{"t":"16"}}
+{"ts":1796920797838,"type":"worker.token","source":"plan","data":{"t":"-17`).\n\n"}}
+{"ts":1796920797877,"type":"worker.token","source":"plan","data":{"t":"B"}}
+{"ts":1796920797918,"type":"worker.token","source":"plan","data":{"t":"una"}}
+{"ts":1796920797955,"type":"worker.token","source":"plan","data":{"t":" ek"}}
+{"ts":1796920797995,"type":"worker.token","source":"plan","data":{"t":" olarak"}}
+{"ts":1796920798037,"type":"worker.token","source":"plan","data":{"t":", mod"}}
+{"ts":1796920798083,"type":"worker.token","source":"plan","data":{"t":"üller çek"}}
+{"ts":1796920798117,"type":"worker.token","source":"plan","data":{"t":"ild"}}
+{"ts":1796920798154,"type":"worker.token","source":"plan","data":{"t":"ikten"}}
+{"ts":1796920798194,"type":"worker.token","source":"plan","data":{"t":" sonra Linux"}}
+{"ts":1796920798232,"type":"worker.token","source":"plan","data":{"t":"'ta"}}
+{"ts":1796920798293,"type":"worker.token","source":"plan","data":{"t":" h"}}
+{"ts":1796920798330,"type":"worker.token","source":"plan","data":{"t":"âl"}}
+{"ts":1796920798375,"type":"worker.token","source":"plan","data":{"t":"â der"}}
+{"ts":1796920798405,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796920798501,"type":"worker.token","source":"plan","data":{"t":"miy"}}
+{"ts":1796920798541,"type":"worker.token","source":"plan","data":{"t":"orsa"}}
+{"ts":1796920798581,"type":"worker.token","source":"plan","data":{"t":" muh"}}
+{"ts":1796920798618,"type":"worker.token","source":"plan","data":{"t":"temel"}}
+{"ts":1796920798669,"type":"worker.token","source":"plan","data":{"t":" diğer"}}
+{"ts":1796920798704,"type":"worker.token","source":"plan","data":{"t":" nedenler"}}
+{"ts":1796920798743,"type":"worker.token","source":"plan","data":{"t":" (he"}}
+{"ts":1796920798783,"type":"worker.token","source":"plan","data":{"t":"psi"}}
+{"ts":1796920798822,"type":"worker.token","source":"plan","data":{"t":" CM"}}
+{"ts":1796920798860,"type":"worker.token","source":"plan","data":{"t":"akeLists'te"}}
+{"ts":1796920798897,"type":"worker.token","source":"plan","data":{"t":"ki"}}
+{"ts":1796920798962,"type":"worker.token","source":"plan","data":{"t":" sat"}}
+{"ts":1796920799089,"type":"worker.token","source":"plan","data":{"t":"ır"}}
+{"ts":1796920799139,"type":"worker.token","source":"plan","data":{"t":"lara"}}
+{"ts":1796920799184,"type":"worker.token","source":"plan","data":{"t":" dayan"}}
+{"ts":1796920799688,"type":"worker.token","source":"plan","data":{"t":"ıyor"}}
+{"ts":1796920800611,"type":"worker.token","source":"plan","data":{"t":"):\n\n1. **"}}
+{"ts":1796920801491,"type":"worker.token","source":"plan","data":{"t":"Eks"}}
+{"ts":1796920802769,"type":"worker.token","source":"plan","data":{"t":"ik"}}
+{"ts":1796920803847,"type":"worker.token","source":"plan","data":{"t":" X11/Open"}}
+{"ts":1796920804892,"type":"worker.token","source":"plan","data":{"t":"GL gelişt"}}
+{"ts":1796920805987,"type":"worker.token","source":"plan","data":{"t":"irme paket"}}
+{"ts":1796920806524,"type":"worker.token","source":"plan","data":{"t":"leri"}}
+{"ts":1796920807090,"type":"worker.token","source":"plan","data":{"t":"** — `CM"}}
+{"ts":1796920807918,"type":"worker.token","source":"plan","data":{"t":"akeLists.txt:"}}
+{"ts":1796920808839,"type":"worker.token","source":"plan","data":{"t":"250` Linux'ta"}}
+{"ts":1796920809147,"type":"worker.token","source":"plan","data":{"t":" ş"}}
+{"ts":1796920809180,"type":"worker.token","source":"plan","data":{"t":"unları"}}
+{"ts":1796920809222,"type":"worker.token","source":"plan","data":{"t":" linkler"}}
+{"ts":1796920809261,"type":"worker.token","source":"plan","data":{"t":": `GL X"}}
+{"ts":1796920809303,"type":"worker.token","source":"plan","data":{"t":"xf86vm X"}}
+{"ts":1796920809343,"type":"worker.token","source":"plan","data":{"t":"randr Xiner"}}
+{"ts":1796920809393,"type":"worker.token","source":"plan","data":{"t":"ama Xcursor Xi"}}
+{"ts":1796920809430,"type":"worker.token","source":"plan","data":{"t":" X11 pthread rt"}}
+{"ts":1796920809468,"type":"worker.token","source":"plan","data":{"t":" dl`. Bun"}}
+{"ts":1796920809506,"type":"worker.token","source":"plan","data":{"t":"ların"}}
+{"ts":1796920809550,"type":"worker.token","source":"plan","data":{"t":" `-"}}
+{"ts":1796920809598,"type":"worker.token","source":"plan","data":{"t":"dev` paket"}}
+{"ts":1796920809882,"type":"worker.token","source":"plan","data":{"t":"leri yoksa"}}
+{"ts":1796920809973,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796920810271,"type":"worker.token","source":"plan","data":{"t":"leme link"}}
+{"ts":1796920810650,"type":"worker.token","source":"plan","data":{"t":" aş"}}
+{"ts":1796920810735,"type":"worker.token","source":"plan","data":{"t":"amasında"}}
+{"ts":1796920810781,"type":"worker.token","source":"plan","data":{"t":" pat"}}
+{"ts":1796920810794,"type":"worker.token","source":"plan","data":{"t":"lar"}}
+{"ts":1796920810983,"type":"worker.token","source":"plan","data":{"t":". CI"}}
+{"ts":1796920811010,"type":"worker.token","source":"plan","data":{"t":" bun"}}
+{"ts":1796920811058,"type":"worker.token","source":"plan","data":{"t":"ları kur"}}
+{"ts":1796920811102,"type":"worker.token","source":"plan","data":{"t":"uyor"}}
+{"ts":1796920811153,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796920811426,"type":"worker.token","source":"plan","data":{"t":"`.travis.yml"}}
+{"ts":1796920811760,"type":"worker.token","source":"plan","data":{"t":":25"}}
+{"ts":1796920812094,"type":"worker.token","source":"plan","data":{"t":"-31`): `"}}
+{"ts":1796920812236,"type":"worker.token","source":"plan","data":{"t":"libglu1"}}
+{"ts":1796920812272,"type":"worker.token","source":"plan","data":{"t":"-mesa-dev lib"}}
+{"ts":1796920812330,"type":"worker.token","source":"plan","data":{"t":"xxf86vm"}}
+{"ts":1796920812362,"type":"worker.token","source":"plan","data":{"t":"-dev libxrand"}}
+{"ts":1796920812632,"type":"worker.token","source":"plan","data":{"t":"r-dev libx"}}
+{"ts":1796920812726,"type":"worker.token","source":"plan","data":{"t":"inerama-dev lib"}}
+{"ts":1796920812771,"type":"worker.token","source":"plan","data":{"t":"xcursor-dev lib"}}
+{"ts":1796920812817,"type":"worker.token","source":"plan","data":{"t":"xi-dev libx"}}
+{"ts":1796920812862,"type":"worker.token","source":"plan","data":{"t":"11-dev`"}}
+{"ts":1796920812904,"type":"worker.token","source":"plan","data":{"t":" (De"}}
+{"ts":1796920812945,"type":"worker.token","source":"plan","data":{"t":"bian/U"}}
+{"ts":1796920812989,"type":"worker.token","source":"plan","data":{"t":"buntu: `"}}
+{"ts":1796920813032,"type":"worker.token","source":"plan","data":{"t":"sudo"}}
+{"ts":1796920813072,"type":"worker.token","source":"plan","data":{"t":" apt install libg"}}
+{"ts":1796920813116,"type":"worker.token","source":"plan","data":{"t":"lu1-mesa"}}
+{"ts":1796920813159,"type":"worker.token","source":"plan","data":{"t":"-dev libxx"}}
+{"ts":1796920813201,"type":"worker.token","source":"plan","data":{"t":"f86vm-dev"}}
+{"ts":1796920813240,"type":"worker.token","source":"plan","data":{"t":" libxrandr"}}
+{"ts":1796920813283,"type":"worker.token","source":"plan","data":{"t":"-dev libxiner"}}
+{"ts":1796920813326,"type":"worker.token","source":"plan","data":{"t":"ama-dev libx"}}
+{"ts":1796920813368,"type":"worker.token","source":"plan","data":{"t":"cursor-dev libxi"}}
+{"ts":1796920813409,"type":"worker.token","source":"plan","data":{"t":"-dev libx11"}}
+{"ts":1796920813449,"type":"worker.token","source":"plan","data":{"t":"-dev`;"}}
+{"ts":1796920813492,"type":"worker.token","source":"plan","data":{"t":" Fedora: ilgili"}}
+{"ts":1796920813532,"type":"worker.token","source":"plan","data":{"t":" `*-"}}
+{"ts":1796920813817,"type":"worker.token","source":"plan","data":{"t":"de"}}
+{"ts":1796920813953,"type":"worker.token","source":"plan","data":{"t":"vel` paket"}}
+{"ts":1796920813999,"type":"worker.token","source":"plan","data":{"t":"leri).\n2."}}
+{"ts":1796920814043,"type":"worker.token","source":"plan","data":{"t":" **Python e"}}
+{"ts":1796920814083,"type":"worker.token","source":"plan","data":{"t":"kl"}}
+{"ts":1796920814131,"type":"worker.token","source":"plan","data":{"t":"ent"}}
+{"ts":1796920814174,"type":"worker.token","source":"plan","data":{"t":"isi**"}}
+{"ts":1796920814223,"type":"worker.token","source":"plan","data":{"t":" — `NAN"}}
+{"ts":1796920814259,"type":"worker.token","source":"plan","data":{"t":"OGUI_BUILD_P"}}
+{"ts":1796920814302,"type":"worker.token","source":"plan","data":{"t":"YTHON` vars"}}
+{"ts":1796920814345,"type":"worker.token","source":"plan","data":{"t":"ayı"}}
+{"ts":1796920814388,"type":"worker.token","source":"plan","data":{"t":"lan ON"}}
+{"ts":1796920814434,"type":"worker.token","source":"plan","data":{"t":" (`CM"}}
+{"ts":1796920814476,"type":"worker.token","source":"plan","data":{"t":"akeLists.txt:"}}
+{"ts":1796920814523,"type":"worker.token","source":"plan","data":{"t":"28`)."}}
+{"ts":1796920814568,"type":"worker.token","source":"plan","data":{"t":" Python gelişt"}}
+{"ts":1796920814612,"type":"worker.token","source":"plan","data":{"t":"irme baş"}}
+{"ts":1796920814658,"type":"worker.token","source":"plan","data":{"t":"lık"}}
+{"ts":1796920814700,"type":"worker.token","source":"plan","data":{"t":"ları"}}
+{"ts":1796920814744,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796920814784,"type":"worker.token","source":"plan","data":{"t":"python3-dev`)"}}
+{"ts":1796920814825,"type":"worker.token","source":"plan","data":{"t":" yoksa `"}}
+{"ts":1796920814869,"type":"worker.token","source":"plan","data":{"t":"CMakeLists.txt"}}
+{"ts":1796920814913,"type":"worker.token","source":"plan","data":{"t":":448-450"}}
+{"ts":1796920814973,"type":"worker.token","source":"plan","data":{"t":"` sadece uyar"}}
+{"ts":1796920815061,"type":"worker.token","source":"plan","data":{"t":"ı"}}
+{"ts":1796920815105,"type":"worker.token","source":"plan","data":{"t":" verir"}}
+{"ts":1796920815146,"type":"worker.token","source":"plan","data":{"t":" ve e"}}
+{"ts":1796920815190,"type":"worker.token","source":"plan","data":{"t":"klentiyi"}}
+{"ts":1796920815231,"type":"worker.token","source":"plan","data":{"t":" kapat"}}
+{"ts":1796920815274,"type":"worker.token","source":"plan","data":{"t":"ır;"}}
+{"ts":1796920815315,"type":"worker.token","source":"plan","data":{"t":" ama"}}
+{"ts":1796920815359,"type":"worker.token","source":"plan","data":{"t":" `ext"}}
+{"ts":1796920815399,"type":"worker.token","source":"plan","data":{"t":"/pybind11"}}
+{"ts":1796920815442,"type":"worker.token","source":"plan","data":{"t":"` boş"}}
+{"ts":1796920815482,"type":"worker.token","source":"plan","data":{"t":" olduğu"}}
+{"ts":1796920815522,"type":"worker.token","source":"plan","data":{"t":" için"}}
+{"ts":1796920815583,"type":"worker.token","source":"plan","data":{"t":" zaten"}}
+{"ts":1796920815706,"type":"worker.token","source":"plan","data":{"t":" yuk"}}
+{"ts":1796920816035,"type":"worker.token","source":"plan","data":{"t":"arı"}}
+{"ts":1796920816370,"type":"worker.token","source":"plan","data":{"t":"daki"}}
+{"ts":1796920816522,"type":"worker.token","source":"plan","data":{"t":" FAT"}}
+{"ts":1796920816646,"type":"worker.token","source":"plan","data":{"t":"AL_ERROR'a"}}
+{"ts":1796920816694,"type":"worker.token","source":"plan","data":{"t":" tak"}}
+{"ts":1796920816743,"type":"worker.token","source":"plan","data":{"t":"ılır"}}
+{"ts":1796920816784,"type":"worker.token","source":"plan","data":{"t":"sınız"}}
+{"ts":1796920816830,"type":"worker.token","source":"plan","data":{"t":". Python bindings"}}
+{"ts":1796920816871,"type":"worker.token","source":"plan","data":{"t":" istem"}}
+{"ts":1796920816924,"type":"worker.token","source":"plan","data":{"t":"iyors"}}
+{"ts":1796920817010,"type":"worker.token","source":"plan","data":{"t":"anız"}}
+{"ts":1796920817080,"type":"worker.token","source":"plan","data":{"t":" `-"}}
+{"ts":1796920817121,"type":"worker.token","source":"plan","data":{"t":"DNANOGUI"}}
+{"ts":1796920817174,"type":"worker.token","source":"plan","data":{"t":"_BUILD_PYTHON"}}
+{"ts":1796920817864,"type":"worker.token","source":"plan","data":{"t":"=OFF` ile"}}
+{"ts":1796920818743,"type":"worker.token","source":"plan","data":{"t":" geçebilir"}}
+{"ts":1796920818989,"type":"worker.token","source":"plan","data":{"t":"siniz"}}
+{"ts":1796920819025,"type":"worker.token","source":"plan","data":{"t":".\n3. **"}}
+{"ts":1796920819067,"type":"worker.token","source":"plan","data":{"t":"Derleyici"}}
+{"ts":1796920819109,"type":"worker.token","source":"plan","data":{"t":" çok"}}
+{"ts":1796920819151,"type":"worker.token","source":"plan","data":{"t":" eski"}}
+{"ts":1796920819195,"type":"worker.token","source":"plan","data":{"t":"** — `CM"}}
+{"ts":1796920819235,"type":"worker.token","source":"plan","data":{"t":"akeLists.txt:"}}
+{"ts":1796920819280,"type":"worker.token","source":"plan","data":{"t":"125-135"}}
+{"ts":1796920819319,"type":"worker.token","source":"plan","data":{"t":"` C++11"}}
+{"ts":1796920819365,"type":"worker.token","source":"plan","data":{"t":"/14 deste"}}
+{"ts":1796920819404,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796920819445,"type":"worker.token","source":"plan","data":{"t":" yoksa"}}
+{"ts":1796920819493,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920819538,"type":"worker.token","source":"plan","data":{"t":"FATAL_ERROR"}}
+{"ts":1796920819586,"type":"worker.token","source":"plan","data":{"t":" \"Unsupported compiler"}}
+{"ts":1796920819633,"type":"worker.token","source":"plan","data":{"t":" -- pybind"}}
+{"ts":1796920819681,"type":"worker.token","source":"plan","data":{"t":"11 requires C++"}}
+{"ts":1796920819727,"type":"worker.token","source":"plan","data":{"t":"11 support!\"`"}}
+{"ts":1796920819774,"type":"worker.token","source":"plan","data":{"t":" verir ("}}
+{"ts":1796920819819,"type":"worker.token","source":"plan","data":{"t":"G"}}
+{"ts":1796920819868,"type":"worker.token","source":"plan","data":{"t":"CC"}}
+{"ts":1796920819917,"type":"worker.token","source":"plan","data":{"t":" ≥"}}
+{"ts":1796920819969,"type":"worker.token","source":"plan","data":{"t":" 4."}}
+{"ts":1796920820008,"type":"worker.token","source":"plan","data":{"t":"8 öner"}}
+{"ts":1796920820055,"type":"worker.token","source":"plan","data":{"t":"ilir"}}
+{"ts":1796920820100,"type":"worker.token","source":"plan","data":{"t":").\n4. **"}}
+{"ts":1796920820150,"type":"worker.token","source":"plan","data":{"t":"Çok yeni"}}
+{"ts":1796920820199,"type":"worker.token","source":"plan","data":{"t":" CMake** —"}}
+{"ts":1796920820247,"type":"worker.token","source":"plan","data":{"t":" `cm"}}
+{"ts":1796920820294,"type":"worker.token","source":"plan","data":{"t":"ake_minimum_required"}}
+{"ts":1796920820347,"type":"worker.token","source":"plan","data":{"t":"(VERSION 2"}}
+{"ts":1796920820385,"type":"worker.token","source":"plan","data":{"t":".8.12"}}
+{"ts":1796920820670,"type":"worker.token","source":"plan","data":{"t":")` ("}}
+{"ts":1796920820807,"type":"worker.token","source":"plan","data":{"t":"sat"}}
+{"ts":1796920820851,"type":"worker.token","source":"plan","data":{"t":"ır "}}
+{"ts":1796920820899,"type":"worker.token","source":"plan","data":{"t":"1) CMake"}}
+{"ts":1796920820948,"type":"worker.token","source":"plan","data":{"t":" 4.x'te"}}
+{"ts":1796920820997,"type":"worker.token","source":"plan","data":{"t":" artık"}}
+{"ts":1796920821040,"type":"worker.token","source":"plan","data":{"t":" destek"}}
+{"ts":1796920821086,"type":"worker.token","source":"plan","data":{"t":"len"}}
+{"ts":1796920821131,"type":"worker.token","source":"plan","data":{"t":"miyor"}}
+{"ts":1796920821394,"type":"worker.token","source":"plan","data":{"t":" (\"Compat"}}
+{"ts":1796920821508,"type":"worker.token","source":"plan","data":{"t":"ibility with CM"}}
+{"ts":1796920821556,"type":"worker.token","source":"plan","data":{"t":"ake < 3"}}
+{"ts":1796920821598,"type":"worker.token","source":"plan","data":{"t":".5 has"}}
+{"ts":1796920821867,"type":"worker.token","source":"plan","data":{"t":" been removed\");"}}
+{"ts":1796920821992,"type":"worker.token","source":"plan","data":{"t":" CMake 4"}}
+{"ts":1796920822067,"type":"worker.token","source":"plan","data":{"t":" ile"}}
+{"ts":1796920822111,"type":"worker.token","source":"plan","data":{"t":" configure"}}
+{"ts":1796920822156,"type":"worker.token","source":"plan","data":{"t":" hata"}}
+{"ts":1796920822206,"type":"worker.token","source":"plan","data":{"t":" verir"}}
+{"ts":1796920822246,"type":"worker.token","source":"plan","data":{"t":". CMake "}}
+{"ts":1796920822288,"type":"worker.token","source":"plan","data":{"t":"3.x"}}
+{"ts":1796920822331,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796920822376,"type":"worker.token","source":"plan","data":{"t":"örn"}}
+{"ts":1796920822430,"type":"worker.token","source":"plan","data":{"t":". 3."}}
+{"ts":1796920822678,"type":"worker.token","source":"plan","data":{"t":"25"}}
+{"ts":1796920822761,"type":"worker.token","source":"plan","data":{"t":"–"}}
+{"ts":1796920822820,"type":"worker.token","source":"plan","data":{"t":"3.31"}}
+{"ts":1796920822861,"type":"worker.token","source":"plan","data":{"t":") kullanın"}}
+{"ts":1796920823142,"type":"worker.token","source":"plan","data":{"t":".\n"}}
+{"ts":1796920823496,"type":"worker.token","source":"plan","data":{"t":"5. **GL"}}
+{"ts":1796920823937,"type":"worker.token","source":"plan","data":{"t":"AD** — Linux"}}
+{"ts":1796920824246,"type":"worker.token","source":"plan","data":{"t":"/m"}}
+{"ts":1796920824632,"type":"worker.token","source":"plan","data":{"t":"acOS'te"}}
+{"ts":1796920824804,"type":"worker.token","source":"plan","data":{"t":" vars"}}
+{"ts":1796920824817,"type":"worker.token","source":"plan","data":{"t":"ayılan OFF (`"}}
+{"ts":1796920824860,"type":"worker.token","source":"plan","data":{"t":"CMakeLists.txt"}}
+{"ts":1796920824899,"type":"worker.token","source":"plan","data":{"t":":20-24"}}
+{"ts":1796920824944,"type":"worker.token","source":"plan","data":{"t":"`), Windows"}}
+{"ts":1796920824988,"type":"worker.token","source":"plan","data":{"t":"'ta"}}
+{"ts":1796920825029,"type":"worker.token","source":"plan","data":{"t":" ON;"}}
+{"ts":1796920825071,"type":"worker.token","source":"plan","data":{"t":" bu bir"}}
+{"ts":1796920825111,"type":"worker.token","source":"plan","data":{"t":" hata"}}
+{"ts":1796920825158,"type":"worker.token","source":"plan","data":{"t":" neden"}}
+{"ts":1796920825200,"type":"worker.token","source":"plan","data":{"t":"i değil.\n\n"}}
+{"ts":1796920825242,"type":"worker.token","source":"plan","data":{"t":"B"}}
+{"ts":1796920825283,"type":"worker.token","source":"plan","data":{"t":"urada"}}
+{"ts":1796920825327,"type":"worker.token","source":"plan","data":{"t":" not"}}
+{"ts":1796920825369,"type":"worker.token","source":"plan","data":{"t":" düş"}}
+{"ts":1796920825424,"type":"worker.token","source":"plan","data":{"t":"ül"}}
+{"ts":1796920825461,"type":"worker.token","source":"plan","data":{"t":"mesi"}}
+{"ts":1796920825505,"type":"worker.token","source":"plan","data":{"t":" gereken"}}
+{"ts":1796920825547,"type":"worker.token","source":"plan","data":{"t":" bir"}}
+{"ts":1796920825589,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796920825631,"type":"worker.token","source":"plan","data":{"t":"ısı"}}
+{"ts":1796920825690,"type":"worker.token","source":"plan","data":{"t":"t: bu"}}
+{"ts":1796920825731,"type":"worker.token","source":"plan","data":{"t":" k"}}
+{"ts":1796920825775,"type":"worker.token","source":"plan","data":{"t":"opy"}}
+{"ts":1796920825820,"type":"worker.token","source":"plan","data":{"t":"ada"}}
+{"ts":1796920825865,"type":"worker.token","source":"plan","data":{"t":" alt"}}
+{"ts":1796920825908,"type":"worker.token","source":"plan","data":{"t":" modü"}}
+{"ts":1796920825955,"type":"worker.token","source":"plan","data":{"t":"ller çek"}}
+{"ts":1796920826210,"type":"worker.token","source":"plan","data":{"t":"ile"}}
+{"ts":1796920826777,"type":"worker.token","source":"plan","data":{"t":"medi"}}
+{"ts":1796920827419,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796920827550,"type":"worker.token","source":"plan","data":{"t":" için"}}
+{"ts":1796920828027,"type":"worker.token","source":"plan","data":{"t":" (`"}}
+{"ts":1796920828549,"type":"worker.token","source":"plan","data":{"t":"f"}}
+{"ts":1796920828694,"type":"worker.token","source":"plan","data":{"t":"atal: transport"}}
+{"ts":1796920828739,"type":"worker.token","source":"plan","data":{"t":" 'https' not"}}
+{"ts":1796920828781,"type":"worker.token","source":"plan","data":{"t":" allowed`)"}}
+{"ts":1796920828830,"type":"worker.token","source":"plan","data":{"t":" ben"}}
+{"ts":1796920828875,"type":"worker.token","source":"plan","data":{"t":" de"}}
+{"ts":1796920828916,"type":"worker.token","source":"plan","data":{"t":" burada"}}
+{"ts":1796920828956,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920828999,"type":"worker.token","source":"plan","data":{"t":"cmake` çalış"}}
+{"ts":1796920829040,"type":"worker.token","source":"plan","data":{"t":"tır"}}
+{"ts":1796920829081,"type":"worker.token","source":"plan","data":{"t":"ıp"}}
+{"ts":1796920829124,"type":"worker.token","source":"plan","data":{"t":" build"}}
+{"ts":1796920829168,"type":"worker.token","source":"plan","data":{"t":"'i"}}
+{"ts":1796920829209,"type":"worker.token","source":"plan","data":{"t":" doğr"}}
+{"ts":1796920829251,"type":"worker.token","source":"plan","data":{"t":"ulay"}}
+{"ts":1796920829293,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796920829336,"type":"worker.token","source":"plan","data":{"t":"am"}}
+{"ts":1796920829376,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796920829418,"type":"worker.token","source":"plan","data":{"t":" bu yüzden"}}
+{"ts":1796920829460,"type":"worker.token","source":"plan","data":{"t":" yuk"}}
+{"ts":1796920829501,"type":"worker.token","source":"plan","data":{"t":"arıdaki teş"}}
+{"ts":1796920829569,"type":"worker.token","source":"plan","data":{"t":"his"}}
+{"ts":1796920829582,"type":"worker.token","source":"plan","data":{"t":" kod"}}
+{"ts":1796920829623,"type":"worker.token","source":"plan","data":{"t":" ok"}}
+{"ts":1796920829662,"type":"worker.token","source":"plan","data":{"t":"um"}}
+{"ts":1796920829916,"type":"worker.token","source":"plan","data":{"t":"asına"}}
+{"ts":1796920830245,"type":"worker.token","source":"plan","data":{"t":" dayan"}}
+{"ts":1796920830374,"type":"worker.token","source":"plan","data":{"t":"ıyor.\n\n## Goal"}}
+{"ts":1796920830437,"type":"worker.token","source":"plan","data":{"t":"\n\nK"}}
+{"ts":1796920830480,"type":"worker.token","source":"plan","data":{"t":"ullan"}}
+{"ts":1796920830522,"type":"worker.token","source":"plan","data":{"t":"ıcı,"}}
+{"ts":1796920830564,"type":"worker.token","source":"plan","data":{"t":" depo"}}
+{"ts":1796920830651,"type":"worker.token","source":"plan","data":{"t":"yu"}}
+{"ts":1796920830706,"type":"worker.token","source":"plan","data":{"t":" `--"}}
+{"ts":1796920830966,"type":"worker.token","source":"plan","data":{"t":"recursive` kl"}}
+{"ts":1796920831530,"type":"worker.token","source":"plan","data":{"t":"onlay"}}
+{"ts":1796920832408,"type":"worker.token","source":"plan","data":{"t":"ıp"}}
+{"ts":1796920833455,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796920834303,"type":"worker.token","source":"plan","data":{"t":"ve"}}
+{"ts":1796920835431,"type":"worker.token","source":"plan","data":{"t":"ya `git sub"}}
+{"ts":1796920836599,"type":"worker.token","source":"plan","data":{"t":"module update --init"}}
+{"ts":1796920837753,"type":"worker.token","source":"plan","data":{"t":" --recursive`"}}
+{"ts":1796920839059,"type":"worker.token","source":"plan","data":{"t":" çalıştır"}}
+{"ts":1796920840415,"type":"worker.token","source":"plan","data":{"t":"ıp"}}
+{"ts":1796920841936,"type":"worker.token","source":"plan","data":{"t":") eks"}}
+{"ts":1796920843395,"type":"worker.token","source":"plan","data":{"t":"ik sistem"}}
+{"ts":1796920845104,"type":"worker.token","source":"plan","data":{"t":" paket"}}
+{"ts":1796920846724,"type":"worker.token","source":"plan","data":{"t":"lerini"}}
+{"ts":1796920848686,"type":"worker.token","source":"plan","data":{"t":" kurunca"}}
+{"ts":1796920850691,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920852806,"type":"worker.token","source":"plan","data":{"t":"cmake -S"}}
+{"ts":1796920854963,"type":"worker.token","source":"plan","data":{"t":" . -B build"}}
+{"ts":1796920857053,"type":"worker.token","source":"plan","data":{"t":" -DCMAKE_BUILD"}}
+{"ts":1796920859085,"type":"worker.token","source":"plan","data":{"t":"_TYPE=Debug &&"}}
+{"ts":1796920861143,"type":"worker.token","source":"plan","data":{"t":" cmake --build"}}
+{"ts":1796920863378,"type":"worker.token","source":"plan","data":{"t":" build -"}}
+{"ts":1796920865722,"type":"worker.token","source":"plan","data":{"t":"j "}}
+{"ts":1796920868158,"type":"worker.token","source":"plan","data":{"t":"4` kom"}}
+{"ts":1796920870702,"type":"worker.token","source":"plan","data":{"t":"ut"}}
+{"ts":1796920873311,"type":"worker.token","source":"plan","data":{"t":"uyla"}}
+{"ts":1796920876537,"type":"worker.token","source":"plan","data":{"t":" proje"}}
+{"ts":1796920879365,"type":"worker.token","source":"plan","data":{"t":" sor"}}
+{"ts":1796920880748,"type":"worker.token","source":"plan","data":{"t":"unsuz"}}
+{"ts":1796920881891,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796920883042,"type":"worker.token","source":"plan","data":{"t":"lene"}}
+{"ts":1796920884241,"type":"worker.token","source":"plan","data":{"t":"cek"}}
+{"ts":1796920885483,"type":"worker.token","source":"plan","data":{"t":".\n\n## Steps\n\n"}}
+{"ts":1796920886809,"type":"worker.token","source":"plan","data":{"t":"1. De"}}
+{"ts":1796920888227,"type":"worker.token","source":"plan","data":{"t":"poyu"}}
+{"ts":1796920889699,"type":"worker.token","source":"plan","data":{"t":" doğru"}}
+{"ts":1796920891254,"type":"worker.token","source":"plan","data":{"t":" çek"}}
+{"ts":1796920892940,"type":"worker.token","source":"plan","data":{"t":":"}}
+{"ts":1796920894696,"type":"worker.token","source":"plan","data":{"t":" `git clone --"}}
+{"ts":1796920896539,"type":"worker.token","source":"plan","data":{"t":"recursive https://"}}
+{"ts":1796920898473,"type":"worker.token","source":"plan","data":{"t":"github.com/w"}}
+{"ts":1796920900502,"type":"worker.token","source":"plan","data":{"t":"jak"}}
+{"ts":1796920902566,"type":"worker.token","source":"plan","data":{"t":"ob"}}
+{"ts":1796920904786,"type":"worker.token","source":"plan","data":{"t":"/nanogui"}}
+{"ts":1796920906902,"type":"worker.token","source":"plan","data":{"t":".git` veya"}}
+{"ts":1796920909080,"type":"worker.token","source":"plan","data":{"t":" mevcut klonda"}}
+{"ts":1796920911365,"type":"worker.token","source":"plan","data":{"t":" `git submodule"}}
+{"ts":1796920913743,"type":"worker.token","source":"plan","data":{"t":" update --init --"}}
+{"ts":1796920916251,"type":"worker.token","source":"plan","data":{"t":"recursive` →"}}
+{"ts":1796920918997,"type":"worker.token","source":"plan","data":{"t":" `ext/gl"}}
+{"ts":1796920921652,"type":"worker.token","source":"plan","data":{"t":"fw/src`"}}
+{"ts":1796920922224,"type":"worker.token","source":"plan","data":{"t":" gibi"}}
+{"ts":1796920922961,"type":"worker.token","source":"plan","data":{"t":" dizinler"}}
+{"ts":1796920923947,"type":"worker.token","source":"plan","data":{"t":" dol"}}
+{"ts":1796920924986,"type":"worker.token","source":"plan","data":{"t":"malı"}}
+{"ts":1796920926209,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796920927519,"type":"worker.token","source":"plan","data":{"t":" `CMakeLists"}}
+{"ts":1796920928855,"type":"worker.token","source":"plan","data":{"t":".txt:14`"}}
+{"ts":1796920930035,"type":"worker.token","source":"plan","data":{"t":" kontrol"}}
+{"ts":1796920931429,"type":"worker.token","source":"plan","data":{"t":"ü"}}
+{"ts":1796920932975,"type":"worker.token","source":"plan","data":{"t":" geç"}}
+{"ts":1796920934584,"type":"worker.token","source":"plan","data":{"t":"er.\n2."}}
+{"ts":1796920936282,"type":"worker.token","source":"plan","data":{"t":" Linux'ta"}}
+{"ts":1796920937528,"type":"worker.token","source":"plan","data":{"t":" X"}}
+{"ts":1796920938819,"type":"worker.token","source":"plan","data":{"t":"11/"}}
+{"ts":1796920940017,"type":"worker.token","source":"plan","data":{"t":"GL gelişt"}}
+{"ts":1796920941247,"type":"worker.token","source":"plan","data":{"t":"irme paketlerini"}}
+{"ts":1796920942618,"type":"worker.token","source":"plan","data":{"t":" kur:"}}
+{"ts":1796920944165,"type":"worker.token","source":"plan","data":{"t":" `sudo apt install"}}
+{"ts":1796920945289,"type":"worker.token","source":"plan","data":{"t":" build"}}
+{"ts":1796920946384,"type":"worker.token","source":"plan","data":{"t":"-essential cm"}}
+{"ts":1796920947229,"type":"worker.token","source":"plan","data":{"t":"ake libglu"}}
+{"ts":1796920948131,"type":"worker.token","source":"plan","data":{"t":"1-mesa-dev"}}
+{"ts":1796920949156,"type":"worker.token","source":"plan","data":{"t":" libxxf86"}}
+{"ts":1796920950256,"type":"worker.token","source":"plan","data":{"t":"vm-dev libx"}}
+{"ts":1796920951511,"type":"worker.token","source":"plan","data":{"t":"randr-dev lib"}}
+{"ts":1796920952699,"type":"worker.token","source":"plan","data":{"t":"xinerama-dev"}}
+{"ts":1796920953737,"type":"worker.token","source":"plan","data":{"t":" libxcursor-dev"}}
+{"ts":1796920954043,"type":"worker.token","source":"plan","data":{"t":" libxi-dev lib"}}
+{"ts":1796920954073,"type":"worker.token","source":"plan","data":{"t":"x11-dev`"}}
+{"ts":1796920954114,"type":"worker.token","source":"plan","data":{"t":" (ve"}}
+{"ts":1796920954164,"type":"worker.token","source":"plan","data":{"t":"ya"}}
+{"ts":1796920954208,"type":"worker.token","source":"plan","data":{"t":" dağı"}}
+{"ts":1796920954267,"type":"worker.token","source":"plan","data":{"t":"tı"}}
+{"ts":1796920954304,"type":"worker.token","source":"plan","data":{"t":"ma"}}
+{"ts":1796920954350,"type":"worker.token","source":"plan","data":{"t":" denk"}}
+{"ts":1796920954395,"type":"worker.token","source":"plan","data":{"t":" gelen"}}
+{"ts":1796920954439,"type":"worker.token","source":"plan","data":{"t":" `-"}}
+{"ts":1796920954486,"type":"worker.token","source":"plan","data":{"t":"dev`/`"}}
+{"ts":1796920954532,"type":"worker.token","source":"plan","data":{"t":"-devel`"}}
+{"ts":1796920954576,"type":"worker.token","source":"plan","data":{"t":" paketleri).\n3"}}
+{"ts":1796920954619,"type":"worker.token","source":"plan","data":{"t":". Python bindings"}}
+{"ts":1796920954665,"type":"worker.token","source":"plan","data":{"t":" ist"}}
+{"ts":1796920954710,"type":"worker.token","source":"plan","data":{"t":"iyors"}}
+{"ts":1796920954765,"type":"worker.token","source":"plan","data":{"t":"an `python3"}}
+{"ts":1796920954804,"type":"worker.token","source":"plan","data":{"t":"-dev` (ve"}}
+{"ts":1796920954851,"type":"worker.token","source":"plan","data":{"t":"ya"}}
+{"ts":1796920954896,"type":"worker.token","source":"plan","data":{"t":" `python3-devel"}}
+{"ts":1796920954945,"type":"worker.token","source":"plan","data":{"t":"`) kur"}}
+{"ts":1796920954990,"type":"worker.token","source":"plan","data":{"t":"; istem"}}
+{"ts":1796920955037,"type":"worker.token","source":"plan","data":{"t":"iyors"}}
+{"ts":1796920955076,"type":"worker.token","source":"plan","data":{"t":"an `-DNAN"}}
+{"ts":1796920955122,"type":"worker.token","source":"plan","data":{"t":"OGUI_BUILD_P"}}
+{"ts":1796920955186,"type":"worker.token","source":"plan","data":{"t":"YTHON=OFF"}}
+{"ts":1796920955218,"type":"worker.token","source":"plan","data":{"t":"`.\n"}}
+{"ts":1796920955266,"type":"worker.token","source":"plan","data":{"t":"4. CMake"}}
+{"ts":1796920955316,"type":"worker.token","source":"plan","data":{"t":" 4.x kullan"}}
+{"ts":1796920955378,"type":"worker.token","source":"plan","data":{"t":"ıy"}}
+{"ts":1796920955423,"type":"worker.token","source":"plan","data":{"t":"orsan"}}
+{"ts":1796920955465,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796920955512,"type":"worker.token","source":"plan","data":{"t":"3.x'e"}}
+{"ts":1796920955568,"type":"worker.token","source":"plan","data":{"t":" düş"}}
+{"ts":1796920955610,"type":"worker.token","source":"plan","data":{"t":" (örn"}}
+{"ts":1796920955655,"type":"worker.token","source":"plan","data":{"t":". "}}
+{"ts":1796920955700,"type":"worker.token","source":"plan","data":{"t":"3.28"}}
+{"ts":1796920955751,"type":"worker.token","source":"plan","data":{"t":");"}}
+{"ts":1796920956050,"type":"worker.token","source":"plan","data":{"t":" der"}}
+{"ts":1796920956392,"type":"worker.token","source":"plan","data":{"t":"ley"}}
+{"ts":1796920956775,"type":"worker.token","source":"plan","data":{"t":"ic"}}
+{"ts":1796920957290,"type":"worker.token","source":"plan","data":{"t":"inin"}}
+{"ts":1796920957559,"type":"worker.token","source":"plan","data":{"t":" en"}}
+{"ts":1796920957592,"type":"worker.token","source":"plan","data":{"t":" az"}}
+{"ts":1796920957631,"type":"worker.token","source":"plan","data":{"t":" GCC"}}
+{"ts":1796920957906,"type":"worker.token","source":"plan","data":{"t":" 4.8"}}
+{"ts":1796920958005,"type":"worker.token","source":"plan","data":{"t":" /"}}
+{"ts":1796920958266,"type":"worker.token","source":"plan","data":{"t":" C++11 destek"}}
+{"ts":1796920958591,"type":"worker.token","source":"plan","data":{"t":"li"}}
+{"ts":1796920958727,"type":"worker.token","source":"plan","data":{"t":" olduğundan"}}
+{"ts":1796920958811,"type":"worker.token","source":"plan","data":{"t":" emin"}}
+{"ts":1796920958852,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796920958894,"type":"worker.token","source":"plan","data":{"t":".\n5. Configure"}}
+{"ts":1796920958935,"type":"worker.token","source":"plan","data":{"t":" +"}}
+{"ts":1796920959206,"type":"worker.token","source":"plan","data":{"t":" build: `cm"}}
+{"ts":1796920959315,"type":"worker.token","source":"plan","data":{"t":"ake -S ."}}
+{"ts":1796920959353,"type":"worker.token","source":"plan","data":{"t":" -B build -"}}
+{"ts":1796920959407,"type":"worker.token","source":"plan","data":{"t":"DCMAKE_BUILD_TYPE"}}
+{"ts":1796920959521,"type":"worker.token","source":"plan","data":{"t":"=Debug && cm"}}
+{"ts":1796920959588,"type":"worker.token","source":"plan","data":{"t":"ake --build build"}}
+{"ts":1796920959633,"type":"worker.token","source":"plan","data":{"t":" --"}}
+{"ts":1796920959679,"type":"worker.token","source":"plan","data":{"t":"config Debug"}}
+{"ts":1796920960158,"type":"worker.token","source":"plan","data":{"t":" -j 4"}}
+{"ts":1796920961033,"type":"worker.token","source":"plan","data":{"t":"`.\n\n## Checks\n\n"}}
+{"ts":1796920962069,"type":"worker.token","source":"plan","data":{"t":"- `test"}}
+{"ts":1796920963123,"type":"worker.token","source":"plan","data":{"t":" -"}}
+{"ts":1796920963762,"type":"worker.token","source":"plan","data":{"t":"d ext/glfw"}}
+{"ts":1796920963914,"type":"worker.token","source":"plan","data":{"t":"/src` diz"}}
+{"ts":1796920963958,"type":"worker.token","source":"plan","data":{"t":"inin"}}
+{"ts":1796920964002,"type":"worker.token","source":"plan","data":{"t":" dolu"}}
+{"ts":1796920964044,"type":"worker.token","source":"plan","data":{"t":" olduğunu"}}
+{"ts":1796920964085,"type":"worker.token","source":"plan","data":{"t":" doğr"}}
+{"ts":1796920964130,"type":"worker.token","source":"plan","data":{"t":"ular"}}
+{"ts":1796920964174,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796920964221,"type":"worker.token","source":"plan","data":{"t":"bu"}}
+{"ts":1796920964265,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796920964309,"type":"worker.token","source":"plan","data":{"t":" `CMakeLists"}}
+{"ts":1796920964352,"type":"worker.token","source":"plan","data":{"t":".txt:14`"}}
+{"ts":1796920964398,"type":"worker.token","source":"plan","data":{"t":" FATAL_ERROR'"}}
+{"ts":1796920964442,"type":"worker.token","source":"plan","data":{"t":"ının"}}
+{"ts":1796920964488,"type":"worker.token","source":"plan","data":{"t":" geçece"}}
+{"ts":1796920964527,"type":"worker.token","source":"plan","data":{"t":"ği"}}
+{"ts":1796920965021,"type":"worker.token","source":"plan","data":{"t":" anlam"}}
+{"ts":1796920965554,"type":"worker.token","source":"plan","data":{"t":"ına"}}
+{"ts":1796920965867,"type":"worker.token","source":"plan","data":{"t":" gelir"}}
+{"ts":1796920966021,"type":"worker.token","source":"plan","data":{"t":").\n- `cm"}}
+{"ts":1796920966111,"type":"worker.token","source":"plan","data":{"t":"ake -S ."}}
+{"ts":1796920966148,"type":"worker.token","source":"plan","data":{"t":" -B build -"}}
+{"ts":1796920966194,"type":"worker.token","source":"plan","data":{"t":"DCMAKE_BUILD_TYPE"}}
+{"ts":1796920966236,"type":"worker.token","source":"plan","data":{"t":"=Debug` artık"}}
+{"ts":1796920966276,"type":"worker.token","source":"plan","data":{"t":" \"dependency"}}
+{"ts":1796920966316,"type":"worker.token","source":"plan","data":{"t":" repositories are missing\""}}
+{"ts":1796920966357,"type":"worker.token","source":"plan","data":{"t":" dem"}}
+{"ts":1796920966398,"type":"worker.token","source":"plan","data":{"t":"em"}}
+{"ts":1796920966438,"type":"worker.token","source":"plan","data":{"t":"eli"}}
+{"ts":1796920966482,"type":"worker.token","source":"plan","data":{"t":"; `cmake"}}
+{"ts":1796920966524,"type":"worker.token","source":"plan","data":{"t":" --build build -"}}
+{"ts":1796920966678,"type":"worker.token","source":"plan","data":{"t":"j 4`"}}
+{"ts":1796920966759,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796920966770,"type":"worker.token","source":"plan","data":{"t":"lib"}}
+{"ts":1796920966814,"type":"worker.token","source":"plan","data":{"t":"nanogui`"}}
+{"ts":1796920966856,"type":"worker.token","source":"plan","data":{"t":" ve"}}
+{"ts":1796920966898,"type":"worker.token","source":"plan","data":{"t":" `example"}}
+{"ts":1796920966938,"type":"worker.token","source":"plan","data":{"t":"1.."}}
+{"ts":1796920966983,"type":"worker.token","source":"plan","data":{"t":"4` hedef"}}
+{"ts":1796920967023,"type":"worker.token","source":"plan","data":{"t":"lerini"}}
+{"ts":1796920967353,"type":"worker.token","source":"plan","data":{"t":" üret"}}
+{"ts":1796920967640,"type":"worker.token","source":"plan","data":{"t":"meli"}}
+{"ts":1796920967985,"type":"worker.token","source":"plan","data":{"t":".\n- H"}}
+{"ts":1796920968079,"type":"worker.token","source":"plan","data":{"t":"âl"}}
+{"ts":1796920968123,"type":"worker.token","source":"plan","data":{"t":"â"}}
+{"ts":1796920968172,"type":"worker.token","source":"plan","data":{"t":" link hat"}}
+{"ts":1796920968440,"type":"worker.token","source":"plan","data":{"t":"ası çık"}}
+{"ts":1796920968973,"type":"worker.token","source":"plan","data":{"t":"arsa"}}
+{"ts":1796920969874,"type":"worker.token","source":"plan","data":{"t":" eks"}}
+{"ts":1796920970827,"type":"worker.token","source":"plan","data":{"t":"ik olan"}}
+{"ts":1796920971817,"type":"worker.token","source":"plan","data":{"t":" küt"}}
+{"ts":1796920972826,"type":"worker.token","source":"plan","data":{"t":"üphan"}}
+{"ts":1796920974035,"type":"worker.token","source":"plan","data":{"t":"eyi"}}
+{"ts":1796920975271,"type":"worker.token","source":"plan","data":{"t":" hata"}}
+{"ts":1796920976583,"type":"worker.token","source":"plan","data":{"t":" mesaj"}}
+{"ts":1796920977829,"type":"worker.token","source":"plan","data":{"t":"ından"}}
+{"ts":1796920979341,"type":"worker.token","source":"plan","data":{"t":" gör"}}
+{"ts":1796920980884,"type":"worker.token","source":"plan","data":{"t":"üp"}}
+{"ts":1796920982417,"type":"worker.token","source":"plan","data":{"t":" ilgili"}}
+{"ts":1796920984221,"type":"worker.token","source":"plan","data":{"t":" `-dev"}}
+{"ts":1796920986090,"type":"worker.token","source":"plan","data":{"t":"` paketini kur"}}
+{"ts":1796920988095,"type":"worker.token","source":"plan","data":{"t":"mak"}}
+{"ts":1796920990330,"type":"worker.token","source":"plan","data":{"t":" yeter"}}
+{"ts":1796920992414,"type":"worker.token","source":"plan","data":{"t":"li olur"}}
+{"ts":1796920994532,"type":"worker.token","source":"plan","data":{"t":".\n\n## Ris"}}
+{"ts":1796920996525,"type":"worker.token","source":"plan","data":{"t":"ks and open"}}
+{"ts":1796920998555,"type":"worker.token","source":"plan","data":{"t":" questions\n\n- Bu"}}
+{"ts":1796921000811,"type":"worker.token","source":"plan","data":{"t":" ortam"}}
+{"ts":1796921003538,"type":"worker.token","source":"plan","data":{"t":"da ağ"}}
+{"ts":1796921006034,"type":"worker.token","source":"plan","data":{"t":" eriş"}}
+{"ts":1796921008244,"type":"worker.token","source":"plan","data":{"t":"imi"}}
+{"ts":1796921010866,"type":"worker.token","source":"plan","data":{"t":" yas"}}
+{"ts":1796921013575,"type":"worker.token","source":"plan","data":{"t":"ak"}}
+{"ts":1796921016523,"type":"worker.token","source":"plan","data":{"t":" olduğu"}}
+{"ts":1796921019190,"type":"worker.token","source":"plan","data":{"t":" için alt"}}
+{"ts":1796921022315,"type":"worker.token","source":"plan","data":{"t":" modüller burada"}}
+{"ts":1796921026110,"type":"worker.token","source":"plan","data":{"t":" çekile"}}
+{"ts":1796921028678,"type":"worker.token","source":"plan","data":{"t":"medi"}}
+{"ts":1796921031829,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796921035242,"type":"worker.token","source":"plan","data":{"t":" kullan"}}
+{"ts":1796921038907,"type":"worker.token","source":"plan","data":{"t":"ıcının"}}
+{"ts":1796921042605,"type":"worker.token","source":"plan","data":{"t":" mak"}}
+{"ts":1796921046157,"type":"worker.token","source":"plan","data":{"t":"ines"}}
+{"ts":1796921050233,"type":"worker.token","source":"plan","data":{"t":"inde `git sub"}}
+{"ts":1796921054426,"type":"worker.token","source":"plan","data":{"t":"module update --init"}}
+{"ts":1796921057741,"type":"worker.token","source":"plan","data":{"t":" --recursive`"}}
+{"ts":1796921058853,"type":"worker.token","source":"plan","data":{"t":" ağ"}}
+{"ts":1796921059291,"type":"worker.token","source":"plan","data":{"t":" er"}}
+{"ts":1796921059325,"type":"worker.token","source":"plan","data":{"t":"işimiyle"}}
+{"ts":1796921059375,"type":"worker.token","source":"plan","data":{"t":" çalışacaktır"}}
+{"ts":1796921059424,"type":"worker.token","source":"plan","data":{"t":".\n- H"}}
+{"ts":1796921059475,"type":"worker.token","source":"plan","data":{"t":"angi"}}
+{"ts":1796921059527,"type":"worker.token","source":"plan","data":{"t":" işlet"}}
+{"ts":1796921059584,"type":"worker.token","source":"plan","data":{"t":"im"}}
+{"ts":1796921059636,"type":"worker.token","source":"plan","data":{"t":" sistemi"}}
+{"ts":1796921059688,"type":"worker.token","source":"plan","data":{"t":"/da"}}
+{"ts":1796921059741,"type":"worker.token","source":"plan","data":{"t":"ğı"}}
+{"ts":1796921059797,"type":"worker.token","source":"plan","data":{"t":"tım"}}
+{"ts":1796921059841,"type":"worker.token","source":"plan","data":{"t":" ve hangi"}}
+{"ts":1796921060394,"type":"worker.token","source":"plan","data":{"t":" hata"}}
+{"ts":1796921060927,"type":"worker.token","source":"plan","data":{"t":" mesajının"}}
+{"ts":1796921061084,"type":"worker.token","source":"plan","data":{"t":" çıkt"}}
+{"ts":1796921061137,"type":"worker.token","source":"plan","data":{"t":"ığı"}}
+{"ts":1796921061188,"type":"worker.token","source":"plan","data":{"t":" bilin"}}
+{"ts":1796921061238,"type":"worker.token","source":"plan","data":{"t":"meden"}}
+{"ts":1796921061287,"type":"worker.token","source":"plan","data":{"t":" \""}}
+{"ts":1796921061359,"type":"worker.token","source":"plan","data":{"t":"tek"}}
+{"ts":1796921061482,"type":"worker.token","source":"plan","data":{"t":" neden"}}
+{"ts":1796921061534,"type":"worker.token","source":"plan","data":{"t":"\" demek"}}
+{"ts":1796921061585,"type":"worker.token","source":"plan","data":{"t":" mümkün"}}
+{"ts":1796921061637,"type":"worker.token","source":"plan","data":{"t":" değil"}}
+{"ts":1796921061700,"type":"worker.token","source":"plan","data":{"t":"; yuk"}}
+{"ts":1796921061767,"type":"worker.token","source":"plan","data":{"t":"arıdaki liste"}}
+{"ts":1796921061820,"type":"worker.token","source":"plan","data":{"t":" en"}}
+{"ts":1796921061872,"type":"worker.token","source":"plan","data":{"t":" ol"}}
+{"ts":1796921062126,"type":"worker.token","source":"plan","data":{"t":"ası"}}
+{"ts":1796921062213,"type":"worker.token","source":"plan","data":{"t":"dan"}}
+{"ts":1796921062262,"type":"worker.token","source":"plan","data":{"t":" başlay"}}
+{"ts":1796921062520,"type":"worker.token","source":"plan","data":{"t":"arak"}}
+{"ts":1796921062715,"type":"worker.token","source":"plan","data":{"t":" sır"}}
+{"ts":1796921062874,"type":"worker.token","source":"plan","data":{"t":"alı"}}
+{"ts":1796921062927,"type":"worker.token","source":"plan","data":{"t":". Eğer"}}
+{"ts":1796921063054,"type":"worker.token","source":"plan","data":{"t":" kullanıcı spes"}}
+{"ts":1796921063115,"type":"worker.token","source":"plan","data":{"t":"ifik hata mesajını"}}
+{"ts":1796921063157,"type":"worker.token","source":"plan","data":{"t":" paylaş"}}
+{"ts":1796921063203,"type":"worker.token","source":"plan","data":{"t":"ırsa"}}
+{"ts":1796921063315,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796921063380,"type":"worker.token","source":"plan","data":{"t":"ö"}}
+{"ts":1796921063426,"type":"worker.token","source":"plan","data":{"t":"zellikle"}}
+{"ts":1796921063475,"type":"worker.token","source":"plan","data":{"t":" configure"}}
+{"ts":1796921063515,"type":"worker.token","source":"plan","data":{"t":" mu"}}
+{"ts":1796921063557,"type":"worker.token","source":"plan","data":{"t":","}}
+{"ts":1796921063603,"type":"worker.token","source":"plan","data":{"t":" compile"}}
+{"ts":1796921063686,"type":"worker.token","source":"plan","data":{"t":" mı"}}
+{"ts":1796921063701,"type":"worker.token","source":"plan","data":{"t":", link mi"}}
+{"ts":1796921063746,"type":"worker.token","source":"plan","data":{"t":" aş"}}
+{"ts":1796921063795,"type":"worker.token","source":"plan","data":{"t":"amasında"}}
+{"ts":1796921063878,"type":"worker.token","source":"plan","data":{"t":" tak"}}
+{"ts":1796921063910,"type":"worker.token","source":"plan","data":{"t":"ıldığı"}}
+{"ts":1796921063943,"type":"worker.token","source":"plan","data":{"t":")"}}
+{"ts":1796921064027,"type":"worker.token","source":"plan","data":{"t":" teş"}}
+{"ts":1796921064035,"type":"worker.token","source":"plan","data":{"t":"his dar"}}
+{"ts":1796921064085,"type":"worker.token","source":"plan","data":{"t":"alt"}}
+{"ts":1796921064132,"type":"worker.token","source":"plan","data":{"t":"ıl"}}
+{"ts":1796921064175,"type":"worker.token","source":"plan","data":{"t":"abilir."}}
+{"ts":1796921090220,"type":"llm.response","source":"mistralai/mistral-large-4-1t-a52b@nvidia2","data":{"purpose":"worker:plan","ms":339897,"in":34169,"out":2230,"finish":"tool_calls","window":131072}}
+{"ts":1796921090220,"type":"worker.tool","source":"plan","data":{"tool":"finish","args":{"status":"no_change","summary":"Kod değişikliği gerektirmeyen bir teşhis sorusu. Neden: ext/glfw, ext/eigen, ext…"},"call":"e56b3061a479"}}
+{"ts":1796921090220,"type":"worker.end","source":"plan","data":{"status":"done","noChange":true,"summary":"Kod değişikliği gerektirmeyen bir teşhis sorusu. Neden: ext/glfw, ext/eigen, ext/nanovg, ext/pybind11 alt modülleri boş; CMakeLists.txt:14-18 bu durumda configure aşamasında FATAL_ERROR veriyor. Çözüm: git clone --recursive veya git submodule update --init --recursive; ardından Linux'ta X11/GL -dev paketleri (libx11-dev, libxrandr-dev, libxinerama-dev, libxcursor-dev, libxi-dev, libxxf86vm-dev, libglu1-mesa-dev), tercihen python3-dev veya -DNANOGUI_BUILD_PYTHON=OFF, CMake 3.x (4.x min 2.8.12 gereksinimini desteklemiyor) ve C++11 destekli derleyici. Bu ortamda ağ yasak olduğu için submodule'ler","steps":8,"files":0,"models":["mistralai/mistral-large-4-1t-a52b@nvidia2"],"skills":[]}}
