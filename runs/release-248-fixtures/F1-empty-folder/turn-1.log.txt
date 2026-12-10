@@ -1,0 +1,226 @@
+## Project – 0 files · 0 skills (5:10) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/empty-1796890691624/boş proje
+0:04 INFO git: not a git repository – not compared with a server
+0:04 MODEL measuring 3 new models once: glm-4.5-air, moonshotai/kimi-k3.1-pro, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-4.5-air: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-4.5-air: speed
+    glm-4.5-air: tool calling
+    glm-4.5-air: JSON
+    glm-4.5-air: instructions
+    glm-4.5-air: context window
+    glm-4.5-air: coding
+    glm-4.5-air: editing
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    moonshotai/kimi-k3.1-pro: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    moonshotai/kimi-k3.1-pro: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    moonshotai/kimi-k3.1-pro: JSON
+    moonshotai/kimi-k3.1-pro: instructions
+    moonshotai/kimi-k3.1-pro: context window
+    moonshotai/kimi-k3.1-pro: coding
+    moonshotai/kimi-k3.1-pro: editing
+0:35 WAIT still working
+5:10 MODEL works on glm-4.5-air (the best free model)
+5:10 ANALYSIS index: 0 files
+5:10 ANALYSIS 0 files to summarise
+    done
+5:10 ANALYSIS analysed: 0 files summarised, 0 modules
+    /home/runner/work/_temp/run-work/empty-1796890691624/boş proje/.kurultay/ARCHITECTURE.md
+5:10 SKILL no skills
+
+## Agent – 6 steps · 8 tool calls · 2 files (0:47) [done]
+5:10 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+5:10 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: glm-4.5-air
+5:10 MODEL the agent starts on glm-4.5-air
+5:12 SEARCH browsing .
+    Empty or not found: .
+5:44 TODO 4 items
+    [>] average.py aracını yaz (average() fonksiyonu + CLI main)
+    [ ] test_average.py birim testlerini yaz (unittest)
+    [ ] .kurultay-scratch/ altına self-check hazırla ve run_command ile çalıştır
+    [ ] Sonuçları doğrula ve bitir
+5:44 WRITE writing average.py
+    @@ -0,0 +1,35 @@
+    +#!/usr/bin/env python3
+    +"""Komut satırından verilen sayıların ortalamasını yazdırır.
+    +
+    +Kullanım:
+    +    python3 average.py SAYI [SAYI ...]
+    +"""
+    +
+    +import sys
+    +
+    +
+    +def average(numbers):
+    +    """Sayı listesinin aritmetik ortalamasını döndürür; boş liste hatadır."""
+    +    if not numbers:
+    +        raise ValueError("ortalama için en az bir sayı gerekli")
+    +    return sum(numbers) / len(numbers)
+    +
+    +
+    +def main(argv=None):
+    +    args = sys.argv[1:] if argv is None else argv
+    +    if not args:
+    +        print("kullanım: average.py SAYI [SAYI ...]", file=sys.stderr)
+    +        return 2
+    +    numbers = []
+    +    for arg in args:
+    +        try:
+    +            numbers.append(float(arg))
+    +        except ValueError:
+    +            print(f"geçersiz sayı: {arg}", file=sys.stderr)
+    +            return 1
+    +    print(f"{average(numbers):g}")
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+5:44 WRITE writing test_average.py
+    @@ -0,0 +1,90 @@
+    +import io
+    +import os
+    +import subprocess
+    +import sys
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +
+    +from average import average, main
+    +
+    +
+    +class AverageFunctionTests(unittest.TestCase):
+    +    def test_basit_ortalama(self):
+    +        self.assertEqual(average([1, 2, 3]), 2)
+    +
+    +    def test_ondalik_ortalama(self):
+    +        self.assertAlmostEqual(average([1, 2]), 1.5)
+    +        self.assertAlmostEqual(average([0.1, 0.2]), 0.15)
+    +
+    +    def test_tek_sayi(self):
+    +        self.assertEqual(average([7]), 7)
+    +
+    +    def test_negatif_sayilar(self):
+    +        self.assertEqual(average([-2, 2, -4]), -4 / 3)
+    +
+    +    def test_bos_liste_hata_verir(self):
+    +        with self.assertRaises(ValueError):
+    +            average([])
+    +
+    +
+    +class MainTests(unittest.TestCase):
+    +    def test_tam_sayi_sonucu_yazdirir(self):
+    +        out = io.StringIO()
+    +        with redirect_stdout(out):
+    +            code = main(["1", "2", "3"])
+    +        self.assertEqual(code, 0)
+    +        self.assertEqual(out.getvalue().strip(), "2")
+    +
+    +    def test_ondalik_sonucu_yazdirir(self):
+    +        out = io.StringIO()
+    +        with redirect_stdout(out):
+    +            code = main(["1", "2", "4"])
+    +        self.assertEqual(code, 0)
+    +        self.assertEqual(out.getvalue().strip(), "2.33333")
+    +
+    +    def test_negatif_ve_ondalik_girdiler(self):
+    +        out = io.StringIO()
+    +        with redirect_stdout(out):
+    +            code = main(["-1.5", "2.5", "0"])
+    +        self.assertEqual(code, 0)
+    +        self.assertEqual(out.getvalue().strip(), "0.333333")
+    +
+    +    def test_argumansiz_cagri_kullanim_yazdirir(self):
+    +        err = io.StringIO()
+    +        with redirect_stderr(err):
+    +            code = main([])
+    +        self.assertEqual(code, 2)
+    +        self.assertIn("kullanım", err.getvalue())
+    +
+    +    def test_gecersiz_sayi_hata_verir(self):
+    +        err = io.StringIO()
+    +        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+    +            code = main(["1", "abc", "3"])
+    +        self.assertEqual(code, 1)
+    +        self.assertIn("abc", err.getvalue())
+    +
+    +
+    +class CommandLineTests(unittest.TestCase):
+    +    def test_gercek_komut_satiri_ortalamayi_yazdirir(self):
+    +        out = subprocess.run(
+    +            [sys.executable, "average.py", "3", "4", "5"],
+    +            capture_output=True,
+    +            text=True,
+    +            check=True,
+    +            cwd=os.path.dirname(os.path.abspath(__file__)),
+    +        )
+    +        self.assertEqual(out.stdout.strip(), "4")
+    +
+    +    def test_gercek_komut_satiri_gecersiz_girdide_sifir_dondurmez(self):
+    +        proc = subprocess.run(
+    … 12 more lines
+5:47 WRITE writing selfcheck.sh
+    @@ -0,0 +1,14 @@
+    +#!/usr/bin/env bash
+    +set -euo pipefail
+    +cd "$(dirname "$0")/.."
+    +
+    +python3 -m unittest discover -s . -p 'test_*.py' -v
+    +
+    +echo "--- CLI çalıştırma: python3 average.py 1 2 3 4 ---"
+    +python3 average.py 1 2 3 4
+    +
+    +echo "--- CLI hata: python3 average.py ---"
+    +python3 average.py || true
+    +
+    +echo "--- CLI geçersiz girdi: python3 average.py 1 abc ---"
+    +python3 average.py 1 abc || true
+5:49 RUN running `bash .kurultay-scratch/selfcheck.sh`
+    $ bash .kurultay-scratch/selfcheck.sh
+    $ bash .kurultay-scratch/selfcheck.sh
+    [exit code 0]
+    test_basit_ortalama (test_average.AverageFunctionTests.test_basit_ortalama) ... ok
+    test_bos_liste_hata_verir (test_average.AverageFunctionTests.test_bos_liste_hata_verir) ... ok
+    test_negatif_sayilar (test_average.AverageFunctionTests.test_negatif_sayilar) ... ok
+    test_ondalik_ortalama (test_average.AverageFunctionTests.test_ondalik_ortalama) ... ok
+    test_tek_sayi (test_average.AverageFunctionTests.test_tek_sayi) ... ok
+    test_gercek_komut_satiri_gecersiz_girdide_sifir_dondurmez (test_average.CommandLineTests.test_gercek_komut_satiri_gecersiz_girdide_sifir_dondurmez) ... ok
+    test_gercek_komut_satiri_ortalamayi_yazdirir (test_average.CommandLineTests.test_gercek_komut_satiri_ortalamayi_yazdirir) ... ok
+    test_argumansiz_cagri_kullanim_yazdirir (test_average.MainTests.test_argumansiz_cagri_kullanim_yazdirir) ... ok
+    test_gecersiz_sayi_hata_verir (test_average.MainTests.test_gecersiz_sayi_hata_verir) ... ok
+    test_negatif_ve_ondalik_girdiler (test_average.MainTests.test_negatif_ve_ondalik_girdiler) ... ok
+    test_ondalik_sonucu_yazdirir (test_average.MainTests.test_ondalik_sonucu_yazdirir) ... ok
+    test_tam_sayi_sonucu_yazdirir (test_average.MainTests.test_tam_sayi_sonucu_yazdirir) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 12 tests in 0.023s
+    
+    OK
+    --- CLI çalıştırma: python3 average.py 1 2 3 4 ---
+    2.5
+    --- CLI hata: python3 average.py ---
+    kullanım: average.py SAYI [SAYI ...]
+    --- CLI geçersiz girdi: python3 average.py 1 abc ---
+    geçersiz sayı: abc
+5:52 TODO 4 items
+    [x] average.py aracını yaz (average() fonksiyonu + CLI main)
+    [x] test_average.py birim testlerini yaz (unittest)
+    [x] .kurultay-scratch/ altına self-check hazırla ve run_command ile çalıştır
+    [x] Sonuçları doğrula ve bitir
+5:57 OK finishing up
+5:57 OK the agent is done – 2 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+5:57 WARN no build/test commands – the changes are not compiled or tested
+
+## Apply – discarded (0:01) [done]
+5:57 WAIT 2 files, +125/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+5:58 WARN discarded – your folder is unchanged
