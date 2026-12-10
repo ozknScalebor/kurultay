@@ -1,0 +1,55 @@
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -48,8 +48,7 @@
+     public RotateSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                 IntColumn.PAGES,
+-                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                LongColumn.LAST_MODIFIED);
++                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+@@ -18,6 +18,7 @@
+  */
+ package org.pdfsam.tools.rotate;
+ 
++import javafx.scene.control.TableColumn;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -28,15 +29,18 @@
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
++import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.sejda.conversion.exception.ConversionException;
+ 
+ import java.io.File;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
++import java.util.List;
+ import java.util.Set;
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+@@ -70,6 +74,13 @@
+         builder = mock(RotateParametersBuilder.class);
+         onError = mock(Consumer.class);
+         victim = new RotateSelectionPane(TOOL);
++    }
++
++    @Test
++    public void noLastModifiedColumn() {
++        List<String> titles = victim.table().getColumns().stream().map(TableColumn::getText).toList();
++        assertFalse(titles.contains(LongColumn.LAST_MODIFIED.getColumnTitle()));
++        assertTrue(titles.contains(LongColumn.SIZE.getColumnTitle()));
+     }
+ 
+     @Test

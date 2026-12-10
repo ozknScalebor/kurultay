@@ -1,0 +1,153 @@
+--- a/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
++++ b/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+@@ -50,8 +50,8 @@
+     private static final Logger LOG = LoggerFactory.getLogger(AlternateMixSelectionPane.class);
+ 
+     public AlternateMixSelectionPane(String ownerModule) {
+-        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, new PageRangesColumn(
++        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
++                LongColumn.SIZE, IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+                 new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+         this.showTotalPagesLabel();
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -43,8 +43,8 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
++                LongColumn.SIZE, IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
++++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+@@ -47,8 +47,8 @@
+     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+ 
+     public MergeSelectionPane(String ownerModule) {
+-        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, new PageRangesColumn(
++        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
++                LongColumn.SIZE, IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                 new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+         this.showTotalPagesLabel();
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -46,8 +46,8 @@
+     private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+ 
+     public RotateSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES,
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
++                LongColumn.SIZE, IntColumn.PAGES,
+                 new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+                 LongColumn.LAST_MODIFIED);
+     }
+--- a/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java
++++ b/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java
+@@ -30,6 +30,7 @@
+ import java.text.Collator;
+ import java.util.Comparator;
+ 
++import static org.apache.commons.lang3.StringUtils.defaultString;
+ import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+ /**
+@@ -87,6 +88,56 @@
+         public Comparator<File> comparator() {
+             var collator = Collator.getInstance();
+             return new NumericalSortFilenameComparator(collator::compare);
++        }
++    },
++    FOLDER {
++        @Override
++        public String getColumnTitle() {
++            return i18n().tr("Folder");
++        }
++
++        @Override
++        public ObservableValue<File> getObservableValue(SelectionTableRowData data) {
++            return new ReadOnlyObjectWrapper<>(data.descriptor().getFile());
++        }
++
++        @Override
++        public String getTextValue(File item) {
++            return (item != null) ? defaultString(item.getParent()) : "";
++        }
++
++        @Override
++        public Comparator<File> comparator() {
++            var collator = Collator.getInstance();
++            return Comparator.comparing(File::getParent, Comparator.nullsFirst(collator));
++        }
++
++        @Override
++        public Callback<TableColumn<SelectionTableRowData, File>, TableCell<SelectionTableRowData, File>> cellFactory() {
++            return new Callback<>() {
++                @Override
++                public TableCell<SelectionTableRowData, File> call(TableColumn<SelectionTableRowData, File> param) {
++                    return new TableCell<>() {
++                        @Override
++                        public void updateItem(final File item, boolean empty) {
++                            super.updateItem(item, empty);
++                            setText(getTextValue(item));
++                            if (item != null && item.getParent() != null) {
++                                setTooltip(new Tooltip(item.getParent()));
++                                setAccessibleText(i18n().tr("Folder: {0}", item.getParent()));
++                            } else {
++                                setTooltip(null);
++                                setAccessibleText(null);
++                            }
++                        }
++                    };
++                }
++            };
++        }
++
++        @Override
++        public Float prefWidth() {
++            return 150F;
+         }
+     }
+ }
+--- a/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java
++++ b/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java
+@@ -75,4 +75,31 @@
+         assertEquals(-1, FileColumn.NAME.comparator().compare(new File("1_name"), new File("2_name")));
+         assertEquals(-1, FileColumn.NAME.comparator().compare(new File("001_name"), new File("1_name")));
+     }
++
++    @Test
++    public void folderGetObservableValue() {
++        File file = mock(File.class);
++        PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(file);
++        SelectionTableRowData data = new SelectionTableRowData(descriptor);
++        assertEquals(file, FileColumn.FOLDER.getObservableValue(data).getValue());
++    }
++
++    @Test
++    public void folderGetNullTextValue() {
++        assertThat(FileColumn.FOLDER.getTextValue(null)).isNullOrEmpty();
++    }
++
++    @Test
++    public void folderGetTextValue() {
++        File file = new File("/some/dir", "name.pdf");
++        assertEquals("/some/dir", FileColumn.FOLDER.getTextValue(file));
++    }
++
++    @Test
++    public void folderComparator() {
++        assertTrue(FileColumn.FOLDER.comparator().compare(new File("/a", "x.pdf"), new File("/b", "x.pdf")) < 0);
++        assertTrue(FileColumn.FOLDER.comparator().compare(new File("/b", "x.pdf"), new File("/a", "x.pdf")) > 0);
++        assertEquals(0, FileColumn.FOLDER.comparator().compare(new File("/a", "x.pdf"), new File("/a", "y.pdf")));
++        assertTrue(FileColumn.FOLDER.comparator().compare(new File("x.pdf"), new File("/a", "x.pdf")) < 0);
++    }
+ }
