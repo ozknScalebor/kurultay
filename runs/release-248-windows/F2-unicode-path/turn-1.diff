@@ -1,0 +1,10 @@
+--- a/stats.js
++++ b/stats.js
+@@ -4,6 +4,7 @@
+ }
+ 
+ function average(xs) {
++  if (xs.length === 0) return 0;
+   return sum(xs) / xs.length;
+ }
+ 

@@ -1,0 +1,6 @@
+{"ts":1796892282453,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","attempt":1,"prompt":204,"window":202752,"maxTokens":32768}}
+{"ts":1796892284338,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","ms":1885,"in":182,"out":105,"finish":"stop","window":202752}}
+{"ts":1796892285383,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","attempt":1,"prompt":1615,"window":202752,"maxTokens":32768}}
+{"ts":1796892296065,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask.terms","ms":10682,"in":1807,"out":805,"finish":"stop","window":202752}}
+{"ts":1796892296699,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"ask","attempt":1,"prompt":12240,"window":202752,"maxTokens":32768}}
+{"ts":1796892327187,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"ask","ms":30486,"in":10167,"out":2846,"finish":"stop","window":202752}}
