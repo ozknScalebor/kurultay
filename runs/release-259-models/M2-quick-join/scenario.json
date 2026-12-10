@@ -1,0 +1,61 @@
+{
+  "id": "M2-quick-join",
+  "group": "models",
+  "title": "Quick test pressed twice while it runs: one test, one result",
+  "expect": {
+    "joined": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T12:37:53.551Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 145.293,
+      "at": "2026-12-10T12:37:53.552Z",
+      "rows": [
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "primary",
+          "reachable": false,
+          "error": "Busy (HTTP 503) – the provider is overloaded right now; the next check tries again",
+          "detail": "HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15017, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15017,\"limit\":15000}}",
+          "notes": [
+            "unreachable: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15017, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15017,\"limit\":15000}}"
+          ]
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia2",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 4106,
+          "tokensPerSec": 32.8,
+          "nativeTools": true,
+          "contextWindow": 200000,
+          "notes": [
+            "minimal probe: context 200000 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T12:40:18.843Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "streaming failed: HTTP 429 (nvidia/nemotron-3.5-lightning-30b-a3b@helper): {\"status\":429,\"title\":\"Too Many Requests\"}",
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-10T12:39:20.678Z"
+        }
+      ],
+      "joined": true
+    }
+  ],
+  "events": [],
+  "seconds": 145.293
+}

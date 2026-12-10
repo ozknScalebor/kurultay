@@ -1,0 +1,79 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-10T12:40:18.845Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.009,
+      "stopLatency": 0.009,
+      "at": "2026-12-10T12:40:18.845Z",
+      "rows": [
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "primary",
+          "reachable": true,
+          "nativeTools": false,
+          "editFormat": "search_replace",
+          "contextWindow": 8192,
+          "notes": [
+            "streaming failed: aborted",
+            "tool calling error: aborted",
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T12:40:38.853Z"
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia2",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 1669,
+          "tokensPerSec": 95.2,
+          "nativeTools": false,
+          "editFormat": "search_replace",
+          "contextWindow": 8192,
+          "notes": [
+            "tool calling error: aborted",
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T12:40:38.852Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "nativeTools": false,
+          "editFormat": "search_replace",
+          "contextWindow": 8192,
+          "notes": [
+            "streaming failed: stopped",
+            "tool calling error: aborted",
+            "context test 8192: aborted",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "benchmark roman: aborted",
+            "benchmark intervals: aborted"
+          ],
+          "at": "2026-12-10T12:40:38.853Z"
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.009
+}
