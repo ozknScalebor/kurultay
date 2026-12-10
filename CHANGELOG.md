@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.14
 
 - Desktop: while the models are tested (when the app opens, and from Settings) no new work starts. The boxes of a session and of Ask are closed and say so, Implement and the Jira Run buttons are refused with the reason; the Jira queue and watch, a folder's analysis and a turn queued behind another wait and go on by themselves when the test ends. An agent that already works is not cut off, and what is written to it still reaches it. Before, the start-up test and the Jira queue or a first task ran side by side – on models nobody knew the state of, and with speeds measured under load.
 - Desktop: the models' marks (bottom left) are grey when the app opens and during a test, with "Testing the models …" above them for that time only; a test that ended in this run of the app – or the work since – gives them their colour. Before, they showed the colours of the last run until a test finished.
