@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: git works with paths longer than 260 characters (deep Java packages under the Jira work folder). Before, the clone of such a repository failed with "Filename too long". Every git command of Kurultay turns `core.longpaths` on, and a clone keeps it in its config, so the agent's and the build's git commands in it work too; an existing clone gets it at its next fetch.
 - Releases: the Windows app is attached once, as Kurultay.exe (with Kurultay.json); the same exe is no longer attached a second time as Kurultay-<version>-desktop-portable.exe.
 
 ## v0.3.12

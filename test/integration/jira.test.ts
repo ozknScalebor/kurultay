@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
@@ -315,6 +315,44 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.ok(!fake.calls.some((c) => c.url.includes('/merge_requests')), 'no merge request');
     assert.equal(git(bare, 'branch', '--list', '*ABC-3*').trim(), '', 'nothing pushed');
     assert.match(JSON.stringify(fake.calls.filter((c) => c.url === '/rest/api/2/issue/ABC-3/comment').at(-1)?.body), /found no problem to fix: the code needed no change/);
+  });
+
+  it('a repository with paths longer than Windows allows by default (a deep Java package) is cloned and checked out', async () => {
+    // more than 260 characters with the work folder in front: "Filename too long" without core.longpaths on Windows
+    const deep = `src/main/java/${'com/example/application/module/service/implementation/'.repeat(4)}VeryLongClassNameOfTheServiceImplementation.java`;
+    const base = tmpProject({});
+    const bare = join(base, 'deep.git');
+    mkdirSync(bare);
+    git(bare, 'init', '-q', '--bare', '-b', 'main');
+    const seed = join(base, 'seed');
+    mkdirSync(join(seed, dirname(deep)), { recursive: true });
+    writeFileSync(join(seed, deep), 'class A {}\n');
+    const lp = ['-c', 'core.longpaths=true'];
+    git(seed, 'init', '-q', '-b', 'main');
+    git(seed, ...lp, 'add', '.');
+    git(seed, ...lp, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'deep');
+    git(seed, 'push', '-q', bare, 'main');
+    const work = join(tmpProject({}, { prefix: 'k-long-' }), 'jira-work', 'git.example.com_group_subgroup_project');
+    assert.ok(join(work, '..', 'project.issues', 'ABC-123', deep).length > 260);
+    // without the computer's own git settings (a CI image may turn long paths on for everyone)
+    const saved = { sys: process.env.GIT_CONFIG_NOSYSTEM, global: process.env.GIT_CONFIG_GLOBAL };
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    process.env.GIT_CONFIG_GLOBAL = join(base, 'empty.gitconfig');
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, '');
+    try {
+      const repo = new GitRepo(work, {});
+      await repo.sync(pathToFileURL(bare).href);
+      assert.equal(readFileSync(join(work, deep), 'utf8'), 'class A {}\n');
+      const { tree } = await repo.issueTree(join(work, '..', 'project.issues', 'ABC-123'), 'kurultay/ABC-123', false);
+      assert.equal(readFileSync(join(tree.dir, deep), 'utf8'), 'class A {}\n');
+    } finally {
+      for (const [k, v] of [['GIT_CONFIG_NOSYSTEM', saved.sys], ['GIT_CONFIG_GLOBAL', saved.global]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    // on Windows the clone keeps the setting: the agent's and the build's git commands in it work too
+    if (process.platform === 'win32') assert.equal(git(work, 'config', '--get', 'core.longpaths').trim(), 'true');
   });
 
   it('a stop ends the git command that runs and every one after it', async () => {

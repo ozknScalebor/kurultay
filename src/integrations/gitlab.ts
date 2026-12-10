@@ -34,6 +34,16 @@ export function windowsTls(platform: NodeJS.Platform = process.platform, run: (a
   return tlsArgs;
 }
 
+/**
+ * Windows: a path of more than 260 characters – the deep package folders of a Java project under
+ * the work folder – is refused by git ("Filename too long") unless core.longpaths is on. Every git
+ * command of Kurultay turns it on; a clone keeps it in its own config, so later commands in it (the
+ * agent's, the build's, yours) can check such files out too.
+ */
+export function longPaths(platform: NodeJS.Platform = process.platform): string[] {
+  return platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+}
+
 function gitConfigCode(args: string[]): Promise<number> {
   return new Promise((resolve) => {
     execFile('git', args, { timeout: 10_000 }, (err) => resolve(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0));
@@ -66,7 +76,7 @@ export class GitRepo {
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
-      execFile('git', [...tls, ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+      execFile('git', [...tls, ...longPaths(), ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
         if (this.signal?.aborted) return reject(this.signal.reason ?? err);
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
         const r = { code, stdout: String(stdout), stderr: redact(String(stderr), env) };
@@ -114,8 +124,10 @@ export class GitRepo {
   async sync(url: string): Promise<void> {
     if (!existsSync(join(this.dir, '.git'))) {
       mkdirSync(this.dir, { recursive: true });
-      await this.git(['clone', '--quiet', url, '.'], { timeoutMs: 30 * 60_000 });
+      await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 });
     } else {
+      // a clone of an earlier version: long paths from now on
+      if (longPaths().length) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
       await this.git(['remote', 'set-url', 'origin', url]);
       await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 });
     }

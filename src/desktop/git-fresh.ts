@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { windowsTls } from '../integrations/gitlab.js';
+import { longPaths, windowsTls } from '../integrations/gitlab.js';
 
 /**
  * Is the project's branch behind its remote? Before a task in a project session Kurultay fetches
@@ -34,7 +34,8 @@ type Run = { code: number; stdout: string; stderr: string };
 
 function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd: root, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+    // a fast-forward checks files out: long paths on Windows as in the Jira work
+    execFile('git', [...longPaths(), ...args], { cwd: root, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted) return reject(signal.reason ?? err);
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) + (err && (err as { killed?: boolean }).killed ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') });

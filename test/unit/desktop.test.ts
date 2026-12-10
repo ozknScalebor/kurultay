@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
-import { windowsTls } from '../../src/integrations/gitlab.js';
+import { longPaths, windowsTls } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
 import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
@@ -560,6 +560,9 @@ describe('desktop: checks', () => {
     assert.match(gitFailure('fatal: Could not resolve host: g', 128), /cannot be resolved/);
     assert.equal(gitFailure('', 5), 'exit code 5');
     // Windows: git uses the Windows certificate store unless the user chose a backend
+    // paths over 260 characters on Windows (deep Java packages): every git command allows them
+    assert.deepEqual(longPaths('win32'), ['-c', 'core.longpaths=true']);
+    assert.deepEqual(longPaths('linux'), []);
     assert.deepEqual(await windowsTls('linux'), []);
     assert.deepEqual(await windowsTls('win32', async () => 1), ['-c', 'http.sslBackend=schannel']);
     assert.deepEqual(await windowsTls('win32', async () => 0), []);
