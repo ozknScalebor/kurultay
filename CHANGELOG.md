@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Models that stop answering: requests that waited for a model's free slot while it stopped answering now go to another model at once. Before, they tried it one after another, each waiting for the first-token limit (3 minutes and more by default) – an analysis whose best model hung stayed at 1 % for many minutes.
+- Desktop quick test: one answer may take 45 s. A model that gives none is not asked again and its other steps are skipped, so the next model of its server is tested at once. Before, a hung model held the test for minutes (90 s per answer, asked three times). Its row says "No answer in time – the server took the request, but the model did not answer within …"; before, a timeout read "Not connected – a firewall, a proxy or the VPN may be in the way".
+- Desktop: a stopped model test keeps the results of the models it finished, and their marks turn red or green; the models it did not reach are "not tested – stopped", not "no".
+- Desktop: a model's mark (bottom left) turns red when the model stops answering during the work – a session, the analysis, the Jira work – and says why; it turns green again when the model answers or a newer test says so. Before, only a finished test changed it.
 - Agent: a model that replies three times without calling a tool – often an empty reply of an overloaded server – is replaced: the work goes on on another model (without those replies), as when a model stops answering. Before, the agent failed.
 - Desktop: a plan whose agent failed is shown as failed with the reason. Before, the error text was shown as the plan ("the plan is ready").
 - Desktop updates on Windows: the new exe is put in place after the app has closed. The running portable exe keeps its own file locked, so renaming it failed ("EBUSY: resource busy or locked, rename …Kurultay.exe"). **Restart now** closes the app; a script waits until the exe is free, puts the new one in place and starts it. **Later**: the new exe is put in place when Kurultay closes and opens at the next start.

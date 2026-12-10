@@ -19,7 +19,7 @@ import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile, runProbe } from '../probe/profile.js';
 import { SKILL_TAGS, SkillRegistry, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
-import { connectionText, errorMessage, sleep } from '../util/async.js';
+import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import { Router } from '../llm/router.js';
@@ -144,6 +144,8 @@ export interface DesktopOptions {
   heartbeatMs?: number;
   /** a quick test of the models is stopped after this long (default 5 min) */
   quickLimitMs?: number;
+  /** how long one answer of the quick test may take (default 45 s) */
+  quickAnswerMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
   startupRetryMs?: number;
   /** quiet time before a "still working" step (default 30 s) */
@@ -346,6 +348,12 @@ export class DesktopService extends EventEmitter {
   private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
+  /**
+   * Whether a model answered the app's last request to it (a session, the analysis, the Jira work):
+   * newer than the last test, it is what the model's mark shows – a model that stops answering in
+   * the middle of the work turns red there, not only after a test.
+   */
+  private readonly live = new Map<string, { ok: boolean; at: number; error?: string }>();
   private best?: { at: number; model?: string };
   private readonly jiraLogs = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
@@ -657,7 +665,13 @@ export class DesktopService extends EventEmitter {
     const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
       const r = currentRow(key, rows, c.models);
-      return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok: r ? r.reachable : undefined, tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
+      // what the work saw last, when it is newer than the last test
+      const live = this.live.get(short(key));
+      const tested = Math.max(Date.parse(r?.at ?? '') || 0, c.models?.rows?.some((x) => x.key === key) ? Date.parse(c.models.at ?? '') || 0 : 0);
+      const seen = live && live.at > tested ? live : undefined;
+      const ok = seen ? seen.ok : r ? r.reachable : undefined;
+      const error = seen ? seen.error : r && !r.reachable ? r.error : undefined;
+      return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
     return { models, jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
   }
@@ -710,14 +724,30 @@ export class DesktopService extends EventEmitter {
         const cfg = this.userConfig();
         const bus = new EventBus();
         bus.on('event', this.track('test', 'model test', 'test'));
+        // the models whose test ended before a stop: what they showed stands
+        const finished = new Set<string>();
+        bus.on('event', (e: KEvent) => {
+          if (e.type === 'probe.model' && e.source && !ctl.signal.aborted) finished.add(e.source);
+        });
         const r = await testModels(cfg, kind, bus, {
           signal: ctl.signal,
+          answerMs: this.opts.quickAnswerMs,
           onStep: (key, step, i, n) => {
             test.step = `${short(key)}: ${step} (${i}/${n})`;
             this.emit('change', { topic: 'test', id: test.step });
           },
         });
-        if (ctl.signal.aborted) return { ...r, error: errorMessage(ctl.signal.reason) };
+        if (ctl.signal.aborted) {
+          // a stopped test: the models it finished keep their result (their marks turn red or
+          // green); the others were not tested – not "not answering"
+          const done = r.rows.filter((x) => finished.has(x.key));
+          if (done.length) {
+            const before = this.checks().models?.rows ?? [];
+            this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key)), ...done] });
+          }
+          const rows = r.rows.map((x) => (finished.has(x.key) ? x : { name: x.name, key: x.key, role: x.role, reachable: false, stopped: true, notes: [] }));
+          return { ...r, rows, error: errorMessage(ctl.signal.reason) };
+        }
         this.saveCheck('models', r);
         return r;
       } catch (e) {
@@ -910,11 +940,32 @@ export class DesktopService extends EventEmitter {
       if (!u) this.usage.set(owner, (u = { label: name, kind, models: new Map() }));
       u.label = name;
       const m = short(e.source);
+      if (kind !== 'test') this.noteLive(m, e);
       const n = (u.models.get(m) ?? 0) + (e.type === 'llm.request' ? 1 : -1);
       if (n > 0) u.models.set(m, n);
       else u.models.delete(m);
       this.changed('usage', '', 400);
     };
+  }
+
+  /**
+   * An answer marks the model as answering; a request that failed for a reason of the model or its
+   * server (no answer in time, no connection, a refused key, an unknown model, a server error that
+   * is not tried again) marks it as not answering. A rate limit is an answer: the model is there.
+   */
+  private noteLive(model: string, e: KEvent): void {
+    const d = (e.data ?? {}) as { kind?: string; retry?: boolean };
+    let next: { ok: boolean; at: number; error?: string } | undefined;
+    if (e.type === 'llm.response') next = { ok: true, at: Date.now() };
+    else if (e.type === 'llm.error' && (['timeout', 'auth', 'not_found'].includes(d.kind ?? '') || (['network', 'server'].includes(d.kind ?? '') && d.retry === false))) {
+      const text = e.message ?? d.kind ?? 'failed';
+      const conn = connectionText(text);
+      next = { ok: false, at: Date.now(), error: conn === text ? httpText(text) : conn };
+    }
+    if (!next) return;
+    const was = this.live.get(model);
+    this.live.set(model, next);
+    if (was?.ok !== next.ok) this.changed('status');
   }
 
   private endUsage(owner: string): void {

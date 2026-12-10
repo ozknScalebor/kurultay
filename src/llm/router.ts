@@ -576,6 +576,12 @@ export class Router {
       }
       const q0 = Date.now();
       await slots.acquire(req.signal);
+      // while this request waited for a slot, the model may have stopped answering (the request
+      // before it timed out): the waiting requests move on instead of timing out one after another
+      if (h.health.circuitOpenUntil > Date.now()) {
+        slots.release();
+        throw new LlmError(`${h.caps.key} circuit breaker open`, 'circuit_open', undefined, h.caps.key);
+      }
       const queued = Date.now() - q0;
       if (queued > 250) this.bus?.emitEvent('llm.wait', { source: h.caps.key, data: { reason: 'slot', ms: queued, purpose: req.purpose } });
       const limiter = this.rpm.get(h.caps.endpoint);

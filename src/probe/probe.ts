@@ -29,6 +29,12 @@ export interface ProbeOptions {
   retryDelayMs?: number;
   /** how long one request may take (default 120 s) */
   requestTimeoutMs?: number;
+  /**
+   * A request that takes longer than requestTimeoutMs ends the model's test: it is not asked
+   * again and its other steps are skipped – it does not answer now (the quick test, which must
+   * say so in seconds, not after every step has waited its time). Default: retried, measured on.
+   */
+  timeoutEndsTest?: boolean;
   signal?: AbortSignal;
   /** probe only these models (keys "model@endpoint"); others are left out of the result */
   only?: (key: string) => boolean;
@@ -69,6 +75,18 @@ class ModelProber {
     return s;
   }
 
+  /** the request that got no answer in time, when that ends the test (timeoutEndsTest) */
+  private silent?: LlmError;
+
+  /** The model answered at first, then not in time: it does not answer now – the other steps are skipped. */
+  private stoppedAnswering(): ModelCapabilities {
+    const c = this.caps;
+    c.reachable = false;
+    c.notes.push(`unreachable: ${errorMessage(this.silent)} – it answered the first request, then not in time`);
+    this.bus?.warn(`probe:${c.key}`, `stopped answering: ${errorMessage(this.silent)}`);
+    return c;
+  }
+
   private step(name: string): void {
     const all = this.steps();
     this.opts.onStep?.(this.caps.key, name, all.indexOf(name) + 1, all.length);
@@ -89,6 +107,7 @@ class ModelProber {
       try {
         return await this.client.chat(this.caps.model, { timeoutMs: this.opts.requestTimeoutMs ?? 120_000, signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
       } catch (e) {
+        if (e instanceof LlmError && e.kind === 'timeout' && this.opts.timeoutEndsTest) this.silent ??= e;
         if (!(e instanceof LlmError) || e.kind !== 'rate_limit' || attempt >= 4) throw e;
         const base = (this.opts.rateLimitDelayMs ?? 10_000) * 2 ** (attempt - 1);
         await sleep(Math.min(120_000, Math.max(base, e.retryAfterMs ?? 0)), this.opts.signal);
@@ -123,7 +142,7 @@ class ModelProber {
         break;
       } catch (e) {
         lastErr = e;
-        if (!(e instanceof LlmError) || !e.retryable || attempt === 3) break;
+        if (!(e instanceof LlmError) || !e.retryable || attempt === 3 || (e.kind === 'timeout' && this.opts.timeoutEndsTest)) break;
         await sleep(Math.min(10_000, (this.opts.retryDelayMs ?? 1000) * 2 ** (attempt - 1)), this.opts.signal);
       }
     }
@@ -159,6 +178,7 @@ class ModelProber {
       c.streaming = false;
       c.notes.push(`streaming failed: ${errorMessage(e)}`);
     }
+    if (this.silent) return this.stoppedAnswering();
 
     // 3. native tool calling
     this.step('tool calling');
@@ -177,6 +197,7 @@ class ModelProber {
       c.nativeTools = false;
       c.notes.push(`tool calling error: ${errorMessage(e)}`);
     }
+    if (this.silent) return this.stoppedAnswering();
 
     // 4. JSON mode + constrained decoding (response_format json_schema)
     this.step('JSON');
@@ -193,6 +214,7 @@ class ModelProber {
     } catch {
       c.jsonMode = false;
     }
+    if (this.silent) return this.stoppedAnswering();
     if (this.opts.minimal) {
       // no instruction checks or context ladder: the JSON answer stands for instruction following
       c.instructionScore = Math.round((instr / 2 + 0.25) * 1000) / 1000;

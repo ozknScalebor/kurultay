@@ -220,6 +220,8 @@ export interface ModelRow {
   notes: string[];
   /** when it was measured (a profile row: the full probe) */
   at?: string;
+  /** the test was stopped before it reached this model: nothing is known */
+  stopped?: boolean;
 }
 
 /**
@@ -262,16 +264,21 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
   }));
 }
 
+/** How long one answer of the quick test may take. */
+export const QUICK_ANSWER_MS = 45_000;
+
 /**
  * Quick test (about 30 s): every model once – the list, a short answer (first token, speed), a
  * native tool call and a JSON answer; nothing is saved. Full probe (minutes): the capability
  * profile the agent works with, measured again and saved.
  */
-export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bus?: EventBus, opts: { signal?: AbortSignal; onStep?: (key: string, step: string, i: number, n: number) => void } = {}): Promise<{ at: string; rows: ModelRow[] }> {
+export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bus?: EventBus, opts: { signal?: AbortSignal; onStep?: (key: string, step: string, i: number, n: number) => void; answerMs?: number } = {}): Promise<{ at: string; rows: ModelRow[] }> {
   const at = new Date().toISOString();
   if (kind === 'quick') {
-    // a model the network or the server is not ready for yet gets 1 s and 2 s more; one answer may take 90 s
-    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: 90_000 });
+    // a model the network or the server is not ready for yet gets 1 s and 2 s more; a model that
+    // gives no answer in QUICK_ANSWER_MS does not answer now – it is not asked again, and the next
+    // model of its server is tested (a hung model held the quick test for minutes)
+    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: opts.answerMs ?? QUICK_ANSWER_MS, timeoutEndsTest: true });
     return { at, rows: modelRows(cfg, file.models) };
   }
   const run = await runProbe(cfg, bus, { scope: 'all', signal: opts.signal, onStep: opts.onStep });

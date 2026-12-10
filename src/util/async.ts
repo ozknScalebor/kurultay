@@ -212,6 +212,9 @@ export function networkHint(message: string): string | undefined {
 export function connectionText(message: string): string {
   if (/ERR_INTERNET_DISCONNECTED|ENETDOWN|ERR_NETWORK_IO_SUSPENDED/i.test(message)) return 'Not connected – this computer has no network connection';
   if (/ERR_NETWORK_CHANGED/i.test(message)) return 'Not connected – the network changed (VPN or Wi-Fi); the next look tries again';
+  // Kurultay's own clock ran out: the server is reachable, its model did not answer in time
+  const clock = /total time of ([\d.]+ m?s) exceeded|no first token within ([\d.]+ m?s)|stream silent for ([\d.]+ m?s)/.exec(message);
+  if (clock) return `No answer in time – the server took the request, but the model ${clock[3] ? `stopped in the middle of its answer for ${clock[3]}` : `did not answer within ${clock[1] ?? clock[2]}`} (busy or stuck)${message.slice(clock.index + clock[0].length)}`;
   const hint = networkHint(message);
   if (hint) return `Not connected – ${hint}`;
   // a connection that failed with no cause given

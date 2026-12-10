@@ -531,6 +531,11 @@ describe('error texts', () => {
     assert.match(connectionText('net::ERR_INTERNET_DISCONNECTED'), /no network connection/);
     assert.match(connectionText('fetch failed'), /does not answer/);
     assert.equal(connectionText('a parse error'), 'a parse error');
+    // Kurultay's own clock is not a network problem: the server took the request, the model was silent
+    assert.equal(connectionText('timeout (deepseek@e): no first token within 180 s'), 'No answer in time – the server took the request, but the model did not answer within 180 s (busy or stuck)');
+    assert.match(connectionText('timeout (m@e): total time of 45 s exceeded'), /^No answer in time – .*within 45 s/);
+    assert.match(connectionText('timeout (m@e): stream silent for 90 s'), /stopped in the middle of its answer for 90 s/);
+    assert.match(connectionText('connect ETIMEDOUT 10.0.0.1:443'), /^Not connected – no connection/);
     assert.match(httpText('HTTP 401 Unauthorized'), /API key/);
     assert.match(httpText('HTTP 404'), /\/v1/);
     assert.match(httpText('HTTP 429'), /Rate limited/);

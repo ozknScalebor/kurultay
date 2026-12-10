@@ -143,6 +143,22 @@ describe('router: models that stop answering', () => {
     assert.ok(bus.types().includes('model.quarantine'));
   });
 
+  it('requests queued for a model that then stops answering move on, not one timeout after another', async () => {
+    // the analysis sends a batch per free slot; all of them wait for the best model, which takes one
+    // request at a time – once the first one times out, the waiting ones must not try it in turn
+    let hits = 0;
+    const s = await mock([
+      { id: 'hung', quality: 'good', tools: true, ctx: 32768, handler: () => (hits++, { hangMs: 5000 }) },
+      { id: 'alive', quality: 'good', tools: true, ctx: 32768 },
+    ]);
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url, maxConcurrency: 1 }, { name: 'f', baseUrl: s.url }], llm: { firstTokenTimeoutMs: 300, prefillMsPerToken: 0 } }), [caps('hung', 'e', { maxConcurrency: 1 }), caps('alive', 'f')]);
+    const t0 = Date.now();
+    const all = await Promise.all(Array.from({ length: 4 }, () => r.chat(PING, { prefer: ['hung@e'] })));
+    assert.deepEqual(all.map((x) => x.model), Array(4).fill('alive@f'));
+    assert.equal(hits, 1, 'only the first request waited for the hung model');
+    assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+  });
+
   it('timeoutRetries and timeoutCooldownMs are configurable', async () => {
     let hits = 0;
     const s = await mock([

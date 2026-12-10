@@ -318,7 +318,7 @@ function renderSide() {
         ? status.models.map((m) => {
             const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
             const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
-            return h('div', { class: 'model', 'data-usage': m.name, title: `${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
+            return h('div', { class: 'model', 'data-usage': m.name, title: `${m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
               h('div', { class: 'mline' }, h('i', { style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
           })
@@ -1731,7 +1731,7 @@ function settingsScreen(tabArg) {
   };
   const grid = h('div', { class: 'modelgrid' });
   const progress = h('span', { class: 'muted', style: 'font-size:12px' });
-  const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · 30 s');
+  const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · ~30 s');
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
   // a test that runs (the one of the start-up too) can be stopped
   const stopTest = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('test.stop')) }, 'Stop');
@@ -1761,7 +1761,7 @@ function settingsScreen(tabArg) {
       rows.length ? rows.map((m) => h('div', { class: 'tr', 'data-model': m.name },
         h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.key }, m.name),
         h('span', { style: 'color:var(--text2)' }, m.role),
-        m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
+        m.stopped ? cell('dash', 'not tested – stopped') : m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
         m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
         m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
         m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
