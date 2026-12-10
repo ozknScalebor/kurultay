@@ -1,0 +1,3 @@
+Sayfa sayısı, `pdfsam-service` modülündeki **`PdfPagesLoader`** sınıfında okunur: **`pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfPagesLoader.java`**. Bu sınıfın `accept(...)` metodu, açılan `PDDocument` üzerinde **`document.getNumberOfPages()`** çağrısıyla sayfa sayısını elde eder ve `PdfDocumentDescriptor` nesnesine kaydeder.
+
+Yükleme sürecini **`DefaultPdfLoadService`** (`pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java`) koordine eder. `SelectionTable` ve `MultipleSelectionPane` PDF'i doğrudan açıp sayfa saymaz; yüklenen bu sayfa bilgisini tablo satırları ve toplam sayfa gösterimi için kullanır.
