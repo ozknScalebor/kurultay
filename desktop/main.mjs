@@ -181,21 +181,22 @@ async function start() {
     clipboard.writeText(String(text ?? ''));
     return true;
   });
-  // the new version is in place of the exe (src/desktop/update.ts): open it, close this one
+  // the new version is downloaded and checked (src/desktop/update.ts): this app closes, the new exe
+  // takes the place of the running one – which Windows allows only once it has ended – and starts
   ipcMain.handle('restartForUpdate', async () => {
     const st = await service.call('update.status');
-    if (st?.state !== 'ready' || !st.exe) return false;
+    if (st?.state !== 'ready' || !st.exe || !st.pending) return false;
     if (st.busy && !test) {
       const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'Restart'], defaultId: 1, cancelId: 0, message: 'A task is running.', detail: 'It stops now and can be continued after the restart.' });
       if (r.response !== 1) return false;
     }
+    // the UI tests: the exe is replaced, nothing is closed or started
+    await applyUpdate(!test);
     if (test) {
       opened.push(`restart:${st.exe}`);
       return true;
     }
     app.releaseSingleInstanceLock();
-    process.env.KURULTAY_UPDATED = '1';
-    app.relaunch({ execPath: st.exe, args: ['--kurultay-updated'] });
     app.quit();
     return true;
   });
@@ -247,13 +248,29 @@ app.on('second-instance', () => {
   }
 });
 
+/**
+ * A downloaded update takes the place of the exe once this app has closed: from this process (a
+ * utility process's children may end with it), by a script that waits for the exe to be free.
+ */
+async function applyUpdate(relaunch) {
+  const st = await service.call('update.status').catch(() => undefined);
+  if (st?.state !== 'ready' || !st.exe || !st.pending) return false;
+  const update = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'update.js')).href);
+  update.applyUpdate({ exe: st.exe, pending: st.pending, relaunch });
+  await service.call('update.applied');
+  return true;
+}
+
 let quitting = false;
 app.on('before-quit', (e) => {
   if (quitting || !service) return;
   e.preventDefault();
   quitting = true;
+  // "Later": the new version is put in place when the app closes, and opens the next time
   // a running task stops cleanly: its session can be continued later
-  void service.dispose().finally(() => app.quit());
+  void (test ? Promise.resolve() : applyUpdate(false).catch(() => undefined))
+    .then(() => service.dispose())
+    .finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());
 

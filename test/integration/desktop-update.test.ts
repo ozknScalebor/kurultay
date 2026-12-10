@@ -60,7 +60,7 @@ describe('desktop service: updates', () => {
     }
   });
 
-  it('looks when the app starts – before the settings are complete – and replaces the exe', async () => {
+  it('looks when the app starts – before the settings are complete – and keeps the new exe for when the app closes', async () => {
     const dir = tmpProject({ 'Kurultay.exe': 'MZ old' }, { prefix: 'k-desktop-update-exe-' });
     const exe = join(dir, 'Kurultay.exe');
     const svc = new DesktopService({ updateExe: exe });
@@ -75,8 +75,13 @@ describe('desktop service: updates', () => {
       assert.equal(st.latest, '99.0.0');
       assert.equal(st.notes, 'all new');
       assert.equal(st.exe, exe);
-      assert.deepEqual(readFileSync(exe), EXE);
-      assert.equal(readFileSync(`${exe}.old`, 'utf8'), 'MZ old');
+      // the running exe stays as it is: the app puts the download in place when it closes
+      assert.equal(readFileSync(exe, 'utf8'), 'MZ old');
+      assert.deepEqual(readFileSync(`${exe}.download`), EXE);
+      assert.equal((st as { pending?: string }).pending, `${exe}.download`);
+      const done = (await svc.call('update.applied')) as { state: string; pending?: string };
+      assert.equal(done.state, 'applied');
+      assert.equal(done.pending, undefined);
       assert.ok(topics.includes('update'));
       // the token of CONFLUENCE_TOKEN, then with the Jira user name; the exe right away with that
       assert.deepEqual(seen, ['/att/Kurultay.json -', '/att/Kurultay.json Bearer', '/att/Kurultay.json Basic', '/att/Kurultay.exe Basic']);

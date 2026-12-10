@@ -1,11 +1,12 @@
 import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, replaceExe, Updater, type UpdateStatus } from '../../src/desktop/update.js';
+import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
 import { tmpProject } from '../helpers.js';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
@@ -183,38 +184,89 @@ describe('updates: the download server', () => {
   });
 });
 
-describe('updates: replacing the exe', () => {
-  it('puts the new exe in the place of the running one and keeps the old one aside', () => {
+describe('updates: putting the new exe in place', () => {
+  const until = async (ok: () => boolean, ms: number, what: string) => {
+    const t0 = Date.now();
+    while (!ok()) {
+      if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+
+  it('replaces the exe at once where a running file can be replaced, and starts it when asked', () => {
     const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.download': 'new' }, { prefix: 'k-upd-swap-' });
-    const cur = join(dir, 'Kurultay.exe');
-    const r = replaceExe(cur, join(dir, 'Kurultay.exe.download'));
-    assert.equal(readFileSync(cur, 'utf8'), 'new');
-    assert.equal(r.old, `${cur}.old`);
-    assert.equal(readFileSync(r.old, 'utf8'), 'old');
-    // a second update: the ".old" of the first is replaced
-    writeFileSync(join(dir, 'Kurultay.exe.download'), 'newer');
-    replaceExe(cur, join(dir, 'Kurultay.exe.download'));
-    assert.equal(readFileSync(cur, 'utf8'), 'newer');
-    assert.equal(readFileSync(`${cur}.old`, 'utf8'), 'new');
+    const exe = join(dir, 'Kurultay.exe');
+    const started: Array<[string, readonly string[]]> = [];
+    const spawnImpl = ((cmd: string, args: readonly string[]) => {
+      started.push([cmd, args]);
+      return { unref: () => undefined };
+    }) as unknown as typeof spawn;
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'linux', spawnImpl });
+    assert.equal(readFileSync(exe, 'utf8'), 'new');
+    assert.equal(existsSync(`${exe}.download`), false);
+    assert.deepEqual(started, []);
+    writeFileSync(`${exe}.download`, 'newer');
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, platform: 'linux', spawnImpl });
+    assert.equal(readFileSync(exe, 'utf8'), 'newer');
+    assert.deepEqual(started, [[exe, ['--kurultay-updated']]]);
   });
 
-  it('gives the running exe its name back when the new one cannot take it', () => {
-    const dir = tmpProject({ 'Kurultay.exe': 'old' }, { prefix: 'k-upd-back-' });
-    const cur = join(dir, 'Kurultay.exe');
-    assert.throws(() => replaceExe(cur, join(dir, 'missing.download')), /ENOENT/);
-    assert.equal(readFileSync(cur, 'utf8'), 'old');
-    assert.equal(existsSync(`${cur}.old`), false);
+  it('on Windows leaves it to a script that runs after the app has closed', () => {
+    const tmp = tmpProject({}, { prefix: 'k-upd-script-' });
+    const calls: Array<{ cmd: string; args: readonly string[]; opts: { env: NodeJS.ProcessEnv; detached: boolean; windowsHide: boolean } }> = [];
+    const spawnImpl = ((cmd: string, args: readonly string[], opts: never) => {
+      calls.push({ cmd, args, opts });
+      return { unref: () => undefined };
+    }) as unknown as typeof spawn;
+    const exe = 'C:\\Users\\b.kurt\\Downloads\\Kurultay.exe';
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, platform: 'win32', spawnImpl, tmp });
+    assert.equal(calls.length, 1);
+    const [script] = readdirSync(tmp);
+    assert.equal(readFileSync(join(tmp, script), 'utf8'), WINDOWS_UPDATE_SCRIPT);
+    assert.deepEqual(calls[0].args, ['/d', '/c', join(tmp, script)]);
+    assert.equal(calls[0].opts.detached, true);
+    assert.equal(calls[0].opts.windowsHide, true);
+    // the paths go in the environment: the script stays ASCII whatever the user's name
+    assert.equal(calls[0].opts.env.KURULTAY_UPD_SRC, `${exe}.download`);
+    assert.equal(calls[0].opts.env.KURULTAY_UPD_DST, exe);
+    assert.equal(calls[0].opts.env.KURULTAY_UPD_RUN, '1');
+    assert.match(WINDOWS_UPDATE_SCRIPT, /^[\x20-\x7e\r\n]*$/);
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp });
+    assert.equal(calls[1].opts.env.KURULTAY_UPD_RUN, '0');
   });
 
-  it('names the old exe apart when the old one of an earlier update cannot be deleted', () => {
-    // a ".old" that cannot be deleted (here: a folder) stands for one that is still running
-    const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.download': 'new', 'Kurultay.exe.old/in-use': 'x' }, { prefix: 'k-upd-locked-' });
-    const cur = join(dir, 'Kurultay.exe');
-    const r = replaceExe(cur, join(dir, 'Kurultay.exe.download'));
-    assert.equal(readFileSync(cur, 'utf8'), 'new');
-    assert.match(r.old, /Kurultay\.exe\.old-\d+$/);
-    assert.equal(readFileSync(r.old, 'utf8'), 'old');
-    assert.equal(readFileSync(join(dir, 'Kurultay.exe.old', 'in-use'), 'utf8'), 'x');
+  // the case of the portable exe: its file is open without sharing while it runs ("EBUSY: resource busy or locked, rename")
+  it('on Windows waits until the exe is free, puts the new one in place and starts it', { skip: process.platform !== 'win32' }, async () => {
+    const dir = tmpProject({ 'folder with ö/x': '' }, { prefix: 'k-upd-win-' });
+    const home = join(dir, 'folder with ö');
+    // a ".cmd" stands for the exe: when started it writes what it was started with
+    const exe = join(home, 'Kurultay.cmd');
+    writeFileSync(exe, '@echo old\r\n');
+    writeFileSync(`${exe}.download`, '@echo %1> "%~dp0started.txt"\r\n');
+    const locker = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f = [System.IO.File]::Open('${exe.replace(/'/g, "''")}', 'Open', 'Read', 'Read'); Write-Output locked; Start-Sleep -Seconds 120`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        locker.stdout.on('data', (d: Buffer) => (/locked/.test(String(d)) ? resolve() : undefined));
+        locker.once('exit', (c) => reject(new Error(`the locker ended (${c})`)));
+      });
+      // what the app ran into before
+      assert.throws(() => renameSync(exe, `${exe}.old`), /EBUSY|EPERM/);
+      const tmp = join(dir, 'tmp');
+      mkdirSync(tmp);
+      applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, tmp });
+      await new Promise((r) => setTimeout(r, 3000));
+      assert.equal(readFileSync(exe, 'utf8'), '@echo old\r\n', 'not while the exe is in use');
+      assert.ok(existsSync(`${exe}.download`));
+      locker.kill();
+      await until(() => existsSync(join(home, 'started.txt')), 30_000, 'the new exe to start');
+      assert.match(readFileSync(exe, 'utf8'), /started\.txt/);
+      assert.equal(existsSync(`${exe}.download`), false);
+      assert.equal(readFileSync(join(home, 'started.txt'), 'utf8').trim(), '--kurultay-updated');
+      // the script deletes itself
+      await until(() => readdirSync(tmp).length === 0, 10_000, 'the script to delete itself');
+    } finally {
+      locker.kill();
+    }
   });
 
   it('cleans up what earlier updates left, and nothing else', () => {
@@ -248,7 +300,7 @@ describe('updates: the updater', () => {
     return { u, changes };
   };
 
-  it('downloads a newer version, swaps it in and waits for the restart', async () => {
+  it('downloads a newer version and keeps it for the restart: the running exe is not touched', async () => {
     state.login = 'page';
     state.seen = [];
     const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.old': 'left from before' }, { prefix: 'k-upd-run-' });
@@ -263,8 +315,9 @@ describe('updates: the updater', () => {
     assert.equal(a.latest, '9.0.0');
     assert.equal(a.notes, 'better');
     assert.equal(a.exe, exe);
-    assert.deepEqual(readFileSync(exe), EXE);
-    assert.equal(readFileSync(`${exe}.old`, 'utf8'), 'old');
+    assert.equal(a.pending, `${exe}.download`);
+    assert.deepEqual(readFileSync(`${exe}.download`), EXE);
+    assert.equal(readFileSync(exe, 'utf8'), 'old');
     assert.deepEqual(changes.map((c) => c.state).filter((s, i, all) => s !== all[i - 1]), ['checking', 'downloading', 'ready']);
     assert.ok(changes.some((c) => c.state === 'downloading' && c.progress === 1));
     // the exe came with the sign-in the update file needed: no second try without one
@@ -297,7 +350,7 @@ describe('updates: the updater', () => {
     assert.equal(st.exe, undefined);
   });
 
-  it('keeps the running exe when the download or the swap fails, and says why', async () => {
+  it('keeps the running exe when the download fails, and says why', async () => {
     state.login = 'none';
     const dir = tmpProject({ 'Kurultay.exe': 'old' }, { prefix: 'k-upd-fail-' });
     const exe = join(dir, 'Kurultay.exe');
@@ -321,13 +374,6 @@ describe('updates: the updater', () => {
       }
       assert.equal(readFileSync(exe, 'utf8'), 'old');
     }
-    // the running exe is gone (moved away): the swap fails, nothing is left behind
-    const gone = join(dir, 'moved', 'Kurultay.exe');
-    mkdirSync(join(dir, 'moved'));
-    st = await make({ exe: gone }).u.check();
-    assert.equal(st.state, 'error');
-    assert.match(st.error ?? '', /could not take the place of .*Kurultay\.exe: .*ENOENT.* – put Kurultay\.exe in a folder you can write to/);
-    assert.deepEqual(readdirSync(join(dir, 'moved')), []);
   });
 
   it('needs an address, and says what the server wants', async () => {

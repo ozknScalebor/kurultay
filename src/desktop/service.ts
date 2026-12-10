@@ -520,6 +520,9 @@ export class DesktopService extends EventEmitter {
       case 'update.check':
         await this.updater.check(this.startupCtl.signal);
         return this.updateStatus();
+      case 'update.applied':
+        this.updater.applied();
+        return this.updateStatus();
       default:
         throw new Error(`unknown request: ${method}`);
     }

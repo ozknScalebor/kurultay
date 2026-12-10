@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createWriteStream, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { errorMessage } from '../util/async.js';
 
@@ -10,10 +12,9 @@ import { errorMessage } from '../util/async.js';
  *   {"version": "0.3.12", "exe": "Kurultay.exe", "sha256": "…", "size": 97508046, "notes": "…"}
  *
  * The app reads it when it opens (and every few hours). A newer version is downloaded next to the
- * running exe, checked (size, SHA-256) and swapped in: Windows lets a running exe be renamed but
- * not overwritten, so the running one becomes "Kurultay.exe.old" and the new one takes its name.
- * The window then offers a restart; without one the new version opens the next time. The ".old"
- * file is deleted when the new version starts.
+ * running exe ("Kurultay.exe.download") and checked (size, SHA-256). The running portable exe keeps
+ * its own file open, so the new one takes its place when the app closes: "Restart now" closes it
+ * and starts the new one, otherwise the new one is there at the next start.
  *
  * The server may want a sign-in (a Confluence or Jira attachment): every request is tried without
  * one first, then with the token as "Authorization: Bearer" (a personal access token), then as
@@ -185,28 +186,50 @@ export async function downloadExe(url: string, dest: string, m: Pick<UpdateManif
 }
 
 /**
- * Put the downloaded exe in the place of the running one: the running one is renamed (Windows
- * allows that, not overwriting it) to "<exe>.old", the new one takes its name. When that fails
- * the old one gets its name back.
+ * The script that puts the new exe in place on Windows once the app has closed. The portable exe
+ * keeps its own file open while it runs (the stub that unpacks the app reads from it), so it can be
+ * neither renamed nor overwritten until it ends: the script tries again every second, for up to 5
+ * minutes, then starts the new exe when asked. The paths come in environment variables – the
+ * script itself is ASCII, so a user name with "ö" or a space in it changes nothing.
  */
-export function replaceExe(current: string, downloaded: string): { old: string } {
-  let old = `${current}.old`;
-  if (existsSync(old)) {
-    try {
-      rmSync(old, { force: true });
-    } catch {
-      // the old one of an earlier update still runs (or is locked): a name of its own
-      old = `${current}.old-${Date.now()}`;
-    }
+export const WINDOWS_UPDATE_SCRIPT = [
+  '@echo off',
+  'set /a n=0',
+  ':again',
+  'move /y "%KURULTAY_UPD_SRC%" "%KURULTAY_UPD_DST%" >nul 2>&1',
+  'if not errorlevel 1 goto moved',
+  'set /a n+=1',
+  'if %n% geq 300 goto end',
+  'ping -n 2 127.0.0.1 >nul',
+  'goto again',
+  ':moved',
+  'if "%KURULTAY_UPD_RUN%"=="1" start "" "%KURULTAY_UPD_DST%" --kurultay-updated',
+  ':end',
+  'del "%~f0"',
+  '',
+].join('\r\n');
+
+/**
+ * Put the downloaded exe (`pending`) in the place of `exe`, and start it when `relaunch`. On
+ * Windows a detached script does it after the app has closed (see WINDOWS_UPDATE_SCRIPT); called
+ * from the app's main process, which no job object of a utility process ends with the app. Elsewhere
+ * a running file can be replaced at once.
+ */
+export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string }): void {
+  const sp = o.spawnImpl ?? spawn;
+  if ((o.platform ?? process.platform) !== 'win32') {
+    renameSync(o.pending, o.exe);
+    if (o.relaunch) sp(o.exe, ['--kurultay-updated'], { detached: true, stdio: 'ignore' }).unref();
+    return;
   }
-  renameSync(current, old);
-  try {
-    renameSync(downloaded, current);
-  } catch (e) {
-    renameSync(old, current);
-    throw e;
-  }
-  return { old };
+  const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
+  writeFileSync(script, WINDOWS_UPDATE_SCRIPT);
+  sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' },
+  }).unref();
 }
 
 /** Delete what earlier updates left next to the exe (".old", a broken ".part"); a locked file stays. */
@@ -232,7 +255,7 @@ export function cleanupUpdate(current: string): string[] {
   return gone;
 }
 
-export type UpdateState = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error';
+export type UpdateState = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'applied' | 'error';
 
 export interface UpdateStatus {
   state: UpdateState;
@@ -247,6 +270,8 @@ export interface UpdateStatus {
   checkedAt?: string;
   /** the exe that is replaced (the portable Kurultay.exe); without one the app is told, not updated */
   exe?: string;
+  /** the checked download that takes the exe's place when the app closes ("ready") */
+  pending?: string;
   url: string;
 }
 
@@ -279,14 +304,20 @@ export class Updater {
     return this.running;
   }
 
+  /** the app put the download in place (or will, when it has closed): nothing more to do this time */
+  applied(): UpdateStatus {
+    if (this.st.state === 'ready') this.set({ state: 'applied', pending: undefined });
+    return this.status();
+  }
+
   private set(s: Partial<UpdateStatus>, replace = false): void {
     this.st = replace ? ({ current: this.o.current, url: this.st.url, ...(this.o.exe ? { exe: this.o.exe } : {}), ...s } as UpdateStatus) : { ...this.st, ...s };
     this.o.onChange?.();
   }
 
   private async run(signal?: AbortSignal): Promise<UpdateStatus> {
-    // a version waiting for the restart is not checked again
-    if (this.st.state === 'ready') return this.status();
+    // a version waiting for the restart (or put in place) is not checked again
+    if (this.st.state === 'ready' || this.st.state === 'applied') return this.status();
     const { url, auth } = this.o.settings();
     this.st.url = url;
     if (!url) {
@@ -321,13 +352,8 @@ export class Updater {
           this.set({ progress: p });
         },
       });
-      try {
-        replaceExe(exe, dest);
-      } catch (e) {
-        rmSync(dest, { force: true });
-        throw new Error(`the new version could not take the place of ${exe}: ${errorMessage(e)} – put Kurultay.exe in a folder you can write to`);
-      }
-      this.set({ state: 'ready', latest: m.version, checkedAt: at, ...notes }, true);
+      // the running exe cannot be replaced while it runs: it is, when the app closes or restarts
+      this.set({ state: 'ready', latest: m.version, checkedAt: at, pending: dest, ...notes }, true);
     } catch (e) {
       this.set({ state: 'error', latest: this.st.latest, checkedAt: new Date().toISOString(), error: errorMessage(e) }, true);
     }

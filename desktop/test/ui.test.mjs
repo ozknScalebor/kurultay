@@ -1007,40 +1007,46 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.deepEqual(errors, []);
 });
 
-test('updates: a newer version on the download server is put in place of the exe, then the restart', async () => {
+test('updates: a newer version is downloaded, then put in place of the exe by "Restart now"', async () => {
   // the app looked when it opened: the server had this version
   await go('#/settings/general');
   const state = w.locator('.updstate');
   await state.filter({ hasText: `Up to date – the server has ${appVersion}` }).waitFor();
   assert.equal(await w.locator('.updatebar').count(), 0);
-  assert.equal(readFileSync(portableExe, 'utf8'), 'MZ this version');
   // the address is a setting of the General tab
   assert.match(await w.locator('.setrow[data-path="update.url"] input').inputValue(), /\/download\/attachments\/1\/Kurultay\.json$/);
-  // a newer one: "Check now" downloads it (with the token – the server sends a sign-in page without one) and puts it in place
+  // a newer one: "Check now" downloads it (with the token – the server sends a sign-in page without one)
   update.version = '99.0.0';
   await w.getByRole('button', { name: 'Check now' }).click();
-  await state.filter({ hasText: 'Kurultay 99.0.0 is ready – it opens with the restart' }).waitFor();
-  assert.deepEqual(readFileSync(portableExe), update.exe);
-  assert.equal(readFileSync(`${portableExe}.old`, 'utf8'), 'MZ this version');
-  // the bar offers the restart, with the first line of the notes
+  await state.filter({ hasText: 'Kurultay 99.0.0 is ready – "Restart now" opens it' }).waitFor();
+  // the running exe is not touched while the app runs (Windows keeps the portable exe's file locked)
+  assert.equal(readFileSync(portableExe, 'utf8'), 'MZ this version');
+  assert.deepEqual(readFileSync(`${portableExe}.download`), update.exe);
+  // the bar offers the restart, with the first line of the notes – on every screen
   const bar = w.locator('.updatebar');
   await bar.waitFor();
   assert.match(await bar.innerText(), /Kurultay 99\.0\.0 is ready\s+Updates: the app updates itself/);
   await shot('40-update-ready');
-  // on every screen
-  await go('#/new');
-  await bar.waitFor();
-  await bar.getByRole('button', { name: 'Restart now' }).click();
-  for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.startsWith('restart:')))); i++) await w.waitForTimeout(50);
-  assert.deepEqual(await app.evaluate(() => globalThis.__kurultayOpened.filter((x) => x.startsWith('restart:'))), [`restart:${portableExe}`]);
-  // Later: the bar goes, the new version opens the next time
+  // Later: the bar goes; the new version is put in place when the app closes
   await bar.getByRole('button', { name: 'Later' }).click();
-  await toast(/Kurultay 99\.0\.0 opens the next time/);
+  await toast(/Kurultay 99\.0\.0 is put in place when you close Kurultay/);
   assert.equal(await w.locator('.updatebar').count(), 0);
-  // a check now does not download it again
+  await go('#/new');
+  await w.waitForTimeout(200);
+  assert.equal(await w.locator('.updatebar').count(), 0);
+  // a check does not download it again
   await go('#/settings/general');
   await w.getByRole('button', { name: 'Check now' }).click();
   await state.filter({ hasText: 'Kurultay 99.0.0 is ready' }).waitFor();
+  // Restart now (Settings › General, or the bar): the new exe takes the place of the running one
+  // (on Windows by a script once the exe is free) – the tests replace it and record the restart
+  await w.locator('.panes').getByRole('button', { name: 'Restart now' }).click();
+  for (let i = 0; i < 100 && !(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.startsWith('restart:')))); i++) await w.waitForTimeout(50);
+  assert.deepEqual(await app.evaluate(() => globalThis.__kurultayOpened.filter((x) => x.startsWith('restart:'))), [`restart:${portableExe}`]);
+  for (let i = 0; i < 200 && existsSync(`${portableExe}.download`); i++) await w.waitForTimeout(100);
+  assert.deepEqual(readFileSync(portableExe), update.exe);
+  assert.equal(existsSync(`${portableExe}.download`), false);
+  await state.filter({ hasText: 'Kurultay 99.0.0 takes the place of this one when Kurultay closes' }).waitFor();
   assert.equal(await w.locator('.updatebar').count(), 0);
   assert.deepEqual(errors, []);
 });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop updates on Windows: the new exe is put in place after the app has closed. The running portable exe keeps its own file locked, so renaming it failed ("EBUSY: resource busy or locked, rename …Kurultay.exe"). **Restart now** closes the app; a script waits until the exe is free, puts the new one in place and starts it. **Later**: the new exe is put in place when Kurultay closes and opens at the next start.
 - Releases: the files carry no version in their names – `kurultay-cli.tgz`, `kurultay-cli-portable-win32-x64.zip`, `kurultay-cli-portable-linux-x64.tar.gz`, `Kurultay-desktop-x86_64.AppImage`, `Kurultay.exe`, `Kurultay.json`; the release they belong to says which version they are.
 
 ## v0.3.13

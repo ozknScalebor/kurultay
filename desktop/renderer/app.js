@@ -2078,7 +2078,8 @@ function updateText(u) {
     case 'current': return `Up to date – the server has ${u.latest}${when}`;
     case 'available': return `Kurultay ${u.latest} is on the server. Only the Windows exe replaces itself – download it from the update server${when}`;
     case 'downloading': return `Downloading Kurultay ${u.latest} … ${Math.round((u.progress ?? 0) * 100)} %`;
-    case 'ready': return `Kurultay ${u.latest} is ready – it opens with the restart`;
+    case 'ready': return `Kurultay ${u.latest} is ready – "Restart now" opens it; otherwise it is put in place when Kurultay closes`;
+    case 'applied': return `Kurultay ${u.latest} takes the place of this one when Kurultay closes – it opens the next time`;
     case 'error': return `Could not update: ${u.error}${when}`;
     default: return u.exe ? 'Not looked yet' : 'Not looked yet – only the Windows exe looks by itself';
   }
@@ -2096,7 +2097,7 @@ async function refreshUpdate() {
     const later = h('button', { class: 'btn small', onclick: () => {
       S.updateLater = u.latest;
       bar.remove();
-      toast(`Kurultay ${u.latest} opens the next time you start it.`);
+      toast(`Kurultay ${u.latest} is put in place when you close Kurultay, and opens the next time.`);
     } }, 'Later');
     const bar = h('div', { class: 'updatebar', role: 'status' },
       h('div', { class: 'txt' }, h('b', {}, `Kurultay ${u.latest} is ready`), u.notes ? h('span', { class: 'muted' }, u.notes.split('\n')[0].replace(/^[-*]\s*/, '').replace(/\*\*|`/g, '')) : null),
