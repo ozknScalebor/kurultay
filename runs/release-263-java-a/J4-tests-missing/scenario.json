@@ -1,0 +1,50 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "expect": {
+    "mode": [
+      "plan",
+      "question"
+    ],
+    "autoMode": true,
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-10T19:45:24.324Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T19-45-24-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "mode": "plan",
+      "autoMode": true,
+      "implemented": false,
+      "model": "z-ai/glm-5.3-flash",
+      "result": {
+        "status": "planned",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 735,
+      "seconds": 470.083
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4007,
+      "what": "asked: This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task? – answered \"Go on in Plan\""
+    },
+    {
+      "at": 284054,
+      "what": "the agent asked 2 question(s) – answered: Yüksek değerli boşluklar | Evet, refactor et"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 470.166
+}

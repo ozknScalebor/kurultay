@@ -1,0 +1,735 @@
+{"ts":1796931924331,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":200000,"maxTokens":32768}}
+{"ts":1796931924390,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 4 parallel requests to it for now"}
+{"ts":1796931924390,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"request.kind","retry":false}}
+{"ts":1796931924390,"type":"log.info","source":"router","message":"minimaxai/minimax-m3.1-flash@nvidia failed (rate_limit), trying the next model"}
+{"ts":1796931924390,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":131072,"maxTokens":32768}}
+{"ts":1796931924569,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"HTTP 429 (nvidia/nemotron-3.5-lightning-30b-a3b@helper): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"request.kind","retry":false}}
+{"ts":1796931924569,"type":"log.info","source":"router","message":"nvidia/nemotron-3.5-lightning-30b-a3b@helper failed (rate_limit), trying the next model"}
+{"ts":1796931924569,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"request.kind","attempt":1,"prompt":205,"window":202752,"maxTokens":32768}}
+{"ts":1796931927878,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"request.kind","ms":3309,"in":178,"out":197,"finish":"stop","window":202752}}
+{"ts":1796931928923,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796931929301,"type":"worker.start","source":"plan","data":{"model":"minimaxai/minimax-m3.1-flash@nvidia","task":"pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?","skills":[]}}
+{"ts":1796931929301,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":32551,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":0}}}
+{"ts":1796931948481,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":19179,"in":26748,"out":190,"finish":"tool_calls","window":200000}}
+{"ts":1796931948482,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection"},"call":"77a938cf8d31"}}
+{"ts":1796931948482,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"multiple/\nsingle/\nLoadingStatusIndicatorUpdater.java\nPasswordFieldPopup.java\nPasswordFieldPopupSkin.java\nRemoveSelectedEvent.java\nSetPaceRequest.java\nSetPageRangesRequest.java\nShowPasswordFieldPopupRequest.java\nToolbarButton.java"}}
+{"ts":1796931948482,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection"},"call":"f33a56fc9087"}}
+{"ts":1796931948482,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"multiple/\nsingle/\nLoadingStatusIndicatorUpdaterTest.java\nPasswordFieldPopupTest.java\nShowPasswordFieldPopupRequestTest.java"}}
+{"ts":1796931948483,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":32761,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":210}}}
+{"ts":1796931948710,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 2 parallel requests to it for now"}
+{"ts":1796931948710,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"worker:plan","retry":true}}
+{"ts":1796931948711,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"worker:plan"}}
+{"ts":1796931953710,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":2,"prompt":32761,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":210}}}
+{"ts":1796931961433,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":7723,"in":27031,"out":157,"finish":"tool_calls","window":200000}}
+{"ts":1796931961433,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple"},"call":"a8fc19098d7e"}}
+{"ts":1796931961434,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"move/\nDuplicateSelectedEvent.java\nDuplicateType.java\nFileColumn.java\nIndexColumn.java\nIntColumn.java\nLoadingColumn.java\nLongColumn.java\nMultipleSelectionPane.java\nPaceColumn.java\nPageRangesColumn.java\nReverseColumn.java\nSelectedPagesColumn.java\nSelectionChangedEvent.java\nSelectionTable.java\nSelectionTableColumn.java\nSelectionTableRowData.java\nSelectionTableToolbar.java\nTableColumnProvider.java\nTooltippedTableCell.java\nTooltippedTextFieldTableCell.java"}}
+{"ts":1796931961434,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple"},"call":"76b1d142ca80"}}
+{"ts":1796931961434,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"move/\nFileColumnTest.java\nIntegerColumnTest.java\nLoadingColumnTest.java\nLongColumnTest.java\nMockFileExplorer.java\nMultipleSelectionPaneTest.java\nPaceColumnTest.java\nPageRangesColumnTest.java\nSelectedPagesColumnTest.java\nSelectionChangedEventTest.java\nSelectionTableRowDataTest.java\nSelectionTableTest.java\nSelectionTableToolbarTest.java\nSelectionTableToolbarWithoutMoveTest.java\nSelectionTableWithoutDuplicateTest.java\nSelectionTableWithoutMoveTest.java"}}
+{"ts":1796931961434,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single"},"call":"24ad70cb26b5"}}
+{"ts":1796931961434,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"SingleSelectionPane.java\nSingleSelectionPaneToolbar.java\nTaskParametersBuilderSingleSelectionPane.java"}}
+{"ts":1796931961434,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single"},"call":"c06dff9e131f"}}
+{"ts":1796931961434,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"SingleSelectionPaneTest.java\nSingleSelectionPaneToolbarTest.java"}}
+{"ts":1796931961435,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":33291,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":740}}}
+{"ts":1796931974040,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":12605,"in":27447,"out":145,"finish":"tool_calls","window":200000}}
+{"ts":1796931974040,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java"},"call":"be93b284b7a2"}}
+{"ts":1796931974051,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 27/nov/2013\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.animation.KeyFrame;\n 22│ import javafx.animation.Timeline;\n 23│ import javafx.application.Platform;\n 24│ import javafx.beans.binding.Bindings;\n 25│ import javafx.beans.property.IntegerProperty;\n 26│ import javafx.beans.property.SimpleIntegerProperty;\n 27│ import javafx.collections.FXCollections;\n 28│ import javafx.collections.ListChangeListener.Change;\n 29│ import javafx.collections.ObservableList;\n… 748 more lines"}}
+{"ts":1796931974051,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java"},"call":"60be3a503385"}}
+{"ts":1796931974061,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java (115 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 28/nov/2013\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.application.Platform;\n 22│ import javafx.beans.binding.IntegerExpression;\n 23│ import javafx.beans.binding.NumberBinding;\n 24│ import javafx.beans.property.SimpleIntegerProperty;\n 25│ import javafx.scene.AccessibleAttribute;\n 26│ import javafx.scene.control.Label;\n 27│ import javafx.scene.layout.BorderPane;\n 28│ import org.apache.commons.lang3.StringUtils;\n 29│ import org.pdfsam.eventstudio.ReferenceStrength;\n… 94 more lines"}}
+{"ts":1796931974062,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":39574,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":7023}}}
+{"ts":1796931974330,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 1 parallel request to it for now"}
+{"ts":1796931974330,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"worker:plan","retry":true}}
+{"ts":1796931974330,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"worker:plan"}}
+{"ts":1796931979331,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":2,"prompt":39574,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":7023}}}
+{"ts":1796931992699,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":13368,"in":33034,"out":182,"finish":"tool_calls","window":200000}}
+{"ts":1796931992699,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java","start_line":180,"end_line":460},"call":"da7d14b12091"}}
+{"ts":1796931992709,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)\n180│     private void initTopSectionContextMenu(ContextMenu contextMenu, boolean hasRanges, boolean hasPace) {\n181│         MenuItem setDestinationItem = createMenuItem(i18n().tr(\"Set destination\"), UniconsLine.CROSSHAIR);\n182│         setDestinationItem.setOnAction(e -> eventStudio().broadcast(\n183│                 requestDestination(getSelectionModel().getSelectedItem().descriptor().getFile(), toolBinding()),\n184│                 toolBinding()));\n185│         setDestinationItem.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.ALT_DOWN));\n186│ \n187│         selectionChangedConsumer = e -> setDestinationItem.setDisable(!e.isSingleSelection());\n188│         contextMenu.getItems().add(setDestinationItem);\n189│ \n190│         if (hasRanges) {\n191│             MenuItem setPageRangesItem = createMenuItem(i18n().tr(\"Set as range for all\"),\n192│                     UniconsLine.RIGHT_INDENT_ALT);\n193│             setPageRangesItem.setOnAction(e -> eventStudio().broadcast(\n194│                     new SetPageRangesRequest(getSelectionModel().getSelectedItem().pageSelection.get()),\n195│                     toolBinding()));\n196│             setPageRangesItem.setAccelerator(new KeyCodeCombination(KeyCode.R, KeyCombination.SHORTCUT_DOWN));\n197│             selectionChangedConsumer = selectionChangedConsumer.andThen(\n198│                     e -> setPageRangesItem.setDisable(!e.isSingleSelection()));\n199│             contextMenu.getItems().add(setPageRangesItem);\n200│         }\n201│         if (hasPace) {\n202│             MenuItem setAsPaceItem = createMenuItem(i18n().tr(\"Set as pace for all\"), UniconsLine.ELLIPSIS_V);\n203│             setAsPaceItem.setOnAction(\n204│                     e -> eventStudio().broadcast(new SetPaceRequest(getSelectionModel().getSelectedItem().pace.get()),\n205│                             toolBinding()));\n206│             setAsPaceItem.setAccelerator(new KeyCodeCombination(KeyCode.P, KeyCombination.SHORTCUT_DOWN));\n207│             selectionChangedConsumer = selectionChangedConsumer.andThen(\n208│                     e -> setAsPaceItem.setDisable(!e.isSingleSelection()));\n… 263 more lines"}}
+{"ts":1796931992710,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java"},"call":"bf28ef5d3064"}}
+{"ts":1796931992721,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java (692 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 11/ago/2014\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.application.Platform;\n 22│ import javafx.beans.value.WritableIntegerValue;\n 23│ import javafx.collections.FXCollections;\n 24│ import javafx.scene.Node;\n 25│ import javafx.scene.Scene;\n 26│ import javafx.scene.control.ListCell;\n 27│ import javafx.scene.control.ListView;\n 28│ import javafx.scene.control.TableRow;\n 29│ import javafx.scene.input.Clipboard;\n… 670 more lines"}}
+{"ts":1796931992722,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":48594,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":16043}}}
+{"ts":1796931992988,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"worker:plan","retry":true}}
+{"ts":1796931992988,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"worker:plan"}}
+{"ts":1796931997989,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":2,"prompt":48594,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":16043}}}
+{"ts":1796932031370,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":33381,"in":40717,"out":238,"finish":"tool_calls","window":200000}}
+{"ts":1796932031370,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"end_line":640,"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java","start_line":460},"call":"76ed81dac617"}}
+{"ts":1796932031382,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)\n460│                 i18n().tr(\"{0} files selected\", Integer.toString(filesCount)));\n461│         // hidden nodes are not rendered, not even in a snapshot. The label is hidden again before the window is repainted\n462│         dragViewLabel.autosize();\n463│         dragViewLabel.setVisible(true);\n464│         var params = new SnapshotParameters();\n465│         params.setFill(Color.TRANSPARENT);\n466│         var image = dragViewLabel.snapshot(params, null);\n467│         dragViewLabel.setVisible(false);\n468│         return image;\n469│     }\n470│ \n471│     private static <T> void activateHoverTopPseudoClass(TableRow<T> row) {\n472│         row.pseudoClassStateChanged(DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS, true);\n473│         row.pseudoClassStateChanged(DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS, false);\n474│     }\n475│ \n476│     private static <T> void activateHoverBottomPsuedoClass(TableRow<T> row) {\n477│         row.pseudoClassStateChanged(DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS, false);\n478│         row.pseudoClassStateChanged(DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS, true);\n479│     }\n480│ \n481│     private static <T> void clearHoverPseudoClasses(TableRow<T> row) {\n482│         row.pseudoClassStateChanged(DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS, false);\n483│         row.pseudoClassStateChanged(DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS, false);\n484│     }\n485│ \n486│     private boolean isDraggedOnOtherRow(DragEvent event, TableRow<?> row) {\n487│         var dragged = draggedIndices(event);\n488│         return !dragged.isEmpty() && !dragged.contains(row.getIndex());\n… 163 more lines"}}
+{"ts":1796932031382,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"end_line":590,"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java","start_line":215},"call":"b1121150a129"}}
+{"ts":1796932031392,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java (692 lines)\n215│         assertEquals(EncryptionUtils.encrypt(\"pwd\"), data.get(\"victiminput.password.enc0\"));\n216│     }\n217│ \n218│     @Test\n219│     public void onSaveWorkspaceEncryptedNoPwdStored() {\n220│         app().persistentSettings().set(BooleanPersistentProperty.SAVE_PWD_IN_WORKSPACE, false);\n221│         WaitForAsyncUtils.waitForAsyncFx(2000, () -> {\n222│             firstItem.moveStatusTo(PdfDescriptorLoadingStatus.REQUESTED);\n223│             firstItem.moveStatusTo(PdfDescriptorLoadingStatus.LOADING);\n224│             firstItem.moveStatusTo(PdfDescriptorLoadingStatus.ENCRYPTED);\n225│         });\n226│         WaitForAsyncUtils.waitForFxEvents();\n227│         robot.clickOn(\".ikonli-font-icon\");\n228│         robot.write(\"pwd\").clickOn(i18n().tr(\"Unlock\"));\n229│         Map<String, String> data = new HashMap<>();\n230│         victim.saveStateTo(data);\n231│         assertTrue(isBlank(data.get(\"victiminput.password.enc0\")));\n232│         assertTrue(isBlank(data.get(\"victiminput.password.0\")));\n233│     }\n234│ \n235│     @Test\n236│     public void restoreStateFromPwdBackwardCompatible() {\n237│         eventStudio().clear();\n238│         Listener<PdfLoadRequest> listener = mock(Listener.class);\n239│         eventStudio().add(PdfLoadRequest.class, listener);\n240│         Map<String, String> data = new HashMap<>();\n241│         data.put(\"victiminput.size\", \"1\");\n242│         data.put(\"victiminput.0\", \"chuck.pdf\");\n243│         data.put(\"victiminput.password.0\", \"pwd\");\n… 358 more lines"}}
+{"ts":1796932031394,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":55973,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":23422}}}
+{"ts":1796932031649,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"worker:plan","retry":true}}
+{"ts":1796932031649,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"worker:plan"}}
+{"ts":1796932036649,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":2,"prompt":55973,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":23422}}}
+{"ts":1796932050620,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":13970,"in":47572,"out":535,"finish":"tool_calls","window":200000}}
+{"ts":1796932050621,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/move"},"call":"ab0bd5731f3c"}}
+{"ts":1796932050621,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"MoveSelectedRequest.java\nMoveType.java\nMultipleSelectionAndFocus.java\nSelectionAndFocus.java\nSingleSelectionAndFocus.java"}}
+{"ts":1796932050621,"type":"worker.tool","source":"plan","data":{"tool":"list_dir","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/move"},"call":"73e36a13b7ed"}}
+{"ts":1796932050621,"type":"worker.tool.done","source":"plan","data":{"tool":"list_dir","error":false,"output":"MoveSelectedRequestTest.java\nMoveTypeTest.java\nMultipleSelectionAndFocusTest.java\nSingleSelectionAndFocusTest.java"}}
+{"ts":1796932050621,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPaneTest.java"},"call":"7d0b7d4eebb3"}}
+{"ts":1796932050632,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPaneTest.java (105 lines)\n  1│ package org.pdfsam.ui.components.selection.multiple;\n  2│ \n  3│ import javafx.scene.Scene;\n  4│ import javafx.scene.control.Label;\n  5│ import javafx.stage.Stage;\n  6│ import org.junit.jupiter.api.BeforeAll;\n  7│ import org.junit.jupiter.api.Tag;\n  8│ import org.junit.jupiter.api.Test;\n  9│ import org.junit.jupiter.api.extension.ExtendWith;\n 10│ import org.junit.jupiter.api.extension.RegisterExtension;\n 11│ import org.junit.jupiter.api.io.TempDir;\n 12│ import org.pdfsam.i18n.SetLocaleRequest;\n 13│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;\n 14│ import org.pdfsam.model.pdf.PdfLoadRequest;\n 15│ import org.pdfsam.test.ClearEventStudioExtension;\n 16│ import org.testfx.api.FxRobot;\n 17│ import org.testfx.framework.junit5.ApplicationExtension;\n 18│ import org.testfx.framework.junit5.Start;\n 19│ import org.testfx.util.WaitForAsyncUtils;\n 20│ \n 21│ import java.io.File;\n 22│ import java.nio.file.Files;\n 23│ import java.nio.file.Path;\n 24│ import java.util.List;\n 25│ import java.util.Locale;\n 26│ import java.util.Optional;\n 27│ \n 28│ import static org.assertj.core.api.Assertions.assertThat;\n 29│ import static org.junit.jupiter.api.Assertions.assertTrue;\n… 85 more lines"}}
+{"ts":1796932050632,"type":"worker.guard","source":"plan","message":"You made 15 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.","data":{"kind":"exploration"}}
+{"ts":1796932050634,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":57895,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":25344}}}
+{"ts":1796932057860,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":7226,"in":49769,"out":456,"finish":"tool_calls","window":200000}}
+{"ts":1796932057860,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/ReverseColumn.java"},"call":"4ff9444ae952"}}
+{"ts":1796932057871,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/ReverseColumn.java (53 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 30 ago 2016\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ import javafx.scene.control.TableColumn;\n22│ import javafx.scene.control.cell.CheckBoxTableCell;\n23│ \n24│ import static org.pdfsam.i18n.I18nContext.i18n;\n25│ \n26│ /**\n27│  * Provides a reverse column with an editable checkbox\n28│  * \n29│  * @author Andrea Vacondio\n… 33 more lines"}}
+{"ts":1796932057871,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IndexColumn.java"},"call":"81d3e184ae3c"}}
+{"ts":1796932057882,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IndexColumn.java (66 lines)\n 1│ /* \n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 23 ott 2017\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as \n 8│  * published by the Free Software Foundation, either version 3 of the \n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ import javafx.scene.control.TableCell;\n22│ import javafx.scene.control.TableColumn;\n23│ import javafx.util.Callback;\n24│ import org.pdfsam.model.ObservableAtomicReference;\n25│ \n26│ import static org.pdfsam.i18n.I18nContext.i18n;\n27│ \n28│ /**\n29│  * Index column showing a row header with the row index\n… 46 more lines"}}
+{"ts":1796932057882,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTableCell.java"},"call":"76df51ee3ae7"}}
+{"ts":1796932057892,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTableCell.java (57 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 14/12/22\n 4│  * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ import javafx.scene.control.TableCell;\n22│ import javafx.scene.control.Tooltip;\n23│ \n24│ import static java.util.Objects.nonNull;\n25│ import static org.sejda.commons.util.RequireUtils.requireNotBlank;\n26│ \n27│ /**\n28│  * A table cell showing a tooltip\n29│  *\n… 36 more lines"}}
+{"ts":1796932057892,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTextFieldTableCell.java"},"call":"c929bc17e2e8"}}
+{"ts":1796932057902,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTextFieldTableCell.java (102 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 25/mar/2014\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.event.Event;\n 22│ import javafx.scene.control.ContentDisplay;\n 23│ import javafx.scene.control.TableColumn;\n 24│ import javafx.scene.control.TablePosition;\n 25│ import javafx.scene.control.TableView;\n 26│ import javafx.scene.control.TextField;\n 27│ import javafx.util.StringConverter;\n 28│ import javafx.util.converter.DefaultStringConverter;\n 29│ \n… 80 more lines"}}
+{"ts":1796932057902,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java"},"call":"ea09e9e0db90"}}
+{"ts":1796932057913,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java (109 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 26/nov/2013\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.beans.value.ObservableValue;\n 22│ import javafx.scene.control.TableCell;\n 23│ import javafx.scene.control.TableColumn;\n 24│ import javafx.scene.control.TableColumn.CellDataFeatures;\n 25│ import javafx.util.Callback;\n 26│ \n 27│ import java.util.Comparator;\n 28│ \n 29│ import static java.util.Optional.ofNullable;\n… 87 more lines"}}
+{"ts":1796932057913,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TableColumnProvider.java"},"call":"90289389a5a3"}}
+{"ts":1796932057922,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TableColumnProvider.java (33 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 30 ago 2016\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ import javafx.scene.control.TableColumn;\n22│ \n23│ /**\n24│  * Provides a table column\n25│  * \n26│  * @author Andrea Vacondio\n27│  *\n28│  */\n29│ public interface TableColumnProvider<T> {\n… 13 more lines"}}
+{"ts":1796932057924,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":64496,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":31945}}}
+{"ts":1796932064480,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","ms":6556,"in":56116,"out":223,"finish":"tool_calls","window":200000}}
+{"ts":1796932064480,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java"},"call":"ffb876dac31f"}}
+{"ts":1796932064492,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java (346 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 16/mag/2014\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.single;\n 20│ \n 21│ import javafx.application.Platform;\n 22│ import javafx.beans.value.ChangeListener;\n 23│ import javafx.beans.value.ObservableValue;\n 24│ import javafx.beans.value.WeakChangeListener;\n 25│ import javafx.geometry.Insets;\n 26│ import javafx.geometry.Point2D;\n 27│ import javafx.scene.AccessibleRole;\n 28│ import javafx.scene.Scene;\n 29│ import javafx.scene.control.ContextMenu;\n… 325 more lines"}}
+{"ts":1796932064492,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/TaskParametersBuilderSingleSelectionPane.java"},"call":"2b4c625805e6"}}
+{"ts":1796932064502,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/TaskParametersBuilderSingleSelectionPane.java (58 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 23/giu/2014\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.single;\n20│ \n21│ import org.pdfsam.core.support.params.SinglePdfSourceTaskParametersBuilder;\n22│ import org.pdfsam.core.support.params.TaskParametersBuildStep;\n23│ import org.pdfsam.ui.components.support.FXValidationSupport;\n24│ import org.sejda.model.parameter.base.MultiplePdfSourceMultipleOutputParameters;\n25│ import org.sejda.model.parameter.base.SinglePdfSourceTaskParameters;\n26│ \n27│ import java.util.function.Consumer;\n28│ \n29│ import static org.pdfsam.i18n.I18nContext.i18n;\n… 37 more lines"}}
+{"ts":1796932064502,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java"},"call":"df0ef6416146"}}
+{"ts":1796932064513,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java (466 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 30/lug/2014\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.single;\n 20│ \n 21│ import javafx.scene.Scene;\n 22│ import javafx.scene.control.Labeled;\n 23│ import javafx.scene.control.SeparatorMenuItem;\n 24│ import javafx.scene.input.KeyCode;\n 25│ import javafx.stage.Stage;\n 26│ import org.junit.jupiter.api.BeforeAll;\n 27│ import org.junit.jupiter.api.Tag;\n 28│ import org.junit.jupiter.api.Test;\n 29│ import org.junit.jupiter.api.extension.ExtendWith;\n… 445 more lines"}}
+{"ts":1796932064515,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":74599,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":42048}}}
+{"ts":1796932064853,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 1 parallel request to it for now"}
+{"ts":1796932064854,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"worker:plan","retry":true}}
+{"ts":1796932064854,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"worker:plan"}}
+{"ts":1796932069855,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":2,"prompt":74599,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":42048}}}
+{"ts":1796932070159,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":2,"purpose":"worker:plan","retry":true}}
+{"ts":1796932070159,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":10000,"purpose":"worker:plan"}}
+{"ts":1796932080159,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":3,"prompt":74599,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":42048}}}
+{"ts":1796932080483,"type":"log.warn","source":"router","message":"minimaxai/minimax-m3.1-flash@nvidia circuit breaker open (30 s)","data":{"error":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}"}}
+{"ts":1796932080483,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":3,"purpose":"worker:plan","retry":false}}
+{"ts":1796932080483,"type":"log.info","source":"router","message":"minimaxai/minimax-m3.1-flash@nvidia failed (rate_limit), trying the next model"}
+{"ts":1796932080485,"type":"worker.failover","source":"plan","message":"minimaxai/minimax-m3.1-flash@nvidia → z-ai/glm-5.3-flash@nvidia2","data":{"from":"minimaxai/minimax-m3.1-flash@nvidia","to":"z-ai/glm-5.3-flash@nvidia2","reason":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}"}}
+{"ts":1796932080485,"type":"log.warn","source":"plan","message":"minimaxai/minimax-m3.1-flash@nvidia stopped answering (HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}); continuing on z-ai/glm-5.3-flash@nvidia2, minimaxai/minimax-m3.1-flash@nvidia is not used again for this subtask"}
+{"ts":1796932080486,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":74599,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":42048}}}
+{"ts":1796932087825,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":7339,"in":64201,"out":226,"finish":"tool_calls","window":202752}}
+{"ts":1796932087825,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"public void \\w+\\(","path_filter":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/**"},"call":"3ec0d7b0d26d"}}
+{"ts":1796932087826,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:45: public void setUp() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:50: public void textAndTooltipAndStyle() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:59: public void styleIsRemoved() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:67: public void textAndNoTooltip() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:75: public void nullSafe() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:82: public void nullState() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:88: public void nullIcon() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:94: public void notNullIcon() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:47: public void getObservableValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:55: public void getNullTextValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:60: public void getTextValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:67: public void comparator() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:37: public void comparators() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:42: public void getNullTextValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/component\n\n… [13267 characters not shown] …\n\n329: public void clearSelectionByclickOn() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:344: public void removeByContextMenu() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:353: public void removeMultiple() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:361: public void removeRelease() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:372: public void clearInvalidatesDuplicatedItems() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:384: public void duplicate() throws InterruptedException {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:393: public void scrollsTableWhenEdgeReached() throws Exception {\npdfsam-ui-c\n…"}}
+{"ts":1796932087826,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java"},"call":"9db06fb9658e"}}
+{"ts":1796932087838,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java (232 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 28/nov/2013\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.event.ActionEvent;\n 22│ import javafx.scene.control.MenuItem;\n 23│ import javafx.scene.control.SplitMenuButton;\n 24│ import javafx.scene.control.ToolBar;\n 25│ import javafx.scene.control.Tooltip;\n 26│ import javafx.stage.FileChooser;\n 27│ import org.apache.commons.lang3.StringUtils;\n 28│ import org.pdfsam.core.io.Choosers;\n 29│ import org.pdfsam.eventstudio.annotation.EventListener;\n… 211 more lines"}}
+{"ts":1796932087840,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":78874,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":46323}}}
+{"ts":1796932089642,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":1802,"in":68013,"out":49,"finish":"tool_calls","window":202752}}
+{"ts":1796932089642,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":".kurultay/tool-output/plan-1-grep.txt"},"call":"03eb2e13402c"}}
+{"ts":1796932089652,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":".kurultay/tool-output/plan-1-grep.txt (121 lines)\n  1│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:45: public void setUp() {\n  2│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:50: public void textAndTooltipAndStyle() {\n  3│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:59: public void styleIsRemoved() {\n  4│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:67: public void textAndNoTooltip() {\n  5│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:75: public void nullSafe() {\n  6│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:82: public void nullState() {\n  7│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:88: public void nullIcon() {\n  8│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:94: public void notNullIcon() {\n  9│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:47: public void getObservableValue() {\n 10│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:55: public void getNullTextValue() {\n 11│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:60: public void getTextValue() {\n 12│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:67: public void comparator() {\n 13│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:37: public void comparators() {\n 14│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:42: public void getNullTextValue() {\n 15│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:47: public void negativePages() {\n 16│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:52: public void pages() {\n 17│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:57: public void getPagesObservableValue() {\n 18│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LoadingColumnTest.java:42: public void setUp() {\n 19│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LoadingColumnTest.java:47: public void getObservableValue() {\n 20│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LoadingColumnTest.java:57: public void getNullTextValue() {\n 21│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/Loadin\n…"}}
+{"ts":1796932089654,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":83362,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":50810}}}
+{"ts":1796932092007,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":2353,"in":71952,"out":112,"finish":"tool_calls","window":202752}}
+{"ts":1796932092007,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":".kurultay/tool-output/plan-1-grep.txt","start_line":66,"end_line":88},"call":"393adfc6f8b2"}}
+{"ts":1796932092012,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":".kurultay/tool-output/plan-1-grep.txt (121 lines)\n66│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:42: public void nullArg() {\n67│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:48: public void negativeTotal() {\n68│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:53: public void clear() {\n69│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:60: public void single() {\n70│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:68: public void getSingle() {\n71│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:73: public void clearCantMove() {\n72│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:79: public void canMoveUp() {\n73│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:84: public void cantMoveUp() {\n74│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:89: public void cantMoveBottom() {\n75│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:95: public void canMoveBottom() {\n76│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:101: public void cantMoveDown() {\n77│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:106: public void canMoveDown() {\n78│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:111: public void cantMoveTop() {\n79│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionChangedEventTest.java:117: public void canMoveTop() {\n80│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:45: public void empty() throws ConversionException {\n81│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:52: public void invalidate() {\n82│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:61: public void duplicate() {\n83│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:81: public void selectedPagesNoRange() {\n84│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:90: public void selectedPagesZeroRange() {\n85│ pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:100: public void selectedPagesR\n…"}}
+{"ts":1796932092014,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":84707,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":52156}}}
+{"ts":1796932094785,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":2771,"in":73180,"out":162,"finish":"tool_calls","window":202752}}
+{"ts":1796932094785,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"public void \\w+\\(","path_filter":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTable*Test.java"},"call":"4b87b9a849d8"}}
+{"ts":1796932094786,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:45: public void empty() throws ConversionException {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:52: public void invalidate() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:61: public void duplicate() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:81: public void selectedPagesNoRange() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:90: public void selectedPagesZeroRange() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:100: public void selectedPagesRanges() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java:110: public void selectedInvalidPagesRanges() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:114: public void start(Stage stage) throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:126: public void tearDown() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:131: public void fallbackRequest() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:134: public void onEvent(SetDestinationRequest event) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:144: public void select() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:147: public void onEvent(SelectionChangedEvent event) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/sel\n\n… [6902 characters not shown] …\n\nomponents/selection/multiple/SelectionTableToolbarTest.java:123: public void moveDown(FxRobot robot) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarWithoutMoveTest.java:48: public void start(Stage stage) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarWithoutMoveTest.java:57: public void moveDownIsMissing(FxRobot robot) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarWithoutMoveTest.java:63: public void moveUpIsMissing(FxRobot robot) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java:61: public void start(Stage stage) throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java:73: public void tearDown() {\npdfsam-ui-components/src/test/java/org/pd\n…"}}
+{"ts":1796932094786,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"public void \\w+\\(","path_filter":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/{PasswordFieldPopupTest,ShowPasswordFieldPopupRequestTest,single/*}.java"},"call":"0a782c204d35"}}
+{"ts":1796932094786,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"No matches."}}
+{"ts":1796932094787,"type":"worker.guard","source":"plan","message":"You made 30 read-only calls. Review what you gathered and start implementing; only keep searching for something specific that is missing.","data":{"kind":"exploration"}}
+{"ts":1796932094789,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":86092,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":53541}}}
+{"ts":1796932098860,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":4071,"in":74353,"out":111,"finish":"tool_calls","window":202752}}
+{"ts":1796932098860,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"void \\w+\\(","path_filter":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/*"},"call":"30ba71f49a80"}}
+{"ts":1796932098861,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:45: public void setUp() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:50: public void textAndTooltipAndStyle() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:59: public void styleIsRemoved() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:67: public void textAndNoTooltip() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:75: public void nullSafe() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:82: public void nullState() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:88: public void nullIcon() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/LoadingStatusIndicatorUpdaterTest.java:94: public void notNullIcon() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:42: public static void setUpClass() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:47: public void getObservableValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:55: public void getNullTextValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:60: public void getTextValue() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java:67: public void comparator() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java:37: public void comparators() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/\n\n… [13302 characters not shown] …\n\nionTableTest.java:251: public void restoreStateFrom() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:280: public void restoreStateFromEmpty() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:287: public void restoreStateFromSizeZero() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:295: public void indexColumn() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:304: public void clear() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:313: public void encryptedThrowsRequest() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java:329: public void clearSelectionByclickOn() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/com\n…"}}
+{"ts":1796932098861,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"void \\w+\\(","path_filter":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/*"},"call":"b24aecc2ebef"}}
+{"ts":1796932098862,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:93: public static void setUp() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:99: public void start(Stage stage) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:108: public void loadEvent() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:117: public void infoMenuItem() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:128: public void setDestinationMenuItem() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:131: public void onEvent(SetDestinationRequest event) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:145: public void openFileMenuItem() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:148: public void onEvent(NativeOpenFileRequest event) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:162: public void openFolderMenuItem() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:165: public void onEvent(NativeOpenFileRequest event) {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:179: public void removeMenuItem() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:187: public void additionalOnLoadedConsumer() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:195: public void additionalOnLoadedConsumerNotHit() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:203: public void onLoadedChangedSelectedPdfVersionEvent() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:211: public void onDecryptedChangedSelectedPdfVersionEvent() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:219: public void onLoadedSetDestinationRequest() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:230: public void onDecryptedSetDestinationRequest() throws Exception {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/single/SingleSelectionPaneTest.java:240: public void disableMenuOnInvalid() {\npdfsam-ui-components/src/test/java/org/pdfsam/ui/compon\n…"}}
+{"ts":1796932098864,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":89495,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":56944}}}
+{"ts":1796932111199,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":12335,"in":77079,"out":618,"finish":"tool_calls","window":202752}}
+{"ts":1796932111200,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java"},"call":"e96b0ad30dbe"}}
+{"ts":1796932111211,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java (139 lines)\n  1│ /*\n  2│  * This file is part of the PDF Split And Merge source code\n  3│  * Created on 09/ago/2014\n  4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n  5│  *\n  6│  * This program is free software: you can redistribute it and/or modify\n  7│  * it under the terms of the GNU Affero General Public License as\n  8│  * published by the Free Software Foundation, either version 3 of the\n  9│  * License, or (at your option) any later version.\n 10│  *\n 11│  * This program is distributed in the hope that it will be useful,\n 12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n 13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n 14│  * GNU General Public License for more details.\n 15│  *\n 16│  * You should have received a copy of the GNU Affero General Public License\n 17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n 18│  */\n 19│ package org.pdfsam.ui.components.selection.multiple;\n 20│ \n 21│ import javafx.scene.Node;\n 22│ import javafx.scene.Scene;\n 23│ import javafx.scene.control.SplitMenuButton;\n 24│ import javafx.stage.Stage;\n 25│ import org.junit.jupiter.api.Tag;\n 26│ import org.junit.jupiter.api.Test;\n 27│ import org.junit.jupiter.api.extension.ExtendWith;\n 28│ import org.junit.jupiter.api.extension.RegisterExtension;\n 29│ import org.mockito.ArgumentCaptor;\n… 118 more lines"}}
+{"ts":1796932111211,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"DuplicateSelectedEvent|DuplicateType","path_filter":"pdfsam-ui-components/src/test/**"},"call":"6effcfd4f029"}}
+{"ts":1796932111214,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"No matches."}}
+{"ts":1796932111216,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":91653,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":59102}}}
+{"ts":1796932136909,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":25692,"in":79536,"out":1133,"finish":"tool_calls","window":202752}}
+{"ts":1796932136909,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateType.java"},"call":"3feed32ac279"}}
+{"ts":1796932136918,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateType.java (30 lines)\n 1│ package org.pdfsam.ui.components.selection.multiple;\n 2│ /*\n 3│  * This file is part of the PDF Split And Merge source code\n 4│  * Created on 23/10/24\n 5│  * Copyright 2024 by Sober Lemur S.r.l. (info@soberlemur.com).\n 6│  *\n 7│  * This program is free software: you can redistribute it and/or modify\n 8│  * it under the terms of the GNU Affero General Public License as\n 9│  * published by the Free Software Foundation, either version 3 of the\n10│  * License, or (at your option) any later version.\n11│  *\n12│  * This program is distributed in the hope that it will be useful,\n13│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n14│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n15│  * GNU General Public License for more details.\n16│  *\n17│  * You should have received a copy of the GNU Affero General Public License\n18│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n19│  */\n20│ \n21│ /**\n22│  * @author Andrea Vacondio\n23│  */\n24│ public enum DuplicateType {\n25│     TOP,\n26│     BOTTOM,\n27│     UP,\n28│     DOWN;\n29│ }\n… 8 more lines"}}
+{"ts":1796932136919,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateSelectedEvent.java"},"call":"c989ba970d6d"}}
+{"ts":1796932136928,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateSelectedEvent.java (31 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 02/dic/2014\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ /**\n22│  * Event sent to notify that the table selection should be duplicated\n23│  *\n24│  * @author Andrea Vacondio\n25│  */\n26│ public record DuplicateSelectedEvent(DuplicateType type) {\n27│     // nothing\n28│ }\n29│ \n… 11 more lines"}}
+{"ts":1796932136928,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"FilesDroppedEvent|SetPaceRequest|hoverIndex","path_filter":"pdfsam-ui-components/src/test/**"},"call":"706a5fe4b44d"}}
+{"ts":1796932136930,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"No matches."}}
+{"ts":1796932136932,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":93025,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":60474}}}
+{"ts":1796932141044,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":4112,"in":81810,"out":244,"finish":"tool_calls","window":202752}}
+{"ts":1796932141044,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java","start_line":306,"end_line":365},"call":"040ae345857d"}}
+{"ts":1796932141055,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)\n306│     private void initBottomSectionContextMenu(ContextMenu contextMenu) {\n307│ \n308│         MenuItem copyItem = createMenuItem(i18n().tr(\"Copy to clipboard\"), UniconsLine.COPY_ALT);\n309│         copyItem.setOnAction(e -> copySelectedToClipboard());\n310│ \n311│         MenuItem infoItem = createMenuItem(i18n().tr(\"Document properties\"), UniconsLine.INFO_CIRCLE);\n312│         infoItem.setOnAction(e -> Platform.runLater(() -> {\n313│             eventStudio().broadcast(ShowStageRequest.INSTANCE, \"InfoStage\");\n314│             eventStudio().broadcast(new ShowPdfDescriptorRequest(getSelectionModel().getSelectedItem().descriptor()));\n315│         }));\n316│ \n317│         MenuItem openFileItem = createMenuItem(i18n().tr(\"Open\"), UniconsLine.FILE_ALT);\n318│         openFileItem.setOnAction(e -> eventStudio().broadcast(\n319│                 new NativeOpenFileRequest(getSelectionModel().getSelectedItem().descriptor().getFile())));\n320│ \n321│         MenuItem openFolderItem = createMenuItem(i18n().tr(\"Open Folder\"), UniconsLine.FOLDER);\n322│         openFolderItem.setOnAction(e -> eventStudio().broadcast(new NativeOpenFileRequest(\n323│                 getSelectionModel().getSelectedItem().descriptor().getFile().getParentFile())));\n324│ \n325│         copyItem.setAccelerator(new KeyCodeCombination(KeyCode.C, KeyCombination.SHORTCUT_DOWN));\n326│         infoItem.setAccelerator(new KeyCodeCombination(KeyCode.P, KeyCombination.ALT_DOWN));\n327│         openFileItem.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN));\n328│         openFolderItem.setAccelerator(\n329│                 new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN));\n330│ \n331│         contextMenu.getItems().addAll(new SeparatorMenuItem(), copyItem, infoItem, openFileItem, openFolderItem);\n332│ \n333│         selectionChangedConsumer = selectionChangedConsumer.andThen(e -> {\n334│             copyItem.setDisable(e.isClearSelection());\n… 42 more lines"}}
+{"ts":1796932141057,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":94446,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":61895}}}
+{"ts":1796932170851,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":29794,"in":83272,"out":1968,"finish":"tool_calls","window":202752}}
+{"ts":1796932170852,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"NoHeadless|excludedGroups|groups","path_filter":"pom.xml"},"call":"a836f791db43"}}
+{"ts":1796932170853,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"pom.xml:52: <excludedGroups>NoHeadless</excludedGroups>"}}
+{"ts":1796932170853,"type":"worker.tool","source":"plan","data":{"tool":"grep","args":{"pattern":"NoHeadless","path_filter":"pdfsam-ui-components/pom.xml"},"call":"ee803f9a5a36"}}
+{"ts":1796932170853,"type":"worker.tool.done","source":"plan","data":{"tool":"grep","error":false,"output":"No matches."}}
+{"ts":1796932170855,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":94570,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":62019}}}
+{"ts":1796932173025,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":2170,"in":84695,"out":78,"finish":"tool_calls","window":202752}}
+{"ts":1796932173025,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pom.xml","start_line":30,"end_line":80},"call":"37087738e3eb"}}
+{"ts":1796932173029,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pom.xml (485 lines)\n30│     </licenses>\n31│ \n32│     <parent>\n33│         <groupId>com.soberlemur</groupId>\n34│         <artifactId>soberlemur-parent</artifactId>\n35│         <version>1.0.26</version>\n36│     </parent>\n37│ \n38│     <profiles>\n39│         <profile>\n40│             <activation>\n41│                 <property>\n42│                     <name>env.CI</name>\n43│                     <value>true</value>\n44│                 </property>\n45│             </activation>\n46│             <id>no-headless-failing-tests</id>\n47│             <build>\n48│                 <plugins>\n49│                     <plugin>\n50│                         <artifactId>maven-surefire-plugin</artifactId>\n51│                         <configuration>\n52│                             <excludedGroups>NoHeadless</excludedGroups>\n53│                             <useModulePath>false</useModulePath>\n54│                         </configuration>\n55│                     </plugin>\n56│                 </plugins>\n57│             </build>\n58│             <dependencies>\n… 27 more lines"}}
+{"ts":1796932173031,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":95249,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":62698}}}
+{"ts":1796932203871,"type":"worker.hedge","source":"plan","data":{"model":"z-ai/glm-5.3-flash@nvidia2","backup":"minimaxai/minimax-m3.1-flash@nvidia","afterMs":30840}}
+{"ts":1796932203873,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":95249,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":62698}}}
+{"ts":1796932206512,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":33481,"in":85294,"out":2141,"finish":"tool_calls","window":202752}}
+{"ts":1796932206513,"type":"worker.tool","source":"plan","data":{"tool":"ask_user","args":{"questions":[{"question":"Seçim tablosu testlerindeki boşluklar tespit edildi. Hangi kapsamda test eklenmesini planlamamı istersin?","header":"Kapsam","options":[{"label":"Yüksek değerli boşluklar","description":"Duplicate (4 kol), SetPace, hover-index'li yükleme, saveStateTo range/step/reverse anahtarları, MultipleSelectionPane (constructor/delegasyon/total), TaskParametersBuilderSingleSelectionPane ve ReverseColumn testleri","recommended":true},{"label":"Hepsi","description":"Yukarıdakilere ek olarak IndexColumn, TooltippedTableCell/TooltippedTextFieldTableCell ve basit event kayıtları (RemoveSelectedEvent, SetPaceRequest, SetPageRangesRequest, DuplicateSelectedEvent) için de test"},{"label":"Sadece rapor","description":"Kod değişikliği yapma; sadece eksiklerin listesini ve önceliklendirmeyi içeren analizi teslim et"}]},{"question":"Dosya sürükle-bırak yolunun (FilesDroppedEvent yayını) testi için SelectionTable içinde test edilebilir küçük bir metot çıkarma refactor'u kabul mü?","header":"Refactor","options":[{"label":"Evet, refactor et","description":"onDragDropped içindeki gövde paket-görünürlüklü bir metoda taşınır; davranış değişmez, doğrudan test edilebilir hale gelir","recommended":true},{"label":"Hayır, refactor yok","description":"Sadece mevcut yapıyla test edilebilen boşluklar kapatılır; FilesDroppedEvent yolu bilinen eksik olarak raporlanır"}]}]},"call":"87eafaf2c637"}}
+{"ts":1796932206513,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:plan","retry":false}}
+{"ts":1796932208379,"type":"worker.tool.done","source":"plan","data":{"tool":"ask_user","error":false,"output":"The user answered:\n1. Seçim tablosu testlerindeki boşluklar tespit edildi. Hangi kapsamda test eklenmesini planlamamı istersin?\n   → Yüksek değerli boşluklar\n2. Dosya sürükle-bırak yolunun (FilesDroppedEvent yayını) testi için SelectionTable içinde test edilebilir küçük bir metot çıkarma refactor'u kabul mü?\n   → Evet, refactor et"}}
+{"ts":1796932208382,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":95776,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":63225}}}
+{"ts":1796932241609,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":33227,"in":87320,"out":1150,"finish":"tool_calls","window":202752}}
+{"ts":1796932241609,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/SetPaceRequest.java"},"call":"f6f0d0697a19"}}
+{"ts":1796932241620,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/SetPaceRequest.java (35 lines)\n 1│ package org.pdfsam.ui.components.selection;\n 2│ /*\n 3│  * This file is part of the PDF Split And Merge source code\n 4│  * Created on 23/10/25\n 5│  * Copyright 2025 by Sober Lemur S.r.l. (info@soberlemur.com).\n 6│  *\n 7│  * This program is free software: you can redistribute it and/or modify\n 8│  * it under the terms of the GNU Affero General Public License as\n 9│  * published by the Free Software Foundation, either version 3 of the\n10│  * License, or (at your option) any later version.\n11│  *\n12│  * This program is distributed in the hope that it will be useful,\n13│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n14│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n15│  * GNU General Public License for more details.\n16│  *\n17│  * You should have received a copy of the GNU Affero General Public License\n18│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n19│  */\n20│ \n21│ import java.util.Objects;\n22│ \n23│ import static org.apache.commons.lang3.StringUtils.EMPTY;\n24│ \n25│ /**\n26│  * Request to set the pace for all the rows\n27│  *\n28│  * @author Andrea Vacondio\n29│  */\n… 13 more lines"}}
+{"ts":1796932241620,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-model/src/main/java/org/pdfsam/model/ui/dnd/FilesDroppedEvent.java"},"call":"1364bc226fee"}}
+{"ts":1796932241631,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-model/src/main/java/org/pdfsam/model/ui/dnd/FilesDroppedEvent.java (37 lines)\n 1│ package org.pdfsam.model.ui.dnd;\n 2│ /*\n 3│  * This file is part of the PDF Split And Merge source code\n 4│  * Created on 28/09/22\n 5│  * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).\n 6│  *\n 7│  * This program is free software: you can redistribute it and/or modify\n 8│  * it under the terms of the GNU Affero General Public License as\n 9│  * published by the Free Software Foundation, either version 3 of the\n10│  * License, or (at your option) any later version.\n11│  *\n12│  * This program is distributed in the hope that it will be useful,\n13│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n14│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n15│  * GNU General Public License for more details.\n16│  *\n17│  * You should have received a copy of the GNU Affero General Public License\n18│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n19│  */\n20│ \n21│ import org.pdfsam.model.tool.ToolBound;\n22│ \n23│ import java.io.File;\n24│ import java.util.List;\n25│ \n26│ import static org.sejda.commons.util.RequireUtils.requireNotBlank;\n27│ \n28│ /**\n29│  * @author Andrea Vacondio\n… 17 more lines"}}
+{"ts":1796932241631,"type":"worker.tool","source":"plan","data":{"tool":"read_file","args":{"path":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/PaceColumnTest.java"},"call":"4a3d2aee7b8a"}}
+{"ts":1796932241641,"type":"worker.tool.done","source":"plan","data":{"tool":"read_file","error":false,"output":"pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/PaceColumnTest.java (52 lines)\n 1│ /*\n 2│  * This file is part of the PDF Split And Merge source code\n 3│  * Created on 31 ago 2016\n 4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).\n 5│  *\n 6│  * This program is free software: you can redistribute it and/or modify\n 7│  * it under the terms of the GNU Affero General Public License as\n 8│  * published by the Free Software Foundation, either version 3 of the\n 9│  * License, or (at your option) any later version.\n10│  *\n11│  * This program is distributed in the hope that it will be useful,\n12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of\n13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n14│  * GNU General Public License for more details.\n15│  *\n16│  * You should have received a copy of the GNU Affero General Public License\n17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.\n18│  */\n19│ package org.pdfsam.ui.components.selection.multiple;\n20│ \n21│ import org.junit.jupiter.api.Test;\n22│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;\n23│ \n24│ import java.io.File;\n25│ \n26│ import static org.junit.jupiter.api.Assertions.assertEquals;\n27│ import static org.mockito.Mockito.mock;\n28│ \n29│ /**\n… 30 more lines"}}
+{"ts":1796932241644,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":97998,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":65447}}}
+{"ts":1796932282946,"type":"worker.token","source":"plan","data":{"t":"## Finding\n\n"}}
+{"ts":1796932283003,"type":"worker.token","source":"plan","data":{"t":"Evet, "}}
+{"ts":1796932283066,"type":"worker.token","source":"plan","data":{"t":"eksikler var. `"}}
+{"ts":1796932283129,"type":"worker.token","source":"plan","data":{"t":"pdfsam-ui-components` seçim "}}
+{"ts":1796932283191,"type":"worker.token","source":"plan","data":{"t":"tablosu "}}
+{"ts":1796932283287,"type":"worker.token","source":"plan","data":{"t":"paketi "}}
+{"ts":1796932283287,"type":"worker.token","source":"plan","data":{"t":"genel olarak "}}
+{"ts":1796932283299,"type":"worker.token","source":"plan","data":{"t":"iyi test "}}
+{"ts":1796932283318,"type":"worker.token","source":"plan","data":{"t":"edilmiş "}}
+{"ts":1796932283350,"type":"worker.token","source":"plan","data":{"t":"durumda ("}}
+{"ts":1796932283382,"type":"worker.token","source":"plan","data":{"t":"16 "}}
+{"ts":1796932283414,"type":"worker.token","source":"plan","data":{"t":"test "}}
+{"ts":1796932283446,"type":"worker.token","source":"plan","data":{"t":"sınıfı,"}}
+{"ts":1796932283477,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932283510,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest` "}}
+{"ts":1796932283545,"type":"worker.token","source":"plan","data":{"t":"692 "}}
+{"ts":1796932283574,"type":"worker.token","source":"plan","data":{"t":"satır),"}}
+{"ts":1796932283605,"type":"worker.token","source":"plan","data":{"t":" ancak "}}
+{"ts":1796932283637,"type":"worker.token","source":"plan","data":{"t":"davranış"}}
+{"ts":1796932283669,"type":"worker.token","source":"plan","data":{"t":"sal olarak hiç"}}
+{"ts":1796932283701,"type":"worker.token","source":"plan","data":{"t":" test "}}
+{"ts":1796932283732,"type":"worker.token","source":"plan","data":{"t":"edilmemiş "}}
+{"ts":1796932283764,"type":"worker.token","source":"plan","data":{"t":"kodlar "}}
+{"ts":1796932283796,"type":"worker.token","source":"plan","data":{"t":"mevcut:\n\n**"}}
+{"ts":1796932283828,"type":"worker.token","source":"plan","data":{"t":"Yüksek değ"}}
+{"ts":1796932283860,"type":"worker.token","source":"plan","data":{"t":"erli boş"}}
+{"ts":1796932283893,"type":"worker.token","source":"plan","data":{"t":"luklar:**\n"}}
+{"ts":1796932283935,"type":"worker.token","source":"plan","data":{"t":"1. **`"}}
+{"ts":1796932283954,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.onDuplicate("}}
+{"ts":1796932283987,"type":"worker.token","source":"plan","data":{"t":"DuplicateSelectedEvent)`"}}
+{"ts":1796932284020,"type":"worker.token","source":"plan","data":{"t":"** ("}}
+{"ts":1796932284052,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:"}}
+{"ts":1796932284115,"type":"worker.token","source":"plan","data":{"t":"557-575) — "}}
+{"ts":1796932284146,"type":"worker.token","source":"plan","data":{"t":"TOP/"}}
+{"ts":1796932284275,"type":"worker.token","source":"plan","data":{"t":"BOTTOM/UP/"}}
+{"ts":1796932284276,"type":"worker.token","source":"plan","data":{"t":"DOWN "}}
+{"ts":1796932284276,"type":"worker.token","source":"plan","data":{"t":"dö"}}
+{"ts":1796932284276,"type":"worker.token","source":"plan","data":{"t":"rt "}}
+{"ts":1796932284305,"type":"worker.token","source":"plan","data":{"t":"kolun hiç"}}
+{"ts":1796932284334,"type":"worker.token","source":"plan","data":{"t":"biri test "}}
+{"ts":1796932284366,"type":"worker.token","source":"plan","data":{"t":"edilmiyor. "}}
+{"ts":1796932284399,"type":"worker.token","source":"plan","data":{"t":"Tek doğrudan "}}
+{"ts":1796932284431,"type":"worker.token","source":"plan","data":{"t":"test "}}
+{"ts":1796932284465,"type":"worker.token","source":"plan","data":{"t":"olan `duplicate()` "}}
+{"ts":1796932284543,"type":"worker.token","source":"plan","data":{"t":"yorum satırına alı"}}
+{"ts":1796932284563,"type":"worker.token","source":"plan","data":{"t":"nmış ("}}
+{"ts":1796932284634,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest.java:"}}
+{"ts":1796932284684,"type":"worker.token","source":"plan","data":{"t":"382-389); `"}}
+{"ts":1796932284776,"type":"worker.token","source":"plan","data":{"t":"clearInvalidatesDuplicatedItems` "}}
+{"ts":1796932284791,"type":"worker.token","source":"plan","data":{"t":"ise \"Duplicate\" "}}
+{"ts":1796932284810,"type":"worker.token","source":"plan","data":{"t":"menüsünü aç"}}
+{"ts":1796932284842,"type":"worker.token","source":"plan","data":{"t":"ıp "}}
+{"ts":1796932284876,"type":"worker.token","source":"plan","data":{"t":"alt menü öğ"}}
+{"ts":1796932284908,"type":"worker.token","source":"plan","data":{"t":"esine tı"}}
+{"ts":1796932284938,"type":"worker.token","source":"plan","data":{"t":"klamadığı iç"}}
+{"ts":1796932284971,"type":"worker.token","source":"plan","data":{"t":"in `onDuplicate`"}}
+{"ts":1796932285003,"type":"worker.token","source":"plan","data":{"t":"'i hiç "}}
+{"ts":1796932285063,"type":"worker.token","source":"plan","data":{"t":"tetiklemiyor.\n"}}
+{"ts":1796932285094,"type":"worker.token","source":"plan","data":{"t":"2. **`"}}
+{"ts":1796932285152,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.onSetPace("}}
+{"ts":1796932285182,"type":"worker.token","source":"plan","data":{"t":"SetPaceRequest)`** ("}}
+{"ts":1796932285216,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:"}}
+{"ts":1796932285271,"type":"worker.token","source":"plan","data":{"t":"614-617) — "}}
+{"ts":1796932285300,"type":"worker.token","source":"plan","data":{"t":"test yok (`"}}
+{"ts":1796932285432,"type":"worker.token","source":"plan","data":{"t":"onSetPageRanges` için `"}}
+{"ts":1796932285769,"type":"worker.token","source":"plan","data":{"t":"pageRangesForAllByContextMenu` var,"}}
+{"ts":1796932285952,"type":"worker.token","source":"plan","data":{"t":" pace için "}}
+{"ts":1796932286134,"type":"worker.token","source":"plan","data":{"t":"karşılı"}}
+{"ts":1796932286316,"type":"worker.token","source":"plan","data":{"t":"ğı yok;"}}
+{"ts":1796932286502,"type":"worker.token","source":"plan","data":{"t":" test "}}
+{"ts":1796932286844,"type":"worker.token","source":"plan","data":{"t":"kodunda `"}}
+{"ts":1796932286983,"type":"worker.token","source":"plan","data":{"t":"SetPaceRequest`"}}
+{"ts":1796932287048,"type":"worker.token","source":"plan","data":{"t":" hiç geç"}}
+{"ts":1796932287065,"type":"worker.token","source":"plan","data":{"t":"miyor).\n3. **"}}
+{"ts":1796932287097,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932287128,"type":"worker.token","source":"plan","data":{"t":"onLoadDocumentsRequest`"}}
+{"ts":1796932287160,"type":"worker.token","source":"plan","data":{"t":" iç"}}
+{"ts":1796932287258,"type":"worker.token","source":"plan","data":{"t":"indeki hover-index'e gö"}}
+{"ts":1796932287258,"type":"worker.token","source":"plan","data":{"t":"re ekleme**"}}
+{"ts":1796932287287,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796932287317,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:"}}
+{"ts":1796932287349,"type":"worker.token","source":"plan","data":{"t":"538-554,"}}
+{"ts":1796932287377,"type":"worker.token","source":"plan","data":{"t":" `dropIndex`"}}
+{"ts":1796932287406,"type":"worker.token","source":"plan","data":{"t":" hesabı "}}
+{"ts":1796932287445,"type":"worker.token","source":"plan","data":{"t":"544) — `"}}
+{"ts":1796932287515,"type":"worker.token","source":"plan","data":{"t":"hoverIndex` "}}
+{"ts":1796932287573,"type":"worker.token","source":"plan","data":{"t":"testlerde hiç "}}
+{"ts":1796932287602,"type":"worker.token","source":"plan","data":{"t":"kullanılmıyor;"}}
+{"ts":1796932287652,"type":"worker.token","source":"plan","data":{"t":" sadece "}}
+{"ts":1796932287660,"type":"worker.token","source":"plan","data":{"t":"sona "}}
+{"ts":1796932287689,"type":"worker.token","source":"plan","data":{"t":"ekleme (`"}}
+{"ts":1796932287720,"type":"worker.token","source":"plan","data":{"t":"itemsAdded`)"}}
+{"ts":1796932287765,"type":"worker.token","source":"plan","data":{"t":" doğ"}}
+{"ts":1796932287778,"type":"worker.token","source":"plan","data":{"t":"rulanıyor.\n"}}
+{"ts":1796932287807,"type":"worker.token","source":"plan","data":{"t":"4. **"}}
+{"ts":1796932287836,"type":"worker.token","source":"plan","data":{"t":"Dışarı"}}
+{"ts":1796932287866,"type":"worker.token","source":"plan","data":{"t":"dan dosya sü"}}
+{"ts":1796932287898,"type":"worker.token","source":"plan","data":{"t":"rükle-bı"}}
+{"ts":1796932287932,"type":"worker.token","source":"plan","data":{"t":"rak yolu**"}}
+{"ts":1796932288046,"type":"worker.token","source":"plan","data":{"t":" —"}}
+{"ts":1796932288046,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932288066,"type":"worker.token","source":"plan","data":{"t":"onDragDropped` → `"}}
+{"ts":1796932288130,"type":"worker.token","source":"plan","data":{"t":"FilesDroppedEvent` yayını ("}}
+{"ts":1796932288154,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:"}}
+{"ts":1796932288222,"type":"worker.token","source":"plan","data":{"t":"525-530)"}}
+{"ts":1796932288258,"type":"worker.token","source":"plan","data":{"t":" test "}}
+{"ts":1796932288276,"type":"worker.token","source":"plan","data":{"t":"edilmiyor; `"}}
+{"ts":1796932288331,"type":"worker.token","source":"plan","data":{"t":"FilesDroppedEvent` test "}}
+{"ts":1796932288361,"type":"worker.token","source":"plan","data":{"t":"kodunda hiç geç"}}
+{"ts":1796932288390,"type":"worker.token","source":"plan","data":{"t":"miyor.\n"}}
+{"ts":1796932288420,"type":"worker.token","source":"plan","data":{"t":"5. **`"}}
+{"ts":1796932288488,"type":"worker.token","source":"plan","data":{"t":"MultipleSelectionPane`**"}}
+{"ts":1796932288505,"type":"worker.token","source":"plan","data":{"t":" — tek test "}}
+{"ts":1796932288532,"type":"worker.token","source":"plan","data":{"t":"var (`"}}
+{"ts":1796932288563,"type":"worker.token","source":"plan","data":{"t":"totalIsUpdated`). "}}
+{"ts":1796932288592,"type":"worker.token","source":"plan","data":{"t":"Eksik: constructor"}}
+{"ts":1796932288621,"type":"worker.token","source":"plan","data":{"t":"'ın "}}
+{"ts":1796932288715,"type":"worker.token","source":"plan","data":{"t":"kolonsuz "}}
+{"ts":1796932288715,"type":"worker.token","source":"plan","data":{"t":"kurulumu "}}
+{"ts":1796932288739,"type":"worker.token","source":"plan","data":{"t":"reddetmesi (`"}}
+{"ts":1796932288770,"type":"worker.token","source":"plan","data":{"t":"requireArg`,"}}
+{"ts":1796932288799,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932288828,"type":"worker.token","source":"plan","data":{"t":"MultipleSelectionPane.java:58), `"}}
+{"ts":1796932288858,"type":"worker.token","source":"plan","data":{"t":"toolBinding()`,"}}
+{"ts":1796932288889,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932288965,"type":"worker.token","source":"plan","data":{"t":"saveStateTo`/`"}}
+{"ts":1796932288990,"type":"worker.token","source":"plan","data":{"t":"restoreStateFrom` "}}
+{"ts":1796932289020,"type":"worker.token","source":"plan","data":{"t":"delegasyonu ("}}
+{"ts":1796932289050,"type":"worker.token","source":"plan","data":{"t":"105-112)"}}
+{"ts":1796932289079,"type":"worker.token","source":"plan","data":{"t":" ve total "}}
+{"ts":1796932289108,"type":"worker.token","source":"plan","data":{"t":"etiketinin "}}
+{"ts":1796932289138,"type":"worker.token","source":"plan","data":{"t":"Duplicate/Remove/"}}
+{"ts":1796932289167,"type":"worker.token","source":"plan","data":{"t":"Clear olaylarında "}}
+{"ts":1796932289196,"type":"worker.token","source":"plan","data":{"t":"yeniden "}}
+{"ts":1796932289225,"type":"worker.token","source":"plan","data":{"t":"hesaplanması ("}}
+{"ts":1796932289256,"type":"worker.token","source":"plan","data":{"t":"75-82).\n"}}
+{"ts":1796932289284,"type":"worker.token","source":"plan","data":{"t":"6. **`"}}
+{"ts":1796932289345,"type":"worker.token","source":"plan","data":{"t":"TaskParametersBuilderSingleSelectionPane.apply()`"}}
+{"ts":1796932289373,"type":"worker.token","source":"plan","data":{"t":"** ("}}
+{"ts":1796932289438,"type":"worker.token","source":"plan","data":{"t":"TaskParametersBuilderSingleSelectionPane.java:"}}
+{"ts":1796932289472,"type":"worker.token","source":"plan","data":{"t":"47-56) — "}}
+{"ts":1796932289491,"type":"worker.token","source":"plan","data":{"t":"test yok: geç"}}
+{"ts":1796932289520,"type":"worker.token","source":"plan","data":{"t":"erli durumda `"}}
+{"ts":1796932289553,"type":"worker.token","source":"plan","data":{"t":"builder.source(...)"}}
+{"ts":1796932289579,"type":"worker.token","source":"plan","data":{"t":"`, geç"}}
+{"ts":1796932289610,"type":"worker.token","source":"plan","data":{"t":"ersizde `"}}
+{"ts":1796932289679,"type":"worker.token","source":"plan","data":{"t":"onError` "}}
+{"ts":1796932289727,"type":"worker.token","source":"plan","data":{"t":"yolu.\n"}}
+{"ts":1796932289753,"type":"worker.token","source":"plan","data":{"t":"7. **`"}}
+{"ts":1796932289782,"type":"worker.token","source":"plan","data":{"t":"ReverseColumn`** ("}}
+{"ts":1796932289812,"type":"worker.token","source":"plan","data":{"t":"ReverseColumn.java)"}}
+{"ts":1796932289842,"type":"worker.token","source":"plan","data":{"t":" — hiç test "}}
+{"ts":1796932289870,"type":"worker.token","source":"plan","data":{"t":"yok; diğer tü"}}
+{"ts":1796932289899,"type":"worker.token","source":"plan","data":{"t":"m kolonların ("}}
+{"ts":1796932289928,"type":"worker.token","source":"plan","data":{"t":"File,"}}
+{"ts":1796932289961,"type":"worker.token","source":"plan","data":{"t":" Int, Long,"}}
+{"ts":1796932289990,"type":"worker.token","source":"plan","data":{"t":" Pace, "}}
+{"ts":1796932290064,"type":"worker.token","source":"plan","data":{"t":"PageRanges, SelectedPages,"}}
+{"ts":1796932290089,"type":"worker.token","source":"plan","data":{"t":" Loading) "}}
+{"ts":1796932290120,"type":"worker.token","source":"plan","data":{"t":"testi var.\n"}}
+{"ts":1796932290148,"type":"worker.token","source":"plan","data":{"t":"8. **`"}}
+{"ts":1796932290178,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.saveStateTo`"}}
+{"ts":1796932290207,"type":"worker.token","source":"plan","data":{"t":"** — `"}}
+{"ts":1796932290292,"type":"worker.token","source":"plan","data":{"t":"input.range.N`, `"}}
+{"ts":1796932290371,"type":"worker.token","source":"plan","data":{"t":"input.step.N`, `"}}
+{"ts":1796932290509,"type":"worker.token","source":"plan","data":{"t":"input.reverse.N` "}}
+{"ts":1796932290509,"type":"worker.token","source":"plan","data":{"t":"anahtarları yazılı"}}
+{"ts":1796932290566,"type":"worker.token","source":"plan","data":{"t":"yor ("}}
+{"ts":1796932290599,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:"}}
+{"ts":1796932290627,"type":"worker.token","source":"plan","data":{"t":"649-662)"}}
+{"ts":1796932290659,"type":"worker.token","source":"plan","data":{"t":" ama `"}}
+{"ts":1796932290691,"type":"worker.token","source":"plan","data":{"t":"onSaveWorkspace` "}}
+{"ts":1796932290751,"type":"worker.token","source":"plan","data":{"t":"yalnızca "}}
+{"ts":1796932290783,"type":"worker.token","source":"plan","data":{"t":"size ve "}}
+{"ts":1796932290814,"type":"worker.token","source":"plan","data":{"t":"yol "}}
+{"ts":1796932290846,"type":"worker.token","source":"plan","data":{"t":"anahtarlarını doğ"}}
+{"ts":1796932290877,"type":"worker.token","source":"plan","data":{"t":"ruluyor ("}}
+{"ts":1796932290920,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest.java:"}}
+{"ts":1796932291007,"type":"worker.token","source":"plan","data":{"t":"183-191).\n\n**"}}
+{"ts":1796932291038,"type":"worker.token","source":"plan","data":{"t":"Bilinç"}}
+{"ts":1796932291070,"type":"worker.token","source":"plan","data":{"t":"li olarak "}}
+{"ts":1796932291101,"type":"worker.token","source":"plan","data":{"t":"kapsam dışı "}}
+{"ts":1796932291133,"type":"worker.token","source":"plan","data":{"t":"bırakı"}}
+{"ts":1796932291164,"type":"worker.token","source":"plan","data":{"t":"lanlar (düş"}}
+{"ts":1796932291195,"type":"worker.token","source":"plan","data":{"t":"ük değer /"}}
+{"ts":1796932291227,"type":"worker.token","source":"plan","data":{"t":" dolaylı karşı"}}
+{"ts":1796932291288,"type":"worker.token","source":"plan","data":{"t":"lanıyor):** `"}}
+{"ts":1796932291352,"type":"worker.token","source":"plan","data":{"t":"SelectionTableToolbarTest.add()` "}}
+{"ts":1796932291383,"type":"worker.token","source":"plan","data":{"t":"zaten "}}
+{"ts":1796932291460,"type":"worker.token","source":"plan","data":{"t":"boş ve \""}}
+{"ts":1796932291479,"type":"worker.token","source":"plan","data":{"t":"file chooser "}}
+{"ts":1796932291556,"type":"worker.token","source":"plan","data":{"t":"test "}}
+{"ts":1796932291600,"type":"worker.token","source":"plan","data":{"t":"edilemiyor\" "}}
+{"ts":1796932291630,"type":"worker.token","source":"plan","data":{"t":"TODO'"}}
+{"ts":1796932291661,"type":"worker.token","source":"plan","data":{"t":"su var ("}}
+{"ts":1796932291690,"type":"worker.token","source":"plan","data":{"t":"SelectionTableToolbarTest.java:"}}
+{"ts":1796932291724,"type":"worker.token","source":"plan","data":{"t":"97-100);"}}
+{"ts":1796932291912,"type":"worker.token","source":"plan","data":{"t":" `IndexColumn`"}}
+{"ts":1796932291912,"type":"worker.token","source":"plan","data":{"t":" ve `"}}
+{"ts":1796932291912,"type":"worker.token","source":"plan","data":{"t":"TooltippedTextFieldTableCell` "}}
+{"ts":1796932291912,"type":"worker.token","source":"plan","data":{"t":"dolaylı "}}
+{"ts":1796932291938,"type":"worker.token","source":"plan","data":{"t":"olarak `"}}
+{"ts":1796932291982,"type":"worker.token","source":"plan","data":{"t":"indexColumn` "}}
+{"ts":1796932292021,"type":"worker.token","source":"plan","data":{"t":"ve `"}}
+{"ts":1796932292043,"type":"worker.token","source":"plan","data":{"t":"editCommitOnFocusLost` "}}
+{"ts":1796932292121,"type":"worker.token","source":"plan","data":{"t":"testleriyle karşı"}}
+{"ts":1796932292181,"type":"worker.token","source":"plan","data":{"t":"lanıyor; `"}}
+{"ts":1796932292212,"type":"worker.token","source":"plan","data":{"t":"RemoveSelectedEvent`"}}
+{"ts":1796932292243,"type":"worker.token","source":"plan","data":{"t":"/`"}}
+{"ts":1796932292275,"type":"worker.token","source":"plan","data":{"t":"SetPageRangesRequest`/"}}
+{"ts":1796932292309,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932292364,"type":"worker.token","source":"plan","data":{"t":"DuplicateSelectedEvent` gibi "}}
+{"ts":1796932292371,"type":"worker.token","source":"plan","data":{"t":"basit kayı"}}
+{"ts":1796932292406,"type":"worker.token","source":"plan","data":{"t":"tları"}}
+{"ts":1796932292435,"type":"worker.token","source":"plan","data":{"t":"n "}}
+{"ts":1796932292467,"type":"worker.token","source":"plan","data":{"t":"kendi "}}
+{"ts":1796932292499,"type":"worker.token","source":"plan","data":{"t":"unit testleri "}}
+{"ts":1796932292610,"type":"worker.token","source":"plan","data":{"t":"marjinal değ"}}
+{"ts":1796932292643,"type":"worker.token","source":"plan","data":{"t":"er taşı"}}
+{"ts":1796932292681,"type":"worker.token","source":"plan","data":{"t":"yor.\n\n## "}}
+{"ts":1796932292706,"type":"worker.token","source":"plan","data":{"t":"Goal\n\n"}}
+{"ts":1796932292737,"type":"worker.token","source":"plan","data":{"t":"Seçim "}}
+{"ts":1796932292803,"type":"worker.token","source":"plan","data":{"t":"tablosundaki "}}
+{"ts":1796932292843,"type":"worker.token","source":"plan","data":{"t":"yukarı"}}
+{"ts":1796932292975,"type":"worker.token","source":"plan","data":{"t":"daki "}}
+{"ts":1796932293086,"type":"worker.token","source":"plan","data":{"t":"8 davranış"}}
+{"ts":1796932293146,"type":"worker.token","source":"plan","data":{"t":"sal boş"}}
+{"ts":1796932293213,"type":"worker.token","source":"plan","data":{"t":"luk "}}
+{"ts":1796932293279,"type":"worker.token","source":"plan","data":{"t":"kapatılır:"}}
+{"ts":1796932293334,"type":"worker.token","source":"plan","data":{"t":" `SelectionTable`"}}
+{"ts":1796932293364,"type":"worker.token","source":"plan","data":{"t":"'ı"}}
+{"ts":1796932293396,"type":"worker.token","source":"plan","data":{"t":"n duplicate/"}}
+{"ts":1796932293440,"type":"worker.token","source":"plan","data":{"t":"pace/"}}
+{"ts":1796932293458,"type":"worker.token","source":"plan","data":{"t":"hover-index/"}}
+{"ts":1796932293523,"type":"worker.token","source":"plan","data":{"t":"dosya-bırakma "}}
+{"ts":1796932293554,"type":"worker.token","source":"plan","data":{"t":"yolları,"}}
+{"ts":1796932293613,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932293619,"type":"worker.token","source":"plan","data":{"t":"MultipleSelectionPane`'"}}
+{"ts":1796932293650,"type":"worker.token","source":"plan","data":{"t":"in sözleş"}}
+{"ts":1796932293681,"type":"worker.token","source":"plan","data":{"t":"mesi, `"}}
+{"ts":1796932293751,"type":"worker.token","source":"plan","data":{"t":"TaskParametersBuilderSingleSelectionPane` ve `"}}
+{"ts":1796932293806,"type":"worker.token","source":"plan","data":{"t":"ReverseColumn` test "}}
+{"ts":1796932293809,"type":"worker.token","source":"plan","data":{"t":"altına alı"}}
+{"ts":1796932293837,"type":"worker.token","source":"plan","data":{"t":"nır; ü"}}
+{"ts":1796932293869,"type":"worker.token","source":"plan","data":{"t":"retim "}}
+{"ts":1796932293900,"type":"worker.token","source":"plan","data":{"t":"kodunda "}}
+{"ts":1796932293931,"type":"worker.token","source":"plan","data":{"t":"yalnı"}}
+{"ts":1796932293964,"type":"worker.token","source":"plan","data":{"t":"zca davranış"}}
+{"ts":1796932293995,"type":"worker.token","source":"plan","data":{"t":"-nötr kü"}}
+{"ts":1796932294042,"type":"worker.token","source":"plan","data":{"t":"çük bir test "}}
+{"ts":1796932294054,"type":"worker.token","source":"plan","data":{"t":"edilebilirlik "}}
+{"ts":1796932294177,"type":"worker.token","source":"plan","data":{"t":"refactor'u "}}
+{"ts":1796932294177,"type":"worker.token","source":"plan","data":{"t":"yapılır.\n\n## "}}
+{"ts":1796932294177,"type":"worker.token","source":"plan","data":{"t":"Steps\n\n1. **"}}
+{"ts":1796932294177,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932294201,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java` —"}}
+{"ts":1796932294230,"type":"worker.token","source":"plan","data":{"t":" küçük refactor:**"}}
+{"ts":1796932294258,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932294287,"type":"worker.token","source":"plan","data":{"t":"onDragDropped()` consumer"}}
+{"ts":1796932294316,"type":"worker.token","source":"plan","data":{"t":"'ının gö"}}
+{"ts":1796932294346,"type":"worker.token","source":"plan","data":{"t":"vdesini "}}
+{"ts":1796932294378,"type":"worker.token","source":"plan","data":{"t":"paket-görünürlü"}}
+{"ts":1796932294470,"type":"worker.token","source":"plan","data":{"t":"klü `"}}
+{"ts":1796932294636,"type":"worker.token","source":"plan","data":{"t":"void dropFiles("}}
+{"ts":1796932294794,"type":"worker.token","source":"plan","data":{"t":"List<File>"}}
+{"ts":1796932294794,"type":"worker.token","source":"plan","data":{"t":" files)` "}}
+{"ts":1796932294794,"type":"worker.token","source":"plan","data":{"t":"metoduna taşı"}}
+{"ts":1796932294823,"type":"worker.token","source":"plan","data":{"t":";"}}
+{"ts":1796932294863,"type":"worker.token","source":"plan","data":{"t":" consumer "}}
+{"ts":1796932294889,"type":"worker.token","source":"plan","data":{"t":"yalnı"}}
+{"ts":1796932294949,"type":"worker.token","source":"plan","data":{"t":"zca `dropFiles("}}
+{"ts":1796932295015,"type":"worker.token","source":"plan","data":{"t":"e.getDragboard()"}}
+{"ts":1796932295107,"type":"worker.token","source":"plan","data":{"t":".getFiles())`"}}
+{"ts":1796932295350,"type":"worker.token","source":"plan","data":{"t":" +"}}
+{"ts":1796932295474,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932295671,"type":"worker.token","source":"plan","data":{"t":"e.setDropCompleted("}}
+{"ts":1796932295866,"type":"worker.token","source":"plan","data":{"t":"true)` "}}
+{"ts":1796932296028,"type":"worker.token","source":"plan","data":{"t":"yapsın. "}}
+{"ts":1796932296284,"type":"worker.token","source":"plan","data":{"t":"Davranış "}}
+{"ts":1796932296611,"type":"worker.token","source":"plan","data":{"t":"birebir aynı "}}
+{"ts":1796932296794,"type":"worker.token","source":"plan","data":{"t":"kalır,"}}
+{"ts":1796932296979,"type":"worker.token","source":"plan","data":{"t":" yayı"}}
+{"ts":1796932297245,"type":"worker.token","source":"plan","data":{"t":"n doğ"}}
+{"ts":1796932297348,"type":"worker.token","source":"plan","data":{"t":"rudan test "}}
+{"ts":1796932297531,"type":"worker.token","source":"plan","data":{"t":"edilebilir "}}
+{"ts":1796932297718,"type":"worker.token","source":"plan","data":{"t":"hale "}}
+{"ts":1796932297913,"type":"worker.token","source":"plan","data":{"t":"gelir.\n2. **"}}
+{"ts":1796932298087,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932298295,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest.java` — "}}
+{"ts":1796932298516,"type":"worker.token","source":"plan","data":{"t":"yeni testler:**"}}
+{"ts":1796932298653,"type":"worker.token","source":"plan","data":{"t":" ("}}
+{"ts":1796932298856,"type":"worker.token","source":"plan","data":{"t":"a) `"}}
+{"ts":1796932299021,"type":"worker.token","source":"plan","data":{"t":"duplicateTop/Up/"}}
+{"ts":1796932299204,"type":"worker.token","source":"plan","data":{"t":"Down/Bottom`:"}}
+{"ts":1796932299391,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932299577,"type":"worker.token","source":"plan","data":{"t":"robot ile satır seç"}}
+{"ts":1796932299762,"type":"worker.token","source":"plan","data":{"t":", `"}}
+{"ts":1796932299950,"type":"worker.token","source":"plan","data":{"t":"DuplicateSelectedEvent`"}}
+{"ts":1796932300202,"type":"worker.token","source":"plan","data":{"t":"'i `"}}
+{"ts":1796932300690,"type":"worker.token","source":"plan","data":{"t":"WaitForAsyncUtils.waitForAsyncFx`"}}
+{"ts":1796932300877,"type":"worker.token","source":"plan","data":{"t":" ile yayı"}}
+{"ts":1796932301066,"type":"worker.token","source":"plan","data":{"t":"nla,"}}
+{"ts":1796932301260,"type":"worker.token","source":"plan","data":{"t":" `fileNames()`"}}
+{"ts":1796932301445,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932301637,"type":"worker.token","source":"plan","data":{"t":"yardı"}}
+{"ts":1796932301826,"type":"worker.token","source":"plan","data":{"t":"mcısı"}}
+{"ts":1796932302029,"type":"worker.token","source":"plan","data":{"t":"yla "}}
+{"ts":1796932302364,"type":"worker.token","source":"plan","data":{"t":"yerleş"}}
+{"ts":1796932302462,"type":"worker.token","source":"plan","data":{"t":"imi doğrula ("}}
+{"ts":1796932302519,"type":"worker.token","source":"plan","data":{"t":"menü "}}
+{"ts":1796932302600,"type":"worker.token","source":"plan","data":{"t":"gezinmesi yerine "}}
+{"ts":1796932302613,"type":"worker.token","source":"plan","data":{"t":"event "}}
+{"ts":1796932302648,"type":"worker.token","source":"plan","data":{"t":"yayını — `"}}
+{"ts":1796932302673,"type":"worker.token","source":"plan","data":{"t":"moveSelected` "}}
+{"ts":1796932302799,"type":"worker.token","source":"plan","data":{"t":"testindeki gibi;"}}
+{"ts":1796932302799,"type":"worker.token","source":"plan","data":{"t":" yorum satırı"}}
+{"ts":1796932302799,"type":"worker.token","source":"plan","data":{"t":"ndaki `duplicate()` "}}
+{"ts":1796932302799,"type":"worker.token","source":"plan","data":{"t":"testinin yerine geç"}}
+{"ts":1796932302815,"type":"worker.token","source":"plan","data":{"t":"er); (b)"}}
+{"ts":1796932302887,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932302887,"type":"worker.token","source":"plan","data":{"t":"setPaceForAll`: `"}}
+{"ts":1796932302930,"type":"worker.token","source":"plan","data":{"t":"SetPaceRequest(\"4\")`"}}
+{"ts":1796932303015,"type":"worker.token","source":"plan","data":{"t":" yayını →"}}
+{"ts":1796932303196,"type":"worker.token","source":"plan","data":{"t":" tüm satı"}}
+{"ts":1796932303376,"type":"worker.token","source":"plan","data":{"t":"rların `"}}
+{"ts":1796932303557,"type":"worker.token","source":"plan","data":{"t":"pace`"}}
+{"ts":1796932303738,"type":"worker.token","source":"plan","data":{"t":"'i \"4\";"}}
+{"ts":1796932303919,"type":"worker.token","source":"plan","data":{"t":" (c) `"}}
+{"ts":1796932304123,"type":"worker.token","source":"plan","data":{"t":"loadRequestInsertsAtHoverIndex`:"}}
+{"ts":1796932304152,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932304321,"type":"worker.token","source":"plan","data":{"t":"victim.getHoverIndex().set("}}
+{"ts":1796932304376,"type":"worker.token","source":"plan","data":{"t":"1)` + "}}
+{"ts":1796932304555,"type":"worker.token","source":"plan","data":{"t":"tek dosyalık `"}}
+{"ts":1796932304760,"type":"worker.token","source":"plan","data":{"t":"PdfLoadRequest`"}}
+{"ts":1796932304919,"type":"worker.token","source":"plan","data":{"t":" → yeni öğ"}}
+{"ts":1796932305156,"type":"worker.token","source":"plan","data":{"t":"e index 1'"}}
+{"ts":1796932305276,"type":"worker.token","source":"plan","data":{"t":"e eklenir,"}}
+{"ts":1796932305459,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932305639,"type":"worker.token","source":"plan","data":{"t":"hoverIndex`"}}
+{"ts":1796932305821,"type":"worker.token","source":"plan","data":{"t":" -1 "}}
+{"ts":1796932306086,"type":"worker.token","source":"plan","data":{"t":"iken sona "}}
+{"ts":1796932306267,"type":"worker.token","source":"plan","data":{"t":"eklenir; ("}}
+{"ts":1796932306452,"type":"worker.token","source":"plan","data":{"t":"d) `"}}
+{"ts":1796932306814,"type":"worker.token","source":"plan","data":{"t":"filesDroppedEventBroadcast`: `"}}
+{"ts":1796932306999,"type":"worker.token","source":"plan","data":{"t":"victim.dropFiles(List.of("}}
+{"ts":1796932307181,"type":"worker.token","source":"plan","data":{"t":"file))` → `"}}
+{"ts":1796932307580,"type":"worker.token","source":"plan","data":{"t":"FilesDroppedEvent` "}}
+{"ts":1796932307749,"type":"worker.token","source":"plan","data":{"t":"dinleyicisi hit, `"}}
+{"ts":1796932307916,"type":"worker.token","source":"plan","data":{"t":"toolBinding()"}}
+{"ts":1796932308101,"type":"worker.token","source":"plan","data":{"t":"=MODULE`,"}}
+{"ts":1796932308285,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932308470,"type":"worker.token","source":"plan","data":{"t":"acceptMultipleFiles="}}
+{"ts":1796932308656,"type":"worker.token","source":"plan","data":{"t":"true`, "}}
+{"ts":1796932308840,"type":"worker.token","source":"plan","data":{"t":"dosya "}}
+{"ts":1796932309115,"type":"worker.token","source":"plan","data":{"t":"listesi eşleş"}}
+{"ts":1796932309212,"type":"worker.token","source":"plan","data":{"t":"ir; (e)"}}
+{"ts":1796932309399,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932309633,"type":"worker.token","source":"plan","data":{"t":"onSaveWorkspace` testine `"}}
+{"ts":1796932309772,"type":"worker.token","source":"plan","data":{"t":"range/step/"}}
+{"ts":1796932309959,"type":"worker.token","source":"plan","data":{"t":"reverse` "}}
+{"ts":1796932310144,"type":"worker.token","source":"plan","data":{"t":"anahtarlarını"}}
+{"ts":1796932310331,"type":"worker.token","source":"plan","data":{"t":"n doğ"}}
+{"ts":1796932310520,"type":"worker.token","source":"plan","data":{"t":"rulaması "}}
+{"ts":1796932310712,"type":"worker.token","source":"plan","data":{"t":"eklenir.\n3. **"}}
+{"ts":1796932310902,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932311099,"type":"worker.token","source":"plan","data":{"t":"MultipleSelectionPaneTest.java` —"}}
+{"ts":1796932311275,"type":"worker.token","source":"plan","data":{"t":" yeni testler:**"}}
+{"ts":1796932311464,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932311651,"type":"worker.token","source":"plan","data":{"t":"kolonsuz "}}
+{"ts":1796932311840,"type":"worker.token","source":"plan","data":{"t":"constructor →"}}
+{"ts":1796932312029,"type":"worker.token","source":"plan","data":{"t":" `IllegalArgumentException`;"}}
+{"ts":1796932312218,"type":"worker.token","source":"plan","data":{"t":" `toolBinding()`"}}
+{"ts":1796932312408,"type":"worker.token","source":"plan","data":{"t":"; `"}}
+{"ts":1796932312600,"type":"worker.token","source":"plan","data":{"t":"saveStateTo`/`"}}
+{"ts":1796932312846,"type":"worker.token","source":"plan","data":{"t":"restoreStateFrom`"}}
+{"ts":1796932313039,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932313225,"type":"worker.token","source":"plan","data":{"t":"tabloya "}}
+{"ts":1796932313419,"type":"worker.token","source":"plan","data":{"t":"delege "}}
+{"ts":1796932313608,"type":"worker.token","source":"plan","data":{"t":"eder ("}}
+{"ts":1796932313806,"type":"worker.token","source":"plan","data":{"t":"aynı `"}}
+{"ts":1796932314034,"type":"worker.token","source":"plan","data":{"t":"victiminput.*"}}
+{"ts":1796932314186,"type":"worker.token","source":"plan","data":{"t":"` anahtarları"}}
+{"ts":1796932314378,"type":"worker.token","source":"plan","data":{"t":"); "}}
+{"ts":1796932314573,"type":"worker.token","source":"plan","data":{"t":"Duplicate/Remove/"}}
+{"ts":1796932314785,"type":"worker.token","source":"plan","data":{"t":"Clear olayları"}}
+{"ts":1796932314961,"type":"worker.token","source":"plan","data":{"t":"ndan sonra `"}}
+{"ts":1796932315166,"type":"worker.token","source":"plan","data":{"t":"#total-label`"}}
+{"ts":1796932315350,"type":"worker.token","source":"plan","data":{"t":" değ"}}
+{"ts":1796932315543,"type":"worker.token","source":"plan","data":{"t":"erinin yeniden "}}
+{"ts":1796932315930,"type":"worker.token","source":"plan","data":{"t":"hesaplandığı ("}}
+{"ts":1796932316132,"type":"worker.token","source":"plan","data":{"t":"pane'"}}
+{"ts":1796932316134,"type":"worker.hedge","source":"plan","data":{"model":"z-ai/glm-5.3-flash@nvidia2","backup":"minimaxai/minimax-m3.1-flash@nvidia","afterMs":74490}}
+{"ts":1796932316136,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:plan","attempt":1,"prompt":97998,"window":200000,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":65447}}}
+{"ts":1796932316320,"type":"worker.token","source":"plan","data":{"t":"in `"}}
+{"ts":1796932316516,"type":"worker.token","source":"plan","data":{"t":"Integer.MAX_VALUE`"}}
+{"ts":1796932316720,"type":"worker.token","source":"plan","data":{"t":" ö"}}
+{"ts":1796932316924,"type":"worker.token","source":"plan","data":{"t":"nceliğiyle "}}
+{"ts":1796932317330,"type":"worker.token","source":"plan","data":{"t":"tablodan sonra çalış"}}
+{"ts":1796932317535,"type":"worker.token","source":"plan","data":{"t":"tığı"}}
+{"ts":1796932317739,"type":"worker.token","source":"plan","data":{"t":" için "}}
+{"ts":1796932318050,"type":"worker.token","source":"plan","data":{"t":"deterministik).\n"}}
+{"ts":1796932318212,"type":"worker.token","source":"plan","data":{"t":"4. **`"}}
+{"ts":1796932318562,"type":"worker.token","source":"plan","data":{"t":"TaskParametersBuilderSingleSelectionPaneTest.java` ("}}
+{"ts":1796932318788,"type":"worker.token","source":"plan","data":{"t":"yeni "}}
+{"ts":1796932318988,"type":"worker.token","source":"plan","data":{"t":"dosya):** `@"}}
+{"ts":1796932319180,"type":"worker.token","source":"plan","data":{"t":"TempDir`"}}
+{"ts":1796932319387,"type":"worker.token","source":"plan","data":{"t":"'de gerçek "}}
+{"ts":1796932319685,"type":"worker.token","source":"plan","data":{"t":"dosya ile alanı "}}
+{"ts":1796932319954,"type":"worker.token","source":"plan","data":{"t":"doldurup validate "}}
+{"ts":1796932320026,"type":"worker.token","source":"plan","data":{"t":"et → `apply("}}
+{"ts":1796932320102,"type":"worker.token","source":"plan","data":{"t":"mock "}}
+{"ts":1796932320159,"type":"worker.token","source":"plan","data":{"t":"builder, onError)` `"}}
+{"ts":1796932320227,"type":"worker.token","source":"plan","data":{"t":"builder.source("}}
+{"ts":1796932320290,"type":"worker.token","source":"plan","data":{"t":"descriptor.toPdfFileSource())` çağ"}}
+{"ts":1796932320405,"type":"worker.token","source":"plan","data":{"t":"ırır,"}}
+{"ts":1796932320405,"type":"worker.token","source":"plan","data":{"t":" `onError`"}}
+{"ts":1796932320406,"type":"worker.token","source":"plan","data":{"t":" hit olmaz;"}}
+{"ts":1796932320422,"type":"worker.token","source":"plan","data":{"t":" var olmayan "}}
+{"ts":1796932320505,"type":"worker.token","source":"plan","data":{"t":"yol "}}
+{"ts":1796932320505,"type":"worker.token","source":"plan","data":{"t":"ile →"}}
+{"ts":1796932320575,"type":"worker.token","source":"plan","data":{"t":" `onError`"}}
+{"ts":1796932320647,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932320663,"type":"worker.token","source":"plan","data":{"t":"tr(\"The selected "}}
+{"ts":1796932320697,"type":"worker.token","source":"plan","data":{"t":"PDF document is invalid\")"}}
+{"ts":1796932320726,"type":"worker.token","source":"plan","data":{"t":"` mesajı"}}
+{"ts":1796932320805,"type":"worker.token","source":"plan","data":{"t":"yla hit "}}
+{"ts":1796932320805,"type":"worker.token","source":"plan","data":{"t":"olur, `"}}
+{"ts":1796932320827,"type":"worker.token","source":"plan","data":{"t":"builder.source` çağ"}}
+{"ts":1796932320857,"type":"worker.token","source":"plan","data":{"t":"rı"}}
+{"ts":1796932320918,"type":"worker.token","source":"plan","data":{"t":"lmaz.\n5. **"}}
+{"ts":1796932320922,"type":"worker.token","source":"plan","data":{"t":"`"}}
+{"ts":1796932320953,"type":"worker.token","source":"plan","data":{"t":"ReverseColumnTest.java` ("}}
+{"ts":1796932320987,"type":"worker.token","source":"plan","data":{"t":"yeni dosya):"}}
+{"ts":1796932321036,"type":"worker.token","source":"plan","data":{"t":"** `"}}
+{"ts":1796932321052,"type":"worker.token","source":"plan","data":{"t":"PaceColumnTest`"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":" stilinde —"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":" `getColumnTitle()`"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":"tr(\"Reverse\")"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":"`, `"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":"getTableColumn()`"}}
+{"ts":1796932321285,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932321319,"type":"worker.token","source":"plan","data":{"t":"hü"}}
+{"ts":1796932321419,"type":"worker.token","source":"plan","data":{"t":"cre değ"}}
+{"ts":1796932321419,"type":"worker.token","source":"plan","data":{"t":"er "}}
+{"ts":1796932321512,"type":"worker.token","source":"plan","data":{"t":"fabrikası satırı"}}
+{"ts":1796932321512,"type":"worker.token","source":"plan","data":{"t":"n `reverse` "}}
+{"ts":1796932321533,"type":"worker.token","source":"plan","data":{"t":"property'sini dö"}}
+{"ts":1796932321551,"type":"worker.token","source":"plan","data":{"t":"ndürür,"}}
+{"ts":1796932321581,"type":"worker.token","source":"plan","data":{"t":" kolon dü"}}
+{"ts":1796932321619,"type":"worker.token","source":"plan","data":{"t":"zenlenebilir.\n\n##"}}
+{"ts":1796932321640,"type":"worker.token","source":"plan","data":{"t":" Checks\n\n"}}
+{"ts":1796932321670,"type":"worker.token","source":"plan","data":{"t":"- `mvn "}}
+{"ts":1796932321720,"type":"worker.token","source":"plan","data":{"t":"--batch-mode "}}
+{"ts":1796932321740,"type":"worker.token","source":"plan","data":{"t":"--update-snapshots "}}
+{"ts":1796932321760,"type":"worker.token","source":"plan","data":{"t":"-DskipTests "}}
+{"ts":1796932321790,"type":"worker.token","source":"plan","data":{"t":"verify`\n- `"}}
+{"ts":1796932321820,"type":"worker.token","source":"plan","data":{"t":"xvfb-run "}}
+{"ts":1796932321850,"type":"worker.token","source":"plan","data":{"t":"mvn "}}
+{"ts":1796932321880,"type":"worker.token","source":"plan","data":{"t":"-Djava.awt.headless="}}
+{"ts":1796932321909,"type":"worker.token","source":"plan","data":{"t":"true "}}
+{"ts":1796932321939,"type":"worker.token","source":"plan","data":{"t":"-Dtestfx.robot=glass "}}
+{"ts":1796932321998,"type":"worker.token","source":"plan","data":{"t":"-Dtestfx.headless=true "}}
+{"ts":1796932322028,"type":"worker.token","source":"plan","data":{"t":"-Dprism.order="}}
+{"ts":1796932322059,"type":"worker.token","source":"plan","data":{"t":"sw "}}
+{"ts":1796932322088,"type":"worker.token","source":"plan","data":{"t":"--batch-mode "}}
+{"ts":1796932322118,"type":"worker.token","source":"plan","data":{"t":"--update-snapshots verify`\n"}}
+{"ts":1796932322147,"type":"worker.token","source":"plan","data":{"t":"- `mvn "}}
+{"ts":1796932322177,"type":"worker.token","source":"plan","data":{"t":"--batch-mode "}}
+{"ts":1796932322207,"type":"worker.token","source":"plan","data":{"t":"--update-snapshots "}}
+{"ts":1796932322237,"type":"worker.token","source":"plan","data":{"t":"verify`\n- "}}
+{"ts":1796932322270,"type":"worker.token","source":"plan","data":{"t":"Hızlı "}}
+{"ts":1796932322337,"type":"worker.token","source":"plan","data":{"t":"geri "}}
+{"ts":1796932322406,"type":"worker.token","source":"plan","data":{"t":"bildirim iç"}}
+{"ts":1796932322464,"type":"worker.token","source":"plan","data":{"t":"in: `"}}
+{"ts":1796932322481,"type":"worker.token","source":"plan","data":{"t":"mvn -pl "}}
+{"ts":1796932322512,"type":"worker.token","source":"plan","data":{"t":"pdfsam-ui-components "}}
+{"ts":1796932322619,"type":"worker.token","source":"plan","data":{"t":"-am -Dtest="}}
+{"ts":1796932322663,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest,"}}
+{"ts":1796932322729,"type":"worker.token","source":"plan","data":{"t":"MultipleSelectionPaneTest,"}}
+{"ts":1796932322805,"type":"worker.token","source":"plan","data":{"t":"ReverseColumnTest,"}}
+{"ts":1796932322891,"type":"worker.token","source":"plan","data":{"t":"TaskParametersBuilderSingleSelectionPaneTest test` ("}}
+{"ts":1796932322956,"type":"worker.token","source":"plan","data":{"t":"tahmini "}}
+{"ts":1796932322991,"type":"worker.token","source":"plan","data":{"t":"komut). Not:"}}
+{"ts":1796932323020,"type":"worker.token","source":"plan","data":{"t":" `"}}
+{"ts":1796932323050,"type":"worker.token","source":"plan","data":{"t":"SelectionTableTest` "}}
+{"ts":1796932323082,"type":"worker.token","source":"plan","data":{"t":"sınıf dü"}}
+{"ts":1796932323132,"type":"worker.token","source":"plan","data":{"t":"zeyinde `@"}}
+{"ts":1796932323156,"type":"worker.token","source":"plan","data":{"t":"Tag(\""}}
+{"ts":1796932323178,"type":"worker.token","source":"plan","data":{"t":"NoHeadless\")` olduğ"}}
+{"ts":1796932323210,"type":"worker.token","source":"plan","data":{"t":"u için "}}
+{"ts":1796932323243,"type":"worker.token","source":"plan","data":{"t":"bu testler CI'"}}
+{"ts":1796932323278,"type":"worker.token","source":"plan","data":{"t":"da (`"}}
+{"ts":1796932323307,"type":"worker.token","source":"plan","data":{"t":"env.CI=true`, "}}
+{"ts":1796932323339,"type":"worker.token","source":"plan","data":{"t":"pom.xml:52)"}}
+{"ts":1796932323371,"type":"worker.token","source":"plan","data":{"t":" atlanır;"}}
+{"ts":1796932323404,"type":"worker.token","source":"plan","data":{"t":" yerelde "}}
+{"ts":1796932323436,"type":"worker.token","source":"plan","data":{"t":"xvfb ile koş"}}
+{"ts":1796932323467,"type":"worker.token","source":"plan","data":{"t":"ar.\n\n## "}}
+{"ts":1796932323520,"type":"worker.token","source":"plan","data":{"t":"Risks and open questions\n\n"}}
+{"ts":1796932323531,"type":"worker.token","source":"plan","data":{"t":"- "}}
+{"ts":1796932323564,"type":"worker.token","source":"plan","data":{"t":"TestFX robot "}}
+{"ts":1796932323596,"type":"worker.token","source":"plan","data":{"t":"etkileş"}}
+{"ts":1796932323626,"type":"worker.token","source":"plan","data":{"t":"imleri kırı"}}
+{"ts":1796932323656,"type":"worker.token","source":"plan","data":{"t":"lgan olabilir; duplicate "}}
+{"ts":1796932323685,"type":"worker.token","source":"plan","data":{"t":"testleri menü "}}
+{"ts":1796932323716,"type":"worker.token","source":"plan","data":{"t":"gezinmesi yerine doğ"}}
+{"ts":1796932323745,"type":"worker.token","source":"plan","data":{"t":"rudan event yayı"}}
+{"ts":1796932323774,"type":"worker.token","source":"plan","data":{"t":"nlayarak bu "}}
+{"ts":1796932323805,"type":"worker.token","source":"plan","data":{"t":"riski azaltı"}}
+{"ts":1796932323835,"type":"worker.token","source":"plan","data":{"t":"r.\n- `"}}
+{"ts":1796932323866,"type":"worker.token","source":"plan","data":{"t":"onDuplicate` UP/"}}
+{"ts":1796932323898,"type":"worker.token","source":"plan","data":{"t":"DOWN dalları "}}
+{"ts":1796932323928,"type":"worker.token","source":"plan","data":{"t":"boş seç"}}
+{"ts":1796932324003,"type":"worker.token","source":"plan","data":{"t":"imde `NoSuchElementException`"}}
+{"ts":1796932324039,"type":"worker.token","source":"plan","data":{"t":" fırlatı"}}
+{"ts":1796932324071,"type":"worker.token","source":"plan","data":{"t":"r ("}}
+{"ts":1796932324103,"type":"worker.token","source":"plan","data":{"t":"SelectionTable.java:564,"}}
+{"ts":1796932324137,"type":"worker.token","source":"plan","data":{"t":" 569);"}}
+{"ts":1796932324168,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932324201,"type":"worker.token","source":"plan","data":{"t":"testler önce seçim "}}
+{"ts":1796932324235,"type":"worker.token","source":"plan","data":{"t":"yapar, bu "}}
+{"ts":1796932324313,"type":"worker.token","source":"plan","data":{"t":"davranış "}}
+{"ts":1796932324329,"type":"worker.token","source":"plan","data":{"t":"bilinç"}}
+{"ts":1796932324360,"type":"worker.token","source":"plan","data":{"t":"li olarak değiş"}}
+{"ts":1796932324393,"type":"worker.token","source":"plan","data":{"t":"tirilmez.\n"}}
+{"ts":1796932324425,"type":"worker.token","source":"plan","data":{"t":"- `dropFiles`"}}
+{"ts":1796932324457,"type":"worker.token","source":"plan","data":{"t":" refactor'u "}}
+{"ts":1796932324489,"type":"worker.token","source":"plan","data":{"t":"paylaşılan "}}
+{"ts":1796932324522,"type":"worker.token","source":"plan","data":{"t":"bir modülde (`"}}
+{"ts":1796932324586,"type":"worker.token","source":"plan","data":{"t":"pdfsam-ui-components`)"}}
+{"ts":1796932324618,"type":"worker.token","source":"plan","data":{"t":" "}}
+{"ts":1796932324649,"type":"worker.token","source":"plan","data":{"t":"yapılı"}}
+{"ts":1796932324694,"type":"worker.token","source":"plan","data":{"t":"yor; gö"}}
+{"ts":1796932324715,"type":"worker.token","source":"plan","data":{"t":"vde aynen taş"}}
+{"ts":1796932324768,"type":"worker.token","source":"plan","data":{"t":"ınacağı iç"}}
+{"ts":1796932324839,"type":"worker.token","source":"plan","data":{"t":"in davranış "}}
+{"ts":1796932324839,"type":"worker.token","source":"plan","data":{"t":"riski düş"}}
+{"ts":1796932324844,"type":"worker.token","source":"plan","data":{"t":"ük, ancak `"}}
+{"ts":1796932324967,"type":"worker.token","source":"plan","data":{"t":"SelectionTable`"}}
+{"ts":1796932325012,"type":"worker.token","source":"plan","data":{"t":"'ı"}}
+{"ts":1796932325027,"type":"worker.token","source":"plan","data":{"t":" kullanan tü"}}
+{"ts":1796932325058,"type":"worker.token","source":"plan","data":{"t":"m araç modü"}}
+{"ts":1796932325094,"type":"worker.token","source":"plan","data":{"t":"llerinin "}}
+{"ts":1796932325262,"type":"worker.token","source":"plan","data":{"t":"derlemesi doğ"}}
+{"ts":1796932325463,"type":"worker.token","source":"plan","data":{"t":"rulanmalı ("}}
+{"ts":1796932325643,"type":"worker.token","source":"plan","data":{"t":"yukarı"}}
+{"ts":1796932325673,"type":"worker.token","source":"plan","data":{"t":"daki "}}
+{"ts":1796932325705,"type":"worker.token","source":"plan","data":{"t":"tam `"}}
+{"ts":1796932325747,"type":"worker.token","source":"plan","data":{"t":"verify` "}}
+{"ts":1796932325768,"type":"worker.token","source":"plan","data":{"t":"bunu "}}
+{"ts":1796932325836,"type":"worker.token","source":"plan","data":{"t":"kapsar)."}}
+{"ts":1796932325838,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":84194,"in":90438,"out":4480,"finish":"stop","window":202752}}
+{"ts":1796932325839,"type":"worker.issue","source":"z-ai/glm-5.3-flash@nvidia2","data":{"kind":"no_tool_call","worker":"plan"}}
+{"ts":1796932325839,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:plan","retry":false}}
+{"ts":1796932325839,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"toolshim","attempt":1,"prompt":2417,"window":202752,"maxTokens":32768}}
+{"ts":1796932361175,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"toolshim","ms":35336,"in":2469,"out":262,"finish":"stop","window":202752}}
+{"ts":1796932361179,"type":"llm.request","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","attempt":1,"prompt":99794,"window":202752,"maxTokens":32768,"parts":{"system":1552,"tools":1121,"task":31000,"history":67243}}}
+{"ts":1796932393369,"type":"llm.response","source":"z-ai/glm-5.3-flash@nvidia2","data":{"purpose":"worker:plan","ms":32189,"in":92401,"out":2154,"finish":"tool_calls","window":202752}}
+{"ts":1796932393369,"type":"worker.tool","source":"plan","data":{"tool":"finish","args":{"summary":"## Finding\n\nEvet, eksikler var. `pdfsam-ui-components` seçim tablosu paketi gene…","status":"done"},"call":"0b65603f8a99"}}
+{"ts":1796932393369,"type":"worker.end","source":"plan","data":{"status":"done","steps":22,"files":0,"models":["minimaxai/minimax-m3.1-flash@nvidia","z-ai/glm-5.3-flash@nvidia2"],"skills":[]}}
