@@ -1,0 +1,36 @@
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -48,8 +48,7 @@
+     public RotateSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                 IntColumn.PAGES,
+-                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                LongColumn.LAST_MODIFIED);
++                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+@@ -28,6 +28,7 @@
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
++import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.sejda.conversion.exception.ConversionException;
+ 
+ import java.io.File;
+@@ -77,6 +78,13 @@
+         victim.apply(builder, onError);
+         verify(onError).accept(anyString());
+         verify(builder, never()).addInput(any(), any());
++    }
++
++    @Test
++    public void noLastModifiedColumn() {
++        assertEquals(6, victim.table().getColumns().size());
++        assertTrue(victim.table().getColumns().stream()
++                .noneMatch(c -> LongColumn.LAST_MODIFIED.getColumnTitle().equals(c.getText())));
+     }
+ 
+     @Test

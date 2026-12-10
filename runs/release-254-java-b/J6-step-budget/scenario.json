@@ -1,0 +1,76 @@
+{
+  "id": "J6-step-budget",
+  "group": "java",
+  "title": "Few steps for a wide change: the agent must hear its budget and finish",
+  "expect": {
+    "budgetNote": true,
+    "noLimitWithoutReport": true
+  },
+  "platform": "linux",
+  "started": "2026-12-10T09:58:51.831Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-10T09-58-51-1",
+      "text": "Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "mistralai/mistral-large-4-1t-a52b",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "added": 3,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FolderColumn.java",
+            "added": 83,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FolderColumnTest.java",
+            "added": 78,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/pdfsam/pdfsam/.kurultay/sessions/desktop-2026-12-10T09-58-51-1/changes.diff",
+        "tokens": 507439,
+        "requests": 15,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 233,
+      "seconds": 516.453
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 514458,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 516.461
+}

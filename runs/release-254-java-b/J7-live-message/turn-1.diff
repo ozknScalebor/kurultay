@@ -1,0 +1,54 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.slf4j.Logger;
+@@ -43,8 +42,7 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+@@ -26,6 +26,7 @@
+ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+ import org.pdfsam.model.pdf.PdfLoadRequest;
+ import org.pdfsam.test.ClearEventStudioExtension;
++import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.test.JavaFxThreadInitializeExtension;
+ import org.sejda.conversion.exception.ConversionException;
+ 
+@@ -34,6 +35,8 @@
+ import java.nio.file.Path;
+ import java.util.function.Consumer;
+ 
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+ import static org.mockito.ArgumentMatchers.eq;
+@@ -65,6 +68,14 @@
+         builder = mock(ExtractParametersBuilder.class);
+         onError = mock(Consumer.class);
+         victim = new ExtractSelectionPane(TOOL);
++    }
++
++    @Test
++    public void columns() {
++        var columns = victim.table().getColumns();
++        assertEquals(4, columns.size());
++        assertTrue(columns.stream().noneMatch(c -> LongColumn.SIZE.getColumnTitle().equals(c.getText())));
++        assertTrue(columns.stream().noneMatch(c -> LongColumn.LAST_MODIFIED.getColumnTitle().equals(c.getText())));
+     }
+ 
+     @Test

@@ -1,0 +1,26 @@
+{"ts":1796897788401,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":202752,"maxTokens":32768}}
+{"ts":1796897789101,"type":"log.info","source":"router","message":"zai answers \"too many requests\": 2 parallel requests to it for now"}
+{"ts":1796897789101,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1310\",\"message\":\"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-12 13:18:12\"}}","data":{"kind":"rate_limit","attempt":1,"purpose":"request.kind","retry":false}}
+{"ts":1796897789101,"type":"log.info","source":"router","message":"glm-4.5-air@zai failed (rate_limit), trying the next model"}
+{"ts":1796897789101,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":131072,"maxTokens":32768}}
+{"ts":1796897792328,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":3227,"in":179,"out":444,"finish":"stop","window":131072}}
+{"ts":1796897792726,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796897792727,"type":"log.info","source":"orchestrator","message":"much slower than glm-4.5-air@zai: mistralai/mistral-large-4-1t-a52b@nvidia – kept out of the steps that wait for everyone until the fast models fail"}
+{"ts":1796897792728,"type":"run.start","message":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","data":{"sessionId":"desktop-2026-12-10T10-16-28-1","models":3}}
+{"ts":1796897792728,"type":"run.plan","data":{"mode":"single","subtasks":["Alternate mix aracının dosya tablosundan Pace sütununu kaldır"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796897792728,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796897792728,"type":"subtask.start","source":"T1","data":{"title":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","models":["glm-4.5-air@zai"]}}
+{"ts":1796897792981,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796897793276,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1310\",\"message\":\"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-12 13:18:12\"}}","data":{"kind":"rate_limit","attempt":1,"purpose":"localize.files","retry":true}}
+{"ts":1796897793276,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"rate_limit","ms":5000,"purpose":"localize.files"}}
+{"ts":1796897798278,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"localize.files","attempt":2,"prompt":1496,"window":202752,"maxTokens":32768}}
+{"ts":1796897798694,"type":"log.info","source":"router","message":"zai answers \"too many requests\": 1 parallel request to it for now"}
+{"ts":1796897798695,"type":"log.warn","source":"router","message":"glm-4.5-air@zai circuit breaker open (30 s)","data":{"error":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1310\",\"message\":\"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-12 13:18:12\"}}"}}
+{"ts":1796897798695,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1310\",\"message\":\"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-12 13:18:12\"}}","data":{"kind":"rate_limit","attempt":2,"purpose":"localize.files","retry":true}}
+{"ts":1796897798695,"type":"llm.wait","source":"glm-4.5-air@zai","data":{"reason":"rate_limit","ms":10000,"purpose":"localize.files"}}
+{"ts":1796897808695,"type":"log.info","source":"router","message":"glm-4.5-air@zai failed (circuit_open), trying the next model"}
+{"ts":1796897808695,"type":"llm.request","source":"mistralai/mistral-large-4-1t-a52b@nvidia","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":131072,"maxTokens":32768}}
+{"ts":1796897820414,"type":"llm.error","source":"mistralai/mistral-large-4-1t-a52b@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"localize.files","retry":false}}
+{"ts":1796897820414,"type":"log.warn","source":"T1","message":"localisation skipped: aborted"}
+{"ts":1796897820425,"type":"worker.start","source":"T1-1","data":{"model":"glm-4.5-air@zai","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796897820425,"type":"worker.end","source":"T1-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}
