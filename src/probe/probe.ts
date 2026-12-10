@@ -30,9 +30,10 @@ export interface ProbeOptions {
   /** how long one request may take (default 120 s) */
   requestTimeoutMs?: number;
   /**
-   * A request that takes longer than requestTimeoutMs ends the model's test: it is not asked
-   * again and its other steps are skipped – it does not answer now (the quick test, which must
-   * say so in seconds, not after every step has waited its time). Default: retried, measured on.
+   * A request that gets no answer in requestTimeoutMs is sent once more; a second one without an
+   * answer ends the model's test: it does not answer now, its other steps are skipped (the quick
+   * test, which must say so in a minute, not after every step has waited its time). Default:
+   * retried like any request, measured on.
    */
   timeoutEndsTest?: boolean;
   signal?: AbortSignal;
@@ -82,7 +83,7 @@ class ModelProber {
   private stoppedAnswering(): ModelCapabilities {
     const c = this.caps;
     c.reachable = false;
-    c.notes.push(`unreachable: ${errorMessage(this.silent)} – it answered the first request, then not in time`);
+    c.notes.push(`unreachable: ${errorMessage(this.silent)} (asked twice) – it answered the first request, then not in time`);
     this.bus?.warn(`probe:${c.key}`, `stopped answering: ${errorMessage(this.silent)}`);
     return c;
   }
@@ -102,12 +103,16 @@ class ModelProber {
     const p = req.agentic && this.opts.presets !== false ? presetFor(this.caps.model) : undefined;
     const temperature = p?.temperature ?? 0;
     const messages = p?.hybridThinking ? withNoThink(req.messages) : req.messages;
+    let timeouts = 0;
     for (let attempt = 1; ; attempt++) {
       await this.opts.limiter?.take(this.opts.signal);
       try {
         return await this.client.chat(this.caps.model, { timeoutMs: this.opts.requestTimeoutMs ?? 120_000, signal: this.opts.signal, temperature, ...req, messages }, p ? presetBody(p) : undefined);
       } catch (e) {
-        if (e instanceof LlmError && e.kind === 'timeout' && this.opts.timeoutEndsTest) this.silent ??= e;
+        if (e instanceof LlmError && e.kind === 'timeout' && this.opts.timeoutEndsTest) {
+          if (++timeouts < 2) continue;
+          this.silent ??= e;
+        }
         if (!(e instanceof LlmError) || e.kind !== 'rate_limit' || attempt >= 4) throw e;
         const base = (this.opts.rateLimitDelayMs ?? 10_000) * 2 ** (attempt - 1);
         await sleep(Math.min(120_000, Math.max(base, e.retryAfterMs ?? 0)), this.opts.signal);

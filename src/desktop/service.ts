@@ -144,7 +144,7 @@ export interface DesktopOptions {
   heartbeatMs?: number;
   /** a quick test of the models is stopped after this long (default 5 min) */
   quickLimitMs?: number;
-  /** how long one answer of the quick test may take (default 45 s) */
+  /** how long one answer of the quick test may take (default 30 s) */
   quickAnswerMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
   startupRetryMs?: number;

@@ -265,7 +265,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
 }
 
 /** How long one answer of the quick test may take. */
-export const QUICK_ANSWER_MS = 45_000;
+export const QUICK_ANSWER_MS = 30_000;
 
 /**
  * Quick test (about 30 s): every model once – the list, a short answer (first token, speed), a
@@ -276,8 +276,9 @@ export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bu
   const at = new Date().toISOString();
   if (kind === 'quick') {
     // a model the network or the server is not ready for yet gets 1 s and 2 s more; a model that
-    // gives no answer in QUICK_ANSWER_MS does not answer now – it is not asked again, and the next
-    // model of its server is tested (a hung model held the quick test for minutes)
+    // gives no answer in QUICK_ANSWER_MS is asked once more, and after a second silence it does not
+    // answer now – its other steps are skipped and the next model of its server is tested (a hung
+    // model held the quick test for minutes)
     const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: opts.answerMs ?? QUICK_ANSWER_MS, timeoutEndsTest: true });
     return { at, rows: modelRows(cfg, file.models) };
   }

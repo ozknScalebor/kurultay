@@ -64,11 +64,11 @@ describe('desktop service: models that stop answering', () => {
     const took = Date.now() - t0;
     assert.equal(r.error, undefined);
     assert.deepEqual(r.rows.map((x) => [x.name, x.reachable]), [['good', true], ['mute', false], ['tired', false], ['last', true]]);
-    assert.equal(hits.mute, 1, 'a model that gave no answer in time is not asked again');
-    assert.equal(hits.tired, 2, 'nor are its other steps: the first answer, then one without an answer');
+    assert.equal(hits.mute, 2, 'a model that gave no answer in time is asked once more, not a third time');
+    assert.equal(hits.tired, 3, 'nor are its other steps: the first answer, then two without an answer');
     assert.match(r.rows[1].error ?? '', /^No answer in time – .* within 400 ms/);
-    assert.match(r.rows[2].error ?? '', /it answered the first request, then not in time/);
-    // four models on one server, one after another: two waits of 0.4 s, not minutes
+    assert.match(r.rows[2].error ?? '', /\(asked twice\) – it answered the first request, then not in time/);
+    // four models on one server, one after another: four waits of 0.4 s, not minutes
     assert.ok(took < 5000, `took ${took} ms`);
     const st = (await svc.call('status.get')) as Status;
     assert.deepEqual(st.models.map((m) => [m.name, m.ok]), [['good', true], ['mute', false], ['tired', false], ['last', true]]);
