@@ -1,0 +1,1 @@
+`stats.js` içindeki `average` fonksiyonu, boş dizi için `0` döndürecek şekilde düzeltildi; boş olmayan dizilerde ortalama hesaplama davranışı korunuyor. Sorun önce mevcut `average([]) === 0` testiyle yeniden üretildi (`NaN !== 0` hatası), düzeltme sonrasında `node test.js` çalıştırıldı ve tüm testler başarılı şekilde `ok` çıktısı verdi.

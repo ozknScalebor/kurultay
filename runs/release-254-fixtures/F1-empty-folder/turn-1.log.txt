@@ -1,0 +1,286 @@
+## Project – 0 files · 0 skills (4:55) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/empty-1796900778904/boş proje
+0:07 INFO git: not a git repository – not compared with a server
+0:07 MODEL measuring 3 new models once: moonshotai/kimi-k3.1-pro, minimaxai/minimax-m3.1-flash, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    minimaxai/minimax-m3.1-flash: connect
+    minimaxai/minimax-m3.1-flash: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    minimaxai/minimax-m3.1-flash: tool calling
+    minimaxai/minimax-m3.1-flash: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    minimaxai/minimax-m3.1-flash: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    minimaxai/minimax-m3.1-flash: context window
+    minimaxai/minimax-m3.1-flash: coding
+    minimaxai/minimax-m3.1-flash: editing
+0:40 WAIT still working
+0:48 WARN unreachable: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {"message":"Service temporarily overloaded","type":"Overloaded","code":503}
+1:20 WAIT still working
+4:55 MODEL works on minimaxai/minimax-m3.1-flash (the best free model)
+4:55 ANALYSIS index: 0 files
+4:55 ANALYSIS 0 files to summarise
+    done
+4:55 ANALYSIS analysed: 0 files summarised, 0 modules
+    /home/runner/work/_temp/run-work/empty-1796900778904/boş proje/.kurultay/ARCHITECTURE.md
+4:55 SKILL no skills
+
+## Agent – 9 steps · 11 tool calls · 2 files (3:27) [done]
+4:55 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+4:55 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: minimaxai/minimax-m3.1-flash
+4:55 MODEL the agent starts on minimaxai/minimax-m3.1-flash
+5:25 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 1m 10s
+6:07 SEARCH browsing .
+    Empty or not found: .
+6:07 TODO 5 items
+    [>] Proje klasörünü ve mevcut dosyaları incele
+    [ ] Komut satırı ortalama aracını (average.py) oluştur
+    [ ] Aracın testini (test_average.py) oluştur
+    [ ] .kurultay-scratch/ altında self-check yazıp run_command ile çalıştır
+    [ ] Değişiklikleri okuyarak son kontrolleri yap ve özeti yaz
+6:23 RUN running `ls -la && python3 --version`
+    $ ls -la && python3 --version
+    $ ls -la && python3 --version
+    [exit code 0]
+    total 12
+    drwxr-xr-x 2 runner runner 4096 Dec 10 11:12 .
+    drwxr-xr-x 3 runner runner 4096 Dec 10 11:12 ..
+    -rw-r--r-- 1 runner runner   12 Dec 10 11:12 .kurultay-sandbox.json
+    Python 3.14.4
+6:55 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 42 s
+7:06 WRITE writing ortalama.py
+    @@ -0,0 +1,41 @@
+    +"""Komut satırından verilen sayıların aritmetik ortalamasını hesaplayan araç."""
+    +
+    +from __future__ import annotations
+    +
+    +import argparse
+    +import sys
+    +from collections.abc import Sequence
+    +
+    +
+    +def hesapla(sayilar: Sequence[float]) -> float:
+    +    """Verilen sayıların aritmetik ortalamasını döndürür."""
+    +    if not sayilar:
+    +        raise ValueError("En az bir sayı gereklidir.")
+    +    return sum(sayilar) / len(sayilar)
+    +
+    +
+    +def _sayi_argumani(deger: str) -> float:
+    +    try:
+    +        return float(deger)
+    +    except ValueError:
+    +        raise argparse.ArgumentTypeError(f"geçersiz sayı: {deger!r}") from None
+    +
+    +
+    +def main(argv: Sequence[str] | None = None) -> int:
+    +    parser = argparse.ArgumentParser(
+    +        prog="ortalama.py",
+    +        description="Komut satırında verilen sayıların aritmetik ortalamasını yazdırır.",
+    +    )
+    +    parser.add_argument(
+    +        "sayilar",
+    +        nargs="+",
+    +        type=_sayi_argumani,
+    +        help="ortalama hesaplanacak sayılar (tam sayı veya ondalık)",
+    +    )
+    +    args = parser.parse_args(argv)
+    +    print(hesapla(args.sayilar))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+7:06 WRITE writing test_ortalama.py
+    @@ -0,0 +1,76 @@
+    +"""ortalama.py aracının testleri."""
+    +
+    +import io
+    +import subprocess
+    +import sys
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +from pathlib import Path
+    +
+    +from ortalama import hesapla, main
+    +
+    +ARAC = Path(__file__).with_name("ortalama.py")
+    +
+    +
+    +class HesaplaTest(unittest.TestCase):
+    +    def test_tam_sayilarin_ortalamasi(self):
+    +        self.assertEqual(hesapla([2, 4, 6]), 4.0)
+    +
+    +    def test_ondalik_sayilarin_ortalamasi(self):
+    +        self.assertAlmostEqual(hesapla([1.5, 2.5, 4.0]), 8.0 / 3.0)
+    +
+    +    def test_tek_sayinin_ortalamasi_kendisidir(self):
+    +        self.assertEqual(hesapla([7]), 7.0)
+    +
+    +    def test_bos_liste_hata_uretir(self):
+    +        with self.assertRaises(ValueError):
+    +            hesapla([])
+    +
+    +
+    +class MainTest(unittest.TestCase):
+    +    def test_main_ortalamayi_yazdirir(self):
+    +        tampon = io.StringIO()
+    +        with redirect_stdout(tampon):
+    +            cikis_kodu = main(["1", "2", "3", "4"])
+    +        self.assertEqual(cikis_kodu, 0)
+    +        self.assertEqual(tampon.getvalue().strip(), "2.5")
+    +
+    +    def test_main_gecersiz_sayida_hata_uretir(self):
+    +        with redirect_stderr(io.StringIO()):
+    +            with self.assertRaises(SystemExit) as hata:
+    +                main(["1", "abc"])
+    +        self.assertNotEqual(hata.exception.code, 0)
+    +
+    +
+    +class KomutSatiriTest(unittest.TestCase):
+    +    def test_cli_ortalamayi_yazdirir(self):
+    +        sonuc = subprocess.run(
+    +            [sys.executable, str(ARAC), "1", "2", "3", "4"],
+    +            capture_output=True,
+    +            text=True,
+    +        )
+    +        self.assertEqual(sonuc.returncode, 0)
+    +        self.assertEqual(sonuc.stdout.strip(), "2.5")
+    +
+    +    def test_cli_gecersiz_sayida_hata_verir(self):
+    +        sonuc = subprocess.run(
+    +            [sys.executable, str(ARAC), "1", "abc"],
+    +            capture_output=True,
+    +            text=True,
+    +        )
+    +        self.assertNotEqual(sonuc.returncode, 0)
+    +        self.assertEqual(sonuc.stdout, "")
+    +        self.assertIn("geçersiz sayı", sonuc.stderr)
+    +
+    +    def test_cli_sayi_verilmezse_hata_verir(self):
+    +        sonuc = subprocess.run(
+    +            [sys.executable, str(ARAC)],
+    +            capture_output=True,
+    +            text=True,
+    +        )
+    +        self.assertNotEqual(sonuc.returncode, 0)
+    +        self.assertEqual(sonuc.stdout, "")
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main()
+7:23 WRITE writing self_check.py
+    @@ -0,0 +1,53 @@
+    +"""ortalama.py aracı ve testleri için tek seferlik doğrulama betiği."""
+    +
+    +import subprocess
+    +import sys
+    +from pathlib import Path
+    +
+    +KOK = Path(__file__).resolve().parents[1]
+    +
+    +
+    +def calistir(*komut: str) -> subprocess.CompletedProcess[str]:
+    +    return subprocess.run(komut, cwd=KOK, capture_output=True, text=True)
+    +
+    +
+    +def main() -> int:
+    +    hatalar: list[str] = []
+    +
+    +    testler = calistir(sys.executable, "-m", "unittest", "-v", "test_ortalama")
+    +    print(testler.stdout)
+    +    if testler.returncode != 0:
+    +        hatalar.append(f"unittest başarısız (rc={testler.returncode}):\n{testler.stderr}")
+    +
+    +    cli = calistir(sys.executable, "ortalama.py", "1", "2", "3", "4")
+    +    if cli.returncode != 0 or cli.stdout.strip() != "2.5":
+    +        hatalar.append(
+    +            f"CLI çıktısı beklenenden farklı: rc={cli.returncode} "
+    +            f"stdout={cli.stdout!r} stderr={cli.stderr!r}"
+    +        )
+    +
+    +    ondalik = calistir(sys.executable, "ortalama.py", "1.5", "2.5")
+    +    if ondalik.returncode != 0 or ondalik.stdout.strip() != "2.0":
+    +        hatalar.append(
+    +            f"Ondalık CLI çıktısı beklenenden farklı: rc={ondalik.returncode} "
+    +            f"stdout={ondalik.stdout!r} stderr={ondalik.stderr!r}"
+    +        )
+    +
+    +    hatali = calistir(sys.executable, "ortalama.py", "1", "abc")
+    +    if hatali.returncode == 0 or hatali.stdout != "":
+    +        hatalar.append(
+    +            f"Geçersiz sayı hata vermedi: rc={hatali.returncode} stdout={hatali.stdout!r}"
+    +        )
+    +
+    +    if hatalar:
+    +        print("SELF-CHECK BAŞARISIZ")
+    +        for hata in hatalar:
+    +            print(f"- {hata}")
+    +        return 1
+    +
+    +    print("SELF-CHECK BAŞARILI")
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+7:28 RUN running `python3 .kurultay-scratch/self_check.py`
+    $ python3 .kurultay-scratch/self_check.py
+    $ python3 .kurultay-scratch/self_check.py
+    [exit code 0]
+    
+    SELF-CHECK BAŞARILI
+7:36 EDIT editing self_check.py
+    @@ -16,6 +16,7 @@
+     
+         testler = calistir(sys.executable, "-m", "unittest", "-v", "test_ortalama")
+         print(testler.stdout)
+    +    print(testler.stderr)
+         if testler.returncode != 0:
+             hatalar.append(f"unittest başarısız (rc={testler.returncode}):\n{testler.stderr}")
+7:45 RUN running `python3 .kurultay-scratch/self_check.py`
+    $ python3 .kurultay-scratch/self_check.py
+    $ python3 .kurultay-scratch/self_check.py
+    [exit code 0]
+    
+    test_bos_liste_hata_uretir (test_ortalama.HesaplaTest.test_bos_liste_hata_uretir) ... ok
+    test_ondalik_sayilarin_ortalamasi (test_ortalama.HesaplaTest.test_ondalik_sayilarin_ortalamasi) ... ok
+    test_tam_sayilarin_ortalamasi (test_ortalama.HesaplaTest.test_tam_sayilarin_ortalamasi) ... ok
+    test_tek_sayinin_ortalamasi_kendisidir (test_ortalama.HesaplaTest.test_tek_sayinin_ortalamasi_kendisidir) ... ok
+    test_cli_gecersiz_sayida_hata_verir (test_ortalama.KomutSatiriTest.test_cli_gecersiz_sayida_hata_verir) ... ok
+    test_cli_ortalamayi_yazdirir (test_ortalama.KomutSatiriTest.test_cli_ortalamayi_yazdirir) ... ok
+    test_cli_sayi_verilmezse_hata_verir (test_ortalama.KomutSatiriTest.test_cli_sayi_verilmezse_hata_verir) ... ok
+    test_main_gecersiz_sayida_hata_uretir (test_ortalama.MainTest.test_main_gecersiz_sayida_hata_uretir) ... ok
+    test_main_ortalamayi_yazdirir (test_ortalama.MainTest.test_main_ortalamayi_yazdirir) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 9 tests in 0.126s
+    
+    OK
+    
+    SELF-CHECK BAŞARILI
+8:01 WARN minimaxai/minimax-m3.1-flash@nvidia2 circuit breaker open (30 s)
+8:16 WARN no backup model left; retrying the models that failed earlier (minimaxai/minimax-m3.1-flash@nvidia2)
+8:18 WARN minimaxai/minimax-m3.1-flash stopped answering – continuing on nvidia/nemotron-3.5-lightning-30b-a3b
+8:18 TODO 5 items
+    [x] Proje klasörünü ve mevcut dosyaları incele
+    [x] Komut satırı ortalama aracını (average.py) oluştur
+    [x] Aracın testini (test_ortalama.py) oluştur
+    [x] .kurultay-scratch/ altında self-check yazıp run_command ile çalıştır
+    [x] Değişiklikleri okuyarak son kontrolleri yap ve özeti yaz
+8:22 OK finishing up
+8:22 OK the agent is done – 2 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+8:22 WARN no build/test commands – the changes are not compiled or tested
+
+## Apply – discarded (0:00) [done]
+8:22 WAIT 2 files, +117/-0 lines.
+    Apply to project writes them into your folder; Discard leaves it as it is.
+8:22 WARN discarded – your folder is unchanged

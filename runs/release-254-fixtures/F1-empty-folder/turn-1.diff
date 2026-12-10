@@ -1,0 +1,123 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,41 @@
++"""Komut satırından verilen sayıların aritmetik ortalamasını hesaplayan araç."""
++
++from __future__ import annotations
++
++import argparse
++import sys
++from collections.abc import Sequence
++
++
++def hesapla(sayilar: Sequence[float]) -> float:
++    """Verilen sayıların aritmetik ortalamasını döndürür."""
++    if not sayilar:
++        raise ValueError("En az bir sayı gereklidir.")
++    return sum(sayilar) / len(sayilar)
++
++
++def _sayi_argumani(deger: str) -> float:
++    try:
++        return float(deger)
++    except ValueError:
++        raise argparse.ArgumentTypeError(f"geçersiz sayı: {deger!r}") from None
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        prog="ortalama.py",
++        description="Komut satırında verilen sayıların aritmetik ortalamasını yazdırır.",
++    )
++    parser.add_argument(
++        "sayilar",
++        nargs="+",
++        type=_sayi_argumani,
++        help="ortalama hesaplanacak sayılar (tam sayı veya ondalık)",
++    )
++    args = parser.parse_args(argv)
++    print(hesapla(args.sayilar))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,76 @@
++"""ortalama.py aracının testleri."""
++
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++
++from ortalama import hesapla, main
++
++ARAC = Path(__file__).with_name("ortalama.py")
++
++
++class HesaplaTest(unittest.TestCase):
++    def test_tam_sayilarin_ortalamasi(self):
++        self.assertEqual(hesapla([2, 4, 6]), 4.0)
++
++    def test_ondalik_sayilarin_ortalamasi(self):
++        self.assertAlmostEqual(hesapla([1.5, 2.5, 4.0]), 8.0 / 3.0)
++
++    def test_tek_sayinin_ortalamasi_kendisidir(self):
++        self.assertEqual(hesapla([7]), 7.0)
++
++    def test_bos_liste_hata_uretir(self):
++        with self.assertRaises(ValueError):
++            hesapla([])
++
++
++class MainTest(unittest.TestCase):
++    def test_main_ortalamayi_yazdirir(self):
++        tampon = io.StringIO()
++        with redirect_stdout(tampon):
++            cikis_kodu = main(["1", "2", "3", "4"])
++        self.assertEqual(cikis_kodu, 0)
++        self.assertEqual(tampon.getvalue().strip(), "2.5")
++
++    def test_main_gecersiz_sayida_hata_uretir(self):
++        with redirect_stderr(io.StringIO()):
++            with self.assertRaises(SystemExit) as hata:
++                main(["1", "abc"])
++        self.assertNotEqual(hata.exception.code, 0)
++
++
++class KomutSatiriTest(unittest.TestCase):
++    def test_cli_ortalamayi_yazdirir(self):
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC), "1", "2", "3", "4"],
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(sonuc.returncode, 0)
++        self.assertEqual(sonuc.stdout.strip(), "2.5")
++
++    def test_cli_gecersiz_sayida_hata_verir(self):
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC), "1", "abc"],
++            capture_output=True,
++            text=True,
++        )
++        self.assertNotEqual(sonuc.returncode, 0)
++        self.assertEqual(sonuc.stdout, "")
++        self.assertIn("geçersiz sayı", sonuc.stderr)
++
++    def test_cli_sayi_verilmezse_hata_verir(self):
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC)],
++            capture_output=True,
++            text=True,
++        )
++        self.assertNotEqual(sonuc.returncode, 0)
++        self.assertEqual(sonuc.stdout, "")
++
++
++if __name__ == "__main__":
++    unittest.main()

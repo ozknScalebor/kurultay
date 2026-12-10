@@ -1,0 +1,3 @@
+`stats.js` içine sıralı kopyadan çalışan `median(xs)` fonksiyonu eklendi ve CommonJS export listesine dahil edildi. Tek sayıda eldeki orta değeri, çift sayıda iki orta değerin ortalamasını döndürür; boş dizi için `undefined` döndürür. `test.js` içine sırasız tek elemanlı, çift elemanlı ve boş dizi median testleri eklendi.
+
+Doğrulama: median için ayrı assertion kontrolü (`node -e ...`) başarıyla geçti. `node test.js` çalıştırıldı ancak değişiklik öncesinden gelen ve Kurultay tarafından bu görev k
