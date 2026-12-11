@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { runShell } from '../agent/tools.js';
 import { createApp, loadOrBuildIndex } from '../app.js';
-import type { RunMode } from '../config.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { TimingTracker, type RunTiming } from '../orchestrator/timing.js';
 import { errorMessage } from '../util/async.js';
@@ -48,7 +47,7 @@ export interface EvalSuite {
 
 export interface EvalAttempt {
   task: string;
-  mode: RunMode;
+  mode: string;
   repeat: number;
   /** hidden tests passed after the agent's change */
   passed: boolean;
@@ -166,7 +165,6 @@ async function check(cmd: string, cwd: string, timeoutSec: number): Promise<{ ok
 
 export interface EvalOptions {
   suiteDir: string;
-  modes?: RunMode[];
   tasks?: string[];
   repeat?: number;
   /** where work copies and reports go (default: a temp folder) */
@@ -289,7 +287,8 @@ export async function validateSuite(opts: EvalOptions): Promise<Array<{ task: st
 
 export async function runEval(opts: EvalOptions): Promise<{ summary: EvalSummary; reportPath: string; jsonPath: string }> {
   const suite = loadSuite(opts.suiteDir);
-  const modes = opts.modes?.length ? opts.modes : (['single'] as RunMode[]);
+  // one way of working: one agent, one model at a time (the label stays in the history of earlier runs)
+  const modes = ['single'];
   const tasks = suite.tasks.filter((t) => !opts.tasks?.length || opts.tasks.includes(t.id));
   if (!tasks.length) throw new Error('no task selected');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -323,7 +322,7 @@ export async function runEval(opts: EvalOptions): Promise<{ summary: EvalSummary
   return { summary, reportPath, jsonPath };
 }
 
-async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, mode: RunMode, rep: number, work: string): Promise<EvalAttempt> {
+async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, mode: string, rep: number, work: string): Promise<EvalAttempt> {
   rmSync(work, { recursive: true, force: true });
   copyProject(join(opts.suiteDir, suite.project), work);
   const cmd = task.check ?? suite.check!;
@@ -369,7 +368,7 @@ async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, m
     if (!app.router.size) throw new Error('no usable model');
     app.config.orchestrator.confirmMerge = false;
     const { index } = loadOrBuildIndex(app);
-    const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(task.prompt, { mode, signal: ctrl.signal });
+    const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(task.prompt, { signal: ctrl.signal });
     a.status = report.status;
     a.models = report.modelsUsed;
     a.changedFiles = report.changedFiles.length;

@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { RunMode } from '../config.js';
 
 /**
  * Console conversations: every question and task of a console session, saved
@@ -21,7 +20,6 @@ export interface Turn {
 }
 
 export interface ConversationSettings {
-  mode?: RunMode;
   intent: 'auto' | 'ask' | 'run';
   dryRun: boolean;
   autoApply: boolean;

@@ -84,11 +84,10 @@ describe('terminal renderer: sections and plain-language lines', () => {
     const stop = attachTerminal(bus, { write: (l) => out.push(stripAnsi(l)), width: () => 60 });
     bus.emitEvent('run.start', { data: { sessionId: 's1', models: 2 } });
     bus.info('planner', 'plan drafts: a@main, b@main');
-    bus.emitEvent('run.plan', { data: { mode: 'split', subtasks: ['one', 'two'] } });
+    bus.emitEvent('run.plan', { data: { subtasks: ['one', 'two'] } });
     bus.emitEvent('run.iteration', { data: { iteration: 1, subtasks: 2 } });
-    bus.emitEvent('subtask.start', { source: 'T1', data: { title: 'one', models: ['a@main', 'b@main', 'a@main'] } });
+    bus.emitEvent('subtask.start', { source: 'T1', data: { title: 'one', models: ['a@main'] } });
     bus.info('T1', 'localised: src/a/Foo.java:Foo, bar, src/b/Bar.java:Bar');
-    bus.info('council', '2 candidates, 1 reviewers: b@main');
     bus.info('council', 'something else');
     bus.emitEvent('llm.error', { source: 'a@main', message: 'connection error (a@main): fetch failed [ECONNRESET]', data: { kind: 'network', attempt: 1, retry: true } });
     bus.emitEvent('llm.error', { source: 'a@main', message: 'x', data: { kind: 'timeout', attempt: 1, retry: true } });
@@ -104,13 +103,13 @@ describe('terminal renderer: sections and plain-language lines', () => {
       '2 models · session s1',
       '── Planning',
       'plan drafts by a@main, b@main',
-      '── Plan · split · 2 subtasks',
-      'independent subtasks run in parallel',
+      '── Plan · 2 subtasks',
+      'one agent works the task through, on one model at a time',
       '── Coding',
+      'the agent works in the project folder itself',
       '▸ T1  one',
-      '3 candidates: a@main ×2, b@main',
+      'agent: a@main',
       '⌖ T1 code to change: Foo.java (Foo, bar) · Bar.java (Bar)',
-      '⚖ review: 2 candidates · reviewers: b@main',
       'council: something else',
       '↻ a@main: connection dropped, retrying',
       '↻ a@main: no answer (timeout), retrying',
@@ -119,7 +118,7 @@ describe('terminal renderer: sections and plain-language lines', () => {
       '── Iteration 2',
       'the code was not compiled or tested',
       '✓ verification: build and tests passed',
-      'Applied to the project (/p/x): 1 file written',
+      'Changed in the project (/p/x): 1 file written',
     ])
       assert.ok(text.includes(want), `${want}\n---\n${text}`);
   });

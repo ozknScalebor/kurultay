@@ -27,7 +27,7 @@ On the bundled bench (Java 8 and C++17 feature tasks, hidden acceptance tests, G
 | 6 feature tasks, 20 min each | **6/6 in 24.1 min** |
 | The main model stops answering after 3 requests (2 tasks) | **2/2** – finished on the backup model |
 
-Running several models at once (races, council reviews, an acceptance judge from a second model) was tried during development. In the same bench it was slower and less reliable – a second model's judge sent passing work into extra rounds until the time ran out – so it is only available on request (`--mode multi`, see [Several models at once](#several-models-at-once-opt-in)).
+Running several models at once (races, council reviews, an acceptance judge from a second model) was tried during development. In the same bench it was slower and less reliable – a second model's judge sent passing work into extra rounds until the time ran out – so it was removed: Kurultay works one way – one agent, one model at a time.
 
 ---
 
@@ -61,7 +61,7 @@ flowchart TB
 1. **Context.** The agent starts with a repo map (most referenced symbols), the search hits for the task, `PROJECT_NOTES.md`, the project's rules and the skills that match the task. It explores the rest itself.
 2. **Todo list.** A task with three or more requirements (list items, sentences) is turned into a checklist the agent keeps with `todo_write` (pending / in_progress / completed / dropped with a reason). `finish` is refused once while items are open; the list survives context compaction.
 3. **Checks while it works.** After every edit the file goes through a compiler or LSP check; the agent runs the project's build and test commands itself (`verify` in the configuration) and is told to reproduce bugs with a failing test first.
-4. **Done or not.** When the agent finishes, the build and tests run once more on the combined result in a sandbox copy. Green (or no commands configured) → the change is applied: the console asks first (unless `/auto-apply on`), `kurultay run` asks when `orchestrator.confirmMerge` is true, `--dry-run` only writes `changes.diff`. Red → the failures go to a coder in the next round, up to `orchestrator.maxIterations`.
+4. **Done or not.** The agent works in the project folder itself: its edits are in your files as it makes them, and its commands (git, the build, the tests) run there. When it finishes, what it changed is built and tested once. Green (or no commands configured) → done; the desktop shows **Discard** under the turn, the console asks *Keep the changes?* (unless `/auto-apply on`), `kurultay run` asks when `orchestrator.confirmMerge` is true, and `--dry-run` puts the folder back and only keeps `changes.diff`. Red → the failures go back to the agent in the next round, up to `orchestrator.maxIterations`.
 5. **Failover.** Every request is watched by three clocks (first token, stream silence, total time) and a hedge timer. A model that misses them is quarantined; the conversation moves to the best other model whose context fits, converted to the text protocol if that model has no native tool calling. The switch is listed in `REPORT.md`.
 
 Several models are still used in parallel where it costs the user no waiting time: the capability probe, the project analysis (`analyze`) and questions (`ask`, answered by a small council).
@@ -78,7 +78,7 @@ Several models are still used in parallel where it costs the user no waiting tim
 - **A model repeating itself** (the same sentence or paragraph over and over, until `max_tokens`): the stream is cut as soon as the loop is clear – the server stops generating – and the model is told so; the third cut reply in a row stops the agent. Only exact repeats over a page of text count; code blocks and tool calls are not looked at. The same long text step after step gets a warning too.
 - **Safe editing**: an existing file must be read before it is overwritten or deleted, and re-read after an edit that did not match. Bracket balance and JSON validity are checked after edits. CRLF line endings are preserved; smart quotes and dashes do not break matching; mistyped paths with a single match are corrected.
 - **Models that describe tool calls in prose** are handled by a fast model that turns the text into real tool calls (toolshim). Servers without native tool calling, or that reject the `tools` field, are switched to prompt-based tool calling automatically.
-- **Crash safety**: changes live in an overlay and in sandbox copies until the final merge; in-place mode is protected by a journal and the original files are restored on the next run if it was interrupted.
+- **Nothing is lost, everything can be put back**: before a task first changes a file, what the file was is kept – in a journal while the task runs, in a checkpoint when it ends. Discard (desktop), `/rewind` and `kurultay rewind` put every file back and remove the ones the task made; also after a task that was stopped or cut off. A file you changed since is left alone unless you say otherwise.
 - **Your changes are kept**: if you edited a file while the agent was working, the result is merged 3-way. Conflicts get git-style markers and are listed in the report.
 - **Truncated answers** (`finish_reason=length`): cut-off JSON or tool calls are requested once more with a larger `max_tokens`; plain text is continued where it stopped.
 
@@ -89,7 +89,7 @@ Several models are still used in parallel where it costs the user no waiting tim
 | **Compiler check after every edit** | C/C++: `-fsyntax-only` with the flags from `compile_commands.json` (headers through a translation unit that includes them). Java: `javac -sourcepath` (`tools.javaRelease: 8` enforces the Java 8 API). **LSP** diagnostics first when configured (clangd, jdtls…). Only real errors in the edited file are fed back | `tools.syntaxCheck`, `lsp` |
 | **Test first** | Bugs are reproduced with a failing test first, every change leaves tests behind, existing tests are never weakened | `orchestrator.testFirst` |
 | **Definitions in words** | A value the task only describes (a count, a size, what a getter returns) gets its most natural reading, pinned in a test with concrete numbers | – |
-| **Isolated builds** | Build/test commands run in a copy under `.kurultay/sandboxes/sb-N` (copy-on-write clone, `node_modules` linked); the real project only changes at the merge | `tools.isolation`, `tools.sandbox` |
+| **Work in the project folder** | The agent's edits and commands happen in the folder itself – `git diff`, the build cache and your editor all see them. What a command of the agent changes, makes or deletes counts as the task's change too; one task at a time works in a folder | – |
 | **Read-ahead** | Models with a 64K+ window get up to 800 lines per `read_file` (a whole file instead of 100-line pieces), and every read names where the functions and types the code uses are defined elsewhere | `tools.readWindow`, `tools.readAhead` |
 | **Few round-trips** | The agent is told to call independent tools in one step; the context lists the files of projects up to 300 files | – |
 | **Long tool output to a file** | Output over 8000 characters is saved under `.kurultay/tool-output/`; the model sees the start, the end, the path and a sha256 and reads the part it needs | `tools.maxToolOutputChars` |
@@ -111,19 +111,6 @@ Several models are still used in parallel where it costs the user no waiting tim
 | **Fine-tuning data** | Every verified task saves its conversation (`sessions/<id>/trajectories.jsonl`, OpenAI chat format with tools); `kurultay trajectories` collects them for LoRA training | `orchestrator.saveTrajectories` |
 | **Where the time went** | Every `REPORT.md` has a "Time" table and a per-model table of requests / tokens / latency / errors / failovers; `kurultay stats` and `/stats` | – |
 | **Evaluation harness** | `kurultay eval <suite>` runs every task in a fresh copy and adds hidden tests afterwards; `--repeat N` gives pass@k and pass^k; `--score <folder>` grades another agent's work with the same tests | – |
-
-### Several models at once (opt-in)
-
-`--mode multi` (in the console `/mode multi`, in the configuration `orchestrator.defaultMode: "multi"`) brings back the multi-model flow of earlier versions. `race`, `council` and `split` choose one of its parts directly; `single` is the same as `auto`.
-
-| Mode | What happens |
-|---|---|
-| `multi` | Planning first (short tasks skip it); one subtask → **race**, several → **split** |
-| `race` | `raceWidth` candidates (the best models, sampled again when there are fewer) solve the same subtask in separate sandboxes. With build/tests the main model tries alone first and the race starts only when it fails (`cascade`). Candidates are ranked by build/test results, their rivals' reproducing tests and an anonymous review; once one passes, the others get 15% of its time |
-| `council` | race + a full council review (`councilSize` reviewers) every time, three plan drafts |
-| `split` | Independent subtasks run on different models at the same time; subtasks that edit the same file run one after the other |
-
-In these modes a reviewer that did not write the code looks at the winner, blocking findings get up to two fix rounds, and models more than 3× slower than the best one stay out of the waiting steps (`orchestrator.speedBand`). The settings marked *(multi)* in the [configuration reference](#orchestrator) only matter here.
 
 ---
 
@@ -151,8 +138,8 @@ Prebuilt packages for Linux x64 and Windows x64 are attached to every [GitHub re
 **Kurultay.exe** (Windows, portable – no setup: copy it anywhere and start it; **Kurultay.json** beside it is its update file) and **Kurultay-desktop-x86_64.AppImage** (Linux) are attached to every release. They carry Kurultay and everything it needs; the target computer needs no internet and no Node.js. The app uses the same `~/.kurultay/config.json`, `settings.json`, capability profile, Jira state and skills as the console, so both can be used side by side.
 
 - **Layout.** A rail of icons on the left – *Home*, *Ask*, *Projects*, *Jira*, *Queue*, *Review*, *Notes*, *Skills*, and *Settings* at the bottom – and a panel beside it with what belongs to that place: Home shows the Jira issues and the projects with their sessions, Projects only the projects (one click opens one, ready for a task), Jira the issues, Ask the questions by day, Skills the skills by tag, Settings its tabs. The panel and the details bar on the right fold to a thin strip with the button on their inner edge (remembered). A project or a session is deleted from the panel (asked first): a session with what its runs kept on disk; a project with its sessions and Kurultay's folder in it (`.kurultay`) – the project's own files stay, a folder Kurultay made itself goes whole.
-- **Sessions.** Pick the project under the box (or open a folder with the button beside it), describe a task or ask a question: *Plan* reads the project and writes how the task would be done, step by step – nothing changes; **Implement** under the plan works it through as a task that follows it. *Task* changes the project, *Ask* only reads it and answers – no stages, nothing changes. Every run is part of the conversation: the stages (*Project* – index, analysis, skills, test command; *Agent*; *Build & tests*; *Apply*) as headings with a short summary – a finished one folds to its line, a click opens it – the agent's steps in plain words under them (an edit with the lines it added and removed), and a step's detail on a click – the command and its output, the lines read, the diff of an edit. **Full log** opens the whole log, as the Jira work shows it, with *Follow the end* and *Copy log*. When the work is done Kurultay asks before it changes your folder: **View diff**, **Apply to project** or **Discard**. A message written while the agent works reaches it at its next step; **Stop** ends the run. The sessions of each project are listed under it in the sidebar.
-- **At a glance.** Every Jira issue and every session in the sidebar has a mark: green – done, orange – running, red – failed, hollow – waiting (to run, for you to apply, paused or stopped). Under the models: how busy each one is – the requests in flight from every run of the app out of its parallel capacity, as a bar (green, orange from 60 %, red from 90 %), with who uses it on hover and the issue the Jira work runs on it.
+- **Sessions.** Pick the project under the box (or open a folder with the button beside it), describe a task or ask a question: *Plan* reads the project and writes how the task would be done, step by step – nothing changes; **Implement** under the plan works it through as a task that follows it. *Task* changes the project, *Ask* only reads it and answers – no stages, nothing changes. Every run is part of the conversation: the stages (*Project* – index, analysis, skills, test command; *Agent*; *Build & tests*; *Changes*) as headings with a short summary – a finished one folds to its line, a click opens it – the agent's steps in plain words under them (an edit with the lines it added and removed), and a step's detail on a click – the command and its output, the lines read, the diff of an edit. **Full log** opens the whole log, as the Jira work shows it, with *Follow the end* and *Copy log*. The agent works in your folder itself – its changes are in your files as it makes them. When the work is done (or stopped) the turn shows what changed: **View diff**, and **Discard**, which puts every file back as it was before the task and removes the files the task made; a file you changed since is named first and left alone unless you say otherwise. The agent of the next turn is told that the change is gone. A message written while the agent works reaches it at its next step; **Stop** ends the run. The sessions of each project are listed under it in the sidebar.
+- **At a glance.** Every Jira issue and every session in the sidebar has a mark: green – done, orange – running, red – failed, hollow – waiting (to run, for your answer, paused or stopped). Under the models: how busy each one is – the requests in flight from every run of the app out of its parallel capacity, as a bar (green, orange from 60 %, red from 90 %), with who uses it on hover and the issue the Jira work runs on it.
 - **Models: the Jira work first.** Jira issues are done one at a time, on the best model of the measured profile. A project session never uses the model the Jira work runs on: *Auto* takes the best free one; **Model** in the composer chooses one for the session (with its usage, speed, first token, tool calls, code edit and context, like the Settings table) – the Jira work's model cannot be chosen while it runs. When the Jira work needs a session's model later, the session moves to another one and says so in its log; a chosen model is tried again from the next task on. With a single model, project sessions wait until the Jira work is done. Two things to know: the first analysis of a Jira repository spreads its file summaries over all models for a while, the session's model too (the Jira work comes first); and the models are kept apart only between the runs of the app – a `kurultay jira` started in a console at the same time does not know about them.
 - **Jira Issues.** The issues assigned to you that mention `@kurultay`, with their state (waiting, running, paused, merge request, failed), a refresh button, *Watch every N min* and *Run all waiting*. An issue opens its work log – *Prepare* (fetch, work tree, submodules), *Project*, *Agent*, *Build & tests*, *Deliver* (commit, push, merge request, comment) – next to its description, todo list and details. Every issue names its repository and target branch in its description: `@kurultay{repo:<url>,target_branch:dev}`; what it does not give is shown above the description and is the first line of its log (without `target_branch` the repository's default branch is used; without `repo` the work cannot start).
 - **Notes.** A clarification or an extra goal on top of an issue's description: the box under its work log, *+ Add note* on its row in Jira, or the *Notes* page. A running agent reads a new note at its next step; an issue that waits takes its notes when it runs (a new note makes a finished issue wait again). The Notes page lists them all – waiting, in use, done – and deletes them, except one the agent is working on.
@@ -219,38 +206,38 @@ uart-driver ❯ Add DMA support to the UART driver
 Kurultay – 4 models · session 2026-10-23T09-12-40
 Planning…
 
-Plan (single) – 1 subtask
+Plan – 1 subtask
   1. Add DMA support to the UART driver
 
 ▸ T1  Add DMA support to the UART driver  [devstral-small-2@main]
     ✓ T1-1 done – 14 steps, 3 files (devstral-small-2@main)
 ...
 Verification: passed
-3 files, +120/-4 lines. Apply to the project? [y/N] y
-Applied to the project: 3 files written
+3 files, +120/-4 lines. Keep the changes? [y/N] y
+Changed in the project: 3 files written
 ```
 
 - **On start** it shows the live state of the endpoints, the models, their measured capabilities, parallel capacity and timeout settings. Without any configuration it asks once for the endpoint URL, the API key and the model names, and writes them to `~/.kurultay/config.json` (see [Configuration](#configuration)).
 - **Jira & GitLab** (when the configuration has a `jira` section): the start screen also shows whether Jira answers, which user the token belongs to, how many issues wait for `@kurultay`, the GitLab version, the branch that will be used and whether the start-up watch is on. `/jira` lists the waiting issues, `/jira run [KEY]` does them, `/jira startup` and `/jira log` – all without a workspace, since the Jira work happens in its own clone.
 - **The prompt takes commands at once.** A project is opened with `/workspace <path>` (or `kurultay --workspace <path>`); `/workspace` alone lists the recent ones, `/workspace 2` opens the second. Commands that need a project say so; `/jira` needs none. When a project opens, the index is updated and changed files trigger an incremental architecture analysis (skip with Ctrl+C; `/index`, `/analyze` do it by hand).
 - **The capability probe runs once, on start.** Models without a measured profile are probed right after the start screen (also before the first Jira issue), and the result is saved in `~/.kurultay/capabilities.json` for every project; later starts do not probe again. Only a model added to the configuration later is probed (on its own). `/probe` re-measures every model, `/probe <model>` one of them, `/probe --deep` measures more (bigger context, more parallel requests).
-- **Typing `/` opens the command menu**; it filters as you type, ↑/↓ selects, Tab/Enter runs. Command arguments (`/mode r` → `race`), `@file` and `$skill` complete too.
+- **Typing `/` opens the command menu**; it filters as you type, ↑/↓ selects, Tab/Enter runs. Command arguments (`/intent a` → `ask`), `@file` and `$skill` complete too.
 - **Plain text**: a question (`where is …?`, `how does … work`, `explain …`; Turkish questions are recognised too) is answered by the models as a council and follow-up questions know the previous answers; a task goes to the agent, and you are asked before the result is applied to the project. `/ask`, `/run` or `/intent` pin the behaviour. `!command` runs a shell command.
 - A running job stops with **Ctrl+C** (half-done changes are rolled back). Whatever you typed meanwhile goes to the next prompt.
 - **UI**: answers and reports are rendered as Markdown (headings, lists, tables, highlighted code blocks). Below the prompt is a status line: git branch, mode, ready models, **tokens spent in this session and the context fill of the last answer**, session.
 - **Token and context tracking**: during long jobs the spinner shows elapsed time, LLM requests in flight, input/output tokens spent on this job and **the fullest context right now** (e.g. `context 62% (80K/128K)`). When the job ends a one-line summary is printed (`⟡ 18 requests · 16K in / 829 out tokens · peak context 11% (1.8K/16K) (model)`). `/stats` (or `/context`, `/tokens`) shows the session totals, the last answer's context as a bar, and a per-model table of requests / tokens / mean latency / **peak context fill** / errors; `/stats reset` clears the counters.
 - **Plan mode** (`/plan on`): a planner writes a plan first and shows it before any code is written; Enter or `y` approves, `n` cancels, anything else you type makes the planner revise it with your feedback.
 - **Budget and resume**: when `orchestrator.maxTokens` / `maxMinutes` runs out, the job stops without touching the project. An interrupted task (budget, Ctrl+C, crash) continues from the subtask where it stopped with `/continue-run`; finished subtasks are not run again.
-- **Output** is grouped by phase. Each phase starts with a heading line (`── Planning ────`, `── Coding`, `── Checks`, `── Apply`, `── Summary`) and one dim line saying what happens in it. A rule separates the output from the prompt. Retried requests (a dropped connection, a timeout that is retried) show as a dim `↻ … retrying` line instead of a warning. Tool calls, shell commands and single LLM requests only appear with `/verbose on`.
+- **Output** is grouped by phase. Each phase starts with a heading line (`── Planning ────`, `── Coding`, `── Checks`, `── Summary`) and one dim line saying what happens in it. A rule separates the output from the prompt. Retried requests (a dropped connection, a timeout that is retried) show as a dim `↻ … retrying` line instead of a warning. Tool calls, shell commands and single LLM requests only appear with `/verbose on`.
 - **Live activity**: while a job runs, the rows under the spinner say what is happening now and which model does what:
   ```
   ⠧ Task · 2m 13s · 1 LLM request running · 120K↑ 8K↓ tokens · Ctrl+C to cancel
-    now: T1: the agent is coding in its sandbox
+    now: T1: the agent is coding
     T1-1  devstral-small-2     editing CsvProductLoader.java · step 7
   ```
 - **Windows window that closes at once**: on some company PCs Node always runs in a window of its own, which closes – with Kurultay's answer or error – as soon as the command ends. `kurultay --pause …` (or `setx KURULTAY_PAUSE 1` once) waits for Enter before the window closes; unexpected errors also go to `~/.kurultay/last-error.log`.
 - **Old Windows consoles** (cmd.exe / PowerShell in conhost) cannot draw some symbols; Kurultay detects them and prints plain ASCII instead (`+` for ✓, `>` for →, …). Windows Terminal, VS Code and Git Bash get the Unicode version. Force it with `--ascii` or `KURULTAY_ASCII=1` (`=0` forces Unicode).
-- Main commands: `/models`, `/model add|remove`, `/llm` (timeouts, `/llm set …`), `/endpoint add|remove`, `/probe`, `/workspace`, `/index`, `/analyze`, `/ask`, `/run`, `/plan`, `/continue-run`, `/stats`, `/mcp`, `/mode`, `/intent`, `/skills`, `/search`, `/map`, `/status`, `/runs`, `/report`, `/diff`, `/dry-run`, `/auto-apply`, `/verbose`, `/ui`, `/clear`, `/exit`.
+- Main commands: `/models`, `/model add|remove`, `/llm` (timeouts, `/llm set …`), `/endpoint add|remove`, `/probe`, `/workspace`, `/index`, `/analyze`, `/ask`, `/run`, `/plan`, `/continue-run`, `/stats`, `/mcp`, `/intent`, `/skills`, `/search`, `/map`, `/status`, `/runs`, `/report`, `/diff`, `/dry-run`, `/auto-apply`, `/verbose`, `/ui`, `/clear`, `/exit`.
 
 #### Sessions
 
@@ -265,7 +252,7 @@ Applied to the project: 3 files written
 | `/worktree new <name>` | Opens a git worktree of the project under `.kurultay/worktrees/<name>` on branch `kurultay/<name>` and switches to it. Index, analysis and capability profile are copied, not recomputed. Also `kurultay --worktree <name>` |
 | `/worktree diff · merge · commit · exit · remove · list` | See the diff, merge into the main branch (with confirmation, rolled back on conflicts), return to the main repository, delete |
 
-Before every apply, the previous content of the changed files is written to the session folder (`checkpoint.json`); rewinding uses that checkpoint. The `.kurultay/` folder is never committed (`.git/info/exclude`).
+What every changed file was before the task is written to the session folder (`checkpoint.json`); rewinding – and the desktop's Discard – use that checkpoint. The `.kurultay/` folder is never committed (`.git/info/exclude`).
 
 LLM settings and capability profiles are kept per user (`~/.kurultay/`; change with `KURULTAY_HOME`), so projects do not need to be re-measured. A project's `kurultay.config.json` is used when present; **if it has no endpoints** it extends the user configuration (the project only carries its build/test commands and rules).
 
@@ -293,9 +280,9 @@ No GPU yet, or want to try it first? Use the mock LLM server: `kurultay mock --p
 | `kurultay index [--embed]` | Static index (no LLM needed); `--embed` also builds the semantic search vectors |
 | `kurultay analyze [--force] [--drafts N] [--flows N]` | Parallel summaries, architecture document, `PROJECT_NOTES.md` and documents for the N most important flows (`--flows 0` turns them off). Incremental: only changed files are summarised again |
 | `kurultay skills` | Lists the skills found and validates them against the specification. `skills new <name> --description "..."` creates a skill folder |
-| `kurultay run "<task>"` | `--mode auto\|single\|multi\|split\|race\|council` (default `auto`: one agent), `--req requirements.md`, `--skill a,b`, `--dry-run`, `--yes`, `--ui`, `--approve-plan`, `--max-tokens N`, `--max-minutes N` |
+| `kurultay run "<task>"` | `--req requirements.md`, `--skill a,b`, `--dry-run`, `--yes`, `--ui`, `--approve-plan`, `--max-tokens N`, `--max-minutes N` |
 | `kurultay run --resume [session]` | Continues an interrupted / out-of-budget task from the subtask where it stopped |
-| `kurultay eval <suite>` | Quality measurement with hidden tests: `--modes single,race,council`, `--tasks a,b`, `--repeat N`, `--out <dir>`, `--keep`, `--validate` |
+| `kurultay eval <suite>` | Quality measurement with hidden tests: `--tasks a,b`, `--repeat N`, `--out <dir>`, `--keep`, `--validate` |
 | `kurultay stats [--runs N]` | Per-model requests/tokens/time of the last tasks and the learned success rates |
 | `kurultay trajectories [--out file]` | Collects the conversations of verified tasks into one JSONL file for fine-tuning |
 | `kurultay ask "<question>"` | A question about the project; the models answer separately, a chair model merges |
@@ -444,7 +431,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | `earlyBaseline` | `true` | When a build the agent runs fails, build the untouched project beside it; when that fails too, the agent is told at once not to repair the build |
 | `variables` | – | Values for variables the pipeline's build/test commands use but do not set (pipeline inputs, CI/CD settings), e.g. `{ "BUILD_TYPE": "Release" }`; they win over what the analysis finds in the code |
 
-The commands run in the project root of a sandbox copy. The agent is told to run them before it finishes; Kurultay runs them once more on the final result.
+The commands run in the project folder. The agent is told to run them before it finishes; Kurultay runs them on what the agent changed when it is done.
 
 **From a skill.** A skill may give the commands in its front matter – `build: cmake -S . -B out && cmake --build out` and `test: ctest --test-dir out` (see [Skills](#skills-agent-skills-compatible)). With nothing configured they come first (the project's skills before the global ones); the pipeline is still examined, its open variables looked for, and when the skill's build fails its commands are tried – the ones that build are used from then on, and the log says so. Skills are looked at again before every build: a build skill written while a task or a Jira issue runs counts from its next build.
 
@@ -484,26 +471,18 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 
 | Field | Default | Meaning |
 |---|---|---|
-| `defaultMode` | `auto` | `auto` / `single`: one agent, one model at a time. `multi`, `race`, `council`, `split`: [several models at once](#several-models-at-once-opt-in) |
 | `primaryModel` | best coder | Model id or key of the agent's model |
 | `maxIterations` | `4` | Most rounds per task, the first included; a round after the first gets the build/test failures |
 | `maxStepsPerWorker` | `0` | Tool-call steps of one agent run; 0: no limit – the agent hears every 25 steps how long it has worked and where its steps went, at 80 % of `maxMinutes` that it should finish, and a stuck agent is stopped by the loop checks |
 | `maxConsecutiveErrors` | `6` | Stop an agent after this many failing tool calls in a row |
 | `subagents`, `subagentSteps` | `true`, `15` | The `explore` tool (a read-only helper with a fresh context, at most 8 per agent) and its step limit |
 | `testFirst` | `true` | Reproduce bugs with a failing test first, leave tests behind |
-| `confirmMerge` | `false` | `kurultay run` asks before applying (the console always asks unless `/auto-apply on`) |
+| `confirmMerge` | `false` | `kurultay run` asks *Keep the changes?* when the work is done – "no" puts the folder back (the console always asks unless `/auto-apply on`) |
 | `approvePlan` | `false` | Show a plan and wait for approval or feedback before any code is written (`--approve-plan`, `/plan on`) |
 | `maxTokens`, `maxMinutes` | `0` (no limit) | Budget of a run; when it runs out the run stops and can be continued with `run --resume` / `/continue-run` |
 | `saveTrajectories` | `true` | Keep the conversation of verified tasks as fine-tuning data |
-| `localize` *(multi)* | `true` | Narrow the code down to files and functions before the coders start |
-| `parallelLocalize`, `fastPath`, `fastPathMaxFiles` *(multi)* | `true`, `true`, `6` | Short tasks skip planning; the localisation runs alongside the coders |
-| `planDrafts` *(multi)* | `1` | Plan drafts per plan (council mode: 3) |
-| `raceWidth`, `repeatModels` *(multi)* | `3`, `true` | Candidates in a race; sample the best models again when there are fewer |
-| `cascade` *(multi)* | `true` | With build/tests the main model tries alone first; the race starts only when it fails |
-| `crossTest` *(multi)* | `true` | Run every candidate against its rivals' reproducing tests |
-| `councilSize` *(multi)* | `3` | Reviewers in council mode |
-| `speedBand` *(multi)* | `3` | Models this many times slower than the best stay out of waiting steps (0 = off) |
-| `raceGrace`, `raceGraceMinSeconds`, `raceGraceVerified`, `raceGraceVerifiedMinSeconds` *(multi)* | `0.5`, `90`, `0.15`, `15` | How long slower candidates may go on after the first one is done |
+| `localize` | `true` | Narrow the code down to files and functions before the agent starts (projects with 8+ files) |
+| `speedBand` | `3` | A model this many times slower than the best one is the last one tried (0 = speed does not decide) |
 
 #### `tools` – what the agent may do
 
@@ -514,8 +493,7 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `commandPolicy` | `deny` | `deny`: refuse `denyPatterns`; `allow`: every `&&`/`|`/`;` segment must match the allow-list (`allowPatterns` extends it) |
 | `denyPatterns` | `rm -rf /`, `mkfs`, `dd if=`, fork bomb, `shutdown`, `reboot`, `git push` (with options before it too), `curl … \| sh` | Regexes of refused commands. Before them, a recursive delete of the system root, the home folder or what lies above the project – in any spelling (`rm -fr /`, `rm -r -f ~`, `rd /s /q C:\`, `del /s /q C:\*`, `Remove-Item -Recurse $env:USERPROFILE`) – and formatting a drive are always refused |
 | `scrubEnv`, `envPassthrough` | `true`, – | Variables whose name has a secret word as one of its parts or at its end (`API_KEY`, `DB_PASS`, `GITHUB_TOKEN`, `APIKEY`, `MYSQL_PWD`, `SSH_AUTH_SOCK` …) are not passed to commands – `MONKEY`, `AUTHOR` or `SESSIONNAME` are; list exceptions |
-| `osSandbox`, `osSandboxNetwork`, `osSandboxWritable` | `off`, `false`, – | Linux: `auto`/`bwrap` runs commands in bubblewrap – read-only system, only the sandbox copy and `/tmp` writable, no network |
-| `isolation` | `sandbox` | `sandbox`: commands run in per-agent copies (`sandbox.size`, `sandbox.exclude`, `sandbox.link`); `inplace`: in the real tree, one at a time (reuses existing build folders) |
+| `osSandbox`, `osSandboxNetwork`, `osSandboxWritable` | `off`, `false`, – | Linux: `auto`/`bwrap` runs commands in bubblewrap – read-only system, only the project folder and `/tmp` writable, no network |
 | `syntaxCheck` | `auto` | Compiler check after every edit (C/C++, Java); `off`, or a map like `{".py": "python -m py_compile {file}"}` |
 | `syntaxGate` | `reject` | An edit that adds syntax errors is taken back (`reject`) or kept with the errors reported (`warn`) |
 | `javaRelease` | – | `javac --release N` in the check (e.g. `8` for Java 8 projects) |
@@ -726,7 +704,6 @@ Every run gets a fresh copy of the project, the same task text and the same wall
 |---|---|
 | `.kurultay/rules/*.md` | Rules given to every worker. With `applies_to: "*.java"` (or `globs: ["*.c", "*.h"]`) in the front matter they only apply to matching files |
 | `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.clinerules/`, `.github/copilot-instructions.md` | Rule files written for other coding tools are read as they are. An `AGENTS.md`/`CLAUDE.md` in a subfolder only applies to files in that folder |
-| `review_rules.md` or `.kurultay/review_rules.md` | Mandatory rules for the reviewers of `--mode multi` |
 | `.kurultay/PROJECT_NOTES.md` | Generated by `analyze`, editable by hand: commands, code conventions, completion checklist, pitfalls. Added to the context of every task |
 
 ### Skills ([Agent Skills](https://agentskills.io) compatible)
@@ -773,7 +750,7 @@ A skill with `build:` / `test:` gives the project's build and test commands when
 - **Jira work**: a repository's own skill folders (committed in it) are used, plus the project folder `~/.kurultay/projects/<group_project>/skills/` – put skills there that belong to the repository but not into it (the issue header shows the folder and the skills found). `~/.kurultay/skills` holds skills for every project. Rules work the same way (`~/.kurultay/projects/<group_project>/rules/*.md`).
 - **Where they are read from**: `.kurultay/skills`, `.agents/skills`, `.claude/skills`, `.codex/skills`, `.qwen/skills`, `.goose/skills`, `.opencode/skills`, `.github/skills`, `skills/`, `~/.agents/skills` and `~/.claude/skills` in the home directory, plus `skills.paths`. Skills written for other agents work as they are. Old single-file `.md` skills are supported too.
 - **Progressive loading**: models first get only a list of names + descriptions; when needed a model opens the body with the `skill` tool and extra files with `skill_file`. Context is not wasted on small local models.
-- **Selection priority**: `--skill a,b` and `$name` in the task text > `always` > `keywords` > skills a planner assigned to the subtask (`--mode multi`). Lexically related ones are marked as "suggested". Skills with `paths` are announced when a worker touches those files.
+- **Selection priority**: `--skill a,b` and `$name` in the task text > `always` > `keywords` > skills the plan assigned to a subtask (`--approve-plan`). Lexically related ones are marked as "suggested". Skills with `paths` are announced when a worker touches those files.
 - **Report**: which worker used which skill and why is listed in `REPORT.md`. `kurultay skills` validates the name/description rules.
 
 
@@ -788,7 +765,6 @@ modules/*.md                         module documents
 flows/NN-*.md                        end-to-end flow documents (steps, source lines, Mermaid)
 PROJECT_NOTES.md                     project notes the agents read on every task
 skills/<name>/SKILL.md               project skills
-sandboxes/sb-N/                      per-worker build/test copies
 sessions/<id>/                       plan.json, events.jsonl, session.json, changes.diff, REPORT.md, trajectories.jsonl (verified runs)
 ```
 
@@ -797,8 +773,8 @@ sessions/<id>/                       plan.json, events.jsonl, session.json, chan
 - Agents can only read and write files inside the project root. `.git` and `.kurultay` are protected.
 - Commands are filtered by `tools.denyPatterns`. By default commands such as `rm -rf /`, `mkfs`, `dd`, `git push` and `curl | sh` are refused. With `tools.commandPolicy: "allow"` only allow-listed commands run (every `&&`, `|`, `;` segment is checked separately; `$(…)`, redirection outside the project and `rm`/`cp`/`mv`/`mkdir`/`touch`/`ln` with a path outside the project are refused). `tools.allowCommands: false` disables commands entirely.
 - Environment variables holding API keys, tokens and passwords are not passed to model commands (`tools.scrubEnv`, exceptions in `tools.envPassthrough`).
-- On Linux, `tools.osSandbox: "auto"` runs commands inside bubblewrap: read-only system, only the worker's sandbox copy and `/tmp` writable, no network.
-- Commands run in per-worker sandbox copies; only the approved merge writes to the real project. A copy leaves out folders of build outputs (`build`, `target`, `bin`, `out`…) – except the files git lists in them (a Java package `com.acme.build`, a `bin/` of scripts).
+- On Linux, `tools.osSandbox: "auto"` runs commands inside bubblewrap: read-only system, only the project folder and `/tmp` writable, no network.
+- The agent's commands run in the project folder. They cannot reach servers (the command policy; with the OS sandbox on Linux also no network), and what they change in the folder is part of what Discard puts back.
 - With `confirmMerge: true` you are asked before changes are applied to the project. With `--dry-run` the result is left as `changes.diff` only.
 
 ## Using it as a library
@@ -808,7 +784,7 @@ import { createApp, loadOrBuildIndex, Orchestrator } from 'kurultay';
 const app = await createApp({ root: '/my/project' });
 const { index } = loadOrBuildIndex(app);
 const report = await new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus)
-  .run('Task text', { mode: 'race' });
+  .run('Task text');
 ```
 
 ## Sample projects and task suites
@@ -818,7 +794,7 @@ a **Java 8 inventory/order** system (dependency-free `Build.java`, a JDK is enou
 Each has 8 bug and 2 feature tasks ([java](samples/java-inventory/TASKS.md), [c++](samples/cpp-telemetry/TASKS.md), written as user reports), hidden acceptance tests and reference solutions:
 
 ```bash
-kurultay eval samples/evals/java-inventory --modes single,race,council
+kurultay eval samples/evals/java-inventory
 kurultay eval samples/evals/cpp-telemetry --validate
 ```
 
@@ -829,7 +805,7 @@ kurultay eval samples/evals/cpp-telemetry --validate
 - The desktop app reaches the models, Jira and the GitLab API like the browser does: through the Windows proxy settings and certificate store. Git (clone, push) uses git's own settings (`git config --global http.proxy …`); on Windows Kurultay's git commands use the Windows certificate store (`http.sslBackend schannel`) unless you chose a backend yourself (`KURULTAY_GIT_SCHANNEL=0` turns it off). When the revocation list cannot be reached: `git config --global http.schannelCheckRevoke false`.
 - The desktop app's exe is not code-signed: Windows SmartScreen asks once (*More info → Run anyway*); a company signing certificate removes the question.
 - The MCP client supports only the stdio transport and tools (`tools/*`); no resources, prompts or HTTP transport.
-- OS-level command isolation (bubblewrap) is Linux-only; on Windows/macOS sandbox copies + the command policy are used.
+- OS-level command isolation (bubblewrap) is Linux-only; on Windows/macOS the command policy is what limits the agent's commands.
 - With local models, quality is bounded by the models themselves: Kurultay keeps the work going and checks it with your build and tests, but it cannot make a weak model solve a task it cannot solve. A red result is `incomplete` and the report shows the failing checks. `kurultay eval` measures your models (and `--mode multi` against the default) on your own task suites.
 
 ## Development and tests
@@ -847,11 +823,11 @@ npm run test:coverage     # coverage thresholds: lines ≥ 96%, branches ≥ 88%
 
 | Layer | What is tested |
 |---|---|
-| `test/unit` | Sandbox pool (parallelism proven with a barrier), compiler check (gcc/clang/javac, compile_commands, Windows paths), command policy and environment scrubbing, learned model statistics and the json_schema fallback, console usage meter; checkpoints, conversation storage, Markdown renderer, status line and activity indicator, git helpers; console plumbing (key parsing, bracketed paste, line editor, history, suggestion menu, line wrapping, screen), router (selection, retry, circuit breaker, first-token / silence timeouts and quarantine, auth/context errors, recovery wait, timeouts, cancellation, concurrency limit), OpenAI client (SSE, reasoning, tool-call deltas, error classification, headers), tools and security (path escapes, denied commands, read-only), overlay / 3-way merge / crash recovery, edit parsers, symbol extraction for 9 languages, import resolution, scanner, index, council (anonymity, independent reviewer, no self-votes, test evidence first, P0–P3 priority, text ranking fallback), planner, verification, configuration, skill discovery/validation/selection, front matter, loop guard, syntax check, read-before-write guard, CRLF/Unicode editing, Retry-After, folder-scoped rules |
+| `test/unit` | Work in the project folder (files on disk at once, what commands change, the journal and the checkpoint, one task per folder), compiler check (gcc/clang/javac, compile_commands, Windows paths), command policy and environment scrubbing, learned model statistics and the json_schema fallback, console usage meter; checkpoints, conversation storage, Markdown renderer, status line and activity indicator, git helpers; console plumbing (key parsing, bracketed paste, line editor, history, suggestion menu, line wrapping, screen), router (selection, retry, circuit breaker, first-token / silence timeouts and quarantine, auth/context errors, recovery wait, timeouts, cancellation, concurrency limit), OpenAI client (SSE, reasoning, tool-call deltas, error classification, headers), tools and security (path escapes, denied commands, read-only), overlay / 3-way merge / crash recovery, edit parsers, symbol extraction for 9 languages, import resolution, scanner, index, council (anonymity, independent reviewer, no self-votes, test evidence first, P0–P3 priority, text ranking fallback), planner, verification, configuration, skill discovery/validation/selection, front matter, loop guard, syntax check, read-before-write guard, CRLF/Unicode editing, Retry-After, folder-scoped rules |
 | `test/integration` | Evaluation harness, plan approval / budget / resume, MCP and LSP (with fake servers), semantic search (fake embeddings), context budget and truncation recovery; interactive console (session storage, resume, branching, rewind, git worktree; LLM panel, start without a workspace and `/workspace`, automatic index/probe/analysis, the Jira display, question vs. task, confirmation, settings and endpoint editing, completion, Ctrl+C, token/context display), agent loop (native/text/XML tool calls, rejected tools, toolshim, permanent failover from a hung model with history conversion, idling, step limit, loop/error stop, skill preloading and tool loading, condenser and its fallback, model dropouts), orchestrator (split + dependencies, iterations, build fixing, independent re-review of fixes, conflicts, confirmation, rules, crash recovery, cancellation), probe (ladder, embedding filter, unreachable endpoints), analysis (batches, fault tolerance, incrementality), dashboard and terminal |
 | `test/cli` | console (over a pipe), `init`, `probe`, `index`, `analyze` (flow documents, project notes), `skills`, `run` (`--skill`, `--req`, `--approve-plan`, `--max-tokens`, `--resume`), `ask`, `map`, `search`, `status`, `stats`; exit codes and error messages |
 | `test/package` | `npm pack` contents, installation without a registry, portable bundle with an embedded Node |
-| `desktop/test` | The desktop app in its real window (Electron, Playwright): every screen and button against mock models, a fake Jira and GitLab and a local repository – settings and their tests, theme, sessions (diff, apply, discard, question, stop, model choice), status marks and usage bars, Jira issues run to the merge request, the Jira work keeping its model, skills. In CI it runs on the packaged app on Linux and Windows |
+| `desktop/test` | The desktop app in its real window (Electron, Playwright): every screen and button against mock models, a fake Jira and GitLab and a local repository – settings and their tests, theme, sessions (diff, Discard – also after an edit by hand –, question, stop, model choice), status marks and usage bars, Jira issues run to the merge request, the Jira work keeping its model, skills. In CI it runs on the packaged app on Linux and Windows |
 
 The desktop app's service (`src/desktop`: work log, settings, checks, skills, sessions, Jira, model usage and the model kept for the Jira work) is covered by `test/unit/desktop.test.ts` and `test/integration/desktop.test.ts`; the window test runs with `npm run build`, then `cd desktop && npm ci && npm test` (Linux without a display: `xvfb-run -a npm test`).
 

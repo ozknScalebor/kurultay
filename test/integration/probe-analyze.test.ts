@@ -382,7 +382,7 @@ describe('UI', () => {
       (process.stderr as unknown as { write: typeof orig }).write = orig;
     }
     const out = lines.join('');
-    for (const want of ['3 models · session', '1. one', 'read_file', 'done', 'attempt 2', 'LLM error [server]', 'failed', 'Applied to the project']) assert.ok(out.includes(want), want);
+    for (const want of ['3 models · session', '1. one', 'read_file', 'done', 'attempt 2', 'LLM error [server]', 'failed', 'Changed in the project']) assert.ok(out.includes(want), want);
     assert.ok(!out.includes('after-detach'));
   });
 });

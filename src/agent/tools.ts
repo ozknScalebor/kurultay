@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { SkillRegistry } from '../skills/skills.js';
@@ -105,30 +105,6 @@ function spilledFile(raw: string, ctx: Pick<ToolContext, 'config'>): string | un
   if (!p.startsWith(prefix)) return undefined;
   const name = p.slice(prefix.length);
   return /^[\w.-]+$/.test(name) && !name.startsWith('.') ? `${prefix}${name}` : undefined;
-}
-
-/** A command's references to the project folder, pointed at the copy it runs in (`/p/proj/src`, not `/p/project2`). */
-export function intoCopy(cmd: string, root: string, copy: string): string {
-  const r = resolve(root);
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const forms = [...new Set([r, root.replace(/[\\/]+$/, '')])].filter(Boolean).sort((a, b) => b.length - a.length);
-  return cmd.replace(new RegExp(`(${forms.map(esc).join('|')})(?![\\w.-])`, 'g'), () => copy);
-}
-
-/** The saved tool outputs a command names, copied into the folder it runs in. */
-function copySpills(cmd: string, ctx: Pick<ToolContext, 'root' | 'config'>, cwd: string): void {
-  const dir = `${ctx.config.stateDir.replace(/\\/g, '/')}/${TOOL_OUTPUT_DIR}/`;
-  const esc = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  for (const m of cmd.replace(/\\/g, '/').matchAll(new RegExp(`${esc}([\\w.-]+)`, 'g'))) {
-    const rel = spilledFile(`${dir}${m[1]}`, ctx);
-    if (!rel || !existsSync(join(ctx.root, rel))) continue;
-    try {
-      mkdirSync(join(cwd, dir), { recursive: true });
-      copyFileSync(join(ctx.root, rel), join(cwd, rel));
-    } catch {
-      // the command says the file is not there
-    }
-  }
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -384,7 +360,7 @@ const TOOLS: Record<string, ToolDef> = {
       const content = spilled ?? ctx.overlay.read(path);
       if (content === undefined) {
         const near = ctx.index?.files.map((f) => f.path).filter((f) => f.includes(path.split('/').pop()!.replace(/\.[^.]+$/, ''))).slice(0, 5) ?? [];
-        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}. ${ctx.materializer?.isolation === 'sandbox' ? "read_file reads the project's own files and your changes – not what a command made in the work folder, a link it made, or anything outside the project." : 'read_file reads files inside the project folder (also one a command of yours made there); check the path, or the folder it is in, with list_dir.'}`, isError: true };
+        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}. read_file reads files inside the project folder (also one a command of yours made there); check the path, or the folder it is in, with list_dir.`, isError: true };
       }
       ctx.readFiles?.add(path);
       ctx.staleFiles?.delete(path);
@@ -848,25 +824,14 @@ const TOOLS: Record<string, ToolDef> = {
         env: tools.scrubEnv === false ? undefined : scrubEnv(process.env, tools.envPassthrough).env,
         bwrap: os.use ? { network: tools.osSandboxNetwork ?? false, writable: tools.osSandboxWritable } : undefined,
       };
-      const r = await ctx.materializer.execute(
-        ctx.overlay,
-        (cwd) => {
-          // a command on a saved tool output (grep … .kurultay/tool-output/x.txt): the copy it runs in has it too
-          if (resolve(cwd) === resolve(ctx.root)) return runShell(cmd, cwd, timeout, ctx.signal, shellOpts);
-          copySpills(cmd, ctx, cwd);
-          // the copy's output shows the project's folder: a command that names it (cd /…/project && make)
-          // runs in the copy too, not on the project itself, where it would bypass the pending changes
-          return runShell(intoCopy(cmd, ctx.root, cwd), cwd, timeout, ctx.signal, shellOpts);
-        },
-        ctx.signal,
-      );
+      const r = await ctx.materializer.execute(ctx.overlay, (cwd) => runShell(cmd, cwd, timeout, ctx.signal, shellOpts), ctx.signal);
       const status = r.timedOut ? 'TIMED OUT' : `exit code ${r.code}`;
       // `mvn … | tail -30` exits with tail's 0: a build that says it failed has failed all the same
       // a pipe, a `;` or an `|| true` hides the build's own exit code: its output still tells
       const piped = r.code === 0 && /[|;&]/.test(cmd) && BUILD_FAILED.test(r.output);
       if ((r.code !== 0 || piped) && !r.timedOut) ctx.bus?.emitEvent('tool.command.failed', { source: ctx.workerId, message: cmd, data: { code: r.code, piped: piped || undefined } });
       // long output is spilled to a file by executeTool; keep a hard ceiling for memory only
-      const text = truncateMiddle(ctx.materializer.rewriteOutput(r.output), 2_000_000);
+      const text = truncateMiddle(r.output, 2_000_000);
       // SWE-agent: an explicit message for silent commands keeps weak models from re-running them
       const body = text.trim() ? text : r.code === 0 ? '(the command ran successfully and printed nothing)' : '(no output)';
       return { output: `$ ${cmd}\n[${status}]\n${body}`, isError: r.code !== 0 };

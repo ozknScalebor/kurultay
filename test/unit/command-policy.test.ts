@@ -18,7 +18,7 @@ function ctxFor(tools: Record<string, unknown>) {
   const index = new ProjectIndex(root, join(root, '.kurultay'));
   index.build();
   const bus = recordingBus();
-  const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay'), { isolation: 'inplace' }), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set(), bus };
+  const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay')), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set(), bus };
   return { ctx, bus };
 }
 

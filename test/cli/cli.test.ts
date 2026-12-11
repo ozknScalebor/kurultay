@@ -155,6 +155,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
 
   it('run --dry-run leaves the project untouched; run --yes applies and exits 0', async () => {
     const dry = await cli(['run', 'Implement clamp in src/mathutil.js', '--dry-run', '--mode', 'single'], root);
+    assert.ok(!/is gone/.test(dry.stdout), '--mode single still means what it meant');
     assert.equal(dry.code, 2, 'dry-run is not "completed"');
     assert.match(dry.stdout, /Result: dry-run/);
     assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /TODO/);
@@ -169,7 +170,10 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
   it('run --req injects a requirements file', async () => {
     writeFileSync(join(root, 'req.md'), 'REQ-CLI-777 clamp must handle both bounds');
     const before = mock.log.length;
-    await cli(['run', 'Implement clamp', '--req', 'req.md', '--dry-run', '--mode', 'single'], root);
+    // --mode is from earlier versions: a script that still names a mode with several models is told, and the task runs
+    const old = await cli(['run', 'Implement clamp', '--req', 'req.md', '--dry-run', '--mode', 'race'], root);
+    assert.match(old.stdout, /--mode race is gone: one agent works on a task, on one model at a time/);
+    assert.match(old.stdout, /Result: dry-run/);
     assert.ok(mock.log.slice(before).some((l) => JSON.stringify(l.body).includes('REQ-CLI-777')));
   });
 
@@ -228,7 +232,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.match(bad.stderr, /--max-tokens must be a number/);
     const stopped = await cli(['run', 'Implement clamp in src/mathutil.js', '--approve-plan', '--max-tokens', '1', '--mode', 'single'], root);
     assert.equal(stopped.code, 2, stopped.stdout + stopped.stderr);
-    assert.match(stopped.stdout, /Plan \(single mode/);
+    assert.match(stopped.stdout, /Plan \(1 subtask;/);
     assert.match(stopped.stdout, /Not an interactive terminal; the plan is approved automatically/);
     assert.match(stopped.stdout, /Stopped: token budget used up.*kurultay run --resume/);
     const resumed = await cli(['run', '--resume', '--yes'], root);

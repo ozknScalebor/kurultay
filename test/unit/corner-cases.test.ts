@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkCommand, commandSegments, destructive, scrubEnv } from '../../src/agent/command-policy.js';
-import { Materializer, Overlay, safeRelPath } from '../../src/agent/workspace.js';
+import { safeRelPath } from '../../src/agent/workspace.js';
 import { DEFAULT_CONFIG, parseConfig } from '../../src/config.js';
 import { failure, remoteHost, remoteKind, remoteUser } from '../../src/desktop/git-fresh.js';
 import { scanProject } from '../../src/index/scanner.js';
@@ -378,31 +378,6 @@ describe('folders named like build outputs', () => {
     'build/generated.c': 'int g;',
     'dist/bundle.js': 'x',
   };
-
-  it('the sandbox copies what git lists in them (a Java package com.acme.build, bin/ scripts), not the ignored outputs (was: left out)', async () => {
-    const root = tmpProject(files, { git: true });
-    if (!gitAdd(root)) return;
-    const m = new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox', sandbox: { size: 1 } });
-    const seen = await m.execute(new Overlay('w', root), async (dir) => Object.fromEntries(Object.keys(files).map((f) => [f, existsSync(join(dir, f))])));
-    assert.deepEqual(seen, {
-      '.gitignore': true,
-      'src/main/java/com/acme/build/Tool.java': true,
-      'src/main/java/com/acme/out/Writer.java': true,
-      'bin/run.sh': true,
-      'build.sh': true,
-      'scripts/build': true,
-      'target/classes/Tool.class': false,
-      'build/generated.c': false,
-      'dist/bundle.js': true,
-    });
-  });
-
-  it('without git: the folders are left out, a file is never left out for its name (was: scripts/build)', async () => {
-    const root = tmpProject({ 'scripts/build': 'echo', 'build/out.c': 'x', 'src/a.c': 'int a;' });
-    const m = new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox', sandbox: { size: 1 } });
-    const seen = await m.execute(new Overlay('w', root), async (dir) => [existsSync(join(dir, 'scripts/build')), existsSync(join(dir, 'build/out.c')), readFileSync(join(dir, 'src/a.c'), 'utf8')]);
-    assert.deepEqual(seen, [true, false, 'int a;']);
-  });
 
   it('the index reads the sources git lists in them; ignored outputs and committed bundles stay out (was: com.acme.build was not indexed)', () => {
     const root = tmpProject(files, { git: true });

@@ -1,5 +1,4 @@
 import type { CheckpointRecorder } from './checkpoint.js';
-import { SandboxPool, type SandboxOptions } from './sandbox.js';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
@@ -488,29 +487,20 @@ function git(root: string, args: string[], timeoutMs = 60_000): Promise<{ code: 
 const isText = (b: Buffer): boolean => !b.subarray(0, 8192).includes(0);
 
 /**
- * Applies overlays to the real tree.
- *  - `withApplied` temporarily materialises an overlay in-place (serialised,
- *    crash-safe journal) so build/test commands see the candidate's changes
- *    while reusing existing build artifacts.
- *  - `merge` permanently writes an overlay, doing a 3-way merge when the file
- *    changed on disk since the worker first read it.
+ * The project folder of a task. A task that began (begin) works in the folder itself: what its
+ * overlay changes is on disk at once, commands run there, and what every file was before is
+ * kept. Without a task at work (a check outside a run) `execute` applies an overlay only while
+ * the command runs (serialised, with a journal that restores the files after a crash), and
+ * `merge` writes an overlay for good.
  */
 export class Materializer {
   private readonly lock = new Semaphore(1);
-  /** isolated build/test copies (undefined = run in place, serialised) */
-  readonly sandboxes: SandboxPool | undefined;
-
   constructor(
     readonly root: string,
     readonly stateDir: string,
-    opts: { isolation?: 'direct' | 'sandbox' | 'inplace'; sandbox?: Partial<SandboxOptions> } = {},
-  ) {
-    this.isolation = opts.isolation ?? 'direct';
-    if (this.isolation === 'sandbox') this.sandboxes = new SandboxPool(root, join(stateDir, 'sandboxes'), opts.sandbox);
-  }
+  ) {}
 
-  readonly isolation: 'direct' | 'sandbox' | 'inplace';
-  /** the task that works directly in the folder now (isolation "direct") */
+  /** the task that works in the folder now */
   private live?: { tree: LiveTree; shown: Overlay; release: () => void; backups: Map<string, { sig: string; text: string }>; isRepo?: boolean };
 
   /** true while a task of this materializer works directly in the folder */
@@ -519,13 +509,13 @@ export class Materializer {
   }
 
   /**
-   * A task begins (isolation "direct"): from now on what its overlay changes is written to the
+   * A task begins: from now on what its overlay changes is written to the
    * project folder at once, and commands run in the folder itself. Another task in the same folder
    * waits until this one ends. `journal`: where the files' contents before the task are kept – a
    * task that was cut off left one, and goes on from it.
    */
   async begin(overlay: Overlay, opts: { journal?: string; resumed?: boolean; signal?: AbortSignal; onWait?: () => void } = {}): Promise<void> {
-    if (this.isolation !== 'direct' || this.live) return;
+    if (this.live) return;
     const key = rootKey(this.root);
     let release = () => {};
     let got = () => {};
@@ -568,7 +558,7 @@ export class Materializer {
     tree.saveJournal();
   }
 
-  /** What the task has left in the folder against what was there before it (isolation "direct"). */
+  /** What the task has left in the folder against what was there before it. */
   left(): Array<{ path: string; before: string | null; after: string | null }> {
     return this.live?.tree.left() ?? [];
   }
@@ -737,7 +727,7 @@ export class Materializer {
     l.tree.saveJournal();
   }
 
-  /** Isolation "direct", a task at work: the command runs in the folder itself, which shows this overlay's view. */
+  /** A task at work: the command runs in the folder itself, which shows this overlay's view. */
   private async inFolder<T>(overlay: Overlay, fn: (cwd: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
     await this.lock.acquire(signal);
     const l = this.live!;
@@ -765,20 +755,13 @@ export class Materializer {
   }
 
   /**
-   * Run something (build, tests, a model's command) against an overlay's view
-   * of the project. With sandboxes several of these run in parallel in
-   * separate copies and the real project is never touched; in-place mode
-   * applies the overlay temporarily (serialised, journaled).
+   * Run something (build, tests, a model's command) in the project folder with an overlay's view
+   * of the project in it: the folder of the task at work, or – with no task at work – the overlay
+   * applied only while the command runs.
    */
   async execute<T>(overlay: Overlay, fn: (cwd: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (this.sandboxes) return this.sandboxes.run(overlay, fn, signal);
     if (this.live) return this.inFolder(overlay, fn, signal);
     return this.withApplied(overlay, () => fn(this.root), signal);
-  }
-
-  /** Paths of sandbox copies in command output → project paths. */
-  rewriteOutput(text: string): string {
-    return this.sandboxes ? this.sandboxes.rewriteOutput(text) : text;
   }
 
   private journalPath(): string {

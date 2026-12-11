@@ -58,7 +58,8 @@ async function setup(script: Script, cfgExtra: Record<string, unknown> = {}, mod
   const index = new ProjectIndex(root, join(root, cfg.stateDir));
   index.build();
   const orch = () => new Orchestrator(root, cfg, router, new Materializer(root, join(root, cfg.stateDir)), index, bus);
-  const run = (task: string, o: RunOptions = {}) => orch().run(task, o);
+  // the plan of these tests has two subtasks: a plan is only written when it is to be approved
+  const run = (task: string, o: RunOptions = {}) => orch().run(task, { approvePlan: async () => true, ...o });
   const resume = (id?: string, o: RunOptions = {}) => orch().resume(id, o);
   return { root, bus, run, resume, cfg };
 }
@@ -77,7 +78,7 @@ describe('plan approval', () => {
     const seen: Array<{ subtasks: number; round: number; text: string }> = [];
     const report = await run('Create modules a and b', {
       approvePlan: async (plan, info) => {
-        seen.push({ subtasks: plan.subtasks.length, round: info.round, text: renderPlan(plan, info.mode) });
+        seen.push({ subtasks: plan.subtasks.length, round: info.round, text: renderPlan(plan) });
         return info.round === 1 ? 'add module b too' : true;
       },
     });
@@ -105,7 +106,7 @@ describe('budgets and resume', () => {
   it('stops at the token budget – what was finished stays in the folder –, then resumes only the unfinished subtask', async () => {
     const agentCalls: string[] = [];
     const { run, resume, root, bus } = await setup({ agentCalls, agent: (id, step) => writer(id, step, true) }, { orchestrator: { maxTokens: 1_000_000 } });
-    const first = await run('Create modules a and b', { mode: 'split' });
+    const first = await run('Create modules a and b');
     assert.equal(first.status, 'incomplete');
     assert.match(first.stopReason!, /token budget used up \(\d+ \/ 1000000\)/);
     assert.ok(existsSync(join(root, 'src/a.js')), 'the subtask that finished is in the folder');
@@ -146,7 +147,7 @@ describe('budgets and resume', () => {
         return writer(id, step);
       },
     });
-    await assert.rejects(run('Create modules a and b', { mode: 'split', signal: ctrl.signal }), /cancelled/);
+    await assert.rejects(run('Create modules a and b', { signal: ctrl.signal }), /cancelled/);
     const list = Orchestrator.resumable(root);
     assert.equal(list.length, 1);
     assert.match(list[0].stopReason ?? '', /cancelled/);
@@ -157,7 +158,7 @@ describe('budgets and resume', () => {
 
   it('stops at the time budget; a budget hit while planning keeps the plan for resuming', async () => {
     const slow = await setup({ agent: (id, step) => writer(id, step) }, {}, { latencyMs: 400 });
-    const r = await slow.run('Create modules a and b', { mode: 'split', budget: { minutes: 0.01 } });
+    const r = await slow.run('Create modules a and b', { budget: { minutes: 0.01 } });
     assert.equal(r.status, 'incomplete');
     assert.match(r.stopReason!, /time budget used up/);
 

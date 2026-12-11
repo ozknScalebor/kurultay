@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { councilAnswer, councilReview, type Candidate } from '../../src/orchestrator/council.js';
+import { councilAnswer } from '../../src/orchestrator/council.js';
 import { focusTerms, renderReport } from '../../src/orchestrator/orchestrator.js';
 import { makePlan } from '../../src/orchestrator/planner.js';
 import { detectVerifyCommands, renderVerify, verifyFailureText, verifyOverlay } from '../../src/orchestrator/verify.js';
@@ -22,55 +22,8 @@ async function routerWith(models: Parameters<typeof startMockServer>[0]) {
   return { s, router: routerFor(cfg, models.map((m) => caps(m.id, 'e')), bus), bus, cfg };
 }
 
-const cand = (id: string, author: string, diff: string, verify?: number): Candidate => ({ id, author, diff, summary: `by ${author}`, verifyScore: verify, verifyOk: verify === undefined ? undefined : verify === 1 });
 
-describe('council review', () => {
-  it('anonymises candidates: reviewers never see worker ids or model names', async () => {
-    const prompts: string[] = [];
-    const { router } = await routerWith([
-      { id: 'rev', quality: 'good', tools: true, ctx: 65536, handler: (q) => { prompts.push(lastUser(q.messages)); return { content: '{"ranking":["A","B"],"scores":{"A":8,"B":4},"issues":{}}' }; } },
-    ]);
-    await councilReview(router, { task: 't', acceptance: ['a1'], candidates: [cand('T1-1', 'secret-model@gpu9', '+x'), cand('T1-2', 'other-model@gpu8', '+y')], reviewers: 1, contextTokens: 8000 });
-    assert.equal(prompts.length, 1);
-    assert.ok(!/T1-1|T1-2|secret-model|other-model|gpu9|gpu8/.test(prompts[0]), 'no ids/models leak, not even through author notes');
-    assert.match(prompts[0], /Author's note: by \[model\]/);
-    assert.match(prompts[0], /<candidate id="A">/);
-    assert.match(prompts[0], /ACCEPTANCE CRITERIA\n- a1/);
-  });
-
-  it('objective test evidence outweighs reviewer preference; blocking issues and empty diffs are penalised', async () => {
-    // reviewer prefers whichever label holds the failing candidate
-    const { router } = await routerWith([
-      {
-        id: 'biased', quality: 'good', tools: true, ctx: 65536,
-        handler: (q) => {
-          const p = lastUser(q.messages);
-          const ids = [...p.matchAll(/<candidate id="([A-J])">\nBuild\/tests: (\w+)/g)].map((m) => ({ id: m[1], passed: m[2] === 'PASSED' }));
-          const failing = ids.filter((x) => !x.passed).map((x) => x.id);
-          const passing = ids.filter((x) => x.passed).map((x) => x.id);
-          return { content: JSON.stringify({ ranking: [...failing, ...passing], scores: Object.fromEntries(ids.map((x) => [x.id, x.passed ? 5 : 9])), issues: Object.fromEntries(passing.map((id) => [id, [{ text: 'style nit', blocking: false }]])) }) };
-        },
-      },
-    ]);
-    const v = await councilReview(router, { task: 't', acceptance: [], candidates: [cand('good', 'm1', '+ok', 1), cand('bad', 'm2', '+broken', 0), cand('empty', 'm3', '', undefined)], reviewers: 1, contextTokens: 8000 });
-    assert.equal(v.winner!.id, 'good');
-    assert.equal(v.ranking[v.ranking.length - 1].id, 'empty');
-    assert.deepEqual(v.winnerIssues.map((i) => i.text), ['style nit']);
-    assert.equal(v.reviews.length, 1);
-  });
-
-  it('survives failing or garbage-producing reviewers and works with zero valid reviews', async () => {
-    const { router, bus } = await routerWith([
-      { id: 'broken', quality: 'good', tools: true, ctx: 65536, handler: () => ({ status: 400, error: 'nope' }) },
-      { id: 'garbage', quality: 'good', tools: true, ctx: 65536, handler: () => ({ content: 'I like them all!' }) },
-    ]);
-    const v = await councilReview(router, { task: 't', acceptance: [], candidates: [cand('x', 'a', '+1', 0.5), cand('y', 'b', '+2', 1)], reviewers: 2, contextTokens: 8000, bus });
-    assert.equal(v.reviews.length, 0);
-    assert.equal(v.winner!.id, 'y', 'verification decides when no review is usable');
-    const empty = await councilReview(router, { task: 't', acceptance: [], candidates: [], reviewers: 2, contextTokens: 8000 });
-    assert.equal(empty.winner, undefined);
-  });
-
+describe('questions answered by a council', () => {
   it('councilAnswer: members answer independently, the chair synthesises', async () => {
     const { router } = await routerWith([
       { id: 'm1', quality: 'good', tools: true, ctx: 65536 },
@@ -186,14 +139,14 @@ describe('orchestrator helpers', () => {
   it('renders a readable report', () => {
     const md = renderReport(
       {
-        sessionId: 's', sessionDir: '/x', task: 'T', mode: 'race', iterations: 2, status: 'incomplete', modelsUsed: ['a@e'], changedFiles: ['f.c'], diffPath: '/x/changes.diff', reportPath: '/x/REPORT.md',
+        sessionId: 's', sessionDir: '/x', task: 'T', iterations: 2, status: 'incomplete', modelsUsed: ['a@e'], changedFiles: ['f.c'], diffPath: '/x/changes.diff', reportPath: '/x/REPORT.md',
         plan: { understanding: 'u', acceptance: ['c1'], subtasks: [], authors: ['a@e'] },
-        subtasks: [{ subtask: { id: 'T1', title: 'one', description: '', files: [], dependsOn: [], critical: true }, iteration: 1, candidates: [{ worker: 'T1-1', models: ['a@e'], status: 'done', files: 1, verify: 'passed', summary: '' }], winner: { worker: 'T1-1', models: ['a@e'] }, verdict: { ranking: [{ id: 'T1-1', author: 'a@e', points: 9 }], winnerIssues: [{ reviewer: 'b@e', text: 'leak', blocking: true }], reviewers: ['b@e'], independent: true }, fixes: 1, fixReviews: [{ round: 1, reviewers: ['c@e'], blocking: 0, independent: true }], failovers: [{ worker: 'T1-1', from: 'x@e', to: 'a@e', step: 2, reason: 'ilk token gelmedi' }], status: 'done' }],
+        subtasks: [{ subtask: { id: 'T1', title: 'one', description: '', files: [], dependsOn: [], critical: true }, iteration: 1, candidates: [{ worker: 'T1-1', models: ['a@e'], status: 'done', files: 1, verify: 'passed', summary: '' }], winner: { worker: 'T1-1', models: ['a@e'] }, fixes: 1, failovers: [{ worker: 'T1-1', from: 'x@e', to: 'a@e', step: 2, reason: 'ilk token gelmedi' }], status: 'done' }],
         skills: { available: 2, used: [{ name: 'driver', worker: 'w1', how: 'preload', reason: 'keyword' }], diagnostics: [] },
         merge: { written: ['f.c'], deleted: [], merged3way: [], conflicts: ['g.c'] },
       },
       '--- a/f.c\n+++ b/f.c\n@@ -1 +1 @@\n-a\n+b\n',
     );
-    for (const want of ['**Status:** incomplete', '(+1 / -1)', '🏆', '**[blocking]** leak', 'Fix rounds: 1', 'Reviewers: b@e – independent', 'fix 1 re-reviewed (c@e): no blocking findings', 'step 2: x@e → a@e (ilk token gelmedi)', 'conflicts: 1', '- g.c', '- c1']) assert.ok(md.includes(want), want);
+    for (const want of ['**Status:** incomplete', '(+1 / -1)', '🏆', 'Fix rounds: 1', 'step 2: x@e → a@e (ilk token gelmedi)', 'conflicts: 1', '- g.c', '- c1']) assert.ok(md.includes(want), want);
   });
 });

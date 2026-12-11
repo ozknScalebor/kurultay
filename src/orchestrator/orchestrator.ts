@@ -1,7 +1,7 @@
 import { missingCodeNote, stripArchitectureNote } from '../analyze/submodules.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { KurultayConfig, RunMode } from '../config.js';
+import type { KurultayConfig } from '../config.js';
 import { diffStat, unifiedDiff } from '../agent/diff.js';
 import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
 import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '../agent/rules.js';
@@ -14,20 +14,17 @@ import type { ProjectIndex } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
 import type { ExternalTools } from '../mcp/manager.js';
 import { SkillRegistry, selectSkillsFor, stageGuidance, type SkillDiagnostic } from '../skills/skills.js';
-import { errorMessage, settle } from '../util/async.js';
+import { errorMessage } from '../util/async.js';
 import type { EventBus, KEvent } from '../util/events.js';
 import { TimingTracker, renderTiming, type RunTiming } from './timing.js';
 import { truncateTokens, plural } from '../util/text.js';
-import { crossTest } from './cross-test.js';
 import { localize, type Localization } from './localize.js';
 import { splitRequirements } from '../agent/tools.js';
-import { councilReview, type Candidate, type CouncilVerdict } from './council.js';
-import { cleanTitle, consolidatePlan, currentRequest, filesOf, makePlan, withApprovedPlan, type Plan, type SubTask } from './planner.js';
+import { cleanTitle, consolidatePlan, currentRequest, makePlan, withApprovedPlan, type Plan, type SubTask } from './planner.js';
 import { isBuildCommand } from './pipeline.js';
 import { renderVerify, verifyFailureText, verifyOverlay, type VerifyResult } from './verify.js';
 
 export interface RunOptions {
-  mode?: RunMode;
   /** extra requirement text (e.g. contents of a requirements file) */
   requirements?: string;
   /** a plan the user approved (Plan mode): one agent works the task through along it – no planner */
@@ -47,7 +44,7 @@ export interface RunOptions {
    * before any code is written. true = go, false = cancel, text = feedback that
    * makes the planners revise the plan.
    */
-  approvePlan?: (plan: Plan, info: { mode: RunMode; round: number }) => Promise<boolean | string>;
+  approvePlan?: (plan: Plan, info: { round: number }) => Promise<boolean | string>;
   /** overrides config.orchestrator.maxTokens / maxMinutes for this run */
   budget?: { tokens?: number; minutes?: number };
   /** messages that change the request while the run is going (every agent reads them at its next step) */
@@ -105,7 +102,6 @@ export interface SessionState {
   sessionId: string;
   task: string;
   fullTask: string;
-  mode: RunMode;
   plan: Plan;
   overlay: ReturnType<Overlay['toJSON']>;
   reports: SubtaskReport[];
@@ -165,18 +161,12 @@ export function sameFailure(a: VerifyResult, b: VerifyResult): boolean {
 export interface SubtaskReport {
   subtask: SubTask;
   iteration: number;
-  candidates: Array<{ worker: string; models: string[]; status: string; files: number; verify?: string; crossTests?: string; summary: string }>;
-  verdict?: Pick<CouncilVerdict, 'ranking' | 'winnerIssues'> & { reviewers: string[]; independent: boolean };
+  /** the agents that worked on it: the first one, and the one that took over when the first changed nothing */
+  candidates: Array<{ worker: string; models: string[]; status: string; files: number; verify?: string; summary: string }>;
   winner?: { worker: string; models: string[] };
-  /** race as a cascade: 'first' = the main model passed alone, 'raced' = the others joined */
-  cascade?: 'first' | 'raced';
   fixes: number;
-  /** re-reviews of fix rounds by a model that did not write the code */
-  fixReviews?: Array<{ round: number; reviewers: string[]; blocking: number; independent: boolean }>;
   /** edit locations found by the localisation step */
   localized?: string[];
-  /** blocking review findings the fix rounds did not resolve */
-  openIssues?: string[];
   /** worker model switches (a model stopped answering) */
   failovers?: Array<{ worker: string; from: string; to: string; step: number; reason: string }>;
   status: 'done' | 'failed';
@@ -190,7 +180,6 @@ export interface RunReport {
   sessionId: string;
   sessionDir: string;
   task: string;
-  mode: RunMode;
   plan: Plan;
   subtasks: SubtaskReport[];
   finalVerify?: VerifyResult;
@@ -294,39 +283,6 @@ export class Orchestrator {
     return parts.join('\n\n');
   }
 
-  private resolveMode(requested: RunMode, plan: Plan): RunMode {
-    // auto = one agent loop with one model at a time (Qwen Code); the other models only take
-    // over when it stops answering. Several models at once (race, council, split) worked worse
-    // in the bench and are only used when asked for explicitly.
-    if (requested === 'auto') return 'single';
-    if (requested !== 'multi') return requested;
-    // multi (opt-in): several candidates only pay off when build/tests can tell them apart
-    if (this.router.size <= 1) return 'single';
-    if (plan.subtasks.length > 1) return 'split';
-    return this.hasChecks() ? 'race' : 'single';
-  }
-
-  /** Are there build or test commands that can tell candidates apart? */
-  private hasChecks(): boolean {
-    return !!(this.cfg.verify.build?.trim() || this.cfg.verify.test?.trim());
-  }
-
-  /** Coders for a race: distinct models first, then the best ones again (repeated sampling). */
-  private pickCoders(width: number): ReturnType<Router['pick']> {
-    const distinct = this.router.pick('coder', width);
-    if (!distinct.length || distinct.length >= width) return distinct;
-    const out = [...distinct];
-    for (let i = 0; out.length < width; i++) out.push(distinct[i % distinct.length]);
-    return out;
-  }
-
-  private widthFor(mode: RunMode, st: SubTask): number {
-    const live = this.router.size;
-    if (mode === 'race' || mode === 'council') return Math.max(1, this.cfg.orchestrator.repeatModels === false ? Math.min(this.cfg.orchestrator.raceWidth, live) : this.cfg.orchestrator.raceWidth);
-    if (mode === 'split') return st.critical && this.hasChecks() ? Math.min(2, live) : 1;
-    return 1;
-  }
-
   /**
    * Cascade (FrugalGPT, AutoMix): the fast models go first; once they failed an objective
    * check, the slower models of the speed band join every step for the rest of the run.
@@ -341,7 +297,6 @@ export class Orchestrator {
   /** Shared start-up of run() and resume(). */
   private begin(sessionId: string, opts: RunOptions, task: string): void {
     this.beforeVerify = opts.beforeVerify;
-    this.requestedMode = opts.mode ?? this.cfg.orchestrator.defaultMode;
     this.router.speedBand = this.cfg.orchestrator.speedBand ?? 3;
     const slow = this.router.list().filter((h) => this.router.allows(h, 'coder') && !this.router.inSpeedBand(h, 'coder'));
     if (slow.length) this.bus.info('orchestrator', `much slower than ${this.router.rank('coder')[0]?.caps.key}: ${slow.map((h) => h.caps.key).join(', ')} – kept out of the steps that wait for everyone until the fast models fail`);
@@ -388,7 +343,7 @@ export class Orchestrator {
   async planOnly(task: string, opts: { signal?: AbortSignal; sessionId?: string; skillRegistry?: SkillRegistry; askUser?: RunOptions['askUser'] } = {}): Promise<{ plan: string; status: WorkerResult['status']; model?: string; error?: string }> {
     this.begin(opts.sessionId ?? `plan-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`, { signal: opts.signal, skillRegistry: opts.skillRegistry }, task);
     this.askUser = opts.askUser;
-    const mk = this.pickCoders(1)[0]?.caps.key;
+    const mk = this.router.pick('coder', 1)[0]?.caps.key;
     if (!mk) throw new Error('no model can plan the task');
     const title = cleanTitle(currentRequest(task).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
     const st: SubTask = { id: 'P1', title, description: task, files: [], dependsOn: [], critical: false };
@@ -414,7 +369,7 @@ export class Orchestrator {
     opts: { role: string; files: string[]; onComment: NonNullable<ToolContext['reviewComment']>; signal?: AbortSignal; sessionId?: string },
   ): Promise<{ summary: string; status: WorkerResult['status']; model?: string; error?: string; steps: number }> {
     this.begin(opts.sessionId ?? `review-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`, { signal: opts.signal }, task);
-    const mk = this.pickCoders(1)[0]?.caps.key;
+    const mk = this.router.pick('coder', 1)[0]?.caps.key;
     if (!mk) throw new Error('no model can review the merge request');
     const context = this.buildContext(task, opts.files.slice(0, 40), this.contextBudget(0.25, [mk]), await this.retrieve(task.slice(0, 2000), opts.signal));
     const limit = this.cfg.orchestrator.maxStepsPerWorker;
@@ -441,7 +396,7 @@ export class Orchestrator {
     this.warnUnverified();
     try {
       const signal = anySignal(opts.signal, meter.signal);
-      let planned: { plan: Plan; mode: RunMode } | undefined;
+      let planned: { plan: Plan } | undefined;
       try {
         planned = await this.planWithApproval(fullTask, opts, signal);
       } catch (e) {
@@ -452,7 +407,6 @@ export class Orchestrator {
         sessionId,
         task,
         fullTask,
-        mode: planned?.mode ?? 'single',
         plan: planned?.plan ?? { understanding: '', acceptance: [], subtasks: [], authors: [] },
         overlay: new Overlay('integration', this.root).toJSON(),
         reports: [],
@@ -618,8 +572,13 @@ export class Orchestrator {
     };
   }
 
-  /** the mode asked for: a race the user forced is not turned into a cascade */
-  private requestedMode: RunMode = 'auto';
+  /** the build and tests of the one subtask just done: the same files as the whole result, not run twice */
+  private subtaskVerify?: { id: string; result: VerifyResult };
+  private takeSubtaskVerify(id: string): VerifyResult | undefined {
+    const v = this.subtaskVerify?.id === id ? this.subtaskVerify.result : undefined;
+    this.subtaskVerify = undefined;
+    return v;
+  }
 
   /** The requirements of a short task as acceptance criteria (no model call); empty for a one-rule task. */
   private requirementsOf(task: string): string[] {
@@ -628,70 +587,18 @@ export class Orchestrator {
     return items.length >= 3 ? items : [];
   }
 
-  /** models that may code (helpers with rolesOnly do not count) */
-  private codingModels(): number {
-    return this.router.list().filter((h) => this.router.allows(h, 'coder')).length;
-  }
-
-  /** localisation done while triaging the task, reused by the first subtask */
-  private preLocalized: { id: string; loc: Localization | undefined; pending?: Promise<Localization | undefined> } | undefined;
-
   /**
-   * Small task → no plan council. A short task whose localisation names one or two files
-   * goes straight to the coders as a single subtask (what single-agent tools like Qwen Code
-   * or Aider do). Saves the plan drafts and the plan judge: several minutes with reasoning models.
+   * The plan of a run. One agent works the whole task through, keeping its own todo list (Qwen
+   * Code): no planner, no localisation request – it explores the code itself. Only when the user
+   * wants to approve a plan first (approvePlan) the main model writes one, the user may revise it,
+   * and its subtasks are then done one after the other.
    */
-  private async fastPlan(fullTask: string, opts: RunOptions, signal: AbortSignal | undefined): Promise<Plan | undefined> {
-    const o = this.cfg.orchestrator;
-    if (o.fastPath === false || opts.requirements || (opts.mode ?? o.defaultMode) !== 'multi') return undefined;
-    if (fullTask.length > 1500 || !this.index) return undefined;
-    const title = cleanTitle(currentRequest(fullTask).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
-    let files: string[] = [];
-    if (this.index.files.length >= 8 && o.localize !== false && o.parallelLocalize !== false) {
-      // short task: the coders start at once with the repo map and the search hits; the
-      // localisation runs alongside and reaches them as a hint a few steps in (25–30 s it no
-      // longer waits for – single-agent tools start right away too)
-      const coders = this.router.pick('coder', 1).map((h) => h.caps.key);
-      const retrieved = await this.retrieve(fullTask, signal);
-      const pending = localize(this.index, this.router, fullTask, { retrieved }, { budgetTokens: this.contextBudget(0.15, coders), signal, bus: this.bus, source: 'T1' }).catch(() => undefined);
-      this.preLocalized = { id: 'T1', loc: undefined, pending };
-      this.bus.info('planner', 'small task: no plan council, the coders start at once (localisation runs alongside)');
-      return { understanding: '', acceptance: this.requirementsOf(fullTask), subtasks: [{ id: 'T1', title, description: fullTask, files: [], dependsOn: [], critical: false }], authors: [] };
-    }
-    if (this.index.files.length >= 8 && o.localize !== false) {
-      const coders = this.router.pick('coder', 1).map((h) => h.caps.key);
-      const loc = await localize(this.index, this.router, fullTask, { retrieved: await this.retrieve(fullTask, signal) }, { budgetTokens: this.contextBudget(0.15, coders), signal, bus: this.bus, source: 'T1' });
-      // kept even when the plan council runs: a one-subtask plan reuses it instead of asking again
-      this.preLocalized = { id: 'T1', loc };
-      // a medium task is worked through in one agent loop (Qwen Code); splitting it only adds
-      // plan requests and a fresh exploration per subtask. With several models the cascade and
-      // the race still apply to that one subtask (a plan council cost 1.5 min in the bench).
-      const maxFiles = o.fastPathMaxFiles ?? 6;
-      if (!loc || !loc.files.length || loc.files.length > maxFiles) return undefined;
-      files = loc.files;
-    } else if (this.index.files.length >= 8) return undefined;
-    else files = [...filesOf({ id: 'T1', title, description: fullTask, files: [], dependsOn: [], critical: false }, this.index.files.map((f) => f.path))].slice(0, 4);
-    this.bus.info('planner', `small task${files.length ? ` (${files.join(', ')})` : ''}: no plan council, straight to the coders`);
-    return { understanding: '', acceptance: this.requirementsOf(fullTask), subtasks: [{ id: 'T1', title, description: fullTask, files, dependsOn: [], critical: false }], authors: [] };
-  }
-
-  /** Plan with the council of planners; with approvePlan the user may revise it before any code is written. */
-  private async planWithApproval(fullTask: string, opts: RunOptions, signal: AbortSignal | undefined): Promise<{ plan: Plan; mode: RunMode } | undefined> {
-    // an approved plan is the plan: one agent follows it
-    const requested = opts.mode ?? (opts.approvedPlan ? 'single' : this.cfg.orchestrator.defaultMode);
-    if (opts.approvedPlan || (!opts.approvePlan && (requested === 'auto' || requested === 'single'))) {
-      // one agent works the whole task through, keeping its own todo list (Qwen Code): no
-      // planner, no localisation request – it explores the code itself
+  private async planWithApproval(fullTask: string, opts: RunOptions, signal: AbortSignal | undefined): Promise<{ plan: Plan } | undefined> {
+    if (opts.approvedPlan || !opts.approvePlan) {
       const title = cleanTitle(currentRequest(fullTask).split('\n').find((l) => l.trim()) ?? '').slice(0, 90) || 'Task';
       const plan: Plan = { understanding: '', acceptance: this.requirementsOf(fullTask), subtasks: [{ id: 'T1', title, description: fullTask, files: [], dependsOn: [], critical: false }], authors: [] };
-      this.bus.emitEvent('run.plan', { data: { mode: 'single', subtasks: [title], acceptance: plan.acceptance, round: 1, fast: true } });
-      return { plan, mode: 'single' };
-    }
-    const fast = opts.approvePlan ? undefined : await this.fastPlan(fullTask, opts, signal);
-    if (fast) {
-      const mode = this.resolveMode(opts.mode ?? this.cfg.orchestrator.defaultMode, fast);
-      this.bus.emitEvent('run.plan', { data: { mode, subtasks: fast.subtasks.map((s) => s.title), acceptance: fast.acceptance, round: 1, fast: true } });
-      return { plan: fast, mode };
+      this.bus.emitEvent('run.plan', { data: { subtasks: [title], acceptance: plan.acceptance, round: 1, fast: true } });
+      return { plan };
     }
     let feedback = '';
     let prev: Plan | undefined;
@@ -699,15 +606,10 @@ export class Orchestrator {
       const text = prev
         ? `${fullTask}\n\n# USER FEEDBACK ON THE PREVIOUS PLAN (must be followed)\n${feedback}\n\n# PREVIOUS PLAN (revise it)\n${prev.subtasks.map((s) => `- ${s.id} ${s.title}: ${s.description.split('\n')[0]}`).join('\n')}`
         : fullTask;
-      // one plan from the main model (Self-MoA: the best model again beats a mix); a council
-      // of planners only when asked for (mode "council" or orchestrator.planDrafts) – it cost
-      // 2–4 minutes on the long bench task and did not change the result
-      const asked = opts.mode === 'council' ? 3 : (this.cfg.orchestrator.planDrafts ?? 1);
-      const drafts = Math.max(1, Math.min(asked, this.router.size));
-      const planners = [...this.router.pick('planner', drafts), ...this.router.pick('judge', 1)].map((h) => h.caps.key);
+      const planners = this.router.pick('planner', 1).map((h) => h.caps.key);
       const context = this.buildContext(text, [], this.contextBudget(0.3, planners), await this.retrieve(text, signal));
       const plan = await makePlan(this.router, text, context, {
-        drafts,
+        drafts: 1,
         contextTokens: this.contextBudget(0.45, planners),
         bus: this.bus,
         signal,
@@ -716,16 +618,14 @@ export class Orchestrator {
       });
       plan.authors.forEach((a) => this.used.add(a.replace(/ \(.*$/, '')));
       consolidatePlan(plan, this.index?.files.map((f) => f.path) ?? [], this.bus);
-      const mode = this.resolveMode(opts.mode ?? this.cfg.orchestrator.defaultMode, plan);
-      this.bus.emitEvent('run.plan', { data: { mode, subtasks: plan.subtasks.map((s) => s.title), acceptance: plan.acceptance, round } });
-      if (!opts.approvePlan) return { plan, mode };
+      this.bus.emitEvent('run.plan', { data: { subtasks: plan.subtasks.map((s) => s.title), acceptance: plan.acceptance, round } });
       const approve = opts.approvePlan;
-      const answer = await this.waitForUser(() => approve(plan, { mode, round }));
+      const answer = await this.waitForUser(() => approve(plan, { round }));
       if (answer === false) {
         this.bus.info('orchestrator', 'plan rejected; task cancelled');
         return undefined;
       }
-      if (answer === true || !answer.trim()) return { plan, mode };
+      if (answer === true || !answer.trim()) return { plan };
       feedback = feedback ? `${feedback}\n${answer.trim()}` : answer.trim();
       prev = plan;
       this.bus.emitEvent('run.replan', { message: answer.trim(), data: { round } });
@@ -881,13 +781,16 @@ export class Orchestrator {
           save();
         }
         const todo = st.queue.filter((t) => !st.doneIds.includes(t.id));
-        await this.executeDag(todo, integration, st.mode, st.plan, st.fullTask, st.iteration, st.reports, signal, (id) => {
+        this.subtaskVerify = undefined;
+        await this.executeDag(todo, integration, st.plan, st.fullTask, st.iteration, st.reports, signal, (id) => {
           st.doneIds.push(id);
           save();
         });
         if (signal?.aborted) throw signal.reason ?? new Error('cancelled');
 
-        let finalVerify = await this.verify(integration, signal);
+        // one subtask: its agent's work was built and tested as it is now – that is the result's build
+        const checked = todo.length === 1 ? this.takeSubtaskVerify(todo[0].id) : undefined;
+        let finalVerify = checked ?? (await this.verify(integration, signal));
         // the build failed with values guessed for the build command (pipeline variables): they are
         // looked at once more with the error, and the build tried again when they change
         const failed = finalVerify.steps.find((x) => !x.ok);
@@ -1024,7 +927,6 @@ export class Orchestrator {
       sessionId: st.sessionId,
       sessionDir: this.sessionDir,
       task: st.task,
-      mode: st.mode,
       plan: st.plan,
       subtasks: st.reports,
       finalVerify,
@@ -1057,16 +959,15 @@ export class Orchestrator {
     return report;
   }
 
-  /** Run subtasks respecting depends_on; independent ones run concurrently. */
-  private async executeDag(tasks: SubTask[], integration: Overlay, mode: RunMode, plan: Plan, fullTask: string, iteration: number, reports: SubtaskReport[], signal?: AbortSignal, onDone?: (id: string) => void): Promise<void> {
+  /** Run the subtasks of a plan, respecting depends_on. */
+  private async executeDag(tasks: SubTask[], integration: Overlay, plan: Plan, fullTask: string, iteration: number, reports: SubtaskReport[], signal?: AbortSignal, onDone?: (id: string) => void): Promise<void> {
     if (!tasks.length) return;
     const done = new Set<string>();
     const failed = new Set<string>();
     const pending = new Map(tasks.map((t) => [t.id, t]));
     const running = new Map<string, Promise<void>>();
-    // how many subtasks may run at once: total capacity / average width
-    const avgWidth = Math.max(1, Math.round(tasks.reduce((s, t) => s + this.widthFor(mode, t), 0) / tasks.length));
-    const maxParallel = Math.max(1, Math.floor(this.router.totalCapacity() / avgWidth));
+    // one agent at a time: the subtasks of a plan are done one after the other, in the order they depend on each other
+    const maxParallel = 1;
 
     while (pending.size || running.size) {
       if (signal?.aborted) throw new Error('cancelled');
@@ -1083,7 +984,7 @@ export class Orchestrator {
         }
         if (!deps.every((d) => done.has(d) || !tasks.some((x) => x.id === d))) continue; // deps outside this batch finished before a resume
         pending.delete(id);
-        const p = this.runSubtask(t, integration, mode, plan, fullTask, iteration, signal)
+        const p = this.runSubtask(t, integration, plan, fullTask, iteration, signal)
           .then((r) => {
             if (signal?.aborted) return; // interrupted: rerun on resume
             reports.push(r);
@@ -1135,24 +1036,22 @@ ${st.files.length ? `\nFiles likely involved: ${st.files.join(', ')}` : ''}
 Only implement YOUR subtask; other engineers handle the rest in parallel.${this.cfg.orchestrator.testFirst === false ? '' : `\n\n${testingGuidance(`${fullTask}\n${st.title}\n${st.description}`, this.cfg.verify.test ?? '')}`}`;
   }
 
-  private async runSubtask(st: SubTask, integration: Overlay, mode: RunMode, plan: Plan, fullTask: string, iteration: number, signal?: AbortSignal): Promise<SubtaskReport> {
-    const width = this.widthFor(mode, st);
-    const models = this.pickCoders(width);
-    this.bus.emitEvent('subtask.start', { source: st.id, data: { title: st.title, models: models.map((m) => m.caps.key) } });
-    // every worker gets a context sized for ITS model's window
+  /**
+   * One subtask, done by one agent on one model (the router moves the agent to another model when
+   * this one stops answering). An agent that changed nothing is followed by one on another model;
+   * what the agent changed is built and tested, and failures it caused get up to two fix rounds.
+   */
+  private async runSubtask(st: SubTask, integration: Overlay, plan: Plan, fullTask: string, iteration: number, signal?: AbortSignal): Promise<SubtaskReport> {
+    const first = this.router.pick('coder', 1)[0]?.caps.key ?? '';
+    this.bus.emitEvent('subtask.start', { source: st.id, data: { title: st.title, models: first ? [first] : [] } });
+    // every agent gets a context sized for ITS model's window
     const contexts = new Map<number, string>();
     const retrieved = await this.retrieve(`${st.title}\n${st.description}`, signal);
-    // Agentless-style localisation: files → functions → their code, shared by all candidates
-    // the task was already localised while triaging it: a one-subtask plan does not ask again
-    const reuse = this.preLocalized?.id === st.id && iteration === 1 && plan.subtasks.length === 1;
-    const pre = reuse ? this.preLocalized!.loc : undefined;
-    const pending = reuse ? this.preLocalized!.pending : undefined;
-    if (reuse) this.preLocalized = undefined;
-    const loc = reuse
-      ? pre
-      : (this.index && this.cfg.orchestrator.localize !== false && this.index.files.length >= 8
-        ? await localize(this.index, this.router, `${st.title}\n${st.description}`, { files: st.files, retrieved }, { budgetTokens: this.contextBudget(0.15, models.map((m) => m.caps.key)), signal, bus: this.bus, source: st.id })
-        : undefined);
+    // Agentless-style localisation: files → functions → their code
+    const loc =
+      first && this.index && this.cfg.orchestrator.localize !== false && this.index.files.length >= 8
+        ? await localize(this.index, this.router, `${st.title}\n${st.description}`, { files: st.files, retrieved }, { budgetTokens: this.contextBudget(0.15, [first]), signal, bus: this.bus, source: st.id })
+        : undefined;
     const contextFor = (mk: string) => {
       const budget = this.contextBudget(0.3, [mk]);
       if (!contexts.has(budget)) contexts.set(budget, [this.buildContext(`${st.title}\n${st.description}`, [...new Set([...st.files, ...(loc?.files ?? [])])], budget, retrieved), loc?.context].filter(Boolean).join('\n\n'));
@@ -1161,119 +1060,53 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     const workerSkills = this.skillsFor(st, fullTask);
     const located = (l: Localization) => l.locations.map((x) => (x.symbol === '(file)' ? x.path : `${x.path}:${x.symbol}`));
     const report: SubtaskReport = { subtask: st, iteration, candidates: [], fixes: 0, status: 'failed', ...(loc?.locations.length ? { localized: located(loc) } : {}) };
-    // localisation still running: every candidate gets it as a hint once it is there
-    const lateHint = pending?.then((l) => {
-      if (!l?.context) return undefined;
-      if (l.locations.length) report.localized = located(l);
-      return `${l.context}${l.files.length ? `\nFiles likely involved: ${l.files.join(', ')}` : ''}`;
-    });
 
-    // candidates stopped because a faster one was done (not a failure of their model)
-    const stopped = new Set<string>();
-    /** verification already run while the race was on */
-    const early = new Map<string, VerifyResult>();
-    const launch = (modelKeys: string[], suffix: string, note = '') => {
-      // race: once one candidate is done, the others get a grace period, then they are stopped
-      const race = new AbortController();
-      const grace = this.cfg.orchestrator.raceGrace ?? 0.5;
-      const t0 = Date.now();
-      let timer: NodeJS.Timeout | undefined;
-      const workerSignal = modelKeys.length > 1 && grace > 0 ? anySignal(signal, race.signal) : signal;
-      const firstDone = async (overlay: Overlay) => {
-        if (timer || modelKeys.length < 2 || grace <= 0) return;
-        // with build/tests the grace period starts only for a candidate that passes them – and
-        // is short then: a verified candidate is already a result, the race only bought the
-        // fastest of several samples (Trae Agent stops voting early on a unanimous result too)
-        let verified = false;
-        if (this.hasChecks()) {
-          const v = await this.verify(overlay, signal);
-          early.set(overlay.id, v);
-          if (!v.ok || timer) return;
-          verified = true;
-        }
-        const o = this.cfg.orchestrator;
-        const ms = verified
-          ? Math.max((o.raceGraceVerifiedMinSeconds ?? 15) * 1000, (Date.now() - t0) * (o.raceGraceVerified ?? 0.15))
-          : Math.max((o.raceGraceMinSeconds ?? 90) * 1000, (Date.now() - t0) * grace);
-        timer = setTimeout(() => {
-          this.bus.info(st.id, `the other candidates had ${Math.round(ms / 1000)} s more; stopping the slower ones`);
-          race.abort(new Error('slower candidate stopped'));
-        }, ms);
-        timer.unref?.();
-      };
-      return settle(
-        modelKeys.map(async (mk, i) => {
-          const overlay = integration.fork(`${st.id}${suffix}-${i + 1}`);
-          // a repeated model samples more freely so its candidates differ
-          const sample = modelKeys.slice(0, i).filter((k) => k === mk).length;
-          const w = new AgentWorker(
-            { id: overlay.id, task: `${this.workerTask(st, plan, fullTask)}${note}`, acceptance: plan.acceptance, context: contextFor(mk), model: mk, overlay, skills: workerSkills, temperature: sample ? 0.7 : undefined, lateHint },
-            this.router,
-            this.cfg,
-            { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: workerSignal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint, askUser: this.askUserFor(overlay.id) },
-          );
-          let result: WorkerResult;
-          try {
-            result = await w.run();
-          } catch (e) {
-            if (race.signal.aborted && !signal?.aborted) stopped.add(overlay.id);
-            throw e;
-          }
-          if (race.signal.aborted && !signal?.aborted && result.status !== 'done') stopped.add(overlay.id);
-          if (result.status === 'done' && projectChanges(overlay).length) await firstDone(overlay);
-          result.models.forEach((m) => this.used.add(m));
-          for (const f of result.failovers) (report.failovers ??= []).push({ worker: overlay.id, ...f });
-          this.recordSkills(overlay.id, result, workerSkills.reasons);
-          return { overlay, result } as Winner;
-        }),
-      ).finally(() => clearTimeout(timer));
+    const launch = async (mk: string, suffix: string, note = ''): Promise<Winner | undefined> => {
+      const overlay = integration.fork(`${st.id}${suffix}-1`);
+      const w = new AgentWorker(
+        { id: overlay.id, task: `${this.workerTask(st, plan, fullTask)}${note}`, acceptance: plan.acceptance, context: contextFor(mk), model: mk, overlay, skills: workerSkills },
+        this.router,
+        this.cfg,
+        { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint, askUser: this.askUserFor(overlay.id) },
+      );
+      let result: WorkerResult;
+      try {
+        result = await w.run();
+      } catch (e) {
+        if (!signal?.aborted) this.bus.warn(st.id, `the agent ended with an error: ${errorMessage(e)}`);
+        return undefined;
+      }
+      result.models.forEach((m) => this.used.add(m));
+      for (const f of result.failovers) (report.failovers ??= []).push({ worker: overlay.id, ...f });
+      this.recordSkills(overlay.id, result, workerSkills.reasons);
+      return { overlay, result };
     };
 
-    const ok = (rs: Awaited<ReturnType<typeof launch>>) => rs.filter((r): r is { ok: true; value: Winner } => r.ok).map((r) => r.value);
     const changed = (rs: Winner[]) => rs.filter((r) => r.result.status !== 'failed' && projectChanges(r.overlay).length > 0);
-    let runs: Winner[];
-    // Cascade (FrugalGPT / AutoMix): with build/tests the main model tries alone first; a
-    // candidate that passes them is the result, the race only starts when it does not.
-    // A successful task then costs what one agent costs; a hard one still gets every model.
-    const cascade = mode === 'race' && this.requestedMode === 'multi' && models.length > 1 && this.hasChecks() && this.cfg.orchestrator.cascade !== false;
-    if (cascade) {
-      const first = ok(await launch([models[0].caps.key], ''));
-      const done = changed(first)[0];
-      const v = done && (await this.verify(done.overlay, signal));
-      if (done && v) early.set(done.overlay.id, v);
-      if (done && v?.ok) {
-        this.bus.info(st.id, `${models[0].caps.key} passed the build and tests on its own: no race needed`);
-        report.cascade = 'first';
-        runs = first;
-      } else {
-        this.bus.info(st.id, `${models[0].caps.key} alone did not pass the build and tests: racing ${models.length - 1} more candidates`);
-        this.escalate('the first candidate failed');
-        report.cascade = 'raced';
-        const rest = this.pickCoders(width).slice(1).map((m) => m.caps.key);
-        runs = first.concat(ok(await launch(rest, 'c')));
-      }
-    } else runs = ok(await launch(models.map((m) => m.caps.key), ''));
+    const runs: Winner[] = [];
+    const one = first ? await launch(first, '') : undefined;
+    if (one) runs.push(one);
     let usable = changed(runs);
     // an agent that checked and found nothing to change (already done, or the request does not fit)
-    // is believed: no retry on other models – they would find the same, one after another
+    // is believed: no retry on another model – it would find the same
     const nothing = runs.find((r) => r.result.status === 'done' && r.result.noChange);
     if (!usable.length && nothing) this.bus.info(st.id, `nothing to change: ${nothing.result.summary.split('\n')[0].slice(0, 200)}`);
     // a stopped run (the person, or its time budget) starts no other agent: it would stop at once
     if (!usable.length && !nothing && !signal?.aborted) {
-      // retry on models that were not tried yet
-      const tried = new Set(runs.flatMap((r) => r.result.models).concat(models.map((m) => m.caps.key)));
-      this.escalate('no fast candidate produced a change');
+      // retry on a model that was not tried yet
+      const tried = new Set(runs.flatMap((r) => r.result.models).concat(first ? [first] : []));
+      this.escalate('the agent produced no change');
       // an agent that ran out of steps before it changed the project hands its findings on: the
       // next one starts from them instead of the same investigation (on its model, if no other is left)
       const handoff = runs.filter((r) => r.result.status === 'max_steps' && r.result.summary.trim()).sort((a, b) => b.result.steps - a.result.steps)[0];
-      const others = this.router.pick('coder', Math.max(1, Math.min(2, width)), [...tried]).map((o) => o.caps.key);
-      const next = others.length ? others : handoff ? [handoff.result.finalModel || handoff.result.models[0] || models[0].caps.key] : [];
-      if (next.length) {
-        this.bus.warn(st.id, `no candidate produced changes${handoff ? ' (the step limit came first)' : ''}; retrying with ${next.join(', ')}`);
-        const note = handoff ? `\n\nAn earlier agent ran out of steps before it changed any project file. Its report is below: start from it – check the cause it found against the code and make the change, do not repeat its whole investigation (its throwaway files under ${SCRATCH_DIR}/ are not kept).\n\n${handoff.result.summary.slice(0, 6000)}` : '';
-        const again = ok(await launch(next, 'r', note));
-        runs = runs.concat(again);
-        usable = changed(again);
+      const other = this.router.pick('coder', 1, [...tried]).map((o) => o.caps.key)[0];
+      const next = other ?? (handoff ? handoff.result.finalModel || handoff.result.models[0] || first : undefined);
+      if (next) {
+        this.bus.warn(st.id, `the agent produced no changes${handoff ? ' (the step limit came first)' : ''}; retrying with ${next}`);
+        const note = handoff ? `\n\nAn earlier agent ran out of steps before it changed any project file. Its report is below: start from it – check the cause it found against the code and make the change, do not repeat its whole investigation.\n\n# REPORT OF THE EARLIER AGENT\n${truncateTokens(handoff.result.summary, 2500)}` : '';
+        const again = await launch(next, 'r', note);
+        if (again) runs.push(again);
+        usable = changed(again ? [again] : []);
       }
     }
     // every model stopped (no answer, no tool calls) after the agent had already changed files:
@@ -1281,13 +1114,13 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
     if (!usable.length && !nothing) {
       const partial = runs.filter((r) => r.result.status === 'failed' && projectChanges(r.overlay).length > 0).sort((a, b) => b.result.steps - a.result.steps);
       if (partial.length) {
-        this.bus.warn(st.id, `the agent stopped before it finished (${partial[0].result.summary.split('\n')[0].slice(0, 160)}) – its ${plural(projectChanges(partial[0].overlay).length, 'changed file')} are kept for you to check, not thrown away`);
+        this.bus.warn(st.id, `the agent stopped before it finished (${partial[0].result.summary.split('\n')[0].slice(0, 160)}) – its ${plural(projectChanges(partial[0].overlay).length, 'changed file')} are kept for you to check, the work is not complete`);
         report.partial = true;
         usable = [partial[0]];
       }
     }
     for (const r of runs) {
-      report.candidates.push({ worker: r.overlay.id, models: r.result.models, status: stopped.has(r.overlay.id) ? 'stopped (slower)' : r.result.status, files: projectChanges(r.overlay).length, summary: r.result.summary.slice(0, 500) });
+      report.candidates.push({ worker: r.overlay.id, models: r.result.models, status: r.result.status, files: projectChanges(r.overlay).length, summary: r.result.summary.slice(0, 5000) });
     }
     if (!usable.length) {
       // a subtask may legitimately need no change (e.g. "verify X") – accept a clean 'done'
@@ -1298,94 +1131,43 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       return report;
     }
 
-    // ---- verify every candidate (objective evidence)
-    const verifies = new Map<string, VerifyResult>();
-    for (const r of usable) {
-      const v = early.get(r.overlay.id) ?? (await this.verify(r.overlay, signal));
-      verifies.set(r.overlay.id, v);
-      const c = report.candidates.find((x) => x.worker === r.overlay.id);
-      if (c) c.verify = v.skipped ? 'none' : v.ok ? 'passed' : `failed (${v.score.toFixed(2)})`;
-    }
-
-    // ---- rival tests: every candidate runs the others' reproducing tests (Agentless / CodeMonkeys)
-    const cross = this.cfg.orchestrator.crossTest === false || usable.length < 2 ? undefined : await crossTest(usable.slice(0, 4).map((r) => ({ id: r.overlay.id, overlay: r.overlay })), integration, this.materializer, this.cfg, { signal, bus: this.bus, source: st.id });
-    for (const [id, s] of cross?.scores ?? []) {
-      const c = report.candidates.find((x) => x.worker === id);
-      if (c && s.total) c.crossTests = `${s.passed}/${s.total}`;
-    }
-
-    // ---- council review (anonymous ranking); single candidates still get a reviewer when possible
-    // the review rules of the project and the skills tagged review
-    const reviewRules = [...this.rules.review.map((r) => r.body), stageGuidance(this.skills, ['review'])].filter(Boolean).join('\n\n');
-    const candidates: Candidate[] = usable.map((r) => {
-      const v = verifies.get(r.overlay.id)!;
-      return { id: r.overlay.id, author: r.result.models[0] ?? '', authors: [...r.result.models, ...r.result.failovers.map((f) => f.from)], diff: r.overlay.diffAgainstParent(), summary: r.result.summary, verifyScore: v.skipped ? undefined : v.score, verifyOk: v.skipped ? undefined : v.ok, crossTests: cross?.scores.get(r.overlay.id) };
-    });
-    let winner: Winner = usable[0];
-    let verdict: CouncilVerdict | undefined;
-    // a cascade whose first candidate passed the build and tests needs no reviewer (as one model alone)
-    // one agent (auto/single): no second model reviews its work – the build and tests do (Qwen Code)
-    const reviewers = mode === 'single' || (report.cascade === 'first' && !reviewRules) ? 0 : usable.length > 1 || mode === 'council' ? this.cfg.orchestrator.councilSize : this.router.size > 1 || reviewRules ? 1 : 0;
-    if (reviewers > 0) {
-      try {
-        verdict = await councilReview(this.router, {
-          // tests passed: they already decide, a much slower reviewer is not waited for
-          strictBand: this.hasChecks() && candidates.some((c) => c.verifyOk === true),
-          task: `${st.title}\n${st.description}`,
-          acceptance: plan.acceptance,
-          candidates,
-          reviewRules,
-          reviewers,
-          contextTokens: this.contextBudget(0.5, this.router.pick('reviewer', this.cfg.orchestrator.councilSize).map((h) => h.caps.key)),
-          bus: this.bus,
-          signal,
-        });
-        verdict.reviews.forEach((r) => this.used.add(r.reviewer));
-        if (verdict.winner) winner = usable.find((u) => u.overlay.id === verdict!.winner!.id) ?? winner;
-        report.verdict = { ranking: verdict.ranking, winnerIssues: verdict.winnerIssues, reviewers: verdict.reviews.map((r) => r.reviewer), independent: !!verdict.independent };
-      } catch (e) {
-        this.bus.warn(st.id, `council review failed: ${errorMessage(e)}`);
-      }
-    } else if (usable.length > 1) {
-      const crossOf = (id: string) => { const s = cross?.scores.get(id); return s?.total ? s.passed / s.total : 0; };
-      winner = [...usable].sort((a, b) => (verifies.get(b.overlay.id)?.score ?? 0) - (verifies.get(a.overlay.id)?.score ?? 0) || crossOf(b.overlay.id) - crossOf(a.overlay.id))[0];
-    }
+    // ---- build and test what the agent changed (objective evidence)
+    const winner = usable[0];
+    let wv = await this.verify(winner.overlay, signal);
+    const cand = report.candidates.find((x) => x.worker === winner.overlay.id);
+    if (cand) cand.verify = wv.skipped ? 'none' : wv.ok ? 'passed' : `failed (${wv.score.toFixed(2)})`;
     this.bus.emitEvent('subtask.winner', { source: st.id, data: { worker: winner.overlay.id, models: winner.result.models } });
-    if (winner.result.transcript?.length) this.winners.push({ subtask: st.id, worker: winner.overlay.id, model: winner.result.finalModel, verified: verifies.get(winner.overlay.id)?.ok === true && !verifies.get(winner.overlay.id)?.skipped, result: winner.result });
-    // learn from the outcome: verified code (or, without tests, the council's pick) counts as a coder success
+    if (winner.result.transcript?.length) this.winners.push({ subtask: st.id, worker: winner.overlay.id, model: winner.result.finalModel, verified: wv.ok === true && !wv.skipped, result: winner.result });
+    // learn from the outcome: verified code counts as a coder success (without build/tests: the work that was taken)
     for (const r of runs) {
-      if (stopped.has(r.overlay.id)) continue;
-      const v = verifies.get(r.overlay.id);
-      const ok = !!v && r.result.status !== 'failed' && (v.skipped ? r === winner : v.ok);
+      const ok = r === winner && r.result.status !== 'failed' && (wv.skipped || wv.ok);
       for (const m of new Set([...r.result.models, ...r.result.failovers.map((f) => f.from)])) this.router.recordOutcome(m, 'coder', r.result.failovers.some((f) => f.from === m) ? false : ok);
     }
 
-    // ---- fix rounds: failing verification or blocking review issues
-    let wv = verifies.get(winner.overlay.id)!;
-    let blocking = (verdict?.winnerIssues ?? []).filter((i) => i.blocking);
+    // ---- fix rounds: failing verification, or requirements the agent did not get to check
     // the errors the work causes are fixed; a build that cannot run here is not
     const fixBuild = this.cfg.verify.fixFailures !== false && !(!wv.skipped && !wv.ok && (await this.cannotBuild(wv, signal)));
     // an agent that reached its step limit before it checked every requirement of the task: its
     // change passing the build says nothing of those – one round checks them on top of its work
     let unchecked = winner.result.status === 'max_steps' && this.cfg.verify.fixFailures !== false ? (winner.result.openRequirements ?? []) : [];
     if (unchecked.length) this.bus.info(st.id, `the agent reached its step limit with ${plural(unchecked.length, 'requirement')} of the task unchecked: one more round checks ${unchecked.length > 1 ? 'them' : 'it'}`);
-    for (let round = 1; round <= 2 && !signal?.aborted && ((fixBuild && !wv.skipped && !wv.ok) || blocking.length || unchecked.length); round++) {
-      const before = { blocking: blocking.map((b) => b.text), score: wv.skipped ? undefined : wv.score };
+    for (let round = 1; round <= 2 && !signal?.aborted && ((fixBuild && !wv.skipped && !wv.ok) || unchecked.length); round++) {
+      const before = wv.skipped ? undefined : wv.score;
       const fixOverlay = winner.overlay.fork(`${winner.overlay.id}-fix${round}`);
       const problems = [
         !wv.skipped && !wv.ok ? `Verification failures:\n${verifyFailureText(wv)}` : '',
-        blocking.length ? `Blocking review findings:\n${blocking.map((b) => `- ${b.text}`).join('\n')}` : '',
         unchecked.length ? `Requirements of the task not checked yet (the step limit came first) – check each one with a test against the code, and change the code where it does not hold:\n${unchecked.map((u) => `- ${u}`).join('\n')}` : '',
       ].filter(Boolean).join('\n\n');
       unchecked = [];
+      // continue on the model that was still answering at the end, not the one that failed over
+      const model = winner.result.finalModel || winner.result.models[0] || first;
       const fixer = new AgentWorker(
         {
           id: fixOverlay.id,
           task: `${this.workerTask(st, plan, fullTask)}\n\nYour implementation is already applied, but it has problems that must be fixed now:\n${problems}`,
           acceptance: plan.acceptance,
-          context: contextFor(winner.result.finalModel || winner.result.models[0] || models[0]?.caps.key || ''),
-          // continue on the model that was still answering at the end, not the one that failed over
-          model: winner.result.finalModel || winner.result.models[0] || models[0]?.caps.key || '',
+          context: contextFor(model),
+          model,
           overlay: fixOverlay,
           maxSteps: this.cfg.orchestrator.maxStepsPerWorker > 0 ? Math.ceil(this.cfg.orchestrator.maxStepsPerWorker * 0.6) : undefined,
           skills: workerSkills,
@@ -1402,47 +1184,22 @@ Only implement YOUR subtask; other engineers handle the rest in parallel.${this.
       if (projectChanges(fixOverlay).length === 0) break;
       const fv = await this.verify(fixOverlay, signal);
       if (!fv.skipped) for (const m of fr.models) this.router.recordOutcome(m, 'coder', fv.ok);
-      if (fv.skipped || fv.score >= wv.score) {
-        const hadBlocking = blocking.length > 0;
-        winner.overlay.absorb(fixOverlay);
-        wv = fv;
-        blocking = [];
-        // the fix must be checked by a model that did not write it, not taken on the author's word
-        if (hadBlocking && reviewers > 0) {
-          try {
-            const authors = [...new Set([...candidates.find((c) => c.id === winner.overlay.id)!.authors!, ...fr.models, ...fr.failovers.map((f) => f.from)])];
-            const re = await councilReview(this.router, {
-              task: `${st.title}\n${st.description}\n\nThis is the corrected version after review findings:\n${problems}`,
-              acceptance: plan.acceptance,
-              candidates: [{ id: winner.overlay.id, author: authors[0] ?? '', authors, diff: winner.overlay.diffAgainstParent(), summary: fr.summary, verifyScore: fv.skipped ? undefined : fv.score, verifyOk: fv.skipped ? undefined : fv.ok }],
-              reviewRules,
-              reviewers: 1,
-              contextTokens: this.contextBudget(0.5, this.router.pick('reviewer', this.cfg.orchestrator.councilSize).map((h) => h.caps.key)),
-              bus: this.bus,
-              signal,
-            });
-            re.reviews.forEach((r) => this.used.add(r.reviewer));
-            blocking = re.winnerIssues.filter((i) => i.blocking);
-            (report.fixReviews ??= []).push({ round, reviewers: re.reviews.map((r) => r.reviewer), blocking: blocking.length, independent: !!re.independent });
-            if (blocking.length) this.bus.warn(st.id, `fix re-reviewed: ${blocking.length} blocking findings left`);
-          } catch (e) {
-            this.bus.warn(st.id, `re-review of the fix failed: ${errorMessage(e)}`);
-          }
-        }
-      } else break;
-      // another round only when this one got somewhere: a fixer that ran out of steps, or a
-      // fix that left as many blocking findings / an equal test score, would just repeat itself
-      const repeated = blocking.length > 0 && blocking.every((b) => before.blocking.some((t) => sameFinding(t, b.text)));
-      const progressed = (!wv.skipped && !wv.ok ? before.score === undefined || wv.score > before.score : true) && !repeated;
+      // a fix that made the build worse is not taken
+      if (!(fv.skipped || fv.score >= wv.score)) break;
+      winner.overlay.absorb(fixOverlay);
+      wv = fv;
+      // another round only when this one got somewhere: a fixer that ran out of steps, or a fix
+      // that left an equal test score, would just repeat itself
+      const progressed = !wv.skipped && !wv.ok ? before === undefined || wv.score > before : true;
       if (fr.status === 'max_steps' || !progressed) {
-        if ((!wv.skipped && !wv.ok) || blocking.length) this.bus.warn(st.id, `fix round ${round} made no progress${fr.status === 'max_steps' ? ' (step limit)' : ''}; no further rounds – the open findings are in the report`);
+        if (!wv.skipped && !wv.ok) this.bus.warn(st.id, `fix round ${round} made no progress${fr.status === 'max_steps' ? ' (step limit)' : ''}; no further rounds – the failures are in the report`);
         break;
       }
     }
 
-    if (blocking.length) report.openIssues = blocking.map((b) => b.text);
     const absorbed = integration.absorb(winner.overlay);
     if (absorbed.conflicts.length) this.bus.warn(st.id, `merge conflict: ${absorbed.conflicts.join(', ')} (conflict markers added)`);
+    else this.subtaskVerify = { id: st.id, result: wv };
     report.winner = { worker: winner.overlay.id, models: winner.result.models };
     report.status = 'done';
     return report;
@@ -1516,7 +1273,7 @@ export function renderReport(r: RunReport, diff: string): string {
     '',
     `- **Session:** ${r.sessionId}`,
     `- **Status:** ${r.status}`,
-    `- **Mode:** ${r.mode} · **Iterations:** ${r.iterations}`,
+    `- **Iterations:** ${r.iterations}`,
     `- **Changed files:** ${r.changedFiles.length} (+${st.added} / -${st.removed})`,
     `- **Models used:** ${r.modelsUsed.join(', ') || '-'}`,
     ...(r.usage ? [`- **Usage:** ${plural(r.usage.requests, 'request')} · ${fmtTokens(r.usage.tokensIn)} in / ${fmtTokens(r.usage.tokensOut)} out tokens · ${fmtDuration(r.usage.seconds)}${r.resumed ? ' (including the resumed session)' : ''}`] : []),
@@ -1542,26 +1299,15 @@ export function renderReport(r: RunReport, diff: string): string {
     if (s.localized?.length) lines.push(`Localised: ${s.localized.map((l) => `\`${l}\``).join(', ')}`, '');
     for (const c of s.candidates) {
       const win = s.winner?.worker === c.worker ? ' 🏆' : '';
-      lines.push(`- \`${c.worker}\` [${c.models.join(', ')}] → ${c.status}, ${plural(c.files, 'file')}, verification: ${c.verify ?? '-'}${c.crossTests ? `, rival tests: ${c.crossTests}` : ''}${win}`);
+      lines.push(`- \`${c.worker}\` [${c.models.join(', ')}] → ${c.status}, ${plural(c.files, 'file')}, verification: ${c.verify ?? '-'}${win}`);
     }
-    if (s.verdict) {
-      const how = s.verdict.independent
-        ? 'independent (no author reviewed its own code)'
-        : s.candidates.length > 1 && s.verdict.reviewers.length
-          ? 'partly independent (reviewers also wrote candidates; votes for their own candidates were not counted)'
-          : '⚠ no independent review (no usable model other than the authors)';
-      lines.push('', `Reviewers: ${s.verdict.reviewers.join(', ') || '-'} – ${how}`);
-    }
-    if (s.verdict?.ranking.length) lines.push('', `Council ranking: ${s.verdict.ranking.map((x) => `${x.id} (${x.points})`).join(' > ')}`);
-    if (s.verdict?.winnerIssues.length) lines.push('', 'Review findings:', ...s.verdict.winnerIssues.map((i) => `- ${i.blocking ? '**[blocking]** ' : ''}${i.text} – _${i.reviewer}_`));
     if (s.fixes) lines.push('', `Fix rounds: ${s.fixes}`);
-    for (const fr of s.fixReviews ?? []) lines.push(`- fix ${fr.round} re-reviewed (${fr.reviewers.join(', ') || '-'}): ${fr.blocking ? `${fr.blocking} blocking findings left` : 'no blocking findings'}`);
     if (s.failovers?.length) lines.push('', 'Model failovers (a model stopped answering):', ...s.failovers.map((f) => `- \`${f.worker}\` step ${f.step}: ${f.from} → ${f.to} (${f.reason})`));
     lines.push('');
   }
   if (r.finalVerify) lines.push('## Final verification', '', renderVerify(r.finalVerify), '');
   if (r.merge) {
-    lines.push('## Applied to the project', '', `Written: ${r.merge.written.length}, deleted: ${r.merge.deleted.length}, 3-way merged: ${r.merge.merged3way.length}, conflicts: ${r.merge.conflicts.length}`);
+    lines.push('## Changed in the project', '', `Written: ${r.merge.written.length}, deleted: ${r.merge.deleted.length}, 3-way merged: ${r.merge.merged3way.length}, conflicts: ${r.merge.conflicts.length}`);
     if (r.merge.conflicts.length) lines.push('', 'Conflicting files (resolve the markers by hand):', ...r.merge.conflicts.map((c) => `- ${c}`));
     lines.push('');
   }
@@ -1645,8 +1391,8 @@ export function fmtDuration(sec: number): string {
 }
 
 /** Plan as shown for approval (console /plan, run --approve-plan). */
-export function renderPlan(plan: Plan, mode: RunMode): string {
-  const lines = [`Plan (${mode} mode, ${plural(plan.subtasks.length, 'subtask')}; authors: ${plan.authors.join(', ') || '-'})`];
+export function renderPlan(plan: Plan): string {
+  const lines = [`Plan (${plural(plan.subtasks.length, 'subtask')}; authors: ${plan.authors.join(', ') || '-'})`];
   if (plan.understanding) lines.push('', plan.understanding);
   for (const s of plan.subtasks) {
     lines.push('', `${s.id}. ${s.title}${s.critical ? ' [critical]' : ''}${s.dependsOn.length ? ` (after: ${s.dependsOn.join(', ')})` : ''}`, ...s.description.split('\n').map((l) => `   ${l}`));

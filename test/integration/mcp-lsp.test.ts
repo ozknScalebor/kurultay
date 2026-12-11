@@ -104,7 +104,7 @@ describe('MCP client', () => {
     index.build();
     const orch = new Orchestrator(root, cfg, routerFor(cfg, [caps('w1', 'e')]), new Materializer(root, join(root, '.kurultay')), index, recordingBus());
     orch.external = m;
-    const report = await orch.run('Write BUG.md from ticket KUR-7', { mode: 'single' });
+    const report = await orch.run('Write BUG.md from ticket KUR-7');
     assert.equal(report.status, 'completed');
     const { readFileSync } = await import('node:fs');
     assert.equal(readFileSync(join(root, 'BUG.md'), 'utf8'), '# KUR-7: Login fails when the password is empty\n');

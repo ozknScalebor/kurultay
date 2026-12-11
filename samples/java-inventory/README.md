@@ -35,4 +35,4 @@ kurultay                       # console: pick this folder as the workspace
 > B4: cancelled orders do not give their stock back …
 ```
 
-or measured with the hidden tests: `kurultay eval samples/evals/java-inventory --modes single,race`.
+or measured with the hidden tests: `kurultay eval samples/evals/java-inventory`.

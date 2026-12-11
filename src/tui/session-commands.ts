@@ -28,7 +28,6 @@ export function printConversations(con: KurultayConsole): void {
 export function applyConversation(con: KurultayConsole, c: Conversation): void {
   con.conversation = c;
   const s = c.settings;
-  con.settings.mode = s.mode;
   con.settings.intent = s.intent;
   con.settings.dryRun = s.dryRun;
   con.settings.autoApply = s.autoApply;

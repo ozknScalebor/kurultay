@@ -84,7 +84,7 @@ Export the low-stock report as CSV: ReportFormatter.lowStockCsv(List<StockLevel>
 kurultay   # workspace: samples/java-inventory
 
 # all of them, scored with the hidden tests
-kurultay eval samples/evals/java-inventory --modes single,race,council
+kurultay eval samples/evals/java-inventory
 
 # check the tasks (the base project must fail, the reference solution must pass)
 kurultay eval samples/evals/java-inventory --validate

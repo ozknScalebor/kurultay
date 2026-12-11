@@ -9,7 +9,6 @@ import { executeTool, type ToolContext } from '../../src/agent/tools.js';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
 import { classifyHttp, parseRetryAfter } from '../../src/llm/client.js';
-import { parseTextRanking } from '../../src/orchestrator/council.js';
 import { config, tmpProject } from '../helpers.js';
 
 describe('LoopGuard', () => {
@@ -151,15 +150,6 @@ describe('Retry-After handling', () => {
     assert.equal(busy.kind, 'server');
     assert.equal(busy.retryAfterMs, 1000);
     assert.equal(classifyHttp(503, 'busy', 'm').retryAfterMs, undefined);
-  });
-});
-
-describe('council text ranking fallback', () => {
-  it('parses FINAL RANKING sections and ignores invalid labels', () => {
-    assert.deepEqual(parseTextRanking('analysis...\nFINAL RANKING:\n1. Candidate B\n2. Candidate A\n3. Candidate Z\n', 2), ['B', 'A']);
-    assert.deepEqual(parseTextRanking('FINAL RANKING: candidate C is best, then candidate A', 3), ['C', 'A']);
-    assert.deepEqual(parseTextRanking('1) A\n2) A\n3) B', 2), ['A', 'B']);
-    assert.deepEqual(parseTextRanking('no ranking here', 3), []);
   });
 });
 

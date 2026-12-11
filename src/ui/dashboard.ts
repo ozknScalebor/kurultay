@@ -88,7 +88,7 @@ es.onmessage=(m)=>{const e=JSON.parse(m.data);const d=e.data||{};
   else if(e.type==='worker.end'){const s=worker(e.source).querySelector('.st');s.textContent=d.status+' · '+d.files+' files';s.className='st '+(d.status==='done'?'ok':'warn')}
   else if(e.type.startsWith('log.')){line(e.type==='log.error'?'err':e.type==='log.warn'?'warn':'', (e.source?e.source+': ':'')+e.message)}
   else if(e.type==='subtask.winner'){line('ok','🏆 '+e.source+' → '+d.worker)}
-  else if(e.type==='run.plan'){line('', 'Plan ('+d.mode+'): '+(d.subtasks||[]).join(' | '))}
+  else if(e.type==='run.plan'){line('', 'Plan: '+(d.subtasks||[]).join(' | '))}
   else if(e.type==='run.end'){line('ok','Done: '+d.status+' · '+d.files+' files');$('status').textContent='finished: '+d.status}
   else if(e.type==='llm.error'){line('warn',e.source+' ['+d.kind+'] '+(e.message||'').slice(0,140))}
 };

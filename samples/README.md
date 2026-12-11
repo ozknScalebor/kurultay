@@ -25,7 +25,7 @@ The suites under `evals/` run every task on a **clean copy** of the project, add
 and report the result per mode (pass rate, requests, tokens, time):
 
 ```bash
-kurultay eval samples/evals/java-inventory --modes single,race,council --out eval-result
+kurultay eval samples/evals/java-inventory --out eval-result
 kurultay eval samples/evals/cpp-telemetry --tasks C2-crc,C4-short-frame --repeat 3
 kurultay eval samples/evals/cpp-telemetry --validate   # the base project must fail, the reference solution must pass
 ```

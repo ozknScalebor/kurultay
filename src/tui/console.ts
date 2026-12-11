@@ -7,7 +7,7 @@ import { runShell } from '../agent/tools.js';
 import { createApp, loadOrBuildIndex, prepareRetrieval, startMcp, type App } from '../app.js';
 import { closeLspServers } from '../lsp/client.js';
 import type { McpManager } from '../mcp/manager.js';
-import { ConfigError, kurultayHome, loadConfig, parseConfig, SETTINGS_TEMPLATE, settingsPath, type KurultayConfig, type RunMode } from '../config.js';
+import { ConfigError, kurultayHome, loadConfig, parseConfig, SETTINGS_TEMPLATE, settingsPath, type KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import { OpenAICompatClient } from '../llm/client.js';
 import { Router } from '../llm/router.js';
@@ -114,7 +114,6 @@ export class KurultayConsole {
   exitRequested = false;
   readonly commands: Command[];
   readonly settings = {
-    mode: undefined as RunMode | undefined,
     intent: 'auto' as 'auto' | 'ask' | 'run',
     dryRun: false,
     autoApply: false,
@@ -152,7 +151,7 @@ export class KurultayConsole {
 
   snapshotSettings(): Conversation['settings'] {
     const s = this.settings;
-    return { mode: s.mode, intent: s.intent, dryRun: s.dryRun, autoApply: s.autoApply, skills: [...s.skills] };
+    return { intent: s.intent, dryRun: s.dryRun, autoApply: s.autoApply, skills: [...s.skills] };
   }
 
   recordTurn(t: Omit<Turn, 'n' | 'at'>): void {
@@ -172,7 +171,6 @@ export class KurultayConsole {
     const parts: string[] = [];
     const br = this.workspace ? currentBranch(this.workspace) : undefined;
     if (br) parts.push(`⎇ ${br}${this.mainRoot ? ' (worktree)' : ''}`);
-    parts.push(`mod ${this.settings.mode ?? this.config?.orchestrator.defaultMode ?? 'auto'}`);
     if (this.router) {
       const st = this.router.stats();
       const ready = st.filter((x) => !x.circuitOpen).length;
@@ -253,7 +251,7 @@ export class KurultayConsole {
   async loop(): Promise<void> {
     while (!this.exitRequested) {
       const name = basename(this.workspace ?? '') || 'kurultay';
-      const flags = [this.settings.mode ?? '', this.settings.dryRun ? 'dry-run' : ''].filter(Boolean).join(' ');
+      const flags = this.settings.dryRun ? 'dry-run' : '';
       const line = await this.screen.readLine(`${color.cyan(name)}${flags ? color.dim(` [${flags}]`) : ''} ${color.bold('❯')} `, (t, c) => this.complete(t, c), () => this.footer(), { rule: true });
       if (line === null) break;
       await this.handle(line);
@@ -701,14 +699,13 @@ export class KurultayConsole {
     const orch = new Orchestrator(app.root, app.config, app.router, app.materializer, this.index!, this.bus);
     orch.external = this.mcp;
     const opts = {
-      mode: this.settings.mode,
       skills: this.settings.skills.length ? this.settings.skills : undefined,
       dryRun: this.settings.dryRun,
       confirm: (q: string) => {
         this.out(section('Apply', 'nothing has been written to the project yet – answer y to apply the changes (/diff shows them afterwards, /rewind undoes them)', this.screen.columns));
         return this.screen.confirm(q);
       },
-      approvePlan: this.settings.planApproval || app.config.orchestrator.approvePlan ? (plan: Plan, info: { mode: RunMode; round: number }) => this.approvePlan(plan, info) : undefined,
+      approvePlan: this.settings.planApproval || app.config.orchestrator.approvePlan ? (plan: Plan) => this.approvePlan(plan) : undefined,
     };
     const report = await this.withAbort('Task', (signal) => (resumeId ? orch.resume(resumeId === true ? undefined : resumeId, { ...opts, signal }) : orch.run(text, { ...opts, signal })));
     if (!report) return;
@@ -736,9 +733,9 @@ export class KurultayConsole {
   }
 
   /** Plan mode: show the plan; Enter/e = approve, h = cancel, other text = feedback for a revised plan. */
-  async approvePlan(plan: Plan, info: { mode: RunMode; round: number }): Promise<boolean | string> {
+  async approvePlan(plan: Plan): Promise<boolean | string> {
     this.out('');
-    this.out(renderPlan(plan, info.mode));
+    this.out(renderPlan(plan));
     const a = ((await this.screen.readLine(`${color.bold('Approve the plan?')} ${color.dim('[Enter/y = yes · n = cancel · or type the changes you want]')} ❯ `)) ?? 'n').trim();
     if (!a || /^(e|evet|y|yes)$/i.test(a)) return true;
     if (/^(n|no)$/i.test(a)) return false;

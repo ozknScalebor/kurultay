@@ -61,21 +61,20 @@ describe('evaluation harness', () => {
     assert.match(lines[0], /solution FAILS/);
   });
 
-  it('runs every task in every mode on a fresh copy, scores with hidden tests and reports cost', async () => {
+  it('runs every task on a fresh copy, scores with hidden tests and reports cost', async () => {
     const dir = suite();
     const cfg = join(dir, 'k.json');
     writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], skills: { includeUser: false } }));
     const progress: string[] = [];
-    const { summary, reportPath, jsonPath } = await runEval({ suiteDir: dir, modes: ['single', 'race'], config: cfg, outDir: join(dir, 'out'), onProgress: (l) => progress.push(l) });
-    assert.equal(summary.attempts.length, 4);
+    const { summary, reportPath, jsonPath } = await runEval({ suiteDir: dir, config: cfg, outDir: join(dir, 'out'), onProgress: (l) => progress.push(l) });
+    assert.equal(summary.attempts.length, 2);
     const clamp = summary.attempts.filter((a) => a.task === 'clamp');
     assert.ok(clamp.every((a) => a.passed && a.baselineFailed), JSON.stringify(clamp));
     assert.ok(summary.attempts.filter((a) => a.task === 'twice').every((a) => !a.passed), 'the scripted mock cannot add twice()');
     assert.ok(clamp.every((a) => a.requests > 0 && a.tokensIn > 0 && a.seconds > 0));
-    assert.ok(summary.byMode.race.avgRequests > summary.byMode.single.avgRequests, 'race costs more requests');
     assert.equal(summary.byMode.single.passRate, 0.5);
     assert.match(progress.join('\n'), /✓ clamp \[single\]/);
-    assert.match(progress.join('\n'), /✗ twice \[race\]/);
+    assert.match(progress.join('\n'), /✗ twice \[single\]/);
     const md = readFileSync(reportPath, 'utf8');
     assert.match(md, /\| single \| 2 \| 1 \| 50% \|/);
     assert.match(md, /### twice \[single\][\s\S]*twice missing/);

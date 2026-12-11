@@ -83,7 +83,7 @@ Export the sensor statistics as CSV: std::string stats_csv(const SensorRegistry&
 kurultay   # workspace: samples/cpp-telemetry
 
 # all of them, scored with the hidden tests
-kurultay eval samples/evals/cpp-telemetry --modes single,race,council
+kurultay eval samples/evals/cpp-telemetry
 
 # check the tasks (the base project must fail, the reference solution must pass)
 kurultay eval samples/evals/cpp-telemetry --validate

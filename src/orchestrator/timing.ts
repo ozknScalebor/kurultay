@@ -171,21 +171,22 @@ export function multiModelNote(t: RunTiming): string | undefined {
 
 export function renderTiming(t: RunTiming): string[] {
   const row = (label: string, sec: number, extra = '') => `| ${label} | ${fmt(sec)} | ${t.totalSeconds ? Math.round((sec / t.totalSeconds) * 100) : 0}%${extra} |`;
+  // one agent on one model: the rows of work several models did at once only show when there was any (an older session)
+  const multi = (label: string, sec: number) => (sec > 0 ? [row(label, sec, ' · multi-model')] : []);
   return [
     '## Time',
     '',
     '| Phase | Time | Share |',
     '|---|---:|---:|',
-    row(t.planCouncil ? 'Planning (plan council)' : 'Planning (fast path: localisation only)', t.planning, t.planCouncil ? ' · multi-model' : ''),
-    row('Coding (until the first candidate was done)', t.coding),
-    row('Waiting for slower candidates', t.slowerCandidates, ' · multi-model'),
-    row('Candidate checks and reviews', t.selection, ' · multi-model'),
+    row(t.planCouncil ? 'Planning (a plan was written)' : 'Planning (none: the agent explores itself)', t.planning),
+    row('Coding', t.coding),
+    ...multi('Waiting for slower candidates', t.slowerCandidates),
+    ...multi('Candidate checks and reviews', t.selection),
     row('Fix rounds', t.fixes),
     row('Final verification', t.verify),
-    row('Requirement check', t.requirements, ' · multi-model'),
-    row('Held back by the provider rate limit', t.rateLimitWait, t.models > 1 ? ' · multi-model' : ''),
-    row('Waiting for a free endpoint slot', t.slotWait, t.models > 1 ? ' · multi-model' : ''),
-    '',
-    `**Multi-model work** (${t.models} model${t.models === 1 ? '' : 's'} answered): ${fmt(t.multiModel)} = ${Math.round(t.multiModelShare * 100)}% of ${fmt(t.totalSeconds)}. Parallel subtasks can overlap, so the rows need not add up.`,
+    ...multi('Requirement check', t.requirements),
+    row('Held back by the provider rate limit', t.rateLimitWait),
+    row('Waiting for a free endpoint slot', t.slotWait),
+    ...(t.multiModel > 0 ? ['', `**Multi-model work** (${t.models} model${t.models === 1 ? '' : 's'} answered): ${fmt(t.multiModel)} = ${Math.round(t.multiModelShare * 100)}% of ${fmt(t.totalSeconds)}.`] : []),
   ];
 }

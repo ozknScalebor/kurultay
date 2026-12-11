@@ -9,7 +9,7 @@ export { probeAll, writeCapabilities } from './probe/probe.js';
 export { ProjectIndex } from './index/project-index.js';
 export { ProjectAnalyzer } from './analyze/summarizer.js';
 export { Orchestrator, type RunReport, type RunOptions } from './orchestrator/orchestrator.js';
-export { councilReview, councilAnswer } from './orchestrator/council.js';
+export { councilAnswer } from './orchestrator/council.js';
 export { AgentWorker } from './agent/worker.js';
 export { Overlay, Materializer } from './agent/workspace.js';
 export { EventBus } from './util/events.js';

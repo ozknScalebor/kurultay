@@ -11,6 +11,10 @@
 - The build without the changes (tried when the agent's build fails) runs in the same folder: the files are the untouched project while it runs, and the work again afterwards.
 - `kurultay run --dry-run` and answering "no" to *Keep the changes?* put the folder back when the run ends.
 - Commands of the agent: git's numbered settings in the environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, …) are passed on whole or not at all – half of them made every git command of the agent fail.
+- **The modes with several models at once are removed** (`--mode multi|race|split|council`, `/mode`, `orchestrator.defaultMode` and the settings of races, plan councils, rival tests and code-review councils). One agent works on a task, on one model at a time; the other models are its backups. An older configuration that still has those settings is read without complaint, and `--mode race` in a script says that the mode is gone and runs the task.
+- **No copies of the project** (`tools.isolation`, `tools.sandbox` are gone): there is one way of working – in the project folder.
+- The build and tests run once for what the agent changed; they are not run a second time "for the whole result", which is the same files. With a slow build this halves the wait at the end of a task.
+- With `--approve-plan` (console: `/plan on`) the main model writes the plan you approve, and its subtasks are done one after the other.
 - Two runs started in the same second no longer share a session folder.
 - Desktop: after a task the box of the session could stay closed ("Kurultay analyses the project") although the analysis had ended.
 

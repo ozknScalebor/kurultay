@@ -64,8 +64,6 @@ describe('Kurultay console', () => {
         '/runs',
         '/sessions',
         '/mode race',
-        '/mode bogus',
-        '/mode',
         '/intent ask',
         '/intent maybe',
         '/dry-run on',
@@ -126,9 +124,8 @@ describe('Kurultay console', () => {
     assert.match(out, / 1\) clamp fonksiyonu nerede\?\s+3 turns/, 'conversation saved with its turns');
     assert.match(out, /\d{4}-\d\d-\d\dT\S+\s+completed\s+Implement clamp in src\/mathutil\.js\n/);
     // settings
-    assert.match(out, /Mode: race/);
-    assert.match(out, /Invalid mode: bogus/);
-    assert.match(out, /split\s+subtasks run in parallel on different models/);
+    // the command of the modes that are gone is not known any more
+    assert.match(out, /Unknown command: \/mode/);
     assert.match(out, /Input is treated as: ask/);
     assert.match(out, /auto, ask or run/);
     assert.match(out, /dry-run: on/);
@@ -144,10 +141,10 @@ describe('Kurultay console', () => {
     assert.match(out, /Type a command/);
     assert.match(out, /Unknown command: \/frobnicate/);
     if (process.platform !== 'win32') assert.match(out, /That is a folder\. To open it: \/workspace/);
-    assert.match(out, /Settings: mode race · input ask · dry-run on · auto-apply on · skills log-format/);
+    assert.match(out, /Settings: input ask · dry-run on · auto-apply on · skills log-format/);
     assert.match(out, /Workspace: .*\n/);
     assert.match(out, /New session started/);
-    assert.match(out, /\/run <task>\s+plan the task/);
+    assert.match(out, /\/run <task>\s+do a task: one agent works in the workspace/);
     // the workspace is remembered
     const state = JSON.parse(readFileSync(join(h, 'console.json'), 'utf8'));
     assert.equal(state.recent[0].path, proj);
@@ -238,16 +235,15 @@ describe('Kurultay console', () => {
     const comp = (s: string) => c.complete(s, len(s));
     assert.ok(comp('/')!.items.length > 20);
     assert.match(comp('/')!.items.find((i) => i.value === '/run ')!.description!, /needs a workspace/);
-    assert.deepEqual(comp('/mo')!.items.map((i) => i.value), ['/models', '/model ', '/mode ']);
+    assert.deepEqual(comp('/mo')!.items.map((i) => i.value), ['/models', '/model ']);
     assert.equal(comp('/mo')!.autoAccept, true);
-    assert.equal(comp('/mode')!.autoAccept, true, 'a command that takes arguments moves on to them');
-    assert.equal(comp('/mode')!.items[0].value, '/mode ', 'exact match is highlighted before longer names');
+    assert.equal(comp('/model')!.autoAccept, true, 'a command that takes arguments moves on to them');
+    assert.equal(comp('/model')!.items[0].value, '/model ', 'exact match is highlighted before longer names');
     assert.equal(comp('/q')!.items[0].value, '/exit', 'aliases match exactly too');
     assert.equal(comp('/help')!.autoAccept, false, 'an exact command without arguments just runs');
     assert.deepEqual(comp('/ana')!.items.map((i) => i.value), ['/analyze ']);
     assert.deepEqual(comp('/lyz')!.items.map((i) => i.value), ['/analyze '], 'substring match');
     assert.equal(comp('/zzz'), undefined);
-    assert.deepEqual(comp('/mode r')!.items.map((i) => i.value), ['race']);
     assert.deepEqual(comp('/intent ')!.items.map((i) => i.value), ['auto', 'ask', 'run']);
     assert.deepEqual(comp('/probe --d')!.items.map((i) => i.value), ['--deep']);
     assert.deepEqual(comp('/dry-run o')!.items.map((i) => i.value), ['on', 'off']);
@@ -383,7 +379,7 @@ describe('Kurultay console', () => {
     assert.match(out, /This session: \d+ requests · [\d.K]+ in \/ [\d.K]+ out tokens/, 'workspace analysis already used the models');
     assert.match(out, /No unfinished task to continue/);
     assert.match(out, /plan approval: on/);
-    assert.match(out, /Plan \(\w+ mode[\s\S]*Approve the plan\?[\s\S]*kenar durumlarını da test et\n\nRevising the plan with your feedback[\s\S]*Approve the plan\?/);
+    assert.match(out, /Plan \(\d+ subtasks?;[\s\S]*Approve the plan\?[\s\S]*kenar durumlarını da test et\n\nRevising the plan with your feedback[\s\S]*Approve the plan\?/);
     assert.match(out, /Result: completed/);
     assert.match(out, /⟡ \d+ requests · [\d.K]+ in \/ [\d.K]+ out tokens · peak context \d+% \([\d.K]+\/[\d.K]+\) \(mock-/);
     assert.match(out, /Context of the last answer: [▰▱]{10} \d+% /);

@@ -25,4 +25,4 @@ ctest --test-dir build -C Debug --output-on-failure
 | Alarm and statistics | `alarm.hpp/.cpp`, `stats.hpp/.cpp` |
 | Config and registry | `config.hpp/.cpp`, `sensor_registry.hpp/.cpp` |
 
-Measured: `kurultay eval samples/evals/cpp-telemetry --modes single,race`.
+Measured: `kurultay eval samples/evals/cpp-telemetry`.

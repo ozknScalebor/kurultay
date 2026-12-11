@@ -78,7 +78,7 @@ describe('SWE-bench adapter', () => {
     const cfg = join(dir, '..', 'k.json');
     writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], skills: { includeUser: false } }));
     const progress: string[] = [];
-    const r = await runAll({ dir, name: 'kurultay-test', config: cfg, instances: ['acme__mathlib-1'], mode: 'single', onProgress: (l) => progress.push(l) });
+    const r = await runAll({ dir, name: 'kurultay-test', config: cfg, instances: ['acme__mathlib-1'], onProgress: (l) => progress.push(l) });
     assert.equal(r.done, 1);
     const preds = readPredictions(r.out);
     assert.equal(preds.length, 1);

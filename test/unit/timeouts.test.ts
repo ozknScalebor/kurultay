@@ -7,8 +7,7 @@ import { OpenAICompatClient, Watchdog } from '../../src/llm/client.js';
 import { type LlmError, type ChatMessage } from '../../src/llm/types.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { probeAll } from '../../src/probe/probe.js';
-import { councilReview, type Candidate } from '../../src/orchestrator/council.js';
-import { caps, config, lastUser, recordingBus, routerFor } from '../helpers.js';
+import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
 const PING = { messages: [{ role: 'user' as const, content: 'Reply with exactly the word PONG and nothing else.' }] };
 const servers: MockServerHandle[] = [];
@@ -224,63 +223,6 @@ describe('router: models that stop answering', () => {
     assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { timeoutMs: 10 } })), /at least 1000/);
     assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { timeoutRetries: 'x' } })), /llm\.timeoutRetries/);
     validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }] }));
-  });
-});
-
-describe('independent review', () => {
-  const cand = (id: string, author: string, authors?: string[]): Candidate => ({ id, author, authors, diff: `+${id}`, summary: 's' });
-  const REVIEW = /strict senior code reviewer/;
-
-  it('a single candidate is never reviewed by a model that wrote it, even on fallback', async () => {
-    const seen: string[] = [];
-    const s = await mock([
-      { id: 'author', quality: 'good', tools: true, ctx: 65536, handler: (q) => (REVIEW.test(lastUser(q.messages)) ? (seen.push('author'), { content: '{"ranking":["A"],"scores":{},"issues":{}}' }) : undefined) },
-      { id: 'helper', quality: 'good', tools: true, ctx: 65536, handler: (q) => (REVIEW.test(lastUser(q.messages)) ? (seen.push('helper'), { status: 500, error: 'down' }) : undefined) },
-      { id: 'other', quality: 'good', tools: true, ctx: 65536, handler: (q) => (REVIEW.test(lastUser(q.messages)) ? (seen.push('other'), { content: '{"ranking":["A"],"scores":{"A":7},"issues":{"A":[{"text":"null deref","priority":1,"confidence":0.9}]}}' }) : undefined) },
-    ]);
-    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('author', 'e'), caps('helper', 'e'), caps('other', 'e')]);
-    // helper also wrote part of the code (it took over after a failover) – it must not review either
-    const v = await councilReview(r, { task: 't', acceptance: [], candidates: [cand('T1', 'author@e', ['author@e', 'helper@e'])], reviewers: 1, contextTokens: 8000 });
-    assert.ok(!seen.includes('author') && !seen.includes('helper'));
-    assert.deepEqual(v.reviews.map((x) => x.reviewer), ['other@e']);
-    assert.equal(v.independent, true);
-    assert.equal(v.winnerIssues[0].blocking, true);
-  });
-
-  it('skips review (and says so) when only the author is available', async () => {
-    let asked = 0;
-    const s = await mock([{ id: 'solo', quality: 'good', tools: true, ctx: 65536, handler: () => (asked++, undefined) }]);
-    const bus = recordingBus();
-    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('solo', 'e')]);
-    const v = await councilReview(r, { task: 't', acceptance: [], candidates: [cand('T1', 'solo@e')], reviewers: 1, contextTokens: 8000, bus });
-    assert.equal(asked, 0);
-    assert.equal(v.independent, false);
-    assert.equal(v.winner?.id, 'T1');
-    assert.ok(bus.ofType('log.warn').some((e) => /no independent reviewer/.test(e.message ?? '')));
-  });
-
-  it('ignores votes a reviewer gives to its own candidate', async () => {
-    const s = await mock(
-      ['ma', 'mb'].map((id) => ({
-        id,
-        quality: 'good' as const,
-        tools: true,
-        ctx: 65536,
-        // both reviewers rank the candidate written by "ma" first
-        handler: (q: { messages: Array<{ role: string; content: string | null }> }) => {
-          const p = lastUser(q.messages);
-          const labels = [...p.matchAll(/<candidate id="([A-J])">[\s\S]*?\+(\w+)/g)].map((m) => ({ label: m[1], id: m[2] }));
-          const order = [...labels].sort((a) => (a.id === 'X' ? -1 : 1)).map((l) => l.label);
-          return { content: JSON.stringify({ ranking: order, scores: {}, issues: {} }) };
-        },
-      })),
-    );
-    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('ma', 'e'), caps('mb', 'e')]);
-    const v = await councilReview(r, { task: 't', acceptance: [], candidates: [cand('X', 'ma@e'), cand('Y', 'mb@e')], reviewers: 2, contextTokens: 8000 });
-    assert.equal(v.reviews.length, 2);
-    const pts = Object.fromEntries(v.ranking.map((x) => [x.id, x.points]));
-    assert.equal(pts.X, pts.Y, "ma's vote for its own X is dropped, leaving one vote each");
-    assert.equal(v.independent, false, 'an author reviewed (another candidate) – not fully independent');
   });
 });
 

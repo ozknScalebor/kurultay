@@ -191,7 +191,7 @@ export async function syntaxCheck(path: string, overlay: Overlay, materializer: 
         overlay,
         async (cwd) => {
           const r = await runShell(tpl.split('{file}').join(path), cwd, 60_000, signal);
-          return { checked: true, tool: tpl.split(/\s+/)[0], errors: r.code === 0 ? [] : [materializer.rewriteOutput(r.output).trim().split('\n').slice(0, 20).join('\n')] };
+          return { checked: true, tool: tpl.split(/\s+/)[0], errors: r.code === 0 ? [] : [r.output.trim().split('\n').slice(0, 20).join('\n')] };
         },
         signal,
       );
@@ -254,7 +254,7 @@ async function checkC(path: string, ext: string, overlay: Overlay, materializer:
           // 30 s ran out on CI for a five-line header): a timeout means "not checked", so allow a minute
           const r = await runShell([cmd, ...allArgs].map(shellQuote).join(' '), dir, 60_000, signal);
           if (r.timedOut) return { checked: false, errors: [] };
-          const output = materializer.rewriteOutput(r.output);
+          const output = r.output;
           // gcc: "fatal error: x.h: No such file or directory", clang: "fatal error: 'x.h' file not found"
           const missing = [...output.matchAll(/fatal error: '?([^\s:']+)'?:? (?:No such file or directory|file not found)/g)].map((x) => x[1]).filter((h) => !h.includes('..') && !isAbsolute(h));
           if (missing.length && round < 8) {
@@ -325,7 +325,7 @@ async function checkJava(path: string, overlay: Overlay, materializer: Materiali
         const args = ['-proc:none', '-nowarn', '-encoding', 'UTF-8', ...javaReleaseArgs(release, javacMajor()), '-d', out, '-sourcepath', srcRoot, ...cp, abs];
         const r = await runShell(['javac', ...args].map(shellQuote).join(' '), cwd, 60_000, signal);
         if (r.timedOut) return { checked: false, errors: [] };
-        return { checked: true, tool: 'javac', errors: relevantErrors(materializer.rewriteOutput(r.output), path, 'java') };
+        return { checked: true, tool: 'javac', errors: relevantErrors(r.output, path, 'java') };
       } finally {
         rmSync(out, { recursive: true, force: true });
       }

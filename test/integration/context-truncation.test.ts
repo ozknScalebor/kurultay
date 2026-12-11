@@ -110,7 +110,7 @@ describe('per-model context budget', () => {
     const router = routerFor(cfg, [caps('big', 'e', { contextWindow: 131072 }), caps('tiny', 'e', { contextWindow: 8192 })]);
     const index = new ProjectIndex(root, join(root, '.kurultay'));
     index.build();
-    await new Orchestrator(root, cfg, router, new Materializer(root, join(root, '.kurultay')), index, recordingBus()).run('change a', { mode: 'race', dryRun: true });
+    await new Orchestrator(root, cfg, router, new Materializer(root, join(root, '.kurultay')), index, recordingBus()).run('change a', { dryRun: true });
     assert.ok(seen.big && seen.tiny, JSON.stringify(seen));
     assert.ok(seen.big > seen.tiny * 4, `big model got a much larger context (${seen.big} vs ${seen.tiny} chars)`);
   });

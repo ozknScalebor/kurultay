@@ -13,7 +13,7 @@ function time(ts: number): string {
  * Live log of a run, one idea per line and grouped by phase:
  *
  *   Planning…
- *   Plan (race) – 2 subtasks
+ *   Plan – 2 subtasks
  *     1. Create module a
  *     2. Create module b
  *
@@ -52,12 +52,7 @@ export function section(title: string, note: string | undefined, width: number):
   return `\n${color.bold(head)}${color.dim('─'.repeat(Math.max(3, w - head.length)))}${note ? `\n${color.dim(note)}` : ''}`;
 }
 
-const MODE_NOTE: Record<string, string> = {
-  single: 'one model works the whole task through; another model takes over only if it stops answering',
-  split: 'the task is split into subtasks; independent subtasks run in parallel',
-  race: 'several models solve the same task in separate sandboxes; tests and reviewers pick the best',
-  council: 'several candidates per subtask, ranked by a council of reviewers',
-};
+const PLAN_NOTE = 'one agent works the task through, on one model at a time; another model takes over only if that one stops answering';
 
 /** "src/a/Foo.java:Foo, bar" → "Foo.java (Foo, bar)" for the localisation line. */
 function shortLocations(message: string): string {
@@ -83,10 +78,6 @@ function format(e: KEvent, verbose: boolean, state: FormatState): string | undef
     case 'log.info': {
       const m = e.message ?? '';
       if (!verbose && /^T\d+$/.test(e.source ?? '') && m.startsWith('localised:')) return `  ${color.cyan('⌖')} ${e.source} code to change: ${shortLocations(m)}`;
-      if (!verbose && e.source === 'council') {
-        const r = /^(\d+) candidates?, (\d+) reviewers?: (.*)$/.exec(m);
-        if (r) return `    ${color.cyan('⚖')} review: ${r[1] === '1' ? '1 candidate' : `${r[1]} candidates`} · reviewers: ${r[3]}`;
-      }
       if (!verbose && e.source === 'planner' && m.startsWith('plan drafts:')) return `  ${color.dim('plan drafts by')} ${m.slice(12).trim()}`;
       return `  ${src}${m}`;
     }
@@ -127,25 +118,20 @@ function format(e: KEvent, verbose: boolean, state: FormatState): string | undef
 
     // ---- task run
     case 'run.start':
-      return `${color.dim(`  ${d.models} models · session ${d.sessionId}${d.resumed ? ' (resumed)' : ''}`)}${section('Planning', 'the task goes to one coder, who keeps its own todo list (mode multi: plan drafts from the planner models)', state.width())}`;
+      return `${color.dim(`  ${d.models} models · session ${d.sessionId}${d.resumed ? ' (resumed)' : ''}`)}${section('Planning', 'the task goes to one agent, which keeps its own todo list', state.width())}`;
     case 'run.plan': {
       const subtasks = list(d.subtasks);
-      const mode = String(d.mode ?? '');
-      return `${section(`Plan · ${mode} · ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`, MODE_NOTE[mode], state.width())}\n${subtasks.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`;
+      return `${section(`Plan · ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`, PLAN_NOTE, state.width())}\n${subtasks.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`;
     }
     case 'run.replan':
       return `\n${color.dim(`Revising the plan with your feedback…`)}`;
     case 'run.iteration':
       return Number(d.iteration) > 1
         ? section(`Iteration ${d.iteration}`, `${d.subtasks} follow-up subtask${Number(d.subtasks) === 1 ? '' : 's'} for what the checks found missing`, state.width())
-        : section('Coding', 'each model works in its own sandbox copy; the project is only changed at the end, after you confirm', state.width());
+        : section('Coding', 'the agent works in the project folder itself: files change as it goes, and can be put back afterwards', state.width());
     case 'subtask.start': {
       const models = list(d.models);
-      const counted = [...new Set(models)].map((m) => {
-        const n = models.filter((x) => x === m).length;
-        return n > 1 ? `${m} ×${n}` : m;
-      });
-      return `\n${color.bold(`▸ ${e.source}  ${d.title}`)}\n  ${color.dim(`${models.length > 1 ? `${models.length} candidates` : 'coder'}: ${counted.join(', ')}`)}`;
+      return `\n${color.bold(`▸ ${e.source}  ${d.title}`)}\n  ${color.dim(`agent: ${models.join(', ')}`)}`;
     }
     case 'worker.start':
       return verbose ? `    ${src}started on ${d.model}` : undefined;
@@ -166,7 +152,7 @@ function format(e: KEvent, verbose: boolean, state: FormatState): string | undef
       return `${section('Checks', 'build and tests on the result', state.width())}\n  ${d.skipped ? color.yellow('⚠ verification: no build/test commands configured – the code was not compiled or tested (kurultay init)') : d.ok ? `${color.green('✓')} verification: build and tests passed` : `${color.red('✗')} verification: failed`}`;
     case 'run.merge': {
       const written = list(d.written);
-      return `\n${color.bold('Applied to the project')}${d.root ? color.dim(` (${d.root})`) : ''}: ${written.length} file${written.length === 1 ? '' : 's'} written${list(d.conflicts).length ? color.yellow(`, ${list(d.conflicts).length} conflicts`) : ''}`;
+      return `\n${color.bold('Changed in the project')}${d.root ? color.dim(` (${d.root})`) : ''}: ${written.length} file${written.length === 1 ? '' : 's'} written${list(d.conflicts).length ? color.yellow(`, ${list(d.conflicts).length} conflicts`) : ''}`;
     }
     default:
       return undefined;

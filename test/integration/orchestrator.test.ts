@@ -79,7 +79,7 @@ async function setup(brain: Brain, files: Record<string, string>, opts: { models
 const read = (root: string, p: string) => readFileSync(join(root, p), 'utf8');
 
 describe('Orchestrator', () => {
-  it('split mode: runs dependent subtasks in order and later ones see earlier changes', async () => {
+  it('a plan the user approves, with two subtasks: done one after the other, the later one sees what the earlier one changed', async () => {
     let t2SawA = false;
     const brain: Brain = {
       plan: {
@@ -103,9 +103,10 @@ describe('Orchestrator', () => {
       },
     };
     const { run, root, bus } = await setup(brain, { 'package.json': '{"type":"module"}', 'README.md': '# x' }, { cfg: { verify: { test: 'node -e "import(\'./src/b.js\').then(m=>process.exit(m.B===2?0:1))"' } } });
-    const report = await run('Create modules a and b', { mode: 'split' });
+    let shown = 0;
+    const report = await run('Create modules a and b', { approvePlan: async (plan) => (shown += plan.subtasks.length) > 0 });
     assert.equal(report.status, 'completed');
-    assert.equal(report.mode, 'split');
+    assert.equal(shown, 2, 'the plan was shown for approval');
     assert.ok(t2SawA, 'T2 worker read T1 output through the integration overlay');
     assert.equal(read(root, 'src/b.js'), "import { A } from './a.js';\nexport const B = A + 1;\n");
     assert.deepEqual(report.changedFiles, ['src/a.js', 'src/b.js']);
@@ -116,6 +117,21 @@ describe('Orchestrator', () => {
     const session = JSON.parse(read(report.sessionDir, 'session.json'));
     assert.equal(session.plan.subtasks.length, 2);
     assert.ok(!existsSync(join(root, '.kurultay', 'journal.json')));
+  });
+
+  it('subtasks that do not depend on each other are still done one after the other: one agent at a time in the folder', async () => {
+    const brain: Brain = {
+      plan: { subtasks: [{ id: 'T1', title: 'a', description: 'write a' }, { id: 'T2', title: 'b', description: 'write b' }, { id: 'T3', title: 'c', description: 'write c' }] },
+      // every agent takes a moment: started together they would overlap
+      agent: (id, step) => (step === 0 ? { ...call('write_file', { path: `${id}.txt`, content: id }), delayMs: 120 } : undefined),
+    };
+    const { run, root, bus } = await setup(brain, { 'README.md': '# x' }, { models: ['m1', 'm2', 'm3'] });
+    const report = await run('Three files', { approvePlan: async () => true });
+    assert.equal(report.status, 'completed');
+    const order = bus.history.filter((e) => e.type === 'subtask.start' || e.type === 'subtask.winner').map((e) => `${e.type.slice(8)}:${e.source}`);
+    assert.deepEqual(order, ['start:T1', 'winner:T1', 'start:T2', 'winner:T2', 'start:T3', 'winner:T3']);
+    assert.deepEqual([read(root, 'T1.txt'), read(root, 'T2.txt'), read(root, 'T3.txt')], ['T1', 'T2', 'T3']);
+    assert.equal(report.modelsUsed.length, 1, 'and all on the one model that works; the others are its backups');
   });
 
   it('a self-check under .kurultay-scratch runs, but is never applied to the project', async () => {
@@ -136,7 +152,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run, root } = await setup(brain, { 'package.json': '{"type":"module"}' }, { models: ['m1'] });
-    const report = await run('Create module a', { mode: 'single' });
+    const report = await run('Create module a');
     assert.equal(report.status, 'completed');
     assert.match(ran, /CHECK OK/, 'the check ran against the change');
     assert.ok(told, 'the agent is told where throwaway files go');
@@ -144,7 +160,7 @@ describe('Orchestrator', () => {
     assert.ok(!existsSync(join(root, '.kurultay-scratch')), 'nothing of it reaches the project');
   });
 
-  it('adds a fix-the-build subtask when the combined change fails verification', async () => {
+  it('a plan of two subtasks whose combined change fails the tests: a fix subtask follows', async () => {
     let verifyFixSeen = false;
     const brain: Brain = {
       plan: { subtasks: [{ id: 'T1', title: 'one', description: 'write flag' }, { id: 'T2', title: 'two', description: 'write other' }] },
@@ -162,7 +178,7 @@ describe('Orchestrator', () => {
     // each subtask alone passes (flag.txt absent or anything) – only the combination is checked strictly
     const verify = `node -e "const fs=require('fs');process.exit(fs.existsSync('other.txt')&&fs.readFileSync('flag.txt','utf8')!=='good'?1:0)"`;
     const { run, root } = await setup(brain, { 'README.md': '#' }, { models: ['solo'], cfg: { verify: { test: verify } } });
-    const report = await run('Two things', { mode: 'split' });
+    const report = await run('Two things', { approvePlan: async () => true });
     assert.ok(verifyFixSeen, 'V1 follow-up received the verification failure');
     assert.equal(report.status, 'completed');
     assert.equal(read(root, 'flag.txt'), 'good');
@@ -175,7 +191,7 @@ describe('Orchestrator', () => {
     };
     // fails only with the work's changes (the same failure without them would be the environment's)
     const { run } = await setup(brain, { 'README.md': '#' }, { models: ['solo'], cfg: { verify: { test: 'node -e "process.exit(require(\'fs\').readdirSync(\'.\').some((f)=>f.startsWith(\'out-\'))?1:0)"' }, orchestrator: { maxIterations: 2 } } });
-    const report = await run('impossible', { mode: 'single' });
+    const report = await run('impossible');
     assert.equal(report.status, 'incomplete');
     assert.equal(report.iterations, 2);
     assert.equal(report.finalVerify?.ok, false);
@@ -189,7 +205,7 @@ describe('Orchestrator', () => {
       agent: (_id, step) => (step === 0 ? call('write_file', { path: 'median.js', content: 'module.exports = 1;\n' }) : { content: '' }),
     };
     const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
-    const report = await run('add median', { mode: 'single', dryRun: true });
+    const report = await run('add median', { dryRun: true });
     assert.deepEqual(report.changedFiles, ['median.js']);
     assert.equal(report.subtasks[0].partial, true);
   });
@@ -197,7 +213,7 @@ describe('Orchestrator', () => {
   it('reports failure when no worker produces any change', async () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: () => ({ content: 'I refuse.' }) };
     const { run, root } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
-    const report = await run('nothing happens', { mode: 'race' });
+    const report = await run('nothing happens');
     assert.equal(report.status, 'failed');
     assert.deepEqual(report.changedFiles, []);
     assert.equal(report.merge, undefined);
@@ -217,7 +233,7 @@ describe('Orchestrator', () => {
     };
     // a red build without any change is not this work's to fix
     const { run, root, bus } = await setup(brain, { 'a.txt': 'done' }, { cfg: { verify: { test: 'node -e "process.exit(1)"' }, orchestrator: { maxIterations: 4 } } });
-    const report = await run('make a.txt say done', { mode: 'race' });
+    const report = await run('make a.txt say done');
     assert.equal(report.status, 'completed');
     assert.match(report.noChange ?? '', /already says "done"/);
     assert.deepEqual(report.changedFiles, []);
@@ -233,7 +249,7 @@ describe('Orchestrator', () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (_id, step) => [call('write_file', { path: 'b.txt', content: 'b' })][step] };
     const ok = 'node -e "process.exit(require(\'fs\').existsSync(\'b.txt\')?0:1)"';
     const { run, bus, cfg } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "process.exit(3)"', alternatives: [{ build: 'node -e "process.exit(4)"', source: 'none' }, { build: ok, test: ok, source: '.gitlab-ci.yml' }] } } });
-    const report = await run('write b', { mode: 'single' });
+    const report = await run('write b');
     assert.equal(report.status, 'completed');
     assert.equal(cfg.verify.build, ok);
     assert.ok(bus.history.some((e) => /the build failed with `node -e "process\.exit\(3\)"` – it builds with \.gitlab-ci\.yml/.test(e.message ?? '')));
@@ -245,7 +261,7 @@ describe('Orchestrator', () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
     const red = 'node -e "process.exit(require(\'fs\').existsSync(\'b.txt\')?1:0)"';
     const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: red, fixFailures: false }, orchestrator: { maxIterations: 4 } } });
-    const report = await run('write b', { mode: 'single' });
+    const report = await run('write b');
     assert.equal(report.status, 'incomplete');
     assert.equal(report.iterations, 1);
     assert.ok(!seen.some((x) => /^V|fix/.test(x)), seen.join(' '));
@@ -264,7 +280,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing }, orchestrator: { maxIterations: 4 } } });
-    const report = await run('write b', { mode: 'single' });
+    const report = await run('write b');
     assert.match(told, /does not build here even WITHOUT any change/);
     assert.match(told, /L_IUPW/);
     assert.match(told, /Do not try to repair the build/);
@@ -285,7 +301,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a' });
-    await run('write b', { mode: 'single' });
+    await run('write b');
     assert.match(system, new RegExp(`Platform: ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'}\\. run_command runs in`));
     assert.match(system, /Change a behaviour where it comes from/);
     assert.match(system, /not by emptying or bending the methods that place calls/);
@@ -328,7 +344,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 3, maxIterations: 1 } } });
-    const report = await run('why does the screen dim', { mode: 'single' });
+    const report = await run('why does the screen dim');
     const c = report.subtasks[0].candidates[0];
     assert.equal(c.status, 'max_steps');
     assert.match(c.summary, /^The screen dims in HMIPresentationHandler\.java:214/);
@@ -349,11 +365,11 @@ describe('Orchestrator', () => {
     };
     // one model only: the hand-off goes to the same model
     const { run, root, bus } = await setup(brain, { 'a.txt': 'a' }, { models: ['m1'], cfg: { orchestrator: { maxStepsPerWorker: 3, maxIterations: 1 } } });
-    const report = await run('write b.txt', { mode: 'single' });
+    const report = await run('write b.txt');
     assert.equal(tasks.length, 2, tasks.join('\n---\n'));
     assert.match(tasks[1], /Cause found: b\.txt must say fixed/);
     assert.equal(report.subtasks[0].candidates[0].files, 0, 'throwaway files are not a change');
-    assert.ok(bus.history.some((e) => /no candidate produced changes \(the step limit came first\); retrying with m1/.test(e.message ?? '')));
+    assert.ok(bus.history.some((e) => /the agent produced no changes \(the step limit came first\); retrying with m1/.test(e.message ?? '')));
     assert.deepEqual(report.changedFiles, ['b.txt']);
     assert.equal(read(root, 'b.txt'), 'fixed');
   });
@@ -374,7 +390,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run, root, bus } = await setup(brain, { 'a.txt': 'a' }, { models: ['m1'], cfg: { orchestrator: { maxStepsPerWorker: 4, maxIterations: 1 }, verify: { build: 'true', test: 'true' } } });
-    const report = await run('Fix f1. f1 must return ten for every input. A multi-byte UTF-8 input keeps its error message. Negative inputs raise an error code.', { mode: 'single' });
+    const report = await run('Fix f1. f1 must return ten for every input. A multi-byte UTF-8 input keeps its error message. Negative inputs raise an error code.');
     assert.equal(tasks.length, 2, tasks.join('\n---\n'));
     assert.match(tasks[1], /not checked yet[\s\S]*A multi-byte UTF-8 input keeps its error message/);
     assert.doesNotMatch(tasks[1].split('not checked yet')[1].split('Acceptance criteria')[0], /return ten/, 'a requirement the agent checked is not asked again');
@@ -397,7 +413,7 @@ describe('Orchestrator', () => {
     };
     // the default: no step limit (the old 40 would have cut it off)
     const { run, bus } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxIterations: 1 } } });
-    const report = await run('change how a.txt is read', { mode: 'single' });
+    const report = await run('change how a.txt is read');
     assert.equal(report.subtasks[0].candidates[0].status, 'done');
     // the request in which each note appears first
     const notes = [...new Set(seen.map((x) => /You have taken (\d+) steps/.exec(x ?? '')?.[1]).filter(Boolean))];
@@ -425,7 +441,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { orchestrator: { maxIterations: 1 } } });
-    const report = await run('change how a.txt is read', { mode: 'single', budget: { minutes: 0.15 } });
+    const report = await run('change how a.txt is read', { budget: { minutes: 0.15 } });
     assert.ok(seen.some((x) => /0 of the 0\.15 minutes of this run are used/.test(x ?? '')), seen.join('\n---\n').slice(-1500));
     assert.equal(report.subtasks[0].candidates[0].status, 'done', 'it finished before the budget stopped it');
   });
@@ -441,7 +457,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 10, maxIterations: 1 } } });
-    const report = await run('why is it so', { mode: 'single' });
+    const report = await run('why is it so');
     assert.equal(seen.findIndex((x) => /steps are left/.test(x ?? '')), 7, 'at step 8 of 10 (the 8th request)');
     assert.match(seen[7], /3 of your 10 steps are left\. Stop exploring/);
     assert.equal(report.subtasks[0].candidates[0].status, 'done');
@@ -460,7 +476,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run, bus } = await setup(brain, { 'a.txt': 'a', 'b.txt': 'b' }, { cfg: { orchestrator: { maxStepsPerWorker: 10, maxIterations: 1 } } });
-    const report = await run('why is it so', { mode: 'single' });
+    const report = await run('why is it so');
     const c = report.subtasks[0].candidates[0];
     assert.ok(asked >= 10, `${asked} requests`);
     assert.equal(c.status, 'max_steps');
@@ -483,7 +499,7 @@ describe('Orchestrator', () => {
       },
     };
     const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing, earlyBaseline: false }, orchestrator: { maxIterations: 4 } } });
-    await run('write b', { mode: 'single' });
+    await run('write b');
     assert.doesNotMatch(told, /WITHOUT any change/);
   });
 
@@ -492,7 +508,7 @@ describe('Orchestrator', () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
     const failing = 'node -e "console.error(\'[ERROR] Could not resolve dependencies: nexus unreachable\');process.exit(1)"';
     const { run, bus } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: failing }, orchestrator: { maxIterations: 4 } } });
-    const report = await run('write b', { mode: 'single' });
+    const report = await run('write b');
     assert.equal(report.iterations, 1);
     assert.ok(!seen.some((x) => /^V/.test(x)), seen.join(' '));
     assert.match(report.envFailure ?? '', /does not build the project here, also without the changes: \[ERROR\] Could not resolve dependencies/);
@@ -511,7 +527,7 @@ describe('Orchestrator', () => {
     const { run, cfg } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "process.exit(0)"' }, orchestrator: { maxIterations: 3 } } });
     let calls = 0;
     const report = await run('write b', {
-      mode: 'single',
+
       // what a build skill found before the build would do: the command changes
       beforeVerify: () => {
         calls++;
@@ -538,7 +554,7 @@ describe('Orchestrator', () => {
     const seen: string[] = [];
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (id, step) => (seen.push(id), [call('write_file', { path: 'b.txt', content: 'b' })][step]) };
     const { run } = await setup(brain, { 'a.txt': 'a' }, { cfg: { verify: { build: 'node -e "0"', test: 'node -e "console.error(\'FAILED old_test\');process.exit(1)"' } } });
-    const report = await run('write b', { mode: 'single' });
+    const report = await run('write b');
     assert.equal(report.status, 'completed');
     assert.match(report.envFailure ?? '', /fails the same way without the changes: FAILED old_test/);
     assert.ok(!seen.some((x) => /^V/.test(x)));
@@ -554,86 +570,6 @@ describe('Orchestrator', () => {
     assert.deepEqual(ok.finished, { summary: 'it is there', status: 'no_change' });
   });
 
-  it('flags conflicts when parallel subtasks edit the same lines', async () => {
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }, { id: 'T2', title: 'y', description: 'y' }] },
-      agent: (id, step) => (step === 0 ? call('edit_file', { path: 'shared.txt', old_text: 'value = 0', new_text: `value = ${id}` }) : undefined),
-    };
-    const { run, root, bus } = await setup(brain, { 'shared.txt': 'header\nvalue = 0\nfooter\n' });
-    const report = await run('both edit', { mode: 'split' });
-    assert.ok(bus.ofType('log.warn').some((e) => /conflict/.test(e.message ?? '')));
-    const merged = read(root, 'shared.txt');
-    assert.match(merged, /<<<<<<< kurultay[\s\S]*=======[\s\S]*>>>>>>> current/);
-    assert.ok(report.changedFiles.includes('shared.txt'));
-  });
-
-  it('fixes are re-reviewed by a model that did not write the code', async () => {
-    const reviews: Array<{ model: string; corrected: boolean }> = [];
-    const writers = new Set<string>();
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'write a.txt' }] },
-      agent: (_id, step, q, model) => {
-        if (step !== 0) return undefined;
-        writers.add(model);
-        const first = q.messages.find((m) => m.role === 'user')?.content ?? '';
-        if (/Blocking review findings/.test(first)) {
-          const round = (first.match(/still-broken/) ? 2 : 1);
-          return call('edit_file', { path: 'a.txt', old_text: round === 1 ? 'bug' : 'half', new_text: round === 1 ? 'half' : 'fixed' });
-        }
-        return call('write_file', { path: 'a.txt', content: 'bug' });
-      },
-      review: (prompt) => {
-        const body = prompt.match(/```diff\n([\s\S]*?)```/)?.[1] ?? '';
-        const broken = /\+bug/.test(body) ? 'null deref' : /\+half/.test(body) ? 'still-broken edge case' : '';
-        return { content: JSON.stringify({ ranking: ['A'], scores: { A: 5 }, issues: broken ? { A: [{ text: broken, priority: 0, confidence: 0.9 }] } : {} }) };
-      },
-      record: (kind, prompt, model) => {
-        if (kind === 'review') reviews.push({ model, corrected: /corrected version/.test(prompt) });
-      },
-    };
-    const { run, root } = await setup(brain, { 'README.md': '#' }, { models: ['m1', 'm2', 'm3'] });
-    const report = await run('write a.txt', { mode: 'split' });
-    assert.equal(read(root, 'a.txt'), 'fixed');
-    const st = report.subtasks[0];
-    assert.equal(st.fixes, 2);
-    assert.equal(st.verdict!.independent, true);
-    assert.deepEqual(st.fixReviews!.map((f) => f.blocking), [1, 0], 'first fix still had a P0, second fix was clean');
-    assert.ok(st.fixReviews!.every((f) => f.independent));
-    assert.equal(reviews.filter((r) => r.corrected).length, 2);
-    assert.ok(reviews.every((r) => !writers.has(`${r.model}@e`) && !writers.has(r.model)), `reviewers ${reviews.map((r) => r.model)} vs writers ${[...writers]}`);
-    const md = read(report.reportPath, '');
-    assert.match(md, /Reviewers: .* – independent/);
-    assert.match(md, /fix 1 re-reviewed \(.*\): 1 blocking findings left/);
-    assert.match(md, /fix 2 re-reviewed \(.*\): no blocking findings/);
-  });
-
-  it('race with one model samples it again and the rivals\' tests pick the right candidate', async () => {
-    const runner = "import { readdirSync } from 'node:fs';\nimport { pathToFileURL } from 'node:url';\nfor (const f of readdirSync('tests').filter((f) => f.endsWith('.test.mjs'))) await import(pathToFileURL('tests/' + f).href);\n";
-    const check = (call: string, want: number) => `import { twice } from '../src/m.mjs';\nif (${call} !== ${want}) throw new Error('wrong');\n`;
-    const temps: number[] = [];
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'fix twice', description: 'twice(x) must return 2*x' }] },
-      agent: (_id, step, q) => {
-        const t = Number(q.body.temperature);
-        if (step === 0) temps.push(t);
-        // the first sample over-fits to one input, the freer samples fix it properly
-        const right = t > 0.5;
-        if (step === 0) return call('read_file', { path: 'src/m.mjs' });
-        if (step === 1) return call('write_file', { path: 'src/m.mjs', content: right ? 'export const twice = (x) => x * 2;\n' : 'export const twice = (x) => (x === 3 ? 6 : 0);\n' });
-        if (step === 2) return call('write_file', { path: right ? 'tests/right.test.mjs' : 'tests/overfit.test.mjs', content: right ? check('twice(2)', 4) : check('twice(3)', 6) });
-        return undefined;
-      },
-    };
-    const { run, root } = await setup(brain, { 'src/m.mjs': 'export const twice = (x) => x + x + 1;\n', 'run.mjs': runner, 'tests/base.test.mjs': check('1', 1) }, { models: ['m1'], cfg: { verify: { test: 'node run.mjs' } } });
-    const report = await run('fix twice', { mode: 'race' });
-    assert.deepEqual(temps.sort(), [0.2, 0.7, 0.7], 'three samples of the one model, the repeats sample more freely');
-    const st = report.subtasks[0];
-    assert.equal(st.candidates.length, 3);
-    assert.deepEqual(st.candidates.map((c) => c.crossTests).sort(), ['0/2', '2/2', '2/2']);
-    assert.equal(read(root, 'src/m.mjs'), 'export const twice = (x) => x * 2;\n');
-    assert.match(read(report.reportPath, ''), /rival tests: 2\/2/);
-  });
-
   it('localises the edit before the workers start and shows them that code', async () => {
     const prompts: string[] = [];
     const brain: Brain = {
@@ -645,7 +581,7 @@ describe('Orchestrator', () => {
     const files: Record<string, string> = { 'src/uart.c': 'int uart_init(void) {\n  return 0;\n}\n\nint uart_send(int n) {\n  return n + 1;\n}\n' };
     for (let i = 0; i < 8; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
     const { run } = await setup(brain, files, { models: ['m1'] });
-    const report = await run('fix uart_send', { mode: 'split' });
+    const report = await run('fix uart_send');
     assert.deepEqual(report.subtasks[0].localized, ['src/uart.c:uart_send']);
     assert.ok(prompts.some((p) => /LIKELY EDIT LOCATIONS[\s\S]*5│ int uart_send\(int n\)/.test(p)));
     assert.match(read(report.reportPath, ''), /Localised: `src\/uart\.c:uart_send`/);
@@ -656,7 +592,7 @@ describe('Orchestrator', () => {
     const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (_id, step) => (step === 0 ? call('edit_file', { path: 'a.txt', old_text: 'orig', new_text: 'changed' }) : undefined) };
     const { run, root } = await setup(brain, { 'a.txt': 'orig' }, { models: ['solo'], cfg: { orchestrator: { confirmMerge: true } } });
     const report = await run('change a', {
-      mode: 'single',
+
       confirm: async (q) => {
         asked = q;
         return false;
@@ -668,7 +604,7 @@ describe('Orchestrator', () => {
     assert.match(read(report.diffPath, ''), /\+changed/);
   });
 
-  it('injects requirements, project rules and review rules into the right prompts', async () => {
+  it('the requirements document, the project\'s rules and its skills reach the agent', async () => {
     const seen: Record<string, string[]> = { plan: [], agent: [], review: [] };
     const brain: Brain = {
       plan: { subtasks: [{ id: 'T1', title: 'java work', description: 'edit Foo.java', files: ['src/Foo.java'] }] },
@@ -685,12 +621,13 @@ describe('Orchestrator', () => {
       '.agents/skills/secret/SKILL.md': '---\nname: secret\ndescription: only when asked explicitly\ndisable-model-invocation: true\n---\nSKILL-HIDDEN-000',
       'review_rules.md': 'REVIEW-RULE-999',
     });
-    const report = await run('refactor the java class Foo', { mode: 'race', requirements: 'REQ-DOC-555' });
+    // with a plan (approved): its subtask names the files, and the rules are chosen for them
+    const report = await run('refactor the java class Foo', { requirements: 'REQ-DOC-555', approvePlan: async () => true });
     assert.equal(report.skills.available, 3);
     assert.ok(report.skills.used.some((u) => u.name === 'foo-rules' && u.how === 'preload'));
     assert.match(readFileSync(report.reportPath, 'utf8'), /## Skills[\s\S]*foo-rules/);
-    assert.ok(seen.plan.some((p) => p.includes('REQ-DOC-555')), 'requirements reach the planner');
     const agentPrompt = seen.agent.join('\n');
+    assert.ok(seen.plan.some((p) => p.includes('REQ-DOC-555')), 'requirements reach the planner');
     assert.ok(agentPrompt.includes('RULE-GLOBAL-123'));
     assert.ok(agentPrompt.includes('RULE-JAVA-456'));
     assert.ok(!agentPrompt.includes('RULE-C-789'), 'glob-scoped rule for *.c is not injected');
@@ -699,7 +636,7 @@ describe('Orchestrator', () => {
     assert.ok(!agentPrompt.includes('SKILL-STEPS-321'), 'relevant skill body is loaded on demand only');
     assert.ok(agentPrompt.includes('SKILL-KEYWORD-654'), 'keyword-triggered skill preloaded');
     assert.ok(!agentPrompt.includes('SKILL-HIDDEN-000') && !agentPrompt.includes('<name>secret</name>'), 'hidden skill neither advertised nor loaded');
-    assert.ok(seen.review.some((p) => p.includes('REVIEW-RULE-999')), 'review rules reach the council');
+    assert.deepEqual(seen.review, [], 'no second model reviews the work: the build and tests do');
   });
 
   it('recovers files left behind by a crashed run before starting', async () => {
@@ -707,7 +644,7 @@ describe('Orchestrator', () => {
     const { run, root, bus } = await setup(brain, { 'a.txt': 'CANDIDATE-LEFTOVER' }, { models: ['solo'], cfg: { orchestrator: { maxIterations: 1 } } });
     mkdirSync(join(root, '.kurultay'), { recursive: true });
     writeFileSync(join(root, '.kurultay', 'journal.json'), JSON.stringify({ overlay: 'old', originals: { 'a.txt': 'ORIGINAL' } }));
-    await run('noop', { mode: 'single' });
+    await run('noop');
     assert.equal(read(root, 'a.txt'), 'ORIGINAL');
     assert.ok(bus.ofType('log.warn').some((e) => /restored/.test(e.message ?? '')));
   });
@@ -724,7 +661,7 @@ describe('Orchestrator', () => {
     };
     const { run, root, bus } = await setup(brain, { 'a.txt': 'orig' }, { models: ['solo', 'other'] });
     const t0 = Date.now();
-    const report = await run('slow task', { mode: 'single', signal: ctrl.signal }).catch((e: Error) => e);
+    const report = await run('slow task', { signal: ctrl.signal }).catch((e: Error) => e);
     assert.ok(Date.now() - t0 < 2500, 'abort is prompt');
     assert.ok(!bus.history.some((e) => /retrying with/.test(e.message ?? '')), 'a stopped run starts no other agent');
     if (!(report instanceof Error)) assert.notEqual(report.status, 'completed');
@@ -738,164 +675,8 @@ describe('Orchestrator', () => {
     assert.deepEqual(rewindCheckpoint(root, join(dir, 'checkpoint.json')), { restored: ['a.txt'], skipped: [] });
     assert.equal(read(root, 'a.txt'), 'orig');
     // the folder is free again: the next task starts at once
-    const next = await run('slow task', { mode: 'single', signal: AbortSignal.timeout(50) }).catch((e: Error) => e);
+    const next = await run('slow task', { signal: AbortSignal.timeout(50) }).catch((e: Error) => e);
     assert.ok(next instanceof Error || next.status !== 'completed');
-  });
-
-  it('fast path: a small task skips the plan council and reuses the localisation', async () => {
-    let plans = 0;
-    const prompts: string[] = [];
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
-      locate: { files: ['src/uart.c'], locations: [{ file: 'src/uart.c', symbol: 'uart_send' }] },
-      agent: (_id, step) => (step === 0 ? call('edit_file', { path: 'src/uart.c', old_text: 'return n + 1;', new_text: 'return n;' }) : undefined),
-      record: (kind, prompt) => {
-        if (kind === 'plan') plans++;
-        if (kind === 'agent') prompts.push(prompt);
-      },
-    };
-    const files: Record<string, string> = { 'src/uart.c': 'int uart_send(int n) {\n  return n + 1;\n}\n' };
-    for (let i = 0; i < 8; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const { run, s, bus, root } = await setup(brain, files, { cfg: { orchestrator: { parallelLocalize: false } } });
-    const report = await run('uart_send writes one byte too many', { mode: 'multi' });
-    assert.equal(plans, 0, 'no plan drafts');
-    assert.equal(report.mode, 'single', 'no build/test commands: one coder and a reviewer, no race');
-    assert.equal(report.subtasks.length, 1);
-    assert.equal(report.subtasks[0].candidates.length, 1);
-    assert.deepEqual(report.subtasks[0].localized, ['src/uart.c:uart_send']);
-    assert.equal(s.log.filter((l) => JSON.stringify(l.body).includes('Which files must be EDITED')).length, 1, 'localised once');
-    assert.ok(prompts.some((p) => /Files likely involved: src\/uart\.c/.test(p)));
-    assert.ok(bus.ofType('log.info').some((e) => /small task/.test(e.message ?? '')));
-    assert.match(read(root, 'src/uart.c'), /return n;/);
-    assert.match(read(report.reportPath, ''), /## Prompt makeup \(\d+ coding requests?\)[\s\S]*\| Tool declarations \| \d+ \|/);
-    // localisation names at most four files: a short task stays one agent loop, with several models too
-    brain.locate = { files: ['src/f1.c', 'src/f2.c', 'src/f3.c', 'src/f4.c'], locations: [] };
-    await run('change f1 to f4', { mode: 'multi' });
-    assert.equal(plans, 0);
-    // a long task, a forced mode or plan approval go through the planners
-    await run(`change f1 to f4\n${'more detail. '.repeat(130)}`, { mode: 'multi' });
-    assert.ok(plans > 0);
-    const after = plans;
-    await run('x', { mode: 'race' });
-    assert.ok(plans > after);
-  });
-
-  it('one coding model: a medium task stays one agent loop, is localised once, and needs no separate acceptance judge', async () => {
-    let plans = 0;
-    let judges = 0;
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }, { id: 'T2', title: 'y', description: 'y' }] },
-      locate: { files: ['src/f1.c', 'src/f2.c', 'src/f3.c', 'src/f4.c'], locations: [] },
-      agent: (_id, step) => (step === 0 ? call('edit_file', { path: 'src/f1.c', old_text: 'return 1;', new_text: 'return 10;' }) : undefined),
-      record: (kind) => {
-        if (kind === 'plan') plans++;
-        if (kind === 'judge') judges++;
-      },
-    };
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 9; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const { run, s } = await setup(brain, files, { models: ['solo'], cfg: { verify: { build: 'true', test: 'true' } } });
-    const report = await run('change f1 to f4', { mode: 'multi' });
-    assert.equal(plans, 0, 'no plan council for one model and four files');
-    assert.equal(report.subtasks.length, 1);
-    assert.equal(s.log.filter((l) => JSON.stringify(l.body).includes('Which files must be EDITED')).length, 1, 'localised once');
-    assert.equal(judges, 0, 'verified work of the only model is not judged again');
-    assert.equal(report.status, 'completed');
-  });
-
-  it('a one-subtask plan reuses the localisation made while triaging the task', async () => {
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
-      locate: { files: ['src/f0.c', 'src/f1.c', 'src/f2.c', 'src/f3.c', 'src/f4.c', 'src/f5.c', 'src/f6.c'], locations: [] },
-      agent: (_id, step) => (step === 0 ? call('edit_file', { path: 'src/f1.c', old_text: 'return 1;', new_text: 'return 10;' }) : undefined),
-    };
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 9; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const { run, s } = await setup(brain, files);
-    await run('change f0 to f6', { mode: 'multi' });
-    assert.equal(s.log.filter((l) => JSON.stringify(l.body).includes('Which files must be EDITED')).length, 1);
-  });
-
-  it('speed band: a much slower model stays out of the race and the review until the fast model fails the tests', async () => {
-    const workers: string[] = [];
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
-      locate: { files: ['src/f1.c'], locations: [] },
-      agent: (_id, step, _q, model) => {
-        if (step === 0) workers.push(model);
-        return step === 0 ? call('edit_file', { path: 'src/f1.c', old_text: 'return 1;', new_text: 'return 10;' }) : undefined;
-      },
-    };
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 9; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    // far apart: on a slow test machine the fast model's measured speed (mock answers, a few
-    // tokens each) must still leave the slow one outside the band
-    const speeds = { fast: { tokensPerSec: 190, ttftMs: 1000 }, slow: { tokensPerSec: 2, ttftMs: 60_000 } };
-    const ok = await setup(brain, files, { models: ['fast', 'slow'], caps: speeds, cfg: { verify: { build: 'true', test: 'true' }, orchestrator: { raceWidth: 3, maxIterations: 1 } } });
-    const report = await ok.run('change f1', { mode: 'multi' });
-    assert.equal(report.mode, 'race');
-    assert.ok(workers.length >= 1 && workers.every((m) => m === 'fast'), `only the fast model works (${workers.join(', ')})`);
-    assert.ok(ok.bus.ofType('log.info').some((e) => /much slower than fast@e: slow@e/.test(e.message ?? '')));
-    assert.ok(!ok.s.log.some((l) => (l.body as { model?: string }).model === 'slow'), 'the slow model got no request at all');
-    // the fast model's change fails the tests: the slower model joins the next iteration
-    workers.length = 0;
-    const bad = await setup(brain, files, { models: ['fast', 'slow'], caps: speeds, cfg: { verify: { build: 'true', test: 'false' }, orchestrator: { raceWidth: 2, maxIterations: 2 } } });
-    await bad.run('change f1', { mode: 'multi' });
-    assert.ok(bad.bus.ofType('log.info').some((e) => /(first candidate|build or tests) failed: the slower models join from now on \(slow@e\)/.test(e.message ?? '')));
-    assert.ok((workers as string[]).includes('slow'));
-  });
-
-  it('cascade: with build/tests the main model tries alone first and the race starts only when it fails', async () => {
-    const workers: string[] = [];
-    let judges = 0;
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
-      locate: { files: ['src/f1.c'], locations: [] },
-      agent: (_id, step, _q, model) => {
-        if (step === 0) workers.push(model);
-        return step === 0 ? call('edit_file', { path: 'src/f1.c', old_text: 'return 1;', new_text: 'return 10;' }) : undefined;
-      },
-      record: (kind) => {
-        if (kind === 'judge') judges++;
-      },
-    };
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 9; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const good = await setup(brain, files, { models: ['m1', 'm2'], cfg: { verify: { build: 'true', test: 'true' }, orchestrator: { raceWidth: 3 } } });
-    const r1 = await good.run('change f1', { mode: 'multi' });
-    assert.equal(workers.length, 1, 'one agent when it passes');
-    assert.equal(r1.subtasks[0].cascade, 'first');
-    assert.equal(judges, 0);
-    assert.ok(!r1.subtasks[0].verdict, 'no review either');
-    workers.length = 0;
-    const bad = await setup(brain, files, { models: ['m1', 'm2'], cfg: { verify: { build: 'true', test: 'false' }, orchestrator: { raceWidth: 3, maxIterations: 1 } } });
-    const r2 = await bad.run('change f1', { mode: 'multi' });
-    assert.equal(r2.subtasks[0].cascade, 'raced');
-    assert.ok(workers.length >= 3, 'the first one, then two more (and a fix round)');
-    const r3 = await good.run('change f1', { mode: 'race' });
-    assert.equal(r3.subtasks[0].cascade, undefined, 'a race asked for is a race');
-    assert.ok(r3.subtasks[0].candidates.length >= 2);
-  });
-
-  it('parallel localisation: the coder starts at once and gets the located code as a hint', async () => {
-    const seen: string[] = [];
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
-      locate: { files: ['src/uart.c'], locations: [{ file: 'src/uart.c', symbol: 'uart_send' }] },
-      locateDelayMs: 150,
-      agent: (_id, step, q) => {
-        seen.push(q.messages.map((m) => m.content ?? '').join('\n'));
-        return step === 0 ? { toolCall: { name: 'read_file', args: { path: 'src/f1.c' } }, content: '', delayMs: 300 } as MockReply : step === 1 ? call('edit_file', { path: 'src/uart.c', old_text: 'return n + 1;', new_text: 'return n;' }) : undefined;
-      },
-    };
-    const files: Record<string, string> = { 'src/uart.c': 'int uart_send(int n) {\n  return n + 1;\n}\n' };
-    for (let i = 0; i < 8; i++) files[`src/f${i}.c`] = `int f${i}(void) { return ${i}; }\n`;
-    const { run, root } = await setup(brain, files);
-    const report = await run('uart_send writes one byte too many', { mode: 'multi' });
-    assert.equal(report.status, 'completed');
-    assert.ok(!/A parallel localisation finished/.test(seen[0] ?? ''), 'first step without the hint');
-    assert.ok(seen.slice(1).some((t) => /A parallel localisation finished[\s\S]*uart_send/.test(t)), 'a later step has it');
-    assert.match(read(root, 'src/uart.c'), /return n;/);
   });
 
   it('a task with many requirements: the coder gets them as a todo list', async () => {
@@ -925,45 +706,4 @@ describe('Orchestrator', () => {
     assert.ok(report.plan.acceptance.length >= 4);
   });
 
-  it('fix rounds stop when the reviewer keeps finding the same problem', async () => {
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'write a.txt' }] },
-      agent: (_id, step, q) => {
-        if (step !== 0) return undefined;
-        const first = q.messages.find((m) => m.role === 'user')?.content ?? '';
-        return /Blocking review findings/.test(first) ? call('edit_file', { path: 'out.txt', old_text: 'v', new_text: 'v2' }) : call('write_file', { path: 'out.txt', content: 'v' });
-      },
-      review: () => ({ content: JSON.stringify({ ranking: ['A'], scores: { A: 3 }, issues: { A: [{ text: 'the parser still drops quoted commas in field two', priority: 0, confidence: 0.9 }] } }) }),
-    };
-    const { run, bus } = await setup(brain, { 'a.txt': 'orig' }, { cfg: { orchestrator: { maxIterations: 1, fastPath: false } } });
-    const report = await run('write a.txt', { mode: 'split' });
-    assert.equal(report.subtasks[0].fixes, 1, 'one round, not two');
-    assert.ok(bus.ofType('log.warn').some((e) => /made no progress/.test(e.message ?? '')));
-    assert.deepEqual(report.subtasks[0].openIssues, ['[P0] the parser still drops quoted commas in field two']);
-  });
-
-  it('race: slower candidates are stopped a while after the first one is done', async () => {
-    const brain: Brain = {
-      plan: { subtasks: [{ id: 'T1', title: 'x', description: 'write a.txt' }] },
-      agent: (_id, step, _q, model) => {
-        if (model === 'slow') return step === 0 ? { hangMs: 4000 } : undefined;
-        return step === 0 ? call('write_file', { path: 'out.txt', content: 'fast' }) : undefined;
-      },
-    };
-    const { run, bus, root } = await setup(brain, { 'a.txt': 'orig' }, { models: ['fast', 'slow'], cfg: { orchestrator: { raceWidth: 2, repeatModels: false, raceGraceMinSeconds: 0, raceGrace: 0.01, maxIterations: 1 }, llm: { timeoutRetries: 0 } } });
-    const t0 = Date.now();
-    const report = await run('write a.txt', { mode: 'race' });
-    assert.ok(Date.now() - t0 < 3500, `did not wait for the slow model (${Date.now() - t0} ms)`);
-    assert.ok(bus.ofType('log.info').some((e) => /stopping the slower ones/.test(e.message ?? '')));
-    assert.equal(read(root, 'out.txt'), 'fast');
-    assert.ok(!report.subtasks[0].candidates.some((c) => c.status === 'done' && c.models.includes('slow@e')));
-  });
-
-  it('auto mode without build/test commands runs one candidate', async () => {
-    const brain: Brain = { plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] }, agent: (_id, step) => (step === 0 ? call('write_file', { path: 'out.txt', content: 'y' }) : undefined) };
-    const { run } = await setup(brain, { 'a.txt': 'x' }, { cfg: { orchestrator: { fastPath: false, maxIterations: 1 } } });
-    const report = await run('x');
-    assert.equal(report.mode, 'single');
-    assert.equal(report.subtasks[0].candidates.length, 1);
-  });
 });

@@ -59,7 +59,7 @@ async function setup(agent: Agent, files: Record<string, string>, cfgOver: Recor
   const router = routerFor(cfg, [caps('m1', 'e', { maxConcurrency: 4 })], bus);
   const index = new ProjectIndex(root, join(root, cfg.stateDir));
   index.build();
-  const run = (task: string, o: RunOptions = {}) => new Orchestrator(root, cfg, router, new Materializer(root, join(root, cfg.stateDir), { isolation: cfg.tools.isolation }), index, bus).run(task, { mode: 'single', ...o });
+  const run = (task: string, o: RunOptions = {}) => new Orchestrator(root, cfg, router, new Materializer(root, join(root, cfg.stateDir)), index, bus).run(task, { ...o });
   return { root, bus, run, cfg, prompts };
 }
 const sessionDirs = (root: string) => readdirSync(join(root, '.kurultay', 'sessions')).sort().map((d) => join(root, '.kurultay', 'sessions', d));
@@ -234,6 +234,52 @@ describe('a task in the project folder itself', () => {
     assert.equal(sessionDirs(root).length, 2);
   });
 
+  it('the build and tests run once for the agent\'s work – not a second time for "the whole result", which is the same files', async () => {
+    const log = join(tmpdir(), `k-direct-once-${process.pid}-${Date.now()}.log`);
+    const check = `const fs=require('fs');const t=fs.readFileSync('a.txt','utf8').trim();fs.appendFileSync(${JSON.stringify(log)},t+'\\n');process.exit(t==='broken'?1:0)`;
+    const ok = await setup((step) => [call('edit_file', { path: 'a.txt', old_text: 'one', new_text: 'ONE' })][step], { 'a.txt': 'one\n', 'check.js': check }, { verify: { test: 'node check.js' } });
+    const r1 = await ok.run('change a');
+    assert.deepEqual([r1.status, r1.finalVerify?.ok, r1.subtasks[0].candidates[0].verify], ['completed', true, 'passed']);
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['ONE'], 'one run of the tests');
+    assert.equal(ok.bus.ofType('run.verify').length, 1, 'and the result is still reported once');
+    // tests that fail: the fix round's tests are the last ones run; the green result is not built again
+    writeFileSync(log, '');
+    const fixed = await setup(
+      (step, q) => {
+        const fixing = /Your implementation is already applied, but it has problems/.test(q.messages.map((m) => m.content ?? '').join('\n'));
+        return fixing ? [call('edit_file', { path: 'a.txt', old_text: 'broken', new_text: 'fixed' })][step] : [call('edit_file', { path: 'a.txt', old_text: 'one', new_text: 'broken' })][step];
+      },
+      { 'a.txt': 'one\n', 'check.js': check },
+      { verify: { test: 'node check.js' } },
+    );
+    const r2 = await fixed.run('change a');
+    assert.deepEqual([r2.status, r2.finalVerify?.ok, r2.subtasks[0].fixes, read(fixed.root, 'a.txt')], ['completed', true, 1, 'fixed\n']);
+    // the agent's work, the same without the changes (is the failure the work's?), the fix – and no fourth run
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['broken', 'one', 'fixed']);
+  });
+
+  it('a fix round that makes things worse (the build no longer passes) is not taken: the folder keeps the agent\'s work as it was before that round', async () => {
+    const script = (bad: string) => `const t=require('fs').readFileSync('a.txt','utf8').trim();process.exit(t==='${bad}'?1:0)`;
+    const { root, run } = await setup(
+      (step, q) => {
+        const fixing = /Your implementation is already applied, but it has problems/.test(q.messages.map((m) => m.content ?? '').join('\n'));
+        return fixing ? [call('edit_file', { path: 'a.txt', old_text: 'half', new_text: 'nobuild' })][step] : [call('edit_file', { path: 'a.txt', old_text: 'good', new_text: 'half' })][step];
+      },
+      // the build fails on "nobuild", the tests on "half" and "nobuild"
+      { 'a.txt': 'good\n', 'build.js': script('nobuild'), 'test.js': "const t=require('fs').readFileSync('a.txt','utf8').trim();process.exit(t==='good'?0:1)" },
+      { verify: { build: 'node build.js', test: 'node test.js' }, orchestrator: { maxIterations: 1 } },
+    );
+    const report = await run('change a');
+    assert.equal(report.subtasks[0].fixes, 1, 'one fix round was tried');
+    assert.equal(read(root, 'a.txt'), 'half\n', 'the round that broke the build is not in the folder');
+    assert.deepEqual(report.changedFiles, ['a.txt']);
+    assert.match(readFileSync(report.diffPath, 'utf8'), /-good\n\+half/);
+    assert.equal(report.finalVerify?.ok, false);
+    assert.equal(report.status, 'incomplete');
+    rewindCheckpoint(root, report.checkpointPath!);
+    assert.equal(read(root, 'a.txt'), 'good\n');
+  });
+
   it('two runs started in the same moment have a session folder each: neither writes over the other\'s record', async () => {
     const { root, run } = await setup(
       (step, q) => {
@@ -272,22 +318,5 @@ describe('a task in the project folder itself', () => {
     rewindCheckpoint(root, report.checkpointPath!);
     assert.deepEqual([read(root, 'a.txt'), read(root, 'b.txt')], ['one\r\nmore\r\n', 'two\r\nmore\r\n']);
     assert.equal(git(root, 'status', '--porcelain'), '');
-  });
-
-  it('tools.isolation "sandbox" still keeps the folder untouched until the work is done', async () => {
-    const during: Array<string | undefined> = [];
-    let root_ = '';
-    const { root, run } = await setup(
-      (step) => {
-        if (step === 1) during.push(read(root_, 'a.txt'));
-        return [call('edit_file', { path: 'a.txt', old_text: 'one', new_text: 'ONE' }), call('run_command', { command: node("console.log(require('fs').readFileSync('a.txt','utf8'))") })][step];
-      },
-      { 'a.txt': 'one\n' },
-      { tools: { isolation: 'sandbox' } },
-    );
-    root_ = root;
-    const report = await run('change a');
-    assert.deepEqual([during[0], report.status, read(root, 'a.txt')], ['one\n', 'completed', 'ONE\n']);
-    assert.deepEqual(rewindCheckpoint(root, report.checkpointPath!), { restored: ['a.txt'], skipped: [] });
   });
 });

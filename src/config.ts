@@ -158,57 +158,18 @@ export interface VerifyConfig {
   earlyBaseline?: boolean;
 }
 
-/** auto = single: one model at a time; multi = several models (race/split chosen per task), opt-in */
-export type RunMode = 'auto' | 'single' | 'multi' | 'split' | 'race' | 'council';
-
 export interface OrchestratorConfig {
-  defaultMode: RunMode;
-  /** how many candidates compete in race mode */
-  raceWidth: number;
-  /**
-   * with fewer models than raceWidth, sample the best models again (default true). Repeated
-   * sampling raises the chance that one candidate is right (Agentless, SWE-Gym best@k).
-   */
-  repeatModels?: boolean;
-  /** run every candidate against its rivals' reproducing tests to pick the winner (default true) */
-  crossTest?: boolean;
   /** narrow the code down (files → functions) before the workers start (default true; projects with 8+ files) */
   localize?: boolean;
   /** save the winning, verified conversations as fine-tuning data (sessions/<id>/trajectories.jsonl; default true) */
   saveTrajectories?: boolean;
   /**
-   * Small tasks (short description, 1–2 files to change) skip the plan council and go
-   * straight to the coders (default true; only in auto mode without plan approval).
-   */
-  fastPath?: boolean;
-  /**
-   * Models more than this many times slower than the best one stay out of the steps that wait
-   * for every participant (plan drafts, race, reviews, judges); they come in when the fast
-   * models fail. Default 3; 0 turns the band off.
+   * Models more than this many times slower than the best one are the last ones tried: they
+   * come in when the faster models fail. Default 3; 0 turns the band off.
    */
   speedBand?: number;
-  /** race mode with build/tests: the main model tries alone first, the race starts only if it fails (default true) */
-  cascade?: boolean;
-  /** plan drafts of the plan step (default 1: the main model plans; mode "council" asks 3) */
-  planDrafts?: number;
-  /** short tasks: the coders start at once and the localisation joins them as a hint (default true) */
-  parallelLocalize?: boolean;
-  /** most files a fast-path task may touch (default 6) */
-  fastPathMaxFiles?: number;
   /** model id or key of the main model (see ModelOverride.primary) */
   primaryModel?: string;
-  /**
-   * In a race, once one candidate is done the others get this share of the time it took
-   * (at least 90 s) to finish; slower ones are stopped. 0 = wait for all (default 0.5).
-   */
-  raceGrace?: number;
-  /** the grace period is never shorter than this (default 90 s) */
-  raceGraceMinSeconds?: number;
-  /** grace after a candidate that passed the build and tests: share of its time (default 0.15) and minimum (15 s) */
-  raceGraceVerified?: number;
-  raceGraceVerifiedMinSeconds?: number;
-  /** how many reviewers in council */
-  councilSize: number;
   /** plan → execute → verify → requirement-check loops */
   maxIterations: number;
   maxStepsPerWorker: number;
@@ -280,13 +241,6 @@ export interface ToolsConfig {
   /** regexes; commands matching any are refused */
   denyPatterns: string[];
   /**
-   * where the agent works: "direct" = in the project folder itself – files change as the agent
-   * writes them, commands run there, Discard puts the folder back; "sandbox" = commands in copies
-   * under .kurultay/sandboxes, the project is written when the work is done; "inplace" = commands
-   * in the real tree with the changes applied only while they run
-   */
-  isolation: 'direct' | 'sandbox' | 'inplace';
-  /**
    * compiler check after every edit: "auto" (C/C++ via compile_commands.json or the
    * local compiler, Java via javac), "off", or {".ext": "command {file}"}
    */
@@ -298,7 +252,6 @@ export interface ToolsConfig {
    * takes it back and tells the model, "warn" keeps it and reports the errors
    */
   syntaxGate?: 'reject' | 'warn';
-  sandbox: { size: number; exclude: string[]; link: string[] };
   /** "deny" (default): denyPatterns only; "allow": every command segment must match the allow-list */
   commandPolicy?: 'deny' | 'allow';
   /** extra allow-list regexes for commandPolicy "allow" */
@@ -451,9 +404,6 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
   models: {},
   verify: { build: '', test: '', lint: '', timeoutMs: 15 * 60_000 },
   orchestrator: {
-    defaultMode: 'auto',
-    raceWidth: 3,
-    councilSize: 3,
     maxIterations: 4,
     maxStepsPerWorker: 0,
     maxConsecutiveErrors: 6,
@@ -470,9 +420,7 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
     allowCommands: true,
     requireReadBeforeEdit: true,
     commandTimeoutMs: 10 * 60_000,
-    isolation: 'direct',
     syntaxCheck: 'auto',
-    sandbox: { size: 4, exclude: ['.git', '.kurultay', '.svn', '.hg', 'build', 'out', 'target', 'bin', 'obj', 'cmake-build-debug', 'cmake-build-release', '.gradle', '.idea', '.vs', '__pycache__', '.pytest_cache', 'dist', 'coverage'], link: ['node_modules'] },
     denyPatterns: [
       '\\brm\\s+-rf\\s+/(\\s|$)',
       '\\bmkfs\\b',
@@ -630,8 +578,6 @@ export function validateConfig(cfg: KurultayConfig): void {
       throw new ConfigError(`Invalid baseUrl for endpoint "${ep.name}": ${ep.baseUrl}`);
     }
   }
-  const modes: RunMode[] = ['auto', 'single', 'multi', 'split', 'race', 'council'];
-  if (!modes.includes(cfg.orchestrator.defaultMode)) throw new ConfigError(`Invalid defaultMode: ${cfg.orchestrator.defaultMode}`);
   for (const k of ['timeoutMs', 'firstTokenTimeoutMs', 'prefillMsPerToken', 'idleTimeoutMs', 'timeoutRetries', 'timeoutCooldownMs'] as const) {
     const v = cfg.llm[k];
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ConfigError(`llm.${k} must be zero or a positive number (value: ${JSON.stringify(v)})`);
@@ -798,6 +744,6 @@ export const SAMPLE_CONFIG = {
   apiKey: '${KURULTAY_API_KEY:-none}',
   models: ['qwen3-coder-30b', 'gpt-oss-20b'],
   verify: { build: '', test: '', lint: '' },
-  orchestrator: { defaultMode: 'auto', raceWidth: 3, councilSize: 3, maxIterations: 4, maxStepsPerWorker: 0, confirmMerge: false },
+  orchestrator: { maxIterations: 4, maxStepsPerWorker: 0, confirmMerge: false },
   index: { include: [], exclude: [], summaryLanguage: 'en', repoMapTokens: 2048 },
 };

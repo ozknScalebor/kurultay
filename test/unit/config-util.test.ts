@@ -17,15 +17,16 @@ describe('config', () => {
     assert.throws(() => parseConfig({ endpoints: [{ name: 'bad name', baseUrl: 'http://h' }] }), /Invalid endpoint name/);
     assert.throws(() => parseConfig({ endpoints: [{ name: 'a', baseUrl: 'ftp://h' }] }), /baseUrl/);
     assert.throws(() => parseConfig({ endpoints: [{ name: 'a', baseUrl: 'not a url' }] }), ConfigError);
-    assert.throws(() => parseConfig({ endpoints: [ep], orchestrator: { defaultMode: 'chaos' } }), /defaultMode/);
+    // settings of the modes that are gone (an older configuration file) are simply not used
+    assert.doesNotThrow(() => parseConfig({ endpoints: [ep], orchestrator: { defaultMode: 'multi', raceWidth: 5, councilSize: 3 }, tools: { isolation: 'sandbox', sandbox: { size: 2 } } }));
   });
   it('deep-merges defaults and interpolates env vars with fallbacks', () => {
     delete process.env.K_NOPE;
-    const c = parseConfig({ endpoints: [{ ...ep, apiKey: '${K_NOPE:-fallback}', headers: { 'x-a': '${K_NOPE}' } }], orchestrator: { raceWidth: 5 }, index: { exclude: ['gen/**'] } });
+    const c = parseConfig({ endpoints: [{ ...ep, apiKey: '${K_NOPE:-fallback}', headers: { 'x-a': '${K_NOPE}' } }], orchestrator: { maxIterations: 7 }, index: { exclude: ['gen/**'] } });
     assert.equal(c.endpoints[0].apiKey, 'fallback');
     assert.equal(c.endpoints[0].headers!['x-a'], '');
-    assert.equal(c.orchestrator.raceWidth, 5);
-    assert.equal(c.orchestrator.councilSize, 3, 'other defaults kept');
+    assert.equal(c.orchestrator.maxIterations, 7);
+    assert.equal(c.orchestrator.maxStepsPerWorker, 0, 'other defaults kept');
     assert.deepEqual(c.index.exclude, ['gen/**']);
     assert.ok(c.tools.denyPatterns.length > 3);
     assert.equal(modelKey('m', 'e'), 'm@e');
@@ -44,7 +45,7 @@ describe('config', () => {
 
   it('a project config without endpoints extends the user config', () => {
     const prev = process.env.KURULTAY_HOME;
-    const home = tmpProject({ 'config.json': JSON.stringify({ endpoints: [{ name: 'gpu', baseUrl: 'http://g:1/v1' }], verify: { test: 'global-test', lint: 'global-lint' }, orchestrator: { raceWidth: 2 } }) });
+    const home = tmpProject({ 'config.json': JSON.stringify({ endpoints: [{ name: 'gpu', baseUrl: 'http://g:1/v1' }], verify: { test: 'global-test', lint: 'global-lint' }, orchestrator: { maxIterations: 2 } }) });
     process.env.KURULTAY_HOME = home;
     try {
       const proj = tmpProject({ 'kurultay.config.json': JSON.stringify({ verify: { test: 'ctest' }, tools: { javaRelease: 8 } }) });
@@ -53,10 +54,10 @@ describe('config', () => {
       assert.deepEqual(config.endpoints.map((e) => e.name), ['gpu']);
       assert.equal(config.verify.test, 'ctest', 'project wins');
       assert.equal(config.verify.lint, 'global-lint', 'user settings fill the rest');
-      assert.equal(config.orchestrator.raceWidth, 2);
+      assert.equal(config.orchestrator.maxIterations, 2);
       assert.equal(config.tools.javaRelease, 8);
       const own = tmpProject({ 'kurultay.config.json': JSON.stringify({ endpoints: [{ name: 'own', baseUrl: 'http://o:1/v1' }] }) });
-      assert.equal(loadConfig(own).config.orchestrator.raceWidth, 3, 'a project with its own endpoints does not inherit');
+      assert.equal(loadConfig(own).config.orchestrator.maxIterations, 4, 'a project with its own endpoints does not inherit');
       // an explicit config (the bench, --config) still gets the project's build/test commands
       const explicit = join(home, 'bench.json');
       writeFileSync(explicit, JSON.stringify({ endpoints: [{ name: 'nim', baseUrl: 'http://n:1/v1' }], verify: { lint: 'x-lint' } }));

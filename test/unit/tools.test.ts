@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ALL_TOOLS, READ_ONLY_TOOLS, executeTool, intoCopy, runShell, spillOutput, toolCatalogue, toolSpecs, toolTokens, type ToolContext } from '../../src/agent/tools.js';
+import { ALL_TOOLS, READ_ONLY_TOOLS, executeTool, runShell, spillOutput, toolCatalogue, toolSpecs, toolTokens, type ToolContext } from '../../src/agent/tools.js';
 import { Materializer, Overlay, safeRelPath } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
 import { config, tmpProject } from '../helpers.js';
@@ -118,8 +118,7 @@ describe('agent tools', () => {
 
   it('run_command applies pending edits temporarily and enforces safety rules', async () => {
     const root = tmpProject({ 'v.txt': 'disk\n' });
-    // with copies for the commands (tools.isolation: "sandbox")
-    const c = { ...ctx(root), materializer: new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox' }) };
+    const c = ctx(root);
     c.overlay.write('v.txt', 'overlay\n');
     const cat = process.platform === 'win32' ? 'type v.txt' : 'cat v.txt';
     const r = await executeTool('run_command', { command: cat }, c);
@@ -136,22 +135,6 @@ describe('agent tools', () => {
     }
     c.config.tools.allowCommands = false;
     assert.match((await executeTool('run_command', { command: 'echo hi' }, c)).output, /disabled/);
-  });
-
-  it("a command that names the project's folder runs in the copy, not on the project", async () => {
-    assert.equal(intoCopy('cd /w/proj && make', '/w/proj', '/w/proj/.k/sb-1'), 'cd /w/proj/.k/sb-1 && make');
-    assert.equal(intoCopy('cat "/w/proj/src/a.c"; ls /w/proj', '/w/proj/', '/c'), 'cat "/c/src/a.c"; ls /c');
-    assert.equal(intoCopy('cd /w/proj2 && cd /w/proj.old && cd /w/proj-x', '/w/proj', '/c'), 'cd /w/proj2 && cd /w/proj.old && cd /w/proj-x', 'other folders stay');
-    if (process.platform === 'win32') return;
-    const root = tmpProject({ 'v.txt': 'disk\n' });
-    // with copies for the commands (tools.isolation: "sandbox")
-    const c = { ...ctx(root), materializer: new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox' }) };
-    c.overlay.write('v.txt', 'overlay\n');
-    const r = await executeTool('run_command', { command: `cd ${root} && cat v.txt && echo made > made.txt && pwd` }, c);
-    assert.match(r.output, /overlay/, 'the pending change is seen');
-    assert.match(r.output, new RegExp(`\\n${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`), 'the output still names the project');
-    assert.equal(readFileSync(join(root, 'v.txt'), 'utf8'), 'disk\n');
-    assert.ok(!existsSync(join(root, 'made.txt')), 'the project itself is not written');
   });
 
   it('runShell enforces timeouts and captures stderr', async () => {

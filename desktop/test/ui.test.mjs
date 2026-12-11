@@ -372,6 +372,8 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('.side a.q', { hasText: /^General$/ }).click();
   assert.equal(await w.locator('.setrow[data-path="tools.javaRelease"]').count(), 0);
   assert.equal(await w.locator('.setrow[data-path="orchestrator.raceWidth"]').count(), 0);
+  // the settings of what is gone – several models at once, copies of the project for the commands – are not there
+  for (const gone of ['orchestrator.defaultMode', 'orchestrator.councilSize', 'tools.isolation', 'tools.sandbox.size']) assert.equal(await w.locator(`.setrow[data-path="${gone}"]`).count(), 0, gone);
   assert.match(await w.getByText(/more settings for special cases are in settings\.json/).textContent(), /^\d+ more/);
   await w.getByRole('button', { name: 'Open settings.json' }).click();
   for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.__kurultayOpened.some((x) => x.endsWith('settings.json')))); i++) await w.waitForTimeout(50);

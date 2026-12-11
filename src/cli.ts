@@ -7,7 +7,7 @@ import { ProjectAnalyzer } from './analyze/summarizer.js';
 import { createApp, loadOrBuildIndex, prepareRetrieval, startMcp, type App } from './app.js';
 import { closeLspServers } from './lsp/client.js';
 import { VectorStore } from './index/embeddings.js';
-import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, type RunMode } from './config.js';
+import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig } from './config.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from './agent/checkpoint.js';
 import { ProjectIndex } from './index/project-index.js';
@@ -63,21 +63,21 @@ Commands:
   probe                Measure the models and save the capability profile (runs once; use this to re-measure)
                          --deep (thorough, slower), --quick (no benchmark), --minimal (4 requests per model), --model <name> (only this model)
   run "<task>"         Plan the task, distribute it to the models, verify, review and apply
-                         --mode auto|single|multi|split|race|council   --req <file>   --dry-run   --yes
+                         --req <file>   --dry-run   --yes
                          --skill a,b (preload skills; $skill-name in the task text works too)
                          --approve-plan (show the plan before code is written: approve / reject / feedback)
                          --max-tokens N --max-minutes N (stop when the budget runs out; resumable)
                          --resume [session] (continue an interrupted task where it stopped)
   ask "<question>"     Ask about the project: models answer separately, the council merges (--members N)
   eval <suite>         Measure quality: run a task suite and score it with hidden tests
-                         (--modes single,race,council --tasks a,b --repeat N (pass@k, pass^k) --out <dir> --keep;
+                         (--tasks a,b --repeat N (pass@k, pass^k) --out <dir> --keep;
                           --validate: check that tasks fail on the base project and pass with the reference solution;
                           --score <dir>: score a folder another agent worked on with the same hidden tests;
                           --history: earlier runs per version, from ~/.kurultay/eval-history.jsonl)
   swebench prepare <dataset.jsonl>  SWE-bench: one checkout per instance at its base commit + prompts/<id>.txt
                          (--dir swebench-work --sample N --seed S | --instances a,b --repos <mirrors>)
   swebench run         Run Kurultay on the prepared instances → predictions-<name>.jsonl (resumable;
-                         --dir --mode --timeout <min> --instances a,b --name)
+                         --dir --timeout <min> --instances a,b --name)
   swebench collect     Patches of folders another agent worked on → predictions (--dir --name qwen-code)
                          Grade with the official harness: swebench eval verified -p <predictions> --run-id <id>
   jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the GitLab
@@ -261,8 +261,8 @@ async function confirmPrompt(question: string): Promise<boolean> {
 }
 
 /** Plan approval on the terminal: Enter/e = go, h = cancel, any other text = feedback for a revised plan. */
-async function approvePlanPrompt(plan: Plan, info: { mode: RunMode; round: number }): Promise<boolean | string> {
-  out('\n' + renderPlan(plan, info.mode) + '\n');
+async function approvePlanPrompt(plan: Plan): Promise<boolean | string> {
+  out('\n' + renderPlan(plan) + '\n');
   if (!process.stdin.isTTY) {
     out(color.yellow('Not an interactive terminal; the plan is approved automatically.'));
     return true;
@@ -301,6 +301,8 @@ async function cmdRun(app: App, args: Args) {
     const { index } = loadOrBuildIndex(app);
     await prepareRetrieval(app, index, { signal: ctrl.signal });
     if (!existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) out(color.yellow('Tip: run "kurultay analyze" once so the models know the project architecture.'));
+    // the modes with several models at once are gone: an older script that still names one is told so, and runs
+    if (typeof args.flags.mode === 'string' && !['auto', 'single'].includes(args.flags.mode)) out(color.yellow(`--mode ${args.flags.mode} is gone: one agent works on a task, on one model at a time (the others are its backups).`));
     const reqFile = typeof args.flags.req === 'string' ? args.flags.req : undefined;
     const requirements = reqFile ? readFileSync(resolve(reqFile), 'utf8') : undefined;
     const orch = new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus);
@@ -308,7 +310,6 @@ async function cmdRun(app: App, args: Args) {
     orch.external = mcp;
     if (args.flags.yes || args.flags.y) app.config.orchestrator.confirmMerge = false;
     const opts = {
-      mode: (args.flags.mode as RunMode) || undefined,
       skills: typeof args.flags.skill === 'string' ? args.flags.skill.split(',').map((x) => x.trim()).filter(Boolean) : undefined,
       requirements,
       dryRun: args.flags['dry-run'] ? true : undefined,
@@ -427,8 +428,7 @@ async function cmdEval(args: Args) {
       if (bad.length) process.exitCode = 1;
       return;
     }
-    const modes = (list(args.flags.modes) ?? ['single']) as RunMode[];
-    const { summary, reportPath, jsonPath } = await runEval({ ...common, modes, repeat: args.flags.repeat !== undefined ? Number(args.flags.repeat) : undefined, version: VERSION, historyFile });
+    const { summary, reportPath, jsonPath } = await runEval({ ...common, repeat: args.flags.repeat !== undefined ? Number(args.flags.repeat) : undefined, version: VERSION, historyFile });
     out('');
     for (const [m, b] of Object.entries(summary.byMode)) out(`${color.bold(m.padEnd(8))} ${b.passed}/${b.attempts} passed (${Math.round(b.passRate * 100)}%)${b.trials > 1 ? ` · pass@${b.trials} ${Math.round(b.passAtK * 100)}% · pass^${b.trials} ${Math.round(b.passHatK * 100)}%` : ''} · avg ${b.avgSeconds.toFixed(1)} s · ${Math.round(b.avgTokens)} tokens · ${b.avgRequests.toFixed(1)} requests`);
     out(`${color.bold('Report')}: ${reportPath}\n${color.bold('JSON')}:   ${jsonPath}`);
@@ -480,7 +480,7 @@ async function cmdSwebench(args: Args) {
     }
     if (sub === 'run') {
       const name = typeof args.flags.name === 'string' ? args.flags.name : `kurultay-${VERSION}`;
-      const r = await sw.runAll({ dir, name, mode: typeof args.flags.mode === 'string' ? (args.flags.mode as RunMode) : undefined, config: typeof args.flags.config === 'string' ? args.flags.config : undefined, instances: list(args.flags.instances), timeoutMin: args.flags.timeout !== undefined ? Number(args.flags.timeout) : undefined, keepTests: !!args.flags['keep-tests'], onProgress: progress });
+      const r = await sw.runAll({ dir, name, config: typeof args.flags.config === 'string' ? args.flags.config : undefined, instances: list(args.flags.instances), timeoutMin: args.flags.timeout !== undefined ? Number(args.flags.timeout) : undefined, keepTests: !!args.flags['keep-tests'], onProgress: progress });
       out(`${color.bold('Predictions')}: ${r.out} (${r.done} new, ${r.skipped} already done)\nGrade: swebench eval verified -p ${r.out} --run-id ${name} -j 6`);
       return;
     }

@@ -98,17 +98,17 @@ describe('end-to-end with mock LLM servers', () => {
     assert.ok(index.files.find((f) => f.path === 'src/mathutil.js')?.summary);
   });
 
-  it('runs a task: race on all models, council picks the verified winner, merges', async () => {
+  it('runs a task: one agent on the best model, the build and tests check it, the change is in the folder', async () => {
     const app = await createApp({ root });
     const { index } = loadOrBuildIndex(app);
     const orch = new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus);
-    const report = await orch.run('Implement clamp in src/mathutil.js correctly', { mode: 'multi' });
+    const report = await orch.run('Implement clamp in src/mathutil.js correctly');
     assert.equal(report.status, 'completed');
-    assert.equal(report.mode, 'race');
     const st = report.subtasks[0];
-    assert.equal(st.candidates.length, 3, 'all three models raced');
-    assert.ok(!st.winner!.models.includes('weak@gpu1'), 'weak wrong answer did not win');
-    assert.ok(report.modelsUsed.length >= 3);
+    assert.equal(st.candidates.length, 1, 'one agent did the work');
+    assert.equal(st.candidates[0].verify, 'passed');
+    assert.ok(!st.winner!.models.includes('weak@gpu1'), 'the weak model was not the one chosen');
+    assert.equal(report.modelsUsed.length, 1, 'one model at a time: the others are only its backups');
     const code = readFileSync(join(root, 'src', 'mathutil.js'), 'utf8');
     assert.match(code, /Math\.min\(Math\.max\(value, min\), max\)/);
     execFileSync('node', ['test.js'], { cwd: root });
@@ -130,7 +130,7 @@ describe('end-to-end with mock LLM servers', () => {
     writeFileSync(join(root, 'src', 'mathutil.js'), '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n');
     const app = await createApp({ root });
     const { index } = loadOrBuildIndex(app);
-    const report = await new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus).run('Implement clamp in src/mathutil.js', { dryRun: true, mode: 'single' });
+    const report = await new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus).run('Implement clamp in src/mathutil.js', { dryRun: true });
     assert.equal(report.status, 'dry-run');
     assert.match(readFileSync(join(root, 'src', 'mathutil.js'), 'utf8'), /TODO/);
     assert.match(readFileSync(report.diffPath, 'utf8'), /Math\.min/);

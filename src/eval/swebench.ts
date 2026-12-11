@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createApp, loadOrBuildIndex } from '../app.js';
-import type { RunMode } from '../config.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
-import { TEST_PATH } from '../orchestrator/cross-test.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
+
+/** paths of test files (a patch for SWE-bench leaves them out: the harness brings its own) */
+const TEST_PATH = /(^|\/)(tests?|__tests__|spec|testing)\/|[._-](test|spec)s?\.[a-z0-9]+$|(^|\/)test_[^/]+$|Tests?\.(java|kt|cs|scala)$/i;
 
 /**
  * SWE-bench adapter. Generating patches and grading them are separate steps, so the
@@ -170,7 +171,6 @@ export function collect(o: { dir: string; name: string; out?: string; instances?
 
 export interface RunOptions {
   dir: string;
-  mode?: RunMode;
   config?: string;
   instances?: string[];
   /** label in model_name_or_path (default kurultay-<version>) */
@@ -219,7 +219,7 @@ export async function runAll(o: RunOptions): Promise<{ out: string; done: number
       const app = await createApp({ root: work, config: o.config, bus, requireModels: true, discoverTimeoutMs: 10_000 });
       app.config.orchestrator.confirmMerge = false;
       const { index } = loadOrBuildIndex(app);
-      const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(sweprompt(i), { mode: o.mode, signal: ctrl.signal });
+      const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(sweprompt(i), { signal: ctrl.signal });
       status = report.status;
     } catch (e) {
       error = errorMessage(e).slice(0, 300);

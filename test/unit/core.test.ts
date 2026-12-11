@@ -227,7 +227,7 @@ describe('config, rules, planner, utils', () => {
     const c = parseConfig({ endpoints: [{ name: 'a', baseUrl: 'http://x:1/v1/', apiKey: '${K_TEST_KEY}' }] });
     assert.equal(c.endpoints[0].apiKey, 'secret');
     assert.equal(c.endpoints[0].baseUrl, 'http://x:1/v1');
-    assert.equal(c.orchestrator.raceWidth, 3);
+    assert.equal(c.orchestrator.maxIterations, 4);
     assert.throws(() => parseConfig({ endpoints: [] }), ConfigError);
   });
   it('loads rules from several agent conventions and filters by glob', () => {

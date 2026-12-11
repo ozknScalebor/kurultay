@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { settingsPath, type LlmConfig, type RunMode } from '../config.js';
+import { settingsPath, type LlmConfig } from '../config.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { startDashboard } from '../ui/dashboard.js';
 import { attachTerminal, color } from '../ui/terminal.js';
@@ -8,7 +8,7 @@ import { errorMessage } from '../util/async.js';
 import { relativeTime } from './conversation.js';
 import { helpText, llmPanel } from './panels.js';
 import { checkWorkspace, completePath, shortPath } from './state.js';
-import { MODES, MODE_HELP, type Command } from './command-types.js';
+import type { Command } from './command-types.js';
 import * as sessions from './session-commands.js';
 import type { KurultayConsole } from './console.js';
 import { plural } from '../util/text.js';
@@ -170,19 +170,7 @@ export function buildCommands(con: KurultayConsole): Command[] {
       { name: 'index', ws: true, description: 'update the static index (no LLM needed)', run: () => con.reindex() },
       { name: 'analyze', ws: true, args: '[--force]', description: 'architecture analysis: file summaries, ARCHITECTURE.md, flows, project notes', complete: (a) => ('--force'.startsWith(a) ? [{ value: '--force', label: '--force', description: 'summarise every file again' }] : []), run: (a) => con.analyze(a.includes('--force')) },
       { name: 'ask', aliases: ['a'], ws: true, args: '<question>', description: 'ask a question (the council answers, no code changes)', run: (a) => con.ask(a) },
-      { name: 'run', aliases: ['r', 'do'], ws: true, args: '<task>', description: 'plan the task, spread it over the models, verify, review, apply', run: (a) => con.runTask(a) },
-      {
-        name: 'mode',
-        args: '[auto|single|multi|split|race|council]',
-        description: 'task run mode',
-        complete: (a) => MODES.filter((m) => m.startsWith(a)).map((m) => ({ value: m, label: m, description: MODE_HELP[m] })),
-        run: (a) => {
-          if (!a) return con.out(`Mode: ${con.settings.mode ?? `${con.config?.orchestrator.defaultMode} (default)`}\n${MODES.map((m) => `  ${m.padEnd(8)} ${MODE_HELP[m]}`).join('\n')}`);
-          if (!MODES.includes(a as RunMode)) return con.out(color.yellow(`Invalid mode: ${a}`));
-          con.settings.mode = a as RunMode;
-          con.out(`Mod: ${a}`);
-        },
-      },
+      { name: 'run', aliases: ['r', 'do'], ws: true, args: '<task>', description: 'do a task: one agent works in the workspace, the build and tests check it', run: (a) => con.runTask(a) },
       {
         name: 'intent',
         args: '[auto|ask|run]',
@@ -241,7 +229,7 @@ export function buildCommands(con: KurultayConsole): Command[] {
             const s = con.index.stats();
             con.out(`${color.bold('Index')}: ${plural(s.files, 'file')}, ${plural(s.defs, 'definition')}, summarised ${con.index.files.filter((f) => f.summary).length}`);
           }
-          con.out(`${color.bold('Settings')}: mode ${con.settings.mode ?? con.config?.orchestrator.defaultMode} · input ${con.settings.intent} · dry-run ${con.settings.dryRun ? 'on' : 'off'} · auto-apply ${con.settings.autoApply ? 'on' : 'off'} · skills ${con.settings.skills.join(', ') || '-'}`);
+          con.out(`${color.bold('Settings')}: input ${con.settings.intent} · dry-run ${con.settings.dryRun ? 'on' : 'off'} · auto-apply ${con.settings.autoApply ? 'on' : 'off'} · skills ${con.settings.skills.join(', ') || '-'}`);
         },
       },
       {
