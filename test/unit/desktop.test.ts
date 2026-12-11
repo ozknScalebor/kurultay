@@ -117,7 +117,7 @@ describe('desktop: work log', () => {
     assert.equal(verify.st, 'done');
     assert.equal(apply.st, 'done');
     assert.deepEqual(apply.lines[0].logs, ['src/a.js', '- old.js']);
-    assert.match(apply.summary, /2 files applied/);
+    assert.match(apply.summary, /2 files changed/);
     assert.ok(changes > 10);
     const text = WorkLog.text(s);
     assert.match(text, /## Project – .* \[done\]/);

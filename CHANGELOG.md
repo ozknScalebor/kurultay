@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **The agent works in the project folder itself.** Files change in your folder as the agent writes them, and its commands – git, the build, the tests – run there, not in a copy under `.kurultay/sandboxes`. Before, a command ran in a copy of the project that had no repository of its own: `git diff -- <file>` printed nothing, a file a command wrote could not be read by the next tool, and every build started without the build folders. Now `git status`, `git diff` with a path and the build caches work as in your own terminal.
+- **Discard instead of Apply.** A task no longer waits for "Apply to project": when it ends its changes are in the folder. **Discard** under the turn puts every file back as it was before the task and removes the files and folders the task made – also what the agent's commands changed, made or deleted (a formatter, a generator). A file you changed after the task is named first and left alone unless you say otherwise. Discard works on the last task whose changes are still there, then on the one before it.
+- A task that is stopped, fails, or is cut off because Kurultay was closed leaves what it had changed in the folder; the turn shows those files, and Discard puts them back too.
+- The agent of the next turn is told when a change was discarded ("the files are back as they were, the change is not in the project"), so it does not build on work that is gone.
+- You edit a file the agent is working on: the agent is told, sees your edit and builds on it; nothing writes over it.
+- One task at a time works in a folder: a second one for the same folder starts when the first is done.
+- The build without the changes (tried when the agent's build fails) runs in the same folder: the files are the untouched project while it runs, and the work again afterwards.
+- `kurultay run --dry-run` and answering "no" to *Keep the changes?* put the folder back when the run ends.
+- Commands of the agent: git's numbered settings in the environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, …) are passed on whole or not at all – half of them made every git command of the agent fail.
+- Two runs started in the same second no longer share a session folder.
+- Desktop: after a task the box of the session could stay closed ("Kurultay analyses the project") although the analysis had ended.
+
 ## v0.3.15
 
 - Desktop: **Review** – a new place in the rail. The open merge requests of your GitLab in groups (*Unreviewed*, *Reviewed*, *Changed since review*, *Draft – not published*) with a filter (all, for you to review, yours, words); a merge request shows what was said on it, in order, with file and line, replies and what is resolved. *Review* lets the models review it: the merge request's branch in a work tree of its own, a reviewer agent that reads the change in the project and cannot change anything, findings on the lines of the change with a severity, the lines around them and a suggested fix. By hand the review is a draft you edit and *Publish*; *Add to queue* reviews it when its turn comes and publishes at once. On GitLab each finding is a comment on its line (the fix as GitLab's own suggestion), then a closing comment; all end with "— Kurultay". A review after new commits looks at what changed since and does not repeat itself. Kurultay never approves or merges.

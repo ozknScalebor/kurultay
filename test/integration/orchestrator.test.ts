@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { readCheckpoint, rewindCheckpoint } from '../../src/agent/checkpoint.js';
 import { Materializer } from '../../src/agent/workspace.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -711,7 +712,7 @@ describe('Orchestrator', () => {
     assert.ok(bus.ofType('log.warn').some((e) => /restored/.test(e.message ?? '')));
   });
 
-  it('can be aborted mid-run without touching the project', async () => {
+  it('can be aborted mid-run: what was changed by then stays in the folder, written down so that it can be undone', async () => {
     const ctrl = new AbortController();
     const brain: Brain = {
       plan: { subtasks: [{ id: 'T1', title: 'x', description: 'x' }] },
@@ -727,8 +728,18 @@ describe('Orchestrator', () => {
     assert.ok(Date.now() - t0 < 2500, 'abort is prompt');
     assert.ok(!bus.history.some((e) => /retrying with/.test(e.message ?? '')), 'a stopped run starts no other agent');
     if (!(report instanceof Error)) assert.notEqual(report.status, 'completed');
-    assert.equal(read(root, 'a.txt'), 'orig');
+    assert.equal(read(root, 'a.txt'), 'half-done');
     assert.ok(!existsSync(join(root, '.kurultay', 'journal.json')));
+    const sessions = join(root, '.kurultay', 'sessions');
+    const dir = join(sessions, readdirSync(sessions)[0]);
+    assert.match(read(dir, "changes.diff"), /-orig\n[^+]*\+half-done/);
+    const cp = readCheckpoint(join(dir, 'checkpoint.json'))!;
+    assert.deepEqual(Object.entries(cp.files).map(([p, f]) => [p, f.before]), [['a.txt', 'orig']]);
+    assert.deepEqual(rewindCheckpoint(root, join(dir, 'checkpoint.json')), { restored: ['a.txt'], skipped: [] });
+    assert.equal(read(root, 'a.txt'), 'orig');
+    // the folder is free again: the next task starts at once
+    const next = await run('slow task', { mode: 'single', signal: AbortSignal.timeout(50) }).catch((e: Error) => e);
+    assert.ok(next instanceof Error || next.status !== 'completed');
   });
 
   it('fast path: a small task skips the plan council and reuses the localisation', async () => {

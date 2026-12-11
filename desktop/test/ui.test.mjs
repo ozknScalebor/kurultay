@@ -199,6 +199,13 @@ const toast = async (re) => {
   }
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+/** Discard the changes of the last task: the button under the turn, then the question it asks. */
+async function discardLast(scope = w) {
+  await scope.getByRole('button', { name: 'Discard', exact: true }).click();
+  const dialog = w.getByRole('alertdialog');
+  await dialog.getByText('Discard the changes of this task?').waitFor();
+  await dialog.getByRole('button', { name: 'Discard' }).click();
+}
 /** A button shown on hover: the side panel is drawn again when the models' usage changes and the row loses the hover – hover again, as a user does. */
 async function hoverClick(row, button) {
   for (let i = 0; ; i++) {
@@ -454,20 +461,23 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.getByLabel('Task or question').isDisabled(), false);
   await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Task or question').press('Control+Enter');
-  await w.getByRole('button', { name: 'Apply to project' }).waitFor({ timeout: 120_000 });
-  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changes before Apply');
-  assert.match(await w.locator('.sessionhead .pill').textContent(), /Waiting for you/);
+  // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
+  await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\. Build\/tests: passed\.$/).waitFor({ timeout: 120_000 });
+  assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
+  assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
+  await w.getByRole('button', { name: 'Discard' }).waitFor();
+  assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
   // the work is part of the conversation: each stage a heading, a finished one folded to its line
   const flow = w.locator('.turn').last().locator('.flow');
   assert.equal(await w.locator('.turns .worklog').count(), 0, 'no log box in the conversation');
-  assert.deepEqual(await flow.locator('.sth b').allTextContents(), ['Project', 'Agent', 'Build & tests', 'Apply']);
-  assert.deepEqual(await flow.locator('.sth .mk').allTextContents(), ['✓', '✓', '✓', '●']);
+  assert.deepEqual(await flow.locator('.sth b').allTextContents(), ['Project', 'Agent', 'Build & tests', 'Changes']);
+  assert.deepEqual(await flow.locator('.sth .mk').allTextContents(), ['✓', '✓', '✓', '✓']);
   const agentStage = flow.locator('.fstage[data-stage="agent"]');
   assert.equal(await agentStage.locator('.fstep').count(), 0, 'a finished stage is folded');
   assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'false');
   assert.match(await agentStage.locator('.sth .sum').textContent(), /1 file/);
-  // the waiting stage is open: what Apply waits for
-  assert.match(await flow.locator('.fstage[data-stage="apply"] .fsteps').textContent(), /1 file/);
+  // the last stage says what changed
+  assert.match(await flow.locator('.fstage[data-stage="apply"] .sth .sum').textContent(), /1 file changed/);
   await agentStage.locator('.sth').click();
   assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'true');
   // the steps in plain words, paths as code; an edit says how many lines it added and removed
@@ -521,7 +531,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await dialog.waitFor({ state: 'detached' });
   // the changes in the side panel while they wait for Apply
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
-  await shot('06-waiting-for-apply');
+  await shot('06-work-done');
   await w.getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
   // the changed line is tinted, the code in it coloured as JavaScript (from the file's name)
@@ -529,10 +539,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await shot('07-diff');
   await w.getByRole('button', { name: 'Close' }).click();
   assert.equal(await w.getByRole('dialog').count(), 0);
-  await w.getByRole('button', { name: 'Apply to project' }).click();
-  await w.getByText(/^Applied: 1 file, \+1 \/ −1 lines\. Build\/tests: passed\.$/).waitFor({ timeout: 30_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
-  assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
   // the sidebar: a green mark for the finished session, a usage bar per model
   await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).locator('.smark.done').waitFor();
@@ -558,15 +565,54 @@ test('the same session: a question, then a task that is discarded', async () => 
   await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task' }).click();
   await w.getByLabel('Task or question').fill('Implement clamp once more');
   await w.getByRole('button', { name: 'Send' }).click();
-  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
-  await w.getByRole('button', { name: 'Discard' }).click();
-  await w.getByText(/^Discarded – your folder is unchanged/).waitFor({ timeout: 30_000 });
+  const third = w.locator('.turn').nth(2);
+  await third.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
+  // only the last task's changes can be discarded: one button
+  assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 1);
+  assert.equal(await w.locator('aside.details .filerow').count(), 1);
+  // the question first; Cancel leaves everything
+  await third.getByRole('button', { name: 'Discard' }).click();
+  await w.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await third.getByText(/^Changed in your folder: /).waitFor();
+  await discardLast(third);
+  await toast(/^Discarded: 1 file put back as before the task\.$/);
+  await third.getByText(/^Discarded – 1 file put back as it was before this task\.$/).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.locator('.turn').count(), 3);
+  // the stage of the turn says so too
+  assert.match(await third.locator('.fstage[data-stage="apply"] .sth .sum').textContent(), /discarded/);
   // the side panel lists no change once they are discarded
-  await w.locator('aside.details', { hasText: 'none – the last changes were not applied' }).waitFor();
+  await w.locator('aside.details', { hasText: 'none – the last changes were discarded' }).waitFor();
   assert.equal(await w.locator('aside.details .filerow').count(), 0);
   await shot('09-question-and-discard');
+  // the task before it is the one Discard means now – its file was changed by hand since (above): asked, and kept
+  const first = w.locator('.turn').first();
+  await first.getByRole('button', { name: 'Discard' }).waitFor();
+  await discardLast(first);
+  const since = w.getByRole('alertdialog', { name: 'You changed files after the task' });
+  await since.getByText('src/mathutil.js').waitFor();
+  await shot('09b-discard-changed-since');
+  await since.getByRole('button', { name: 'Keep my edits' }).click();
+  await toast(/^Discarded: 0 files put back; 1 file left as you changed it\.$/);
+  await first.getByText(/^Discarded – 0 files put back as they were before this task; src\/mathutil\.js left as you changed it\.$/).waitFor();
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+  assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing left to discard');
+  // "put these back too": a task, an edit by hand after it, and both are gone
+  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const fourth = w.locator('.turn').nth(3);
+  await fourth.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
+  // (whichever file the model of the test chose to change)
+  const touched = await w.locator('aside.details .filerow span[title]').first().getAttribute('title');
+  const beforeFourth = touched === 'src/mathutil.js' ? TODO : PROJECT[touched];
+  writeFileSync(join(project, touched), `${readFileSync(join(project, touched), 'utf8')}// a line of my own\n`);
+  await discardLast(fourth);
+  await w.getByRole('alertdialog', { name: 'You changed files after the task' }).getByText(touched).waitFor();
+  await w.getByRole('alertdialog', { name: 'You changed files after the task' }).getByRole('button', { name: 'Put these back too' }).click();
+  await toast(/^Discarded: 1 file put back as before the task\.$/);
+  await fourth.getByText(/^Discarded – 1 file put back as it was before this task\.$/).waitFor();
+  assert.equal(readFileSync(join(project, touched), 'utf8'), beforeFourth, 'the task\'s change and the line added by hand are both gone');
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
 });
 
 test('plan mode: a plan, nothing changed; Implement works it through as a task', async () => {
@@ -587,8 +633,8 @@ test('plan mode: a plan, nothing changed; Implement works it through as a task',
   const task = w.locator('.turn').last();
   assert.equal(await task.locator('.meta .mode').first().textContent(), 'Task · the plan');
   await task.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
-  await task.getByRole('button', { name: 'Discard' }).click();
-  await task.getByText(/^Discarded – your folder is unchanged/).waitFor({ timeout: 30_000 });
+  await discardLast(task);
+  await task.getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
   // the plan is implemented once
   assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
@@ -689,8 +735,8 @@ test('the agent asks a question with options; the answer lets the work go on', a
   const said = await agent.locator('.fstep').allTextContents();
   assert.ok(said.some((t) => /^You answered: Swap them$/.test(t)), said.join(' | '));
   assert.ok(said.some((t) => /^You answered: Below min, NaN$/.test(t)), said.join(' | '));
-  await w.getByRole('button', { name: 'Discard' }).click();
-  await w.getByText(/^Discarded – your folder is unchanged/).last().waitFor({ timeout: 30_000 });
+  await discardLast(w.locator('.turn').last());
+  await w.locator('.turn').last().getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
 });
 
 test('a session chooses its model; the picker shows the usage and the performance', async () => {

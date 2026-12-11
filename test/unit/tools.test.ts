@@ -118,7 +118,8 @@ describe('agent tools', () => {
 
   it('run_command applies pending edits temporarily and enforces safety rules', async () => {
     const root = tmpProject({ 'v.txt': 'disk\n' });
-    const c = ctx(root);
+    // with copies for the commands (tools.isolation: "sandbox")
+    const c = { ...ctx(root), materializer: new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox' }) };
     c.overlay.write('v.txt', 'overlay\n');
     const cat = process.platform === 'win32' ? 'type v.txt' : 'cat v.txt';
     const r = await executeTool('run_command', { command: cat }, c);
@@ -143,7 +144,8 @@ describe('agent tools', () => {
     assert.equal(intoCopy('cd /w/proj2 && cd /w/proj.old && cd /w/proj-x', '/w/proj', '/c'), 'cd /w/proj2 && cd /w/proj.old && cd /w/proj-x', 'other folders stay');
     if (process.platform === 'win32') return;
     const root = tmpProject({ 'v.txt': 'disk\n' });
-    const c = ctx(root);
+    // with copies for the commands (tools.isolation: "sandbox")
+    const c = { ...ctx(root), materializer: new Materializer(root, join(root, '.kurultay'), { isolation: 'sandbox' }) };
     c.overlay.write('v.txt', 'overlay\n');
     const r = await executeTool('run_command', { command: `cd ${root} && cat v.txt && echo made > made.txt && pwd` }, c);
     assert.match(r.output, /overlay/, 'the pending change is seen');

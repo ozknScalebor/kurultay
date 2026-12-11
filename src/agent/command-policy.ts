@@ -146,8 +146,16 @@ const secretName = (k: string) => {
 export function scrubEnv(env: NodeJS.ProcessEnv, keep: string[] = []): { env: NodeJS.ProcessEnv; removed: string[] } {
   const out: NodeJS.ProcessEnv = {};
   const removed: string[] = [];
+  // git's numbered settings (GIT_CONFIG_COUNT, _KEY_n, _VALUE_n) are one set: half of it makes every
+  // git command fail. "KEY" there is the name of a setting, not a secret – the set stays, unless one
+  // of its settings carries a credential (an authorization header, say): then all of it goes
+  const gitSet = (k: string) => /^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/.test(k);
+  const gitSecret = Object.entries(env).some(([k, v]) => /^GIT_CONFIG_KEY_\d+$/.test(k) && /extraheader|credential|password|token|authorization|sslkey/i.test(v ?? ''));
   for (const [k, v] of Object.entries(env)) {
-    if (secretName(k) && !SAFE.has(k.toUpperCase()) && !keep.includes(k)) removed.push(k);
+    if (gitSet(k)) {
+      if (gitSecret && !keep.includes(k)) removed.push(k);
+      else out[k] = v;
+    } else if (secretName(k) && !SAFE.has(k.toUpperCase()) && !keep.includes(k)) removed.push(k);
     else out[k] = v;
   }
   return { env: out, removed };

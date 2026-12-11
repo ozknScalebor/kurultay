@@ -7,7 +7,7 @@ export interface HistoryTurn {
   /** the answer of a question, the plan of a plan, the agent's own report of a task */
   answer?: string;
   implemented?: boolean;
-  result?: { status: string; files: Array<{ path: string; added: number; removed: number }>; verify?: string; applied?: boolean; error?: string };
+  result?: { status: string; files: Array<{ path: string; added: number; removed: number }>; verify?: string; applied?: boolean; error?: string; discarded?: { kept: string[] } };
 }
 
 const MODE = { question: 'Ask', plan: 'Plan', task: 'Task' } as const;
@@ -19,8 +19,15 @@ function outcome(t: HistoryTurn): string {
   if (t.mode === 'question') return r.error ? `not answered (${r.error})` : 'answered';
   if (t.mode === 'plan') return r.error ? `no plan (${r.error})` : `planned${t.implemented ? ', then implemented as a task' : ', not implemented'}`;
   const files = r.files.length ? `${r.files.length} file(s) changed: ${r.files.map((f) => `${f.path} +${f.added}/-${f.removed}`).join(', ')}` : 'no file changed';
-  // a change that was not applied is not in the project: a question reading the files will not see it
-  const where = !r.files.length ? '' : r.applied ? ' – applied to the project' : ' – NOT applied: the project on disk does not have this change';
+  // a change that was discarded is not in the project: whoever reads the files now will not see it
+  const kept = r.discarded?.kept ?? [];
+  const where = !r.files.length
+    ? ''
+    : r.discarded
+      ? ` – DISCARDED by the user afterwards: these files are back as they were before this turn, the change is NOT in the project${kept.length ? ` (except ${kept.join(', ')}: the user had edited ${kept.length === 1 ? 'it' : 'them'} and kept ${kept.length === 1 ? 'it' : 'them'} as ${kept.length === 1 ? 'it is' : 'they are'})` : ''}. Do not build on it; if it is wanted again it has to be made again`
+      : r.applied
+        ? ' – the change is in the project folder'
+        : ' – NOT in the project: the folder does not have this change';
   return `${r.status}${r.error ? ` (${r.error})` : ''}; ${files}${where}${r.verify ? `; build/tests: ${r.verify}` : ''}`;
 }
 
@@ -34,7 +41,10 @@ function full(t: HistoryTurn, n: number, answerTokens: number): string {
 /** A turn in one line (an older one, when the budget is spent on the newer ones). */
 function short(t: HistoryTurn, n: number): string {
   const first = t.text.trim().split('\n')[0].slice(0, 160);
-  return `- ${n}. ${MODE[t.mode]}: ${first} → ${outcome(t).slice(0, 240)}`;
+  // a discarded change says so first: the line is cut, and that is the part that must not be lost
+  const r = t.result;
+  const gone = t.mode === 'task' && r?.discarded && r.files.length ? `${r.status}; DISCARDED by the user afterwards – not in the project; it had changed ${r.files.map((f) => f.path).join(', ')}` : undefined;
+  return `- ${n}. ${MODE[t.mode]}: ${first} → ${(gone ?? outcome(t)).slice(0, 240)}`;
 }
 
 /**

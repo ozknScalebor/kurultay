@@ -117,7 +117,7 @@ describe('Kurultay console', () => {
     assert.match(out, /– council: .*mock-coder/);
     // task → orchestrator with confirmation
     assert.match(out, /→ task: planned and spread over the models/);
-    assert.match(out, /Apply to the project\? \[y\/N\] y/);
+    assert.match(out, /Keep the changes\? \[y\/N\] y/);
     assert.match(out, /Result: completed · 1 file/);
     assert.match(readFileSync(join(proj, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max/);
     assert.match(out, /\+ {2}return Math\.min/);

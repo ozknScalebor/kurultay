@@ -6,6 +6,8 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
+import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
+import { unifiedDiff } from '../agent/diff.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
 import { ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
@@ -71,7 +73,24 @@ export interface Turn {
   todoOwner?: string;
   /** the model the agent worked on (the last one, after a change) */
   model?: string;
-  result?: { status: string; files: FileChange[]; verify?: string; applied?: boolean; error?: string; diffPath?: string; tokens?: number; requests?: number; skills?: string[] };
+  result?: {
+    status: string;
+    files: FileChange[];
+    verify?: string;
+    /** the changes are in the project folder */
+    applied?: boolean;
+    error?: string;
+    diffPath?: string;
+    tokens?: number;
+    requests?: number;
+    skills?: string[];
+    /** Discard put the folder back: when, and the files left as they were because the person had changed them since */
+    discarded?: { at: string; restored: number; kept: string[] };
+    /** changes of a command that Discard cannot undo */
+    unrestorable?: string[];
+  };
+  /** where the turn's work is kept (its diff, and what the files were before it) */
+  work?: string;
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
@@ -82,7 +101,6 @@ interface LiveTurn {
   ctl: AbortController;
   inbox: Inbox;
   log: WorkLog;
-  apply?: (yes: boolean) => void;
   answer?: (yes: boolean) => void;
   /** the agent's questions wait: the user's answers, one per question */
   reply?: (answers: string[]) => void;
@@ -102,8 +120,6 @@ export interface SessionData {
   updatedAt: string;
   status: SessionStatus;
   turns: Turn[];
-  /** the work waits for "Apply to project" / "Discard" */
-  waitingApply?: boolean;
   /** the work waits for an answer to a question (Go on / Stop) */
   question?: { text: string; detail: string[]; yes: string; no: string };
   /** the agent asks the user one to four questions (ask_user) and waits for the answers */
@@ -483,8 +499,8 @@ export class DesktopService extends EventEmitter {
         return this.session(s('id'));
       case 'sessions.stop':
         return this.stopSession(s('id'));
-      case 'sessions.apply':
-        return this.apply(s('id'), p.apply !== false);
+      case 'sessions.discard':
+        return this.discard(s('id'), p.mode === 'keep' || p.mode === 'all' ? p.mode : 'ask');
       case 'sessions.answer':
         return this.answer(s('id'), p.yes !== false);
       case 'sessions.reply':
@@ -606,7 +622,6 @@ export class DesktopService extends EventEmitter {
     clearInterval(this.meter);
     clearInterval(this.updateTimer);
     for (const r of this.running.values()) {
-      r.apply?.(false);
       r.ctl.abort(new Error('Kurultay was closed'));
     }
     this.watchCtl?.abort();
@@ -930,10 +945,10 @@ export class DesktopService extends EventEmitter {
       // a run that was going when the app closed did not finish
       if (s.status === 'running' || s.status === 'waiting') {
         s.status = 'stopped';
-        s.waitingApply = false;
         s.question = undefined;
         const t = s.turns[s.turns.length - 1];
         if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
+        if (t && !t.result?.files.length) this.leftBy(s, t);
       }
       this.sessions.set(s.id, s);
     }
@@ -1172,18 +1187,63 @@ export class DesktopService extends EventEmitter {
   private stopSession(id: string) {
     const live = this.running.get(id);
     if (!live) return { ok: false };
-    live.apply?.(false);
     live.ctl.abort(new Error('stopped by you'));
     return { ok: true };
   }
 
-  private apply(id: string, yes: boolean) {
-    const live = this.running.get(id);
-    if (!live?.apply) throw new Error('nothing waits to be applied');
-    const fn = live.apply;
-    live.apply = undefined;
-    fn(yes);
-    return { ok: true };
+  /** The last turn of a session whose changes are still in the folder. */
+  private discardable(s: SessionData): Turn | undefined {
+    return [...s.turns].reverse().find((t) => t.result?.applied && t.result.files.length && !t.result.discarded);
+  }
+
+  /**
+   * Discard: the files the last task changed are put back as they were before it, the ones it made
+   * are removed. A file the person changed after the task is not touched without being asked:
+   * mode "ask" names them (nothing is done), "keep" leaves them, "all" puts them back too.
+   */
+  private discard(id: string, mode: 'ask' | 'keep' | 'all') {
+    const s = this.get(id);
+    if (this.running.has(id)) throw new Error('the session is working – stop it first');
+    const t = this.discardable(s);
+    if (!t?.work) throw new Error('there are no changes to discard');
+    const file = this.checkpointOf(s, t);
+    const cp = file ? readCheckpoint(file) : undefined;
+    if (!file || !cp) throw new Error('what the files were before this task is no longer kept – it cannot be discarded');
+    const changedSince = modifiedSince(s.project, cp);
+    if (changedSince.length && mode === 'ask') return { ok: false, changedSince };
+    const r = rewindCheckpoint(s.project, file, { force: mode === 'all' });
+    t.result!.discarded = { at: new Date().toISOString(), restored: r.restored.length, kept: r.skipped };
+    t.result!.applied = false;
+    const log = WorkLog.from(t.log);
+    log.step('warn', `discarded – ${plural(r.restored.length, 'file')} put back as ${r.restored.length === 1 ? 'it was' : 'they were'} before this task`, [...r.restored, ...r.skipped.map((p) => `! ${p} – left as it is: you changed it after the task`)], { stage: 'apply' });
+    log.end('apply', 'done', 'discarded');
+    t.log = log.snapshot();
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
+    return { ok: true, restored: r.restored, kept: r.skipped };
+  }
+
+  /** The checkpoint of a turn's work; made from the work's journal when the turn was cut off before it wrote one. */
+  private checkpointOf(s: SessionData, t: Turn): string | undefined {
+    if (!t.work) return undefined;
+    const file = join(t.work, 'checkpoint.json');
+    if (existsSync(file)) return file;
+    const journal = join(t.work, 'live.json');
+    if (!existsSync(journal)) return undefined;
+    const left = checkpointFromJournal(s.project, journal, file, `${basename(t.work)}: ${t.text.split('\n')[0].slice(0, 120)}`);
+    if (left.length && !existsSync(join(t.work, 'changes.diff'))) writeFileSync(join(t.work, 'changes.diff'), left.map((f) => unifiedDiff(f.path, f.before ?? undefined, f.after ?? undefined)).filter(Boolean).join(''));
+    return left.length ? file : undefined;
+  }
+
+  /** What a turn that did not come to its end left in the folder (stopped, failed, or the app closed). */
+  private leftBy(s: SessionData, t: Turn): void {
+    if (!t.work || t.mode !== 'task') return;
+    this.checkpointOf(s, t);
+    const diffPath = join(t.work, 'changes.diff');
+    const files = existsSync(diffPath) && existsSync(join(t.work, 'checkpoint.json')) ? diffFiles(readDiff(diffPath)) : [];
+    if (!files.length) return;
+    t.result = { ...(t.result ?? { status: 'stopped' }), files, applied: true, diffPath };
   }
 
   private diff(id: string) {
@@ -1234,7 +1294,6 @@ export class DesktopService extends EventEmitter {
     if (t.mode === 'task' && !t.fromPlan) t.deciding = true;
     s.turns.push(t);
     s.status = 'running';
-    s.waitingApply = false;
     const ctl = new AbortController();
     const live: LiveTurn = { ctl, inbox: new Inbox(), log, reads: mode === 'task' };
     this.running.set(s.id, live);
@@ -1250,8 +1309,7 @@ export class DesktopService extends EventEmitter {
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
       this.running.delete(s.id);
-      s.waitingApply = false;
-      s.question = undefined;
+        s.question = undefined;
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
@@ -1380,7 +1438,10 @@ export class DesktopService extends EventEmitter {
         s.status = 'done';
         return;
       }
-      app.config.orchestrator.confirmMerge = true;
+      // the agent works in the project folder itself: nothing waits to be applied; Discard puts the folder back
+      app.config.orchestrator.confirmMerge = false;
+      t.work = join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`);
+      this.save(s);
       const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text, app), {
         signal: ctl.signal,
         // a build skill written while the task runs counts from the next build on
@@ -1394,30 +1455,6 @@ export class DesktopService extends EventEmitter {
         askUser: (q) => this.agentAsks(s, live, q),
         sessionId: `desktop-${safe(t.id)}`,
         approvedPlan: plan,
-        confirm: (summary) => {
-          // the agent is done: what is written now is the next turn
-          live.reads = false;
-          log.begin('apply');
-          log.step('wait', summary.replace(/ Apply to the project\?$/, ''), ['Apply to project writes them into your folder; Discard leaves it as it is.'], { stage: 'apply' });
-          s.status = 'waiting';
-          s.waitingApply = true;
-          this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: apply the changes or discard them` });
-          t.result = { status: 'waiting', files: diffFiles(readDiff(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'changes.diff'))), diffPath: join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'changes.diff') };
-          this.save(s);
-          this.changed('session', s.id);
-          this.changed('projects');
-          return new Promise<boolean>((res) => {
-            live.apply = (yes) => {
-              s.status = 'running';
-              s.waitingApply = false;
-              if (!yes) {
-                log.step('warn', 'discarded – your folder is unchanged', [], { stage: 'apply' });
-                log.end('apply', 'done', 'discarded');
-              }
-              res(yes);
-            };
-          });
-        },
       });
       live.reads = false;
       // a message the agent did not get to read before it finished: the next turn, not lost
@@ -1437,11 +1474,12 @@ export class DesktopService extends EventEmitter {
       // nothing changed but the agent reported what it found (a look into a bug, the step limit): its report is the result, not a failure
       const reported = !report.changedFiles.length && said.length > 0;
       const failed = report.status === 'failed' && !reported;
-      t.result = { status: reported ? 'answered' : report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name) };
+      const lost = (report.unrestorable ?? []).map((f) => f.path);
+      t.result = { status: reported ? 'answered' : report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name), ...(lost.length ? { unrestorable: lost } : {}) };
       if (!report.changedFiles.length) {
         log.step(failed ? 'fail' : reported ? 'info' : 'warn', reported ? 'nothing changed – the agent\'s report is under the work log' : `no change${report.stopReason ? ` – ${report.stopReason}` : ''}`, [], { stage: 'apply' });
-        log.end('apply', failed ? 'failed' : 'done', reported ? 'nothing to apply · the report is the result' : 'nothing to apply');
-      }
+        log.end('apply', failed ? 'failed' : 'done', reported ? 'nothing changed · the report is the result' : 'nothing changed');
+      } else if (report.merge) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       log.finish(failed ? 'failed' : 'done');
       s.status = failed ? 'failed' : 'done';
     } catch (e) {
@@ -1449,6 +1487,12 @@ export class DesktopService extends EventEmitter {
       log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)));
       log.finish('failed');
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
+      // what the agent had changed by then is in the folder: shown, and Discard puts it back
+      this.leftBy(s, t);
+      if (t.result.applied) {
+        log.step('warn', `${plural(t.result.files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${t.result.files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${t.result.files.length === 1 ? 'it' : 'them'} back`, t.result.files.map((f) => f.path), { stage: 'apply' });
+        log.end('apply', 'warn', `${plural(t.result.files.length, 'file')} changed`);
+      }
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
       clearInterval(beat);

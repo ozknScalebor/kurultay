@@ -62,6 +62,14 @@ describe('command policy', () => {
     const { env, removed } = scrubEnv({ PATH: '/bin', HOME: '/h', OPENAI_API_KEY: 'k', GITHUB_TOKEN: 't', DB_PASSWORD: 'p', AWS_SECRET_ACCESS_KEY: 's', KEEP_TOKEN: 'x', JAVA_HOME: '/j' }, ['KEEP_TOKEN']);
     assert.deepEqual(Object.keys(env).sort(), ['HOME', 'JAVA_HOME', 'KEEP_TOKEN', 'PATH']);
     assert.deepEqual(removed.sort(), ['AWS_SECRET_ACCESS_KEY', 'DB_PASSWORD', 'GITHUB_TOKEN', 'OPENAI_API_KEY']);
+    // git's numbered settings are one set: all of it stays (a half set makes every git command fail) …
+    const gitEnv = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG_KEY_1: 'url.https://git.example/.insteadOf', GIT_CONFIG_VALUE_1: 'git@git.example:' };
+    assert.deepEqual(scrubEnv({ PATH: '/bin', ...gitEnv }), { env: { PATH: '/bin', ...gitEnv }, removed: [] });
+    // … unless one of them carries a credential: then none of it is passed on
+    const withAuth = { ...gitEnv, GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'http.https://git.example/.extraheader', GIT_CONFIG_VALUE_2: 'Authorization: Bearer abc' };
+    const cleaned = scrubEnv({ PATH: '/bin', ...withAuth });
+    assert.deepEqual(cleaned.env, { PATH: '/bin' });
+    assert.deepEqual(cleaned.removed.sort(), Object.keys(withAuth).sort());
   });
 
   it('builds a bubblewrap sandbox with only the work dir writable and no network', () => {

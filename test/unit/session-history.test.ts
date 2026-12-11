@@ -20,8 +20,25 @@ describe('one session history for Ask, Plan and Task', () => {
     const h = sessionHistory(turns, 4000);
     assert.match(h, /## 1\. Ask: Where is clamp defined\?\nResult: answered\nAnswer:\n.*add a test for value > max in test\.js\./, 'the answer, not its first 300 characters');
     assert.match(h, /## 2\. Plan: Fix clamp\nResult: planned, not implemented\nThe plan:\n## Steps\n1\. In src\/mathutil\.js/);
-    assert.match(h, /## 3\. Task: Implement it\nResult: done; 1 file\(s\) changed: src\/mathutil\.js \+1\/-1 – NOT applied: the project on disk does not have this change; build\/tests: passed\nThe agent's report:\nChanged clamp/);
+    assert.match(h, /## 3\. Task: Implement it\nResult: done; 1 file\(s\) changed: src\/mathutil\.js \+1\/-1 – NOT in the project: the folder does not have this change; build\/tests: passed\nThe agent's report:\nChanged clamp/);
     assert.ok(h.indexOf('## 1.') < h.indexOf('## 2.') && h.indexOf('## 2.') < h.indexOf('## 3.'), 'in the order they happened');
+  });
+
+  it('a change that is in the folder, and one the user discarded afterwards: the next turn is told which it is', () => {
+    const task = (over: Partial<NonNullable<HistoryTurn['result']>>): HistoryTurn => ({ text: 'Implement it', mode: 'task', answer: 'Changed clamp.', result: { status: 'completed', files: [{ path: 'src/mathutil.js', added: 1, removed: 1 }, { path: 'test.js', added: 2, removed: 0 }], verify: 'passed', ...over } });
+    assert.match(sessionHistory([task({ applied: true })], 4000), /Result: completed; 2 file\(s\) changed: src\/mathutil\.js \+1\/-1, test\.js \+2\/-0 – the change is in the project folder; build\/tests: passed/);
+    const gone = sessionHistory([task({ applied: false, discarded: { kept: [] } })], 4000);
+    assert.match(gone, /– DISCARDED by the user afterwards: these files are back as they were before this turn, the change is NOT in the project\. Do not build on it; if it is wanted again it has to be made again; build\/tests: passed/);
+    assert.ok(!gone.includes('is in the project folder'));
+    // a file the user had changed since stayed as it is
+    const partly = sessionHistory([task({ applied: false, discarded: { kept: ['test.js'] } })], 4000);
+    assert.match(partly, /the change is NOT in the project \(except test\.js: the user had edited it and kept it as it is\)\. Do not build on it/);
+    // as a line of an older turn too
+    const older = sessionHistory([task({ applied: false, discarded: { kept: [] } }), ...Array.from({ length: 6 }, (_, i): HistoryTurn => ({ text: `Q${i}`, mode: 'question', answer: 'a '.repeat(900), result: { status: 'answered', files: [] } }))], 1200);
+    assert.match(older, /^- 1\. Task: Implement it → completed; DISCARDED by the user afterwards – not in the project; it had changed src\/mathutil\.js, test\.js$/m);
+    // also when the turn changed many files: the line is cut after the part that matters
+    const many = task({ applied: false, discarded: { kept: [] }, files: Array.from({ length: 40 }, (_, i) => ({ path: `src/some/long/folder/file-number-${i}.ts`, added: 1, removed: 1 })) });
+    assert.match(sessionHistory([many, ...Array.from({ length: 6 }, (_, i): HistoryTurn => ({ text: `Q${i}`, mode: 'question', answer: 'a '.repeat(900), result: { status: 'answered', files: [] } }))], 1200), /^- 1\. Task: Implement it → completed; DISCARDED by the user afterwards – not in the project; it had changed src\/some/m);
   });
 
   it('a small budget keeps the newest turn in full and shortens the older ones', () => {

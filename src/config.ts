@@ -280,11 +280,12 @@ export interface ToolsConfig {
   /** regexes; commands matching any are refused */
   denyPatterns: string[];
   /**
-   * where builds/tests/commands run: "sandbox" = per-worker copies under
-   * .kurultay/sandboxes (parallel, project untouched), "inplace" = the real tree
-   * with the overlay applied temporarily (serialised; reuses existing build dirs)
+   * where the agent works: "direct" = in the project folder itself – files change as the agent
+   * writes them, commands run there, Discard puts the folder back; "sandbox" = commands in copies
+   * under .kurultay/sandboxes, the project is written when the work is done; "inplace" = commands
+   * in the real tree with the changes applied only while they run
    */
-  isolation: 'sandbox' | 'inplace';
+  isolation: 'direct' | 'sandbox' | 'inplace';
   /**
    * compiler check after every edit: "auto" (C/C++ via compile_commands.json or the
    * local compiler, Java via javac), "off", or {".ext": "command {file}"}
@@ -469,7 +470,7 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
     allowCommands: true,
     requireReadBeforeEdit: true,
     commandTimeoutMs: 10 * 60_000,
-    isolation: 'sandbox',
+    isolation: 'direct',
     syntaxCheck: 'auto',
     sandbox: { size: 4, exclude: ['.git', '.kurultay', '.svn', '.hg', 'build', 'out', 'target', 'bin', 'obj', 'cmake-build-debug', 'cmake-build-release', '.gradle', '.idea', '.vs', '__pycache__', '.pytest_cache', 'dist', 'coverage'], link: ['node_modules'] },
     denyPatterns: [

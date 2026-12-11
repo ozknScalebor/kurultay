@@ -396,7 +396,7 @@ function rightBar(aside) {
 }
 
 async function removeSession(btn, x) {
-  if (!(await ask('Delete the session?', h('div', {}, h('b', {}, x.title), h('p', {}, 'The session, its log and the work it kept are deleted from the disk. Changes already applied to the project stay.')), { ok: 'Delete', danger: true }))) return;
+  if (!(await ask('Delete the session?', h('div', {}, h('b', {}, x.title), h('p', {}, 'The session, its log and the work it kept are deleted from the disk. The changes it made in the project stay – and can no longer be discarded.')), { ok: 'Delete', danger: true }))) return;
   await act(btn, async () => {
     await call('sessions.remove', { id: x.id });
     if (route().name === 's' && route().arg === x.id) location.hash = '#/new';
@@ -472,7 +472,7 @@ function todoSection(todos, owner) {
 }
 
 /** A question in the app's own look (light/dark theme); resolves true for the main button. Esc or the backdrop: false. */
-function ask(title, body, { ok = 'OK', danger = false, focus } = {}) {
+function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel' } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const done = (v) => {
@@ -489,7 +489,7 @@ function ask(title, body, { ok = 'OK', danger = false, focus } = {}) {
       h('div', { class: 'modal ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
         h('header', {}, h('b', {}, title)),
         h('div', { class: 'askbody' }, body),
-        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, 'Cancel'), yes)));
+        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, cancel), yes)));
     document.body.append(back);
     document.addEventListener('keydown', key, true);
     (focus ?? yes).focus();
@@ -710,7 +710,7 @@ function flowLog() {
 
 const fmtStatus = (s) => {
   if (!s) return ['', ''];
-  if (s.waitingApply || s.question) return ['Waiting for you', 's-paused'];
+  if (s.question) return ['Waiting for you', 's-paused'];
   if (s.running) return ['Working', 's-running'];
   return { done: ['Done', 's-done'], failed: ['Failed', 's-failed'], stopped: ['Stopped', 's-stopped'] }[s.status] ?? [s.status, 's-waiting'];
 };
@@ -1127,7 +1127,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     return el;
   }
 
-  function resultBar(t, live) {
+  function resultBar(t) {
     const r = t.result;
     if (!r) return null;
     const files = r.files ?? [];
@@ -1135,15 +1135,36 @@ function sessionScreen(id, projectArg, opts = {}) {
     const removed = files.reduce((a, f) => a + f.removed, 0);
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
     const viewDiff = h('button', { class: 'btn small', onclick: () => showDiff() }, 'View diff');
-    if (live && data.waitingApply) {
-      return h('div', { class: 'result wait' }, h('span', { class: 'txt' }, `The work is done: ${stat}. Your folder is not changed yet.`), viewDiff, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('sessions.apply', { id, apply: false })) }, 'Discard'), h('button', { class: 'btn small green', onclick: (e) => act(e.currentTarget, () => call('sessions.apply', { id, apply: true })) }, 'Apply to project'));
+    if (r.status === 'answered') return null;
+    // the last turn whose changes are still in the folder can be discarded – when nothing is working
+    const canDiscard = !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null;
+    const lost = r.unrestorable?.length ? h('div', { class: 'note', style: 'color:var(--orange);padding:4px 0 0', title: r.unrestorable.join('\n') }, `A command changed ${plural(r.unrestorable.length, 'file')} that Discard cannot put back: ${r.unrestorable.slice(0, 4).join(', ')}${r.unrestorable.length > 4 ? ' …' : ''}`) : null;
+    if (r.discarded) {
+      const kept = r.discarded.kept ?? [];
+      return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – ${plural(r.discarded.restored, 'file')} put back as ${r.discarded.restored === 1 ? 'it was' : 'they were'} before this task${kept.length ? `; ${kept.join(', ')} left as you changed ${kept.length === 1 ? 'it' : 'them'}` : ''}.`), viewDiff);
     }
-    if (r.status === 'answered' || r.status === 'waiting') return null;
-    if (r.error) return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`));
-    if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Applied: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
-    if (files.length && r.status === 'dry-run') return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – your folder is unchanged: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
-    if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not applied (${r.status}): ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
+    if (r.error) {
+      const what = `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`;
+      return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, r.applied && files.length ? `${what} – ${stat} changed in your folder before that.` : what), r.applied && files.length ? viewDiff : null, discard);
+    }
+    if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed in your folder: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`, lost), viewDiff, discard);
+    if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not in your folder (${r.status}): ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
     return h('div', { class: `result ${r.status === 'failed' ? 'fail' : 'warn'}` }, h('span', { class: 'txt' }, `No change (${r.status}).`));
+  }
+
+  /** Discard the changes of the last task; files changed since are named first, and kept unless asked otherwise. */
+  async function discardChanges(btn, n) {
+    if (!(await ask('Discard the changes of this task?', `${plural(n, 'file')} ${n === 1 ? 'is' : 'are'} put back as ${n === 1 ? 'it was' : 'they were'} before the task; files the task made are removed.`, { ok: 'Discard', danger: true }))) return;
+    await act(btn, async () => {
+      let r = await call('sessions.discard', { id });
+      if (!r.ok && r.changedSince?.length) {
+        const all = await ask('You changed files after the task', h('div', {}, h('p', {}, 'These files are no longer as the task left them:'), h('pre', { class: 'mono', style: 'max-height:180px;overflow:auto' }, r.changedSince.join('\n')), h('p', {}, 'Keep them as they are and put back only the others – or put these back too (your edits in them are lost)?')), { ok: 'Put these back too', danger: true, cancel: 'Keep my edits' });
+        r = await call('sessions.discard', { id, mode: all ? 'all' : 'keep' });
+      }
+      toast(r.kept?.length ? `Discarded: ${plural(r.restored.length, 'file')} put back; ${plural(r.kept.length, 'file')} left as you changed ${r.kept.length === 1 ? 'it' : 'them'}.` : `Discarded: ${plural(r.restored?.length ?? 0, 'file')} put back as before the task.`);
+      await refresh();
+    });
   }
 
   async function showDiff() {
@@ -1163,14 +1184,14 @@ function sessionScreen(id, projectArg, opts = {}) {
     const todos = last?.todos ?? [];
     // the changes of the last task that made some – none once they were discarded
     const changed = [...(data?.turns ?? [])].reverse().find((t) => t.result?.files?.length)?.result;
-    const discarded = !!changed && !changed.applied && changed.status !== 'waiting';
+    const discarded = !!changed && !changed.applied;
     const files = changed && !discarded ? changed.files : [];
     const skills = [...new Set((data?.turns ?? []).flatMap((t) => t.result?.skills ?? []))];
     const tokens = (data?.turns ?? []).reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
     const requests = (data?.turns ?? []).reduce((a, t) => a + (t.result?.requests ?? 0), 0);
     set(aside, 
       todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? 'none – the last changes were not applied' : 'none yet')),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet')),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((s) => h('div', {}, s)) : h('span', { class: 'dim' }, 'none')),
       h('section', {}, h('h2', { class: 'cap' }, 'CONTEXT'), h('span', { class: 'muted', style: 'font-size:12px' }, tokens ? `${Math.round(tokens / 1000)}K tokens · ${requests} requests` : 'no requests yet')),
     );
@@ -1242,7 +1263,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
-      if (topic === 'projects') void call('projects.list').then((p) => showAnalysis(p)).catch(() => undefined);
+      // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
+      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; showAnalysis(p); }).catch(() => undefined);
     },
     // a model test began or ended: the box and the Implement button follow
     status: () => {

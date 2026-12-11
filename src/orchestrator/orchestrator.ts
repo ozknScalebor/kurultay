@@ -1,8 +1,8 @@
 import { missingCodeNote, stripArchitectureNote } from '../analyze/submodules.js';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { KurultayConfig, RunMode } from '../config.js';
-import { diffStat } from '../agent/diff.js';
+import { diffStat, unifiedDiff } from '../agent/diff.js';
 import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
 import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '../agent/rules.js';
 import { AgentWorker, type WorkerResult } from '../agent/worker.js';
@@ -198,6 +198,8 @@ export interface RunReport {
   /** pre-apply snapshot for rewinding (absent when nothing was applied) */
   checkpointPath?: string;
   changedFiles: string[];
+  /** changes of a command that Discard / rewind cannot undo (isolation "direct") */
+  unrestorable?: Array<{ path: string; why: string }>;
   diffPath: string;
   reportPath: string;
   iterations: number;
@@ -427,7 +429,9 @@ export class Orchestrator {
   }
 
   async run(task: string, opts: RunOptions = {}): Promise<RunReport> {
-    const sessionId = opts.sessionId ?? new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    // a session of its own, also for two runs in the same second
+    let sessionId = opts.sessionId ?? new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    if (!opts.sessionId) for (let n = 2, base = sessionId; existsSync(join(this.stateDir, 'sessions', sessionId)); n++) sessionId = `${base}-${n}`;
     this.begin(sessionId, opts, task);
     const asked = opts.requirements ? `${task}\n\n# REQUIREMENTS DOCUMENT\n${opts.requirements}` : task;
     const fullTask = opts.approvedPlan ? withApprovedPlan(asked, opts.approvedPlan) : asked;
@@ -818,8 +822,53 @@ export class Orchestrator {
   }
 
   private async driveWork(st: SessionState, opts: RunOptions, meter: ReturnType<Orchestrator['startMeter']>, resumed: boolean): Promise<RunReport> {
-    const signal = anySignal(opts.signal, meter.signal);
     const integration = Overlay.fromJSON(this.root, st.overlay);
+    // the work is done in the project folder itself: one task at a time per folder
+    await this.materializer.begin(integration, {
+      journal: join(this.sessionDir, 'live.json'),
+      resumed,
+      signal: anySignal(opts.signal, meter.signal),
+      onWait: () => this.bus.info('run', 'another task is working in this folder – this one starts when that one is done'),
+    });
+    try {
+      return await this.driveLoop(st, integration, opts, meter, resumed);
+    } finally {
+      this.leave(st);
+    }
+  }
+
+  /**
+   * The task ends, however it ends: what it left in the folder is written down (the files as they
+   * were before – what Discard and rewind put back – and the diff), and the folder is free again.
+   */
+  private leave(st: SessionState): void {
+    if (!this.materializer.working) return;
+    let written = false;
+    try {
+      this.materializer.dropScratch();
+      const left = this.materializer.left();
+      const cp = join(this.sessionDir, 'checkpoint.json');
+      if (left.length) {
+        const recorder = new CheckpointRecorder(this.root);
+        for (const f of left) recorder.record(f.path, f.before, f.after);
+        recorder.dirs = this.materializer.madeDirs();
+        recorder.save(cp, `${st.sessionId}: ${st.task.split('\n')[0].slice(0, 120)}`);
+      } else rmSync(cp, { force: true });
+      // a task that was cut off wrote no diff of its own
+      if (st.phase !== 'finished') writeFileSync(join(this.sessionDir, 'changes.diff'), left.map((f) => unifiedDiff(f.path, f.before ?? undefined, f.after ?? undefined)).filter(Boolean).join(''));
+      const lost = this.materializer.unrestorable();
+      if (lost.length) this.bus.warn('run', `${plural(lost.length, 'file')} changed by a command cannot be put back by Discard: ${lost.slice(0, 8).map((f) => f.path).join(', ')}${lost.length > 8 ? ' …' : ''}`);
+      // the checkpoint has it all now; a task that can be gone on with keeps its journal for that
+      written = st.phase === 'finished';
+    } catch (e) {
+      this.bus.warn('run', `could not write down what the task left in the folder: ${errorMessage(e)}`);
+    } finally {
+      this.materializer.end(written);
+    }
+  }
+
+  private async driveLoop(st: SessionState, integration: Overlay, opts: RunOptions, meter: ReturnType<Orchestrator['startMeter']>, resumed: boolean): Promise<RunReport> {
+    const signal = anySignal(opts.signal, meter.signal);
     const save = () => this.persist(st, integration);
     try {
       for (;;) {
@@ -932,15 +981,28 @@ export class Orchestrator {
     // work an agent could not finish is never "completed", whatever the build says
     const unfinished = st.reports.some((r) => r.partial);
     let status: RunReport['status'] = forced ?? (changedFiles.length && !unfinished && (!finalVerify || finalVerify.skipped || finalVerify.ok) ? 'completed' : changedFiles.length ? 'incomplete' : noChange ? 'completed' : 'failed');
+    const direct = this.materializer.working;
     if (forced) {
-      /* stopped or cancelled: nothing is written to the project */
-    } else if (opts.dryRun) status = 'dry-run';
-    else if (changedFiles.length) {
+      // stopped or cancelled. In the folder itself: what was done so far stays there (leave() writes it down);
+      // otherwise nothing is written to the project
+      if (direct && changedFiles.length) {
+        const recorder = new CheckpointRecorder(this.root);
+        merge = await this.materializer.merge(integration, undefined, recorder);
+        if (recorder.size) {
+          checkpointPath = join(this.sessionDir, 'checkpoint.json');
+          recorder.save(checkpointPath, `${st.sessionId}: ${st.task.split('\n')[0].slice(0, 120)}`);
+        }
+        this.bus.emitEvent('run.merge', { data: { ...merge, root: this.root } });
+      }
+    } else if (opts.dryRun) {
+      status = 'dry-run';
+      this.materializer.revert();
+    } else if (changedFiles.length) {
       let go = true;
       if (this.cfg.orchestrator.confirmMerge && opts.confirm) {
         const ds = diffStat(diff);
         const confirm = opts.confirm;
-        go = await this.waitForUser(() => confirm(`${changedFiles.length} file${changedFiles.length === 1 ? '' : 's'}, +${ds.added}/-${ds.removed} lines. Apply to the project?`));
+        go = await this.waitForUser(() => confirm(`${changedFiles.length} file${changedFiles.length === 1 ? '' : 's'}, +${ds.added}/-${ds.removed} lines. ${direct ? 'Keep the changes?' : 'Apply to the project?'}`));
       }
       if (go) {
         // everything applied is recorded so it can be rewound later (/rewind, kurultay rewind)
@@ -951,7 +1013,10 @@ export class Orchestrator {
           recorder.save(checkpointPath, `${st.sessionId}: ${st.task.split('\n')[0].slice(0, 120)}`);
         }
         this.bus.emitEvent('run.merge', { data: { ...merge, root: this.root } });
-      } else status = 'dry-run';
+      } else {
+        status = 'dry-run';
+        this.materializer.revert();
+      }
     }
     if (!(forced === 'incomplete' && st.phase === 'stopped')) st.phase = 'finished';
     meter.dispose();
@@ -966,6 +1031,7 @@ export class Orchestrator {
       merge,
       checkpointPath,
       changedFiles,
+      ...(this.materializer.unrestorable().length ? { unrestorable: this.materializer.unrestorable() } : {}),
       ...(noChange && !forced ? { noChange } : {}),
       ...(st.envFailure ? { envFailure: st.envFailure } : {}),
       diffPath,

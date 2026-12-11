@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
@@ -21,6 +21,8 @@ export interface Checkpoint {
   /** what was applied (session id / task) */
   label: string;
   files: Record<string, CheckpointFile>;
+  /** folders made for new files: taken away again with them, when empty */
+  dirs?: string[];
   /** set once the checkpoint has been rewound */
   rewoundAt?: string;
 }
@@ -29,6 +31,8 @@ export const hashText = (s: string): string => createHash('sha256').update(s).di
 
 export class CheckpointRecorder {
   private readonly files: Record<string, CheckpointFile> = {};
+  /** folders made for new files */
+  dirs: string[] = [];
 
   constructor(private readonly root: string) {}
 
@@ -47,12 +51,17 @@ export class CheckpointRecorder {
     f.afterHash = existsSync(abs) ? hashText(readFileSync(abs, 'utf8')) : null;
   }
 
+  /** A change that is already in the folder: what the file was before, and what it is now (null: no file). */
+  record(path: string, before: string | null, after: string | null): void {
+    this.files[path] = { before, afterHash: after === null ? null : hashText(after) };
+  }
+
   get size(): number {
     return Object.keys(this.files).length;
   }
 
   save(file: string, label: string): Checkpoint {
-    const cp: Checkpoint = { version: 1, createdAt: new Date().toISOString(), label, files: this.files };
+    const cp: Checkpoint = { version: 1, createdAt: new Date().toISOString(), label, files: this.files, ...(this.dirs.length ? { dirs: this.dirs } : {}) };
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(cp, null, 1));
     return cp;
@@ -104,9 +113,55 @@ export function rewindCheckpoint(root: string, file: string, opts: { force?: boo
     }
     restored.push(p);
   }
+  // the folders made for new files go with them (the deepest first; one that still holds something stays)
+  for (const d of [...(cp.dirs ?? [])].sort((a, b) => b.length - a.length)) {
+    try {
+      rmdirSync(join(root, d));
+    } catch {
+      /* not empty, or gone */
+    }
+  }
   if (!skipped.length) {
     cp.rewoundAt = new Date().toISOString();
     writeFileSync(file, JSON.stringify(cp, null, 1));
   }
   return { restored, skipped };
+}
+
+/**
+ * A task that worked directly in the folder and was cut off (the app closed, the machine went
+ * down) wrote no checkpoint – but its journal has what every file was before it. The checkpoint is
+ * made from the journal and the folder as it is now. Returns the files that differ (none: nothing to undo).
+ */
+export function checkpointFromJournal(root: string, journal: string, file: string, label: string): Array<{ path: string; before: string | null; after: string | null }> {
+  let j: { originals?: Record<string, string | null>; created?: string[]; dirs?: string[] };
+  try {
+    j = JSON.parse(readFileSync(journal, 'utf8')) as typeof j;
+  } catch {
+    return [];
+  }
+  const rec = new CheckpointRecorder(root);
+  const out: Array<{ path: string; before: string | null; after: string | null }> = [];
+  const now = (p: string): string | null => {
+    try {
+      return readFileSync(join(root, p), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  for (const [p, before] of Object.entries(j.originals ?? {})) {
+    const after = now(p);
+    if (after === before) continue;
+    rec.record(p, before, after);
+    out.push({ path: p, before, after });
+  }
+  for (const p of j.created ?? []) {
+    const after = now(p);
+    if (after === null) continue;
+    rec.record(p, null, after);
+    out.push({ path: p, before: null, after });
+  }
+  rec.dirs = j.dirs ?? [];
+  if (out.length) rec.save(file, label);
+  return out;
 }

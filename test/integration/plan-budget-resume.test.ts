@@ -102,13 +102,14 @@ describe('plan approval', () => {
 });
 
 describe('budgets and resume', () => {
-  it('stops at the token budget without touching the project, then resumes only the unfinished subtask', async () => {
+  it('stops at the token budget – what was finished stays in the folder –, then resumes only the unfinished subtask', async () => {
     const agentCalls: string[] = [];
     const { run, resume, root, bus } = await setup({ agentCalls, agent: (id, step) => writer(id, step, true) }, { orchestrator: { maxTokens: 1_000_000 } });
     const first = await run('Create modules a and b', { mode: 'split' });
     assert.equal(first.status, 'incomplete');
     assert.match(first.stopReason!, /token budget used up \(\d+ \/ 1000000\)/);
-    assert.ok(!existsSync(join(root, 'src/a.js')), 'nothing merged when stopped');
+    assert.ok(existsSync(join(root, 'src/a.js')), 'the subtask that finished is in the folder');
+    assert.ok(first.checkpointPath && existsSync(first.checkpointPath), 'and it can be undone');
     assert.match(readFileSync(first.reportPath, 'utf8'), /Stopped:\*\* token budget[\s\S]*kurultay run --resume/);
     assert.ok(first.usage!.tokensOut >= 5_000_000);
     assert.ok(bus.ofType('log.warn').some((e) => /stopping the run/.test(e.message ?? '')));

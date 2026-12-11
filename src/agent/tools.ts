@@ -384,7 +384,7 @@ const TOOLS: Record<string, ToolDef> = {
       const content = spilled ?? ctx.overlay.read(path);
       if (content === undefined) {
         const near = ctx.index?.files.map((f) => f.path).filter((f) => f.includes(path.split('/').pop()!.replace(/\.[^.]+$/, ''))).slice(0, 5) ?? [];
-        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}. read_file reads the project's own files and your changes – not what a command made in the work folder, a link it made, or anything outside the project.`, isError: true };
+        return { output: `No such file: ${path}${near.length ? `. Similar files: ${near.join(', ')}` : ''}. ${ctx.materializer?.isolation === 'sandbox' ? "read_file reads the project's own files and your changes – not what a command made in the work folder, a link it made, or anything outside the project." : 'read_file reads files inside the project folder (also one a command of yours made there); check the path, or the folder it is in, with list_dir.'}`, isError: true };
       }
       ctx.readFiles?.add(path);
       ctx.staleFiles?.delete(path);
@@ -827,7 +827,7 @@ const TOOLS: Record<string, ToolDef> = {
       type: 'function',
       function: {
         name: 'run_command',
-        description: `Run a shell command (build, tests, linters, scripts) in the project root with your pending changes applied. Non-interactive only.${process.platform === 'win32' ? ' The shell is cmd.exe (dir, type, findstr – no Unix tools).' : ` The shell is bash on ${process.platform === 'darwin' ? 'macOS' : 'Linux'}.`}`,
+        description: `Run a shell command (build, tests, linters, scripts) in the project root, which has your changes. Non-interactive only.${process.platform === 'win32' ? ' The shell is cmd.exe (dir, type, findstr – no Unix tools).' : ` The shell is bash on ${process.platform === 'darwin' ? 'macOS' : 'Linux'}.`}`,
         parameters: { type: 'object', properties: { command: { type: 'string' }, timeout_sec: { type: 'integer' } }, required: ['command'] },
       },
     },
@@ -1193,7 +1193,11 @@ export async function executeTool(name: string, args: Record<string, unknown>, c
   if (ctx.allowed && !ctx.allowed.has(name)) return { output: `Tool not allowed for this worker: ${name}`, isError: true };
   if (ctx.hidden?.has(name)) return { output: name === 'edit_file' ? 'edit_file is not used with this model: read the file, then write the complete new version with write_file.' : `Tool not available: ${name}`, isError: true };
   try {
-    return spill(await def.run(args, ctx), ctx, name);
+    // files of the work that someone changed meanwhile (the person, in the editor) are taken as they are now
+    const edited = ctx.materializer?.refresh?.(ctx.overlay) ?? [];
+    const out = await def.run(args, ctx);
+    if (edited.length) out.output = `${out.output}\n\n[${edited.slice(0, 8).join(', ')}${edited.length > 8 ? ' …' : ''} changed on disk since you last wrote ${edited.length === 1 ? 'it' : 'them'} (not by you): read ${edited.length === 1 ? 'it' : 'them'} again before you edit – your next edit builds on the file as it is now.]`;
+    return spill(out, ctx, name);
   } catch (e) {
     return { output: `Tool error (${name}): ${(e as Error).message}`, isError: true };
   }

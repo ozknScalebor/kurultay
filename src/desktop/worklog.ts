@@ -59,7 +59,7 @@ const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string;
     { id: 'project', name: 'Project', summary: 'index · analysis · skills · test command', pending: [] },
     { id: 'agent', name: 'Agent', summary: '', pending: ['starts when the project is ready'] },
     { id: 'verify', name: 'Build & tests', summary: '', pending: ['runs when the agent is done'] },
-    { id: 'apply', name: 'Apply', summary: 'copy the changes into your folder', pending: ['waits for you when the work is done'] },
+    { id: 'apply', name: 'Changes', summary: 'what changed in your folder', pending: ['shown when the work is done'] },
   ],
   jira: [
     { id: 'prepare', name: 'Prepare', summary: 'fetch · work tree · submodules', pending: [] },
@@ -367,8 +367,8 @@ export class WorkLog {
         const target = this.kind === 'jira' ? 'deliver' : 'apply';
         const files = [...((d.written as string[] | undefined) ?? []), ...((d.deleted as string[] | undefined) ?? []).map((f) => `- ${f}`)];
         this.begin(target);
-        this.step('ok', this.kind === 'jira' ? 'changes written to the work tree' : `changes written to ${String(d.root ?? 'the project')}`, files, { stage: target });
-        if (this.kind === 'session') this.end('apply', 'done', `${plural(files.length, 'file')} applied`);
+        this.step('ok', this.kind === 'jira' ? 'changes written to the work tree' : `the changes are in ${String(d.root ?? 'the project')} – Discard puts the folder back as it was`, files, { stage: target });
+        if (this.kind === 'session') this.end('apply', 'done', `${plural(files.length, 'file')} changed`);
         break;
       }
       case 'run.end':
