@@ -33,7 +33,8 @@ const call = (name: string, args: Record<string, unknown>): MockReply => ({ tool
 const node = (js: string) => `node -e "${js.replace(/"/g, '\\"')}"`;
 const read = (root: string, p: string) => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : undefined);
 const git = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id)!;
+// a session's log is one list of steps now: every part of the work is in it
+const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id) ?? log.stages[0];
 
 describe('desktop sessions: work in the folder, Discard puts it back', () => {
   let mock: MockServerHandle;
@@ -103,7 +104,7 @@ describe('desktop sessions: work in the folder, Discard puts it back', () => {
     assert.deepEqual([r.status, r.applied, r.discarded], ['completed', true, undefined]);
     assert.deepEqual(r.files.map((f) => f.path).sort(), ['a.txt', 'b.txt', 'c.txt', 'gen/out.txt', 'pkg/new/x.txt']);
     assert.deepEqual([read(root, 'a.txt'), read(root, 'b.txt'), read(root, 'c.txt'), read(root, 'pkg/new/x.txt'), read(root, 'gen/out.txt')], ['ONE\n', 'TWO by a command\n', undefined, 'x\n', 'made\n']);
-    assert.equal(stage(done.turns[0].log, 'apply').summary, '5 files changed');
+    assert.ok(stage(done.turns[0].log, 'apply').lines.some((l) => /^5 files changed in your folder – Discard puts them back$/.test(l.what)));
     assert.match(((await svc.call('sessions.diff', { id })) as { diff: string }).diff, /-two\n\+TWO by a command/);
 
     const d = await discard(id);
@@ -127,8 +128,11 @@ describe('desktop sessions: work in the folder, Discard puts it back', () => {
     await svc.call('sessions.send', { id, text: 'Go on from where we are', mode: 'task' });
     await ended(id, 2);
     const told = prompts.at(-1)!;
-    assert.match(told, /## 1\. Task: Implement the change in a\.txt\nResult: completed; 5 file\(s\) changed: [^\n]* – DISCARDED by the user afterwards: these files are back as they were before this turn, the change is NOT in the project\. Do not build on it/);
+    // the conversation goes on: the first message is there, and the note that its change is gone comes with the new one
+    assert.match(told, /# TASK\nImplement the change in a\.txt/);
+    assert.match(told, /\[Kurultay\] The user DISCARDED the changes of message 1 \("Implement the change in a\.txt"\) after it: [^\n]*a\.txt[^\n]* are back as before that message\. That change is NOT in the project any more – [^\n]*do not build on it\.\n\nGo on from where we are$/);
     assert.ok(!told.includes('the change is in the project folder'));
+    assert.equal((await session(id)).notes, undefined, 'the note went with that message, once');
     assert.match(seen[0], /one/);
     assert.ok(!/ONE/.test(seen[0]), 'the file is as it was before the discarded task');
   });
@@ -157,7 +161,7 @@ describe('desktop sessions: work in the folder, Discard puts it back', () => {
     agent = () => undefined;
     await svc.call('sessions.send', { id, text: 'Try it again', mode: 'task' });
     await ended(id, 2);
-    assert.match(prompts.at(-1)!, /Result: stopped \(stopped by you\); 2 file\(s\) changed: [^\n]* – DISCARDED by the user afterwards/);
+    assert.match(prompts.at(-1)!, /The user DISCARDED the changes of message 1 [^\n]*: (a\.txt, b\.txt|b\.txt, a\.txt) are back as before that message\. That change is NOT in the project any more/);
   });
 
   it('files the person changed after the task: named first and nothing is touched; "keep" leaves them, "all" puts them back too', async () => {
@@ -181,7 +185,7 @@ describe('desktop sessions: work in the folder, Discard puts it back', () => {
     agent = () => undefined;
     await svc.call('sessions.send', { id, text: 'Go on', mode: 'task' });
     await ended(id, 2);
-    assert.match(prompts.at(-1)!, /the change is NOT in the project \(except b\.txt: the user had edited it and kept it as it is\)/);
+    assert.match(prompts.at(-1)!, /DISCARDED the changes of message 1 [^\n]*; b\.txt was edited by the user afterwards and kept as it is\. That change is NOT in the project any more/);
 
     // "all": the person's later edits go too
     const root2 = project({ 'a.txt': 'one\n', 'b.txt': 'two\n' });

@@ -55,12 +55,9 @@ const MAX_LINE = 400;
 const MAX_STEPS = 400;
 
 const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string; summary: string; pending: string[] }>> = {
-  session: [
-    { id: 'project', name: 'Project', summary: 'index · analysis · skills · test command', pending: [] },
-    { id: 'agent', name: 'Agent', summary: '', pending: ['starts when the project is ready'] },
-    { id: 'verify', name: 'Build & tests', summary: '', pending: ['runs when the agent is done'] },
-    { id: 'apply', name: 'Changes', summary: 'what changed in your folder', pending: ['shown when the work is done'] },
-  ],
+  // a project session's turn is its steps as they come (Qwen Code): no stages set out before – a
+  // step of the project's analysis, the build or the changes is there only when it happens
+  session: [{ id: 'agent', name: '', summary: '', pending: [] }],
   jira: [
     { id: 'prepare', name: 'Prepare', summary: 'fetch · work tree · submodules', pending: [] },
     { id: 'project', name: 'Project', summary: 'analysis · skills · test command', pending: ['runs when the work tree is ready'] },
@@ -102,6 +99,8 @@ export class WorkLog {
   private waitStep: LogStep | undefined;
   private analysisStep: LogStep | undefined;
   private steps = 0;
+  /** steps of a flat log (its summary) */
+  private flatSteps = 0;
   /** the agents' own steps (model turns); `steps` counts the tool calls */
   private turns = 0;
   private workers = new Set<string>();
@@ -126,6 +125,7 @@ export class WorkLog {
     const w = new WorkLog(s.kind, () => s.endedAt ?? s.startedAt);
     Object.assign(w, { startedAt: s.startedAt, endedAt: s.endedAt });
     w.stages.splice(0, w.stages.length, ...s.stages.map((x) => ({ ...x, pending: false })));
+    w.flatSteps = w.stages.reduce((n, x) => n + x.lines.length, 0);
     return w;
   }
 
@@ -137,8 +137,15 @@ export class WorkLog {
     this.onChange?.();
   }
 
+  /** a log of steps only (a project session): every stage id is its one list, and its summary counts the steps */
+  private get flat(): boolean {
+    // a session's log of an earlier version keeps its stages
+    return this.kind === 'session' && this.stages.length === 1;
+  }
+
   /** Start a stage: the one before it is done (unless it failed or waits). */
   begin(id: StageId, summary?: string): void {
+    if (this.flat && summary !== undefined) summary = undefined;
     const s = this.stage(id);
     if (this.current && this.current !== s.id) {
       const prev = this.stage(this.current);
@@ -176,6 +183,8 @@ export class WorkLog {
 
   /** Set the state of a stage (done, failed, waiting). */
   end(id: StageId, st: StageState = 'done', summary?: string): void {
+    // one list of steps: it ends with the turn (finish), not when a part of the work ends
+    if (this.flat) return;
     const s = this.stage(id);
     if (s.pending) {
       s.lines = [];
@@ -189,6 +198,7 @@ export class WorkLog {
   }
 
   summary(id: StageId, text: string): void {
+    if (this.flat) return;
     this.stage(id).summary = text;
     this.changed();
   }
@@ -202,6 +212,7 @@ export class WorkLog {
     this.add(step, logs);
     s.lines.push(step);
     if (s.lines.length > MAX_STEPS) s.lines.splice(0, s.lines.length - MAX_STEPS);
+    if (this.flat) s.summary = plural(++this.flatSteps, 'step');
     if (k !== 'wait') this.waitStep = undefined;
     this.changed();
     return step;
@@ -355,6 +366,12 @@ export class WorkLog {
         const steps = (d.steps as Array<{ name: string; command: string; ok: boolean; ms: number; tail?: string }> | undefined) ?? [];
         this.begin('verify', steps.map((s) => s.command).join(' · ') || (d.note ? 'skipped – the build cannot run here' : 'no build/test commands'));
         if (d.skipped) this.step('warn', d.note ? `skipped – ${String(d.note)}` : 'no build/test commands – the changes are not compiled or tested', [], { stage: 'verify' });
+        // the agent ran them itself after its last change: that run is the result (not run again)
+        if (d.byAgent) {
+          this.step('run', `${steps.map((s) => s.command).join(' · ')} – passed when the agent ran ${steps.length === 1 ? 'it' : 'them'} after its last change`, [], { stage: 'verify' });
+          this.end('verify', 'done');
+          break;
+        }
         for (const s of steps) this.step(s.ok ? 'run' : 'fail', `${s.name}: ${s.command} – ${s.ok ? 'passed' : 'FAILED'} in ${Math.round(s.ms / 100) / 10} s`, [`$ ${s.command}`, ...(s.tail ? s.tail.split('\n') : [])], { stage: 'verify' });
         // not built or tested (no commands, or the build cannot run here): orange, not green; a
         // failure stays red unless a later round passes
@@ -367,6 +384,8 @@ export class WorkLog {
         const target = this.kind === 'jira' ? 'deliver' : 'apply';
         const files = [...((d.written as string[] | undefined) ?? []), ...((d.deleted as string[] | undefined) ?? []).map((f) => `- ${f}`)];
         this.begin(target);
+        // a session's own turn says what changed in the folder at its end (with the lines added and removed)
+        if (this.flat) break;
         this.step('ok', this.kind === 'jira' ? 'changes written to the work tree' : `the changes are in ${String(d.root ?? 'the project')} – Discard puts the folder back as it was`, files, { stage: target });
         if (this.kind === 'session') this.end('apply', 'done', `${plural(files.length, 'file')} changed`);
         break;
@@ -505,7 +524,7 @@ export class WorkLog {
   static text(s: WorkLogSnapshot): string {
     const out: string[] = [];
     for (const st of s.stages) {
-      out.push(`## ${st.name}${st.summary ? ` – ${st.summary}` : ''}${st.time ? ` (${st.time})` : ''} [${st.st}]`);
+      out.push(`## ${st.name || 'Work'}${st.summary ? ` – ${st.summary}` : ''}${st.time ? ` (${st.time})` : ''} [${st.st}]`);
       for (const l of st.lines) {
         out.push(`${l.t ? `${l.t} ` : ''}${l.k.toUpperCase()} ${l.what}`);
         for (const g of l.logs) out.push(`    ${g}`);

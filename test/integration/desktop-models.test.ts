@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { CLAMP_PROJECT, tmpProject, isAgent } from '../helpers.js';
 
 /**
  * Models that stop answering, as the desktop shows them: the quick test says so in seconds and
@@ -40,7 +40,7 @@ describe('desktop service: models that stop answering', () => {
   const count = (id: string) => (hits[id] = (hits[id] ?? 0) + 1);
   before(async () => {
     mock = await startMockServer([
-      { id: 'good', quality: 'good', tools: true, ctx: 65_536, handler: () => (count('good'), hangWork ? { hangMs: 10_000 } : undefined) },
+      { id: 'good', quality: 'good', tools: true, ctx: 65_536, handler: (q) => (count('good'), hangWork && isAgent(q.messages) ? { hangMs: 10_000 } : undefined) },
       // never answers (a model the server took but does not run)
       { id: 'mute', quality: 'good', tools: true, ctx: 65_536, handler: () => (count('mute'), { hangMs: 10_000 }) },
       // answers the first request, then not (a free endpoint that got busy)
@@ -124,6 +124,7 @@ describe('desktop service: models that stop answering', () => {
 
     const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-models-proj-' });
     await svc.call('projects.add', { path: proj });
+    // the agent's requests go unanswered (what comes before them – the analysis, the measurement – is answered)
     hangWork = true;
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
     const red = await until(async () => {

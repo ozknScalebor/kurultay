@@ -72,7 +72,32 @@ export function isAgent(messages: Array<{ role: string; content: string | null }
   return /senior software engineer working autonomously/.test(messages[0]?.content ?? '');
 }
 
-/** Count tool results so a scripted agent knows which step it is on. */
-export function toolResults(messages: Array<{ role: string; content: string | null }>): number {
-  return messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
+type Msg = { role: string; content: string | null; tool_calls?: Array<{ id: string; function: { name: string } }>; tool_call_id?: string };
+
+/** An earlier turn of a conversation ended here: the agent's finish call. */
+const finishes = (m: Msg) => m.role === 'assistant' && (!!m.tool_calls?.some((t) => t.function.name === 'finish') || /"name"\s*:\s*"finish"/.test(m.content ?? ''));
+
+/**
+ * Count tool results so a scripted agent knows which step it is on – in this turn: a conversation
+ * that goes on carries the earlier turns' steps, which end with the agent's finish call.
+ */
+export function toolResults(messages: Msg[]): number {
+  let from = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    // a finish ended a turn when it was taken (its kept result says so); one turned back (open items, a changed request) did not
+    if (finishes(messages[i]) && (messages[i + 1] === undefined || /^(ok\s*$|Your reply was given)|<tool_result name="finish">\s*Your reply was given/.test(messages[i + 1]?.content ?? ''))) {
+      from = i + 1;
+      break;
+    }
+  }
+  const isResult = (m: Msg) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'));
+  // the result of that finish call belongs to the turn it ended
+  const rest = messages.slice(from);
+  if (from && rest[0] && isResult(rest[0]) && (rest[0].role === 'tool' || /^<tool_result name="finish"/.test(rest[0].content ?? ''))) rest.shift();
+  return rest.filter(isResult).length;
+}
+
+/** The turns of a conversation so far (finish calls before the newest message): 0 for the first. */
+export function earlierTurns(messages: Msg[]): number {
+  return messages.filter((m, i) => finishes(m) && (messages[i + 1] === undefined || /^(ok\s*$|Your reply was given)|<tool_result name="finish">\s*Your reply was given/.test(messages[i + 1]?.content ?? ''))).length;
 }

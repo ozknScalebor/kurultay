@@ -101,13 +101,15 @@ const ended = (id: string, what: string) =>
     const x = await session(id);
     return !x.running ? x : undefined;
   }, 120_000, `the end of ${what}`);
-const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id)!;
+// a session's log is one list of steps: every part of the work is in it
+const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id) ?? log.stages[0];
 
 before(async () => {
   mock = await startMockServer(DEFAULT_MOCK_MODELS);
   slow = await startMockServer([{ id: 'slow-coder', quality: 'good', tools: true, ctx: 65_536, latencyMs: 400 }]);
   fake = await fakeServers();
-  svc = new DesktopService({ heartbeatMs: 20, quietMs: 30 });
+  // the branch is compared with its remote before every message here (the tests of pulling and credentials)
+  svc = new DesktopService({ heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0 });
   svc.on('change', (c: { topic: string; id: string }) => changes.push(c));
   svc.on('notify', (n: { title: string }) => notes.push(n));
 });
@@ -220,29 +222,39 @@ describe('desktop service', () => {
     assert.equal(t.result?.discarded, undefined);
     // no copy of the project was made for the commands
     assert.ok(!existsSync(join(stateOf(project), 'sandboxes')), 'no sandbox copies');
-    assert.equal(t.result?.verify, 'passed');
+    // the agent ran the test command after its change itself: it is not run a second time
+    assert.equal(t.result?.verify, 'passed (run by the agent)');
     assert.ok((t.result?.tokens ?? 0) > 0);
     const log = t.log;
-    assert.deepEqual(log.stages.map((s) => s.st), ['done', 'done', 'done', 'done']);
-    const project_ = stage(log, 'project');
-    assert.ok(project_.lines.some((l) => l.k === 'analysis' && /index: 3 files/.test(l.what)));
-    assert.ok(project_.lines.some((l) => l.k === 'skill'));
-    const agent = stage(log, 'agent');
-    assert.ok(agent.lines.some((l) => l.k === 'edit' || l.k === 'write'), 'the edit is a step');
-    assert.ok(agent.lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))), 'with the change under it');
-    assert.ok(stage(log, 'verify').lines.some((l) => l.k === 'run' && /node test\.js – passed/.test(l.what)));
-    assert.ok(stage(log, 'apply').lines.some((l) => l.k === 'ok' && /the changes are in .* – Discard puts the folder back/.test(l.what) && l.logs.includes('src/mathutil.js')));
-    assert.deepEqual([stage(log, 'apply').name, stage(log, 'apply').summary], ['Changes', '1 file changed']);
-    assert.match(((await svc.call('log.text', { log })) as { text: string }).text, /## Build & tests/);
+    // one list of steps, as they came – no stages set out before
+    assert.deepEqual(log.stages.map((s) => [s.name, s.st]), [['', 'done']]);
+    const steps = log.stages[0].lines;
+    const at = (re: RegExp, k?: string) => steps.findIndex((l) => (!k || l.k === k) && re.test(l.what));
+    assert.ok(at(/^analysis: 3 files/, 'analysis') >= 0, 'the first message of the app analyses the project once');
+    assert.ok(steps.some((l) => (l.k === 'edit' || l.k === 'write') && l.logs.some((g) => /Math\.min/.test(g))), 'the edit is a step, with the change under it');
+    assert.ok(at(/node test\.js/, 'run') > at(/^analysis/), 'the agent ran the tests after the analysis');
+    assert.ok(steps.some((l) => l.k === 'change' && /^1 file changed in your folder – Discard puts it back$/.test(l.what) && l.logs.includes('src/mathutil.js +1/-1')));
+    assert.equal(log.stages[0].summary, `${steps.length} steps`);
+    assert.match(((await svc.call('log.text', { log })) as { text: string }).text, /^## Work – \d+ steps/m);
 
-    // a question in the same session
-    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' });
+    // a question in the same session: no mode is chosen – the agent reads it as a question and answers
+    await svc.call('sessions.send', { id, text: 'Where is clamp defined?' });
     const answered = await until(async () => {
       const s = await session(id);
       return !s.running && s.turns.length === 2 ? s : undefined;
     }, 60_000, 'the answer');
-    assert.match(answered.turns[1].answer ?? '', /src\/mathutil\.js/);
-    assert.equal(stage(answered.turns[1].log, 'apply').summary, 'not needed for a question');
+    const a2 = answered.turns[1];
+    assert.match(a2.answer ?? '', /clamp is defined in src\/mathutil\.js/);
+    assert.deepEqual([a2.result?.status, a2.result?.files, a2.result?.applied], ['answered', [], false]);
+    // the project is not analysed again for the next message (git says nothing changed – it was not even asked)
+    assert.ok(!a2.log.stages[0].lines.some((l) => l.k === 'analysis'), a2.log.stages[0].lines.map((l) => l.what).join(' | '));
+    // the conversation goes on: the second message came after the first one's steps and reply
+    const chat = JSON.parse(readFileSync(join(stateOf(project), 'sessions', `chat-${id}.json`), 'utf8')) as { messages: Array<{ role: string; content: string | null; tool_calls?: Array<{ function: { name: string } }> }> };
+    const users = chat.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '');
+    assert.match(users[0], /# TASK\nImplement clamp in src\/mathutil\.js/);
+    assert.equal(users.at(-1), 'Where is clamp defined?');
+    assert.equal(chat.messages.filter((m) => m.tool_calls?.some((c) => c.function.name === 'finish')).length, 2, 'both turns are in it, each with its reply');
+    assert.ok(!chat.messages.some((m) => m.role === 'system'), 'the system message is made new for every turn');
 
     // the next task, then Discard: the folder is as it was before that task
     writeFileSync(join(project, 'src/mathutil.js'), TODO);
@@ -251,17 +263,15 @@ describe('desktop service', () => {
     await assert.rejects(() => svc.call('sessions.remove', { id }), /stop it first/);
     await assert.rejects(() => svc.call('sessions.discard', { id }), /stop it first/);
     const second = await ended(id, 'the second task');
-    // (the model of the test answers this request by rewriting the test file)
-    assert.deepEqual(second.turns[2].result?.files.map((f) => f.path), ['test.js']);
-    assert.notEqual(readFileSync(join(project, 'test.js'), 'utf8'), testBefore, 'the change is in the folder');
-    assert.deepEqual(await svc.call('sessions.discard', { id }), { ok: true, restored: ['test.js'], kept: [] });
+    assert.deepEqual(second.turns[2].result?.files.map((f) => f.path), ['src/mathutil.js']);
+    assert.notEqual(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'the change is in the folder');
+    assert.deepEqual(await svc.call('sessions.discard', { id }), { ok: true, restored: ['src/mathutil.js'], kept: [] });
     const discarded = await session(id);
     assert.equal(readFileSync(join(project, 'test.js'), 'utf8'), testBefore, 'the file is as it was before the task');
     assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
     assert.equal(discarded.turns[2].result?.applied, false);
     assert.deepEqual([discarded.turns[2].result?.discarded?.restored, discarded.turns[2].result?.discarded?.kept], [1, []]);
-    assert.ok(stage(discarded.turns[2].log, 'apply').lines.some((l) => /discarded – 1 file put back as it was before this task/.test(l.what) && l.logs.includes('test.js')));
-    assert.equal(stage(discarded.turns[2].log, 'apply').summary, 'discarded');
+    assert.ok(stage(discarded.turns[2].log, 'apply').lines.some((l) => /discarded – 1 file put back as it was before this task/.test(l.what) && l.logs.includes('src/mathutil.js')));
     // the task before it is the one Discard means now – but its file is no longer as it left it
     // (it was written over by hand above): asked first, nothing is touched
     assert.deepEqual(await svc.call('sessions.discard', { id }), { ok: false, changedSince: ['src/mathutil.js'] });
@@ -273,74 +283,33 @@ describe('desktop service', () => {
     assert.deepEqual((await session(id)).turns[0].result?.discarded?.kept, ['src/mathutil.js']);
     await assert.rejects(() => svc.call('sessions.discard', { id }), /there are no changes to discard/);
 
-    // a plan: the project is read, nothing changes; Implement makes it a task that follows it
-    await svc.call('sessions.send', { id, text: 'Fix clamp', mode: 'plan' });
+    // a plan: asked for in words – the agent reads and writes it, nothing changes
+    await svc.call('sessions.send', { id, text: 'Make a plan to fix clamp' });
     const planned = await until(async () => {
       const s = await session(id);
       return !s.running && s.turns.length === 4 ? s : undefined;
     }, 60_000, 'the plan');
     const p = planned.turns[3];
-    assert.equal(p.mode, 'plan');
-    assert.equal(p.result?.status, 'planned');
+    assert.deepEqual([p.mode, p.result?.status, p.result?.files], ['task', 'answered', []]);
     assert.match(p.answer ?? '', /## Steps\n1\. In /);
-    assert.equal(stage(p.log, 'apply').summary, 'not needed for a plan');
     assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'a plan changes nothing');
-    await assert.rejects(() => svc.call('sessions.implement', { id, turn: planned.turns[2].id }), /no plan to implement/);
-    await svc.call('sessions.implement', { id, turn: p.id });
-    await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /still working|implemented already/);
-    const implemented = await ended(id, 'the task of the plan');
-    if (implemented.turns[4].result?.applied) await svc.call('sessions.discard', { id });
+    await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /unknown request: sessions\.implement/);
+    // "do it": the next message goes on from the plan – the same conversation, now changing the folder
+    await svc.call('sessions.send', { id, text: 'Do it' });
+    const done2 = await ended(id, 'the task after the plan');
+    assert.deepEqual(done2.turns[4].result?.files.map((f) => f.path), ['src/mathutil.js']);
+    assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
+    const chat2 = JSON.parse(readFileSync(join(stateOf(project), 'sessions', `chat-${id}.json`), 'utf8')) as { messages: Array<{ role: string; content: string | null }> };
+    // (the agent's own reminders between are not messages of the user)
+    const said = chat2.messages.filter((m) => m.role === 'user' && !(m.content ?? '').startsWith('[Kurultay] Write your todo list')).map((m) => m.content ?? '');
+    // the plan's message came with the notes of the two discards before it; then the go-ahead
+    assert.match(said.at(-2) ?? '', /^\[Kurultay\] The user DISCARDED the changes of message 3 [^\n]*\n\n\[Kurultay\] The user DISCARDED the changes of message 1 [^\n]*src\/mathutil\.js was edited by the user afterwards and kept as it is[^\n]*\n\nMake a plan to fix clamp$/);
+    assert.equal(said.at(-1), 'Do it');
+    await svc.call('sessions.discard', { id });
     assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
     assert.equal(readFileSync(join(project, 'test.js'), 'utf8'), testBefore);
-    assert.equal(implemented.turns[3].implemented, true);
-    assert.equal(implemented.turns[4].mode, 'task');
-    assert.equal(implemented.turns[4].fromPlan, p.id);
-    assert.equal(implemented.turns[4].text, 'Fix clamp');
-    await assert.rejects(() => svc.call('sessions.implement', { id, turn: p.id }), /implemented already/);
-
-    // a task that asks no change: Kurultay asks before it goes on in another mode than the chosen one
-    const asking = async (n: number, what: string) =>
-      until(async () => {
-        const x = await session(id);
-        return x.question && x.turns.length === n ? x : undefined;
-      }, 60_000, what);
-    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'task' });
-    const q1 = await asking(6, 'the question whether to go on in Ask');
-    assert.deepEqual([q1.question?.yes, q1.question?.no], ['Go on in Ask', 'Go on as a task']);
-    assert.match(q1.question?.text ?? '', /looks like a question/);
-    // its stages are not shown while the mode is open
-    assert.equal(q1.turns[5].deciding, true);
-    assert.equal(q1.status, 'waiting');
-    await svc.call('sessions.answer', { id, yes: true });
-    const asked = await until(async () => {
-      const x = await session(id);
-      return !x.running && x.turns.length === 6 ? x : undefined;
-    }, 60_000, 'the answer of the question sent as a task');
-    assert.deepEqual([asked.turns[5].mode, asked.turns[5].autoMode, asked.turns[5].result?.status, asked.turns[5].deciding], ['question', true, 'answered', false]);
-    assert.match(asked.turns[5].answer ?? '', /src\/mathutil\.js/);
-    await svc.call('sessions.send', { id, text: 'Why does clamp ignore the max bound?', mode: 'task' });
-    const q2 = await asking(7, 'the question whether to go on in Plan');
-    assert.equal(q2.question?.yes, 'Go on in Plan');
-    await svc.call('sessions.answer', { id, yes: true });
-    const planned2 = await until(async () => {
-      const x = await session(id);
-      return !x.running && x.turns.length === 7 ? x : undefined;
-    }, 60_000, 'the plan of the problem sent as a task');
-    assert.deepEqual([planned2.turns[6].mode, planned2.turns[6].autoMode, planned2.turns[6].result?.status], ['plan', true, 'planned']);
-    assert.ok(stage(planned2.turns[6].log, 'project').lines.some((l) => /asks for the cause of a problem/.test(l.what)));
-    // "as a task": the chosen mode stays
-    await svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'task' });
-    await asking(8, 'the question of the third request');
-    await svc.call('sessions.answer', { id, yes: false });
-    const kept = await until(async () => {
-      const x = await session(id);
-      return x.turns.length === 8 && x.turns[7].deciding === false && !x.running ? x : undefined;
-    }, 90_000, 'the request that goes on as a task');
-    assert.equal(kept.turns[7].mode, 'task');
-    assert.ok(!kept.turns[7].autoMode);
-    assert.ok(stage(kept.turns[7].log, 'project').lines.some((l) => /goes on as a task \(your choice\)/.test(l.what)));
-    if (kept.turns[7].result?.applied) await svc.call('sessions.discard', { id });
-    assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO, 'nothing changed');
+    // the agent hears of the discard with the next message
+    assert.match((await session(id)).notes?.[0] ?? '', /^\[Kurultay\] The user DISCARDED the changes of message 5 \("Do it"\)/);
     assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: false });
     const list = (await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>;
     assert.equal(list[0].sessions[0].id, id);
@@ -356,7 +325,7 @@ describe('desktop service', () => {
     assert.equal(first.running, true);
     // a second press joins it
     assert.equal(((await svc.call('projects.analyse', { path: proj })) as A).running, true);
-    await assert.rejects(svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' }), /is being analysed/);
+    await assert.rejects(svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' }), /is being analysed/);
     const seen: number[] = [];
     const done = await until(async () => {
       const a = await analysis();
@@ -368,17 +337,26 @@ describe('desktop service', () => {
     assert.match(done.phase, /^analysed: \d+ files? summarised, \d+ modules?/);
     assert.ok(existsSync(join(stateOf(proj), 'ARCHITECTURE.md')));
     assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'the bar only goes forward');
-    // the task after it finds the analysis up to date; its index shows on the same bar, without a Stop of its own
-    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
-    await until(async () => ((await session(id)).running ? undefined : true), 60_000, 'the answer');
-    const inTurn = (await analysis()) as A & { inTurn?: boolean };
-    assert.deepEqual([inTurn.inTurn, inTurn.running, inTurn.pct], [true, false, 100]);
-    assert.match(inTurn.phase, /indexed – a question reads the project as it is/);
-    // while a folder's analysis runs, a session of the project takes no new turn either
+    // the message after it uses that analysis: nothing is indexed or analysed again, the bar stays as the analysis left it
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
+    const answered = await until(async () => {
+      const x = await session(id);
+      return x.running ? undefined : x;
+    }, 60_000, 'the answer');
+    assert.ok(!answered.turns[0].log.stages[0].lines.some((l) => l.k === 'analysis'), 'no analysis step in the turn');
+    const after = (await analysis()) as A & { inTurn?: boolean };
+    assert.deepEqual([after.inTurn, after.running, after.pct, after.at], [undefined, false, 100, done.at]);
+    // while a folder's analysis runs, a session of the project takes no new turn either; git says
+    // the project is as it was at the analysis: it ends at once, nothing is read again
     await svc.call('projects.analyse', { path: proj });
-    await assert.rejects(svc.call('sessions.send', { id, text: 'Where is clamp defined?', mode: 'question' }), /is being analysed/);
+    await assert.rejects(svc.call('sessions.send', { id, text: 'Where is clamp defined?' }), /is being analysed/);
     await until(async () => ((await analysis())?.running ? undefined : true), 60_000, 'the second analysis');
-    assert.match((await analysis())?.phase ?? '', /^the analysis is up to date$/);
+    assert.match((await analysis())?.phase ?? '', /^up to date – the project is as it was at its last analysis \(git\)$/);
+    // a file changed in the folder: git tells, and the analysis reads it again
+    writeFileSync(join(proj, 'src/extra.js'), 'export const extra = 1;\n');
+    await svc.call('projects.analyse', { path: proj });
+    await until(async () => ((await analysis())?.running ? undefined : true), 60_000, 'the analysis after a change');
+    assert.match((await analysis())?.phase ?? '', /^the analysis updated: 1 file summarised again/);
     // stopped: the project takes requests again, and says so
     const again = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-analyse-stop-' });
     await svc.call('projects.add', { path: again });
@@ -562,56 +540,55 @@ describe('desktop service', () => {
     assert.ok(agent.some((w) => /^you answered: Swap them/.test(w)));
     assert.ok(agent.some((w) => /^you answered: Below min, NaN/.test(w)));
     assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('The user answered:\\n1. Should clamp also accept min > max (swap them)?\\n   → Swap them\\n2. Which inputs should the tests cover?\\n   → Below min, NaN')), 'the answers reached the model');
-    // the task agent is told to ask; a plan agent to ask before it finishes the plan
+    // the agent is told it may ask
     assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('Use ask_user when you need clarification')));
-    // a plan asks too; Stop while it waits ends the turn
-    await svc.call('sessions.send', { id, text: 'Plan the clamp change. ASK THE USER first.', mode: 'plan' });
-    await until(async () => ((await session(id)).ask ? true : undefined), 60_000, 'the plan\'s question');
+    // the next message asks too; Stop while it waits ends the turn
+    await svc.call('sessions.send', { id, text: 'Change clamp once more. ASK THE USER first.' });
+    await until(async () => ((await session(id)).ask ? true : undefined), 60_000, 'the second question');
     await svc.call('sessions.stop', { id });
     const stopped = await until(async () => {
       const x = await session(id);
       return !x.running && x.turns.length === 2 ? x : undefined;
-    }, 60_000, 'the stopped plan');
+    }, 60_000, 'the stopped turn');
     assert.equal(stopped.ask, undefined);
     assert.match(stopped.turns[1].result?.status ?? '', /stopped/);
   });
 
-  it('a plan whose agent fails is shown as failed, not as a plan', async () => {
-    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-plan-fails-' });
+  it('a turn whose agent fails is shown as failed with why – not as an answer', async () => {
+    const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-turn-fails-' });
     // the only model replies with nothing (an overloaded server): no model is left to go on with
-    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Plan the clamp change. SAY NOTHING.', mode: 'plan' })) as { id: string };
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Plan the clamp change. SAY NOTHING.' })) as { id: string };
     const failed = await until(async () => {
       const x = await session(id);
       return !x.running && x.turns.length === 1 ? x : undefined;
-    }, 60_000, 'the end of the plan');
+    }, 60_000, 'the end of the turn');
     const t = failed.turns[0];
-    assert.equal(t.result?.status, 'failed');
-    assert.match(t.result?.error ?? '', /the plan failed: .*without calling a tool/);
-    assert.ok(!/without calling a tool/.test(t.answer ?? ''), 'the error is not shown as the plan');
-    assert.ok(!stage(t.log, 'agent').lines.some((l) => /the plan is ready/.test(l.what)), 'not "the plan is ready"');
-    await assert.rejects(() => svc.call('sessions.implement', { id, turn: t.id }), /no plan to implement/);
+    assert.deepEqual([failed.status, t.result?.status, t.answer], ['failed', 'failed', undefined]);
+    assert.match(t.result?.error ?? '', /^the agent failed: .*without calling a tool/);
+    assert.ok(t.log.stages[0].lines.some((l) => l.k === 'fail' && /^the agent failed/.test(l.what)));
+    // the conversation goes on from it: the next message sees what was asked
+    const chat = JSON.parse(readFileSync(join(stateOf(proj), 'sessions', `chat-${id}.json`), 'utf8')) as { messages: Array<{ role: string; content: string | null }> };
+    assert.ok(chat.messages.some((m) => m.role === 'user' && /Plan the clamp change\. SAY NOTHING\./.test(m.content ?? '')));
   });
 
-  it('a task sent while an answer is still being written is the next turn, never lost', async () => {
+  it('what is written while a turn works goes to its agent; after a stop nothing is left waiting', async () => {
     const proj = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-next-' });
-    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
-    // at once: the Ask has no agent that reads messages
-    assert.deepEqual(await svc.call('sessions.send', { id, text: 'Implement clamp in src/mathutil.js', mode: 'task' }), { queued: true, next: true });
-    assert.deepEqual(await svc.call('sessions.send', { id, text: 'and keep the comment', mode: 'task' }), { queued: true, next: true });
-    const waiting = await until(async () => {
+    const before = mock.log.length;
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
+    // at once: the turn's agent reads it at its next step (every turn has one)
+    assert.deepEqual(await svc.call('sessions.send', { id, text: 'and say which line', mode: 'task' }), { queued: true });
+    const done = await until(async () => {
       const s = await session(id);
-      return !s.running && s.turns.length === 2 ? s : undefined;
-    }, 90_000, 'the queued task');
-    assert.equal(waiting.turns.length, 2);
-    assert.equal(waiting.turns[0].mode, 'question');
-    assert.match(waiting.turns[0].answer ?? '', /mathutil/);
-    assert.ok(waiting.turns[0].log.stages.some((st) => st.lines.some((l) => /it is the next turn: Implement clamp/.test(l.what))));
-    assert.equal(waiting.turns[1].mode, 'task');
-    assert.equal(waiting.turns[1].text, 'Implement clamp in src/mathutil.js\n\nand keep the comment');
-    // a stopped turn does not start what was queued (a slow model: the Ask is still going when it is stopped)
+      return !s.running ? s : undefined;
+    }, 90_000, 'the answer');
+    assert.equal(done.turns.length, 1, 'no turn is made of it: the agent had it');
+    assert.match(done.turns[0].answer ?? '', /mathutil/);
+    assert.ok(done.turns[0].log.stages[0].lines.some((l) => /you wrote: and say which line/.test(l.what)));
+    assert.ok(mock.log.slice(before).some((e) => JSON.stringify(e.body.messages).includes('and say which line')), 'the model got it');
+    // a stopped turn starts nothing of what was written to it
     const slowProj = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: slow.url, endpointName: 'slow', models: ['slow-coder'], skills: { includeUser: false } }) }, { git: true });
-    const { id: id2 } = (await svc.call('sessions.start', { project: slowProj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
-    await svc.call('sessions.send', { id: id2, text: 'Implement clamp', mode: 'task' });
+    const { id: id2 } = (await svc.call('sessions.start', { project: slowProj, text: 'Where is clamp defined?' })) as { id: string };
+    await svc.call('sessions.send', { id: id2, text: 'Implement clamp' });
     await svc.call('sessions.stop', { id: id2 });
     await until(async () => ((await session(id2)).running ? undefined : true), 30_000, 'the stop');
     await new Promise((r) => setTimeout(r, 300));
@@ -624,7 +601,7 @@ describe('desktop service', () => {
     // a project with its own (slow) model server
     const slowProject = tmpProject({ ...PROJECT, 'kurultay.config.json': JSON.stringify({ baseUrl: slow.url, endpointName: 'slow', models: ['slow-coder'], verify: { test: 'node test.js' }, skills: { includeUser: false } }) }, { git: true });
     const { id } = (await svc.call('sessions.start', { project: slowProject, text: 'Implement clamp', mode: 'task' })) as { id: string };
-    await until(async () => (await session(id)).turns[0].log.stages[1].st === 'running', 90_000, 'the agent');
+    await until(async () => (await session(id)).turns[0].log.stages[0].lines.some((l) => /the agent starts/.test(l.what)), 90_000, 'the agent');
     assert.deepEqual(await svc.call('sessions.send', { id, text: 'also keep the comment' }), { queued: true });
     assert.deepEqual(await svc.call('sessions.stop', { id }), { ok: true });
     const stopped = await until(async () => {
@@ -713,14 +690,23 @@ describe('desktop service', () => {
     assert.ok(prompts.some((b) => b.includes('# CODE NOT PRESENT HERE') && b.includes('ext/gone')), 'the agent knows');
     assert.deepEqual(JSON.parse(readFileSync(join(stateOf(sub), 'submodules.json'), 'utf8')).accepted, ['ext/gone']);
     await svc.call('sessions.discard', { id: second.id });
-    // the next run does not ask again
-    const third = (await svc.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
+    // the next run does not ask again – also when the app starts anew (the project is checked once per run of the app)
+    const fresh = new DesktopService({ heartbeatMs: 20, quietMs: 30 });
+    const third = (await fresh.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js' })) as { id: string };
     const waiting = await until(async () => {
-      const s = await session(third.id);
+      const s = (await fresh.call('sessions.get', { id: third.id })) as Awaited<ReturnType<typeof session>>;
       assert.equal(s.question, undefined, 'asked again');
       return !s.running ? s : undefined;
     }, 90_000, 'the end of the third run');
     assert.ok(stage(waiting.turns[0].log, 'project').lines.some((l) => /going on without the submodules ext\/gone \(you chose this earlier\)/.test(l.what)));
+    // within one run of the app the project is checked once: a second message asks nothing and says nothing of them
+    await fresh.call('sessions.send', { id: third.id, text: 'Where is clamp defined?' });
+    const fourth = await until(async () => {
+      const s = (await fresh.call('sessions.get', { id: third.id })) as Awaited<ReturnType<typeof session>>;
+      return !s.running && s.turns.length === 2 ? s : undefined;
+    }, 90_000, 'the second message');
+    assert.ok(!fourth.turns[1].log.stages[0].lines.some((l) => /submodule/.test(l.what)), fourth.turns[1].log.stages[0].lines.map((l) => l.what).join(' | '));
+    await fresh.dispose();
 
   });
 

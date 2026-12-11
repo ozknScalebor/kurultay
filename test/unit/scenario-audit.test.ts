@@ -69,21 +69,43 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(f, 'broken build told'), ['ok']);
   });
 
-  it('the expectations: the mode, where the change is, the stop, the dead endpoint', async () => {
+  it('the expectations: where the change is, the stop, the dead endpoint', async () => {
     const a = await load();
     const diff = '--- a/x/MergeSelectionPane.java\n+++ b/x/MergeSelectionPane.java\n@@ -1 +1 @@\n-a\n+b\n--- a/x/LongColumn.java\n+++ b/x/LongColumn.java\n@@ -1 +1 @@\n-a\n+b\n';
     const f = a.auditExpect({
-      expect: { mode: 'plan', autoMode: true, changes: { include: ['MergeSelectionPane.java'], exclude: ['LongColumn.java'] }, stopWithinSec: 10, deadRow: true },
-      turns: [{ mode: 'task', autoMode: false, diff, stopLatency: 25 }],
+      expect: { changes: { include: ['MergeSelectionPane.java'], exclude: ['LongColumn.java'] }, stopWithinSec: 10, deadRow: true },
+      turns: [{ diff, stopLatency: 25 }],
       models: [{ kind: 'quick', rows: [{ name: 'dead-model', reachable: false, error: 'connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:9)' }, { name: 'glm', reachable: true }] }],
     });
-    assert.deepEqual(levels(f, 'mode'), ['fail']);
-    assert.deepEqual(levels(f, 'mode switched'), ['fail']);
+    assert.deepEqual(levels(f, 'mode'), [], 'there are no modes');
     assert.deepEqual(levels(f, 'changed where expected'), ['ok']);
     assert.deepEqual(levels(f, 'changed where it should not'), ['fail']);
     assert.deepEqual(levels(f, 'stop'), ['fail']);
     assert.deepEqual(levels(f, 'dead endpoint'), ['fail'], 'a raw ECONNREFUSED is not plain words');
     assert.deepEqual(levels(f, 'the others'), ['ok']);
+  });
+
+  it('a plan asked for: written first with nothing changed, then a later message makes the change', async () => {
+    const a = await load();
+    const diff = '--- a/x/RotateSelectionPane.java\n+++ b/x/RotateSelectionPane.java\n@@ -1 +1 @@\n-a\n+b\n';
+    const ok = a.auditExpect({ expect: { planned: true }, turns: [{ n: 1, answer: '## Steps\n1. …', diff: '' }, { n: 2, answer: '', diff }] });
+    assert.deepEqual(levels(ok, 'plan → change'), ['ok']);
+    // the plan changed the project already
+    const early = a.auditExpect({ expect: { planned: true }, turns: [{ n: 1, answer: '## Steps', diff }, { n: 2, diff }] });
+    assert.deepEqual(levels(early, 'plan → change'), ['fail']);
+    // the plan was written, "do it" changed nothing
+    const never = a.auditExpect({ expect: { planned: true }, turns: [{ n: 1, hasAnswer: true, diff: '' }, { n: 2, answer: 'done?', diff: '' }] });
+    assert.deepEqual(levels(never, 'plan → change'), ['fail']);
+    assert.match(never.find((x) => x.check === 'plan → change')?.detail ?? '', /1: answered, nothing changed → 2: answered, nothing changed/);
+    // no plan at all: a single turn
+    assert.deepEqual(levels(a.auditExpect({ expect: { planned: true }, turns: [{ n: 1, diff }] }), 'plan → change'), ['fail']);
+  });
+
+  it('a turn with an answer and no change is a result; one with neither is not', async () => {
+    const a = await load();
+    assert.deepEqual(levels(a.auditTurn({ text: 'where?', result: { status: 'done' } }, [], '', '', 'In X.java', 'linux'), 'no result'), []);
+    assert.deepEqual(levels(a.auditTurn({ text: 'where?', result: { status: 'done' } }, [], '', '', '', 'linux'), 'no result'), ['fail']);
+    assert.deepEqual(levels(a.auditTurn({ text: 'where?', result: { status: 'stopped' } }, [], '', '', '', 'linux'), 'no result'), []);
   });
 
   it('a run again after an edit is the edit-and-check loop, not a repeat', async () => {

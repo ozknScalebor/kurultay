@@ -1,4 +1,6 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
+import { projectMark, saveMark, savedMark } from '../analyze/fresh.js';
+import type { ChatMessage } from '../llm/types.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -15,24 +17,23 @@ import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
-import { askProject } from '../ops.js';
 import { unprofiledModels } from '../probe/probe.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile, runProbe } from '../probe/profile.js';
-import { SKILL_TAGS, SkillRegistry, type SkillTag } from '../skills/skills.js';
+import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
-import type { ProjectIndex } from '../index/project-index.js';
+import { ProjectIndex } from '../index/project-index.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { withHistory } from '../orchestrator/planner.js';
 import { sessionHistory } from './history.js';
-import { requestKind } from '../orchestrator/request-kind.js';
 import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
+import { LocalReviews, type LocalScope } from './local-review.js';
 import { Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
@@ -94,6 +95,9 @@ export interface Turn {
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
+/** What a local review looks at: what is not committed (the default), or the branch against a target. */
+const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'branch' ? { kind: 'branch', target: typeof p.target === 'string' ? p.target : '' } : { kind: 'uncommitted' });
+
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
 /** A turn that runs: its stop, the messages its agent reads, its log and what it waits for. */
@@ -115,6 +119,8 @@ interface LiveTurn {
 export interface SessionData {
   id: string;
   project: string;
+  /** what Kurultay tells the agent with the next message (Discard put a turn's files back) */
+  notes?: string[];
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -173,6 +179,8 @@ export interface DesktopOptions {
   discoverTimeoutMs?: number;
   /** how often a session waiting for a free model looks again (default 2 s; tests) */
   reservedPollMs?: number;
+  /** how long a project's comparison with its remote holds before a message checks again (default 30 min) */
+  upstreamEveryMs?: number;
   /** the exe updates replace (default: the portable exe, PORTABLE_EXECUTABLE_FILE); null = none */
   updateExe?: string | null;
   /** how often the app looks for an update while it runs (default 6 h) */
@@ -350,6 +358,20 @@ export interface ProjectAnalysis {
   inTurn?: boolean;
 }
 
+/**
+ * What the agent is told with the next message after Discard: the conversation above still shows
+ * the change being made, the project no longer has it.
+ */
+export function discardNote(n: number, text: string, restored: string[], kept: string[]): string {
+  const files = (l: string[]) => l.slice(0, 20).join(', ') + (l.length > 20 ? ` and ${l.length - 20} more` : '');
+  return `[Kurultay] The user DISCARDED the changes of message ${n} ("${text.trim().split('\n')[0].slice(0, 120)}") after it: ${restored.length ? `${files(restored)} ${restored.length === 1 ? 'is' : 'are'} back as before that message` : 'its files are back as before it'}${kept.length ? `; ${files(kept)} ${kept.length === 1 ? 'was' : 'were'} edited by the user afterwards and kept as ${kept.length === 1 ? 'it is' : 'they are'}` : ''}. That change is NOT in the project any more – what the conversation above says about it no longer holds: read the files again and do not build on it.`;
+}
+
+/** Where a session's conversation is kept: in the project's state folder, beside the runs of its turns. */
+function conversationFile(s: SessionData): string {
+  return join(stateDirFor(s.project), 'sessions', `chat-${safe(s.id)}.json`);
+}
+
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
@@ -371,6 +393,8 @@ export class DesktopService extends EventEmitter {
   private readonly tested = new Map<string, number>();
   /** merge request reviews (the rail's Review) */
   private readonly reviews: Reviews;
+  /** reviews of the projects open in the app, on this computer (no GitLab) */
+  private readonly local: LocalReviews;
   /** the review of the queue that runs: the queue waits for it */
   private queuedReview?: string;
   /** tests that wait for the running one to end (a full probe asked during the start-up test): the work waits for them too */
@@ -410,6 +434,24 @@ export class DesktopService extends EventEmitter {
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       onEnd: (id, st) => this.reviewEnded(id, st),
       listTtlMs: opts.reviewListTtlMs,
+    });
+    this.local = new LocalReviews({
+      config: () => this.userConfig(),
+      openProject: (root, bus) => this.openProject(root, bus),
+      changed: (topic, id, delay) => this.changed(topic, id, delay),
+      track: (owner, label) => this.track(owner, label, 'session'),
+      endUsage: (owner) => this.endUsage(owner),
+      notTesting: (what) => this.notTesting(what),
+      projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
+      busy: (root) => [...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === resolve(root)),
+      toAgent: (root, text, session) => {
+        const s = session ? this.sessions.get(session) : undefined;
+        if (s && resolve(s.project) === resolve(root)) {
+          this.send(s.id, text, 'task');
+          return { id: s.id };
+        }
+        return this.startSession(root, text, 'task');
+      },
     });
     this.updater = new Updater({
       current: this.version(),
@@ -480,8 +522,6 @@ export class DesktopService extends EventEmitter {
         return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'));
       case 'sessions.send':
         return this.send(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined);
-      case 'sessions.implement':
-        return this.implement(s('id'), s('turn'));
       case 'sessions.setModel':
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
@@ -561,6 +601,24 @@ export class DesktopService extends EventEmitter {
         return this.reviews.setSummary(s('id'), s('summary'));
       case 'reviews.discard':
         return this.reviews.discard(s('id'));
+      case 'local.list':
+        return this.local.list();
+      case 'local.get':
+        return { project: await this.local.project(s('root')), review: this.local.state(s('root')) ?? null };
+      case 'local.start':
+        return this.local.start(s('root'), localScope(p));
+      case 'local.stop':
+        return this.local.stop(s('root'));
+      case 'local.apply':
+        return this.local.apply(s('root'), s('finding'));
+      case 'local.applyAll':
+        return this.local.applyAll(s('root'));
+      case 'local.discard':
+        return this.local.discard(s('root'));
+      case 'local.toAgent':
+        return this.local.toAgent(s('root'), s('finding'));
+      case 'local.remove':
+        return this.local.remove(s('root'));
       case 'reviews.queue':
         return this.queueReview(s('id'), s('label') || undefined, s('title') || undefined);
       case 'skills.list':
@@ -609,6 +667,12 @@ export class DesktopService extends EventEmitter {
   async dispose(): Promise<void> {
     this.closing = true;
     clearInterval(this.meter);
+    // a speed peak waiting for its 10 s is written now
+    if (this.peaksTimer) {
+      clearTimeout(this.peaksTimer);
+      this.peaksTimer = undefined;
+      if (this.peaks) writeJson(checksFile(), { ...this.checks(), peaks: this.peaks });
+    }
     clearInterval(this.updateTimer);
     for (const r of this.running.values()) {
       r.ctl.abort(new Error('Kurultay was closed'));
@@ -622,6 +686,7 @@ export class DesktopService extends EventEmitter {
     this.startupCtl.abort();
     await this.jira?.done.catch(() => undefined);
     await this.reviews.dispose();
+    await this.local.dispose();
     for (const t of this.pendingChange.values()) clearTimeout(t);
     this.disposed = true;
     this.removeAllListeners();
@@ -686,6 +751,9 @@ export class DesktopService extends EventEmitter {
 
   private peaks?: Record<string, number>;
   private peaksSavedAt = 0;
+  /** the peaks as checks.json has them */
+  private savedPeaks: Record<string, number> = {};
+  private peaksTimer?: ReturnType<typeof setTimeout>;
 
   private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] }; peaks?: Record<string, number> } {
     return readJson(checksFile()) ?? {};
@@ -1016,20 +1084,6 @@ export class DesktopService extends EventEmitter {
     return { queued: false };
   }
 
-  /** "Implement": the approved plan of a plan turn becomes a task turn that follows it. */
-  private implement(id: string, turnId: string) {
-    const s = this.get(id);
-    if (this.running.has(id)) throw new Error('the session is still working – wait until it is done');
-    this.notTesting('press Implement');
-    this.notAnalysing(s.project);
-    const p = s.turns.find((t) => t.id === turnId && t.mode === 'plan');
-    if (!p?.answer) throw new Error('there is no plan to implement');
-    if (p.implemented) throw new Error('this plan was implemented already');
-    p.implemented = true;
-    this.turn(s, p.text, 'task', { fromPlan: p.id });
-    return { ok: true };
-  }
-
   /** The model of a session: a model name, or '' for the best free model (used from the next turn on). */
   private setModel(id: string, model: string) {
     const s = this.get(id);
@@ -1120,13 +1174,28 @@ export class DesktopService extends EventEmitter {
    * most every 10 s.
    */
   private peakOf(model: string, live: number, measured: number): number {
-    this.peaks ??= this.checks().peaks ?? {};
+    if (!this.peaks) {
+      this.peaks = this.checks().peaks ?? {};
+      this.savedPeaks = { ...this.peaks };
+    }
     const best = Math.max(this.peaks[model] ?? 0, measured);
     if (live <= best) return best;
+    const saved = this.savedPeaks[model] ?? 0;
     this.peaks[model] = live;
-    if (Date.now() - this.peaksSavedAt > 10_000) {
+    // a clearly higher speed is kept at once; small rises at most every 10 s – and the last one is
+    // written when the 10 s are over, so it is not lost when nothing comes after it
+    const save = () => {
       this.peaksSavedAt = Date.now();
+      this.savedPeaks = { ...this.peaks };
       writeJson(checksFile(), { ...this.checks(), peaks: this.peaks });
+    };
+    if (live > saved * 1.1 || Date.now() - this.peaksSavedAt > 10_000) save();
+    else if (!this.peaksTimer) {
+      this.peaksTimer = setTimeout(() => {
+        this.peaksTimer = undefined;
+        save();
+      }, Math.max(0, 10_000 - (Date.now() - this.peaksSavedAt)));
+      this.peaksTimer.unref?.();
     }
     return live;
   }
@@ -1213,6 +1282,9 @@ export class DesktopService extends EventEmitter {
     if (changedSince.length && mode === 'ask') return { ok: false, changedSince };
     const r = rewindCheckpoint(s.project, file, { force: mode === 'all' });
     t.result!.discarded = { at: new Date().toISOString(), restored: r.restored.length, kept: r.skipped };
+    // the agent hears of it with the next message: the conversation still shows the change being made
+    const n = s.turns.indexOf(t) + 1;
+    s.notes = [...(s.notes ?? []), discardNote(n, t.text, r.restored, r.skipped)];
     t.result!.applied = false;
     const log = WorkLog.from(t.log);
     log.step('warn', `discarded – ${plural(r.restored.length, 'file')} put back as ${r.restored.length === 1 ? 'it was' : 'they were'} before this task`, [...r.restored, ...r.skipped.map((p) => `! ${p} – left as it is: you changed it after the task`)], { stage: 'apply' });
@@ -1265,6 +1337,7 @@ export class DesktopService extends EventEmitter {
     this.sessions.delete(s.id);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
     const state = stateDirFor(s.project);
+    rmSync(conversationFile(s), { force: true });
     for (const t of s.turns) {
       for (const dir of [join(state, 'sessions', `desktop-${safe(t.id)}`), t.result?.diffPath ? dirname(t.result.diffPath) : '']) {
         // only a folder inside the project's .kurultay – never anything else a path might point at
@@ -1290,12 +1363,12 @@ export class DesktopService extends EventEmitter {
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
     const log = new WorkLog('session');
-    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode, at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
-    if (t.mode === 'task' && !t.fromPlan) t.deciding = true;
+    // one kind of turn (Qwen Code): the agent reads from the message whether to answer, plan or change – no mode is chosen
+    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
     s.turns.push(t);
     s.status = 'running';
     const ctl = new AbortController();
-    const live: LiveTurn = { ctl, inbox: new Inbox(), log, reads: mode === 'task' };
+    const live: LiveTurn = { ctl, inbox: new Inbox(), log, reads: true };
     this.running.set(s.id, live);
     log.onChange = () => this.changed('session', s.id, 150);
     this.save(s);
@@ -1304,7 +1377,6 @@ export class DesktopService extends EventEmitter {
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
-      t.deciding = false;
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
@@ -1331,120 +1403,56 @@ export class DesktopService extends EventEmitter {
     beat.unref?.();
     const root = s.project;
     try {
-      log.begin('project');
+      log.begin('agent');
       // a turn that was queued behind another one may start while the models are tested: it waits
       if (this.modelTest || this.testQueued) {
-        log.step('info', 'waiting for the test of the models to end', [], { stage: 'project' });
+        log.step('wait', 'waiting for the test of the models to end');
         await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
         ctl.signal.throwIfAborted();
       }
-      log.step('info', `folder ${root}`, [], { stage: 'project' });
       let app = await this.openProject(root, bus, s);
-      // the whole turn in the session's event log: the model measurement, the analysis and an Ask
-      // answer too, not only the agent's run (which writes to the same file)
+      // the whole turn in the session's event log (the agent's run writes to the same file)
       bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
-      if (t.deciding) await this.decideMode(s, t, live, app);
-      await this.upToDate(s, live, app);
-      // an Ask only reads: it is not stopped by missing submodules, only told about them
-      await this.submodules(s, root, app.stateDir, live, t.mode !== 'question');
       if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-      // models without a capability profile are measured once (saved for every project)
-      const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
-      if (missing.length) {
-        const step = log.step('model', `measuring ${plural(missing.length, 'new model')} once: ${missing.map(short).join(', ')}`, [], { stage: 'project' });
-        await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, what) => log.add(step, [`${short(key)}: ${what}`]) }).catch((e: unknown) => {
-          if (ctl.signal.aborted) throw e;
-          log.add(step, [`! the probe failed: ${errorMessage(e)} – going on with what is known`]);
-        });
-        app = await this.openProject(root, bus, s);
+      const first = !this.prepared.has(resolve(root));
+      // what is done once per project while the app runs: whether the branch is behind its remote,
+      // the submodules, the models never measured – not before every message
+      // the branch against its remote: with the first message, then again after a while (not before every message)
+      const key = resolve(root);
+      if (first || Date.now() - (this.upstreamAt.get(key) ?? 0) >= (this.opts.upstreamEveryMs ?? 30 * 60_000)) {
+        await this.upToDate(s, live, app);
+        this.upstreamAt.set(key, Date.now());
+      }
+      if (first) {
+        await this.submodules(s, root, app.stateDir, live, true);
+        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
+        if (missing.length) {
+          const step = log.step('model', `measuring ${plural(missing.length, 'new model')} once: ${missing.map(short).join(', ')}`);
+          await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, what) => log.add(step, [`${short(key)}: ${what}`]) }).catch((e: unknown) => {
+            if (ctl.signal.aborted) throw e;
+            log.add(step, [`! the probe failed: ${errorMessage(e)} – going on with what is known`]);
+          });
+          app = await this.openProject(root, bus, s);
+        }
       }
       await this.waitForModel(app, s, log, ctl.signal);
-      // the index and the analysis with the project's bar (a large project's first scan takes minutes)
-      const tr = this.tracker(root, ctl, true);
-      tr.listen(bus);
-      const scanStep = log.step('analysis', 'index: listing the files …', [], { stage: 'project' });
-      let shown = 0;
-      let index: ProjectIndex & { lastStats?: { added: number; changed: number; removed: number } };
-      try {
-        index = await tr.index(app, ctl.signal, (text) => {
-          if (Date.now() - shown < 1000) return;
-          shown = Date.now();
-          log.retitle(scanStep, `${text} …`);
-        });
-      } catch (e) {
-        tr.end(undefined, errorMessage(e));
-        throw e;
-      }
-      const stats = index.lastStats;
-      log.retitle(scanStep, `index: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''}`);
-      if (t.mode === 'question') tr.end('indexed – a question reads the project as it is');
-      if (t.mode === 'question') {
-        // a question only reads the project and answers: no analysis, build or apply
-        log.end('project', 'done', plural(index.files.length, 'file'));
-        log.begin('agent', 'question');
-        // the follow-up words of the last turns help the search; the whole session is the context
-        const history = s.turns.slice(0, -1).filter((x) => x.result || x.answer).map((x) => ({ question: x.text, answer: x.answer ?? '' }));
-        const r = await askProject(app, index, t.text, { history, earlier: this.earlierOf(s, app), signal: ctl.signal });
-        t.answer = r.answer;
-        log.step('ok', `answered by ${r.members.map(short).join(', ')}${r.chair ? ` (merged by ${short(r.chair)})` : ''}`, [], { stage: 'agent' });
-        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a question');
-        log.finish('done');
-        t.result = { status: 'answered', files: [] };
-        s.status = 'done';
-        return;
-      }
-      const plan = t.fromPlan ? s.turns.find((x) => x.id === t.fromPlan)?.answer : undefined;
-      let arch: string;
-      try {
-        arch = await architecture(app, index, bus, ctl.signal);
-        tr.end(arch);
-      } catch (e) {
-        tr.end(undefined, ctl.signal.aborted ? 'stopped' : errorMessage(e));
-        throw e;
-      }
-      log.step('analysis', arch, [join(app.stateDir, 'ARCHITECTURE.md')], { stage: 'project' });
-      // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for in the code
-      const varLines: string[] = [];
-      const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
-        if (ctl.signal.aborted) throw e;
-        varLines.push(`! could not look for the pipeline's variables: ${errorMessage(e)}`);
-        return undefined;
-      });
-      if (vars) {
-        const shown = Object.entries(vars.vars).map(([k, v]) => `$${k} = ${v.value} (${v.how === 'config' ? 'configuration' : v.from})`);
-        log.step(vars.missing.length ? 'warn' : 'analysis', vars.missing.length ? `pipeline variables without a value: ${vars.missing.map((n) => `$${n}`).join(', ')}` : `pipeline variables found in the code: ${plural(Object.keys(vars.vars).length, 'variable')}`, varLines.length ? varLines : shown, { stage: 'project' });
-        app.verifyFrom = applyPipelineVerify(root, app.config, app.stateDir, bus) ?? app.verifyFrom;
-      } else if (varLines.length) log.step('warn', varLines[0].replace(/^! /, ''), [], { stage: 'project' });
-      const reg = SkillRegistry.discover(root, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
-      const vis = reg.visible();
-      log.step('skill', vis.length ? `${plural(vis.length, 'skill')} available` : 'no skills', vis.map((x) => `${x.name}${x.always ? ' (always)' : x.keywords.length ? ` (keywords: ${x.keywords.join(', ')})` : ''} – ${x.source}`), { stage: 'project' });
-      if ((!app.verifyFrom || app.verifyFrom.startsWith('skill ')) && (app.config.verify.build || app.config.verify.test)) log.step('run', `build/test commands from ${app.verifyFrom ? `the ${app.verifyFrom}` : 'the configuration'}`, [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });
-      log.end('project', 'done', `${plural(index.files.length, 'file')} · ${plural(vis.length, 'skill')}${app.config.verify.test || app.config.verify.build ? ' · build/test' : ''}`);
-
-      if (t.mode === 'plan') {
-        // a plan only reads the project and writes how the task would be done: nothing changes
-        log.begin('agent', 'plan');
-        const r = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).planOnly(this.taskOf(s, t.text, app), { signal: ctl.signal, sessionId: `desktop-${safe(t.id)}`, askUser: (q) => this.agentAsks(s, live, q) });
-        // stopped: what the agent had written is no plan
-        ctl.signal.throwIfAborted();
-        if (!r.plan) throw new Error(`no plan came back (${r.status}${r.error ? `: ${r.error}` : ''})`);
-        // a failed agent wrote no plan: what it left (an error, a note) is not shown as one
-        if (r.status === 'failed') throw new Error(`the plan failed: ${r.error || r.plan.split('\n')[0]}`);
-        t.answer = r.plan;
-        log.step('ok', 'the plan is ready – nothing in the project was changed', [], { stage: 'agent' });
-        for (const id of ['verify', 'apply'] as const) log.end(id, 'done', 'not needed for a plan');
-        log.finish('done');
-        t.result = { status: 'planned', files: [] };
-        s.status = 'done';
-        return;
-      }
+      const index = await this.prepare(root, app, live, bus);
+      // the build commands the project's pipeline gives (found by the analysis): a build skill written meanwhile counts too
+      app.verifyFrom = applyPipelineVerify(root, app.config, app.stateDir, bus) ?? app.verifyFrom;
       // the agent works in the project folder itself: nothing waits to be applied; Discard puts the folder back
       app.config.orchestrator.confirmMerge = false;
       t.work = join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`);
       this.save(s);
-      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(this.taskOf(s, t.text, app), {
+      // the conversation goes on (Qwen Code): the agent sees the earlier messages, its tool calls and its replies
+      const conv = this.conversation(s);
+      // a session of an earlier version has no conversation kept: what its turns did is told once
+      const earlier = conv.length ? '' : this.earlierOf(s, app);
+      const notes = s.notes ?? [];
+      const message = [...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
+      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).converse(message, {
         signal: ctl.signal,
-        // a build skill written while the task runs counts from the next build on
+        conversation: conv,
+        languageOf: t.text,
         beforeVerify: () => void applyPipelineVerify(root, app.config, app.stateDir, bus),
         onBuildFailure: async (f) => {
           const changed = await repairPipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, bus, signal: ctl.signal, failure: f.output, command: f.command });
@@ -1454,8 +1462,16 @@ export class DesktopService extends EventEmitter {
         inbox: live.inbox,
         askUser: (q) => this.agentAsks(s, live, q),
         sessionId: `desktop-${safe(t.id)}`,
-        approvedPlan: plan,
       });
+      // the notes went with this message
+      s.notes = undefined;
+      this.keepConversation(s, report.conversation);
+      // the index knows what the agent changed (no scan of the project)
+      try {
+        if (report.changedFiles.length && index.refreshFiles(report.changedFiles, { include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes })) index.save();
+      } catch {
+        /* the next analysis brings it up to date */
+      }
       live.reads = false;
       // a message the agent did not get to read before it finished: the next turn, not lost
       const unread = live.inbox.unread();
@@ -1464,22 +1480,22 @@ export class DesktopService extends EventEmitter {
         const text = [...unread, ...(live.next ? [live.next.text] : [])].join('\n\n');
         live.next = { text, mode: 'task' };
       }
-      // what the agent says it did or found: the answer of a task that changes nothing (a look into a bug), and what stopped at the step limit
-      const said = report.subtasks
-        .map((st) => (st.candidates.find((c) => c.worker === st.winner?.worker) ?? st.candidates[st.candidates.length - 1])?.summary?.trim())
-        .filter((x): x is string => !!x && !/^step limit reached \(\d+\)$/.test(x));
-      if (said.length) t.answer = said.join('\n\n');
+      if (report.reply) t.answer = report.reply;
       const files = diffFiles(readDiff(report.diffPath));
-      const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? 'passed' : 'failed') : 'not run';
-      // nothing changed but the agent reported what it found (a look into a bug, the step limit): its report is the result, not a failure
-      const reported = !report.changedFiles.length && said.length > 0;
+      const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? (report.verifiedByAgent ? 'passed (run by the agent)' : 'passed') : 'failed') : 'not run';
+      // nothing changed but the agent answered (a question, a plan, a look into a bug): its reply is the result
+      const reported = !report.changedFiles.length && !!report.reply;
       const failed = report.status === 'failed' && !reported;
       const lost = (report.unrestorable ?? []).map((f) => f.path);
       t.result = { status: reported ? 'answered' : report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name), ...(lost.length ? { unrestorable: lost } : {}) };
-      if (!report.changedFiles.length) {
-        log.step(failed ? 'fail' : reported ? 'info' : 'warn', reported ? 'nothing changed – the agent\'s report is under the work log' : `no change${report.stopReason ? ` – ${report.stopReason}` : ''}`, [], { stage: 'apply' });
-        log.end('apply', failed ? 'failed' : 'done', reported ? 'nothing changed · the report is the result' : 'nothing changed');
-      } else if (report.merge) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
+      if (report.changedFiles.length && report.merge) {
+        log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
+        this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
+      } else if (failed) {
+        const why = report.stopReason ?? report.error?.split('\n')[0].slice(0, 300) ?? '';
+        t.result.error = `the agent failed${why ? `: ${why}` : ''}`;
+        log.step('fail', t.result.error);
+      }
       log.finish(failed ? 'failed' : 'done');
       s.status = failed ? 'failed' : 'done';
     } catch (e) {
@@ -1489,14 +1505,86 @@ export class DesktopService extends EventEmitter {
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
       this.leftBy(s, t);
-      if (t.result.applied) {
-        log.step('warn', `${plural(t.result.files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${t.result.files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${t.result.files.length === 1 ? 'it' : 'them'} back`, t.result.files.map((f) => f.path), { stage: 'apply' });
-        log.end('apply', 'warn', `${plural(t.result.files.length, 'file')} changed`);
-      }
+      if (t.result.applied) log.step('warn', `${plural(t.result.files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${t.result.files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${t.result.files.length === 1 ? 'it' : 'them'} back`, t.result.files.map((f) => f.path));
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
       clearInterval(beat);
       this.endUsage(s.id);
+    }
+  }
+
+  /** when a project was last compared with its remote (root → time) */
+  private readonly upstreamAt = new Map<string, number>();
+
+  /** projects made ready while the app runs (root → its index): their next message starts at once */
+  private readonly prepared = new Map<string, ProjectIndex>();
+
+  /**
+   * The project's index and analysis for a turn – brought up to date once while the app runs, not
+   * before every message. git tells whether anything changed since the last analysis (the commit,
+   * what `git status` lists, the content of those files): the same → nothing is read again. After
+   * that the turns use what is here; the files the agent changes go into the index as it goes, and
+   * their summaries are renewed the next time the app uses the project.
+   */
+  private async prepare(root: string, app: App, live: LiveTurn, bus: EventBus): Promise<ProjectIndex> {
+    const key = resolve(root);
+    const kept = this.prepared.get(key);
+    if (kept && resolve(kept.stateDir) === resolve(app.stateDir)) return kept;
+    const { log, ctl } = live;
+    const mark = projectMark(root);
+    const loaded = ProjectIndex.load(root, app.stateDir);
+    if (mark && loaded && mark === savedMark(app.stateDir) && existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) {
+      log.step('analysis', 'the project is as it was at its last analysis (git) – nothing to read again');
+      this.prepared.set(key, loaded);
+      return loaded;
+    }
+    // the index and the analysis with the project's bar (a large project's first scan takes minutes)
+    const tr = this.tracker(root, ctl, true);
+    tr.listen(bus);
+    const step = log.step('analysis', loaded ? 'the project changed since its last analysis – updating it' : 'analysing the project (once)');
+    let index: ProjectIndex & { lastStats?: { added: number; changed: number; removed: number } };
+    try {
+      let shown = 0;
+      index = await tr.index(app, ctl.signal, (text) => {
+        if (Date.now() - shown < 1000) return;
+        shown = Date.now();
+        log.retitle(step, `${loaded ? 'updating the analysis' : 'analysing the project'}: ${text} …`);
+      });
+      const stats = index.lastStats;
+      const arch = await architecture(app, index, bus, ctl.signal);
+      tr.end(arch);
+      log.retitle(step, `analysis: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''} – ${arch}`);
+    } catch (e) {
+      tr.end(undefined, ctl.signal.aborted ? 'stopped' : errorMessage(e));
+      throw e;
+    }
+    // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for once
+    const varLines: string[] = [];
+    const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
+      if (ctl.signal.aborted) throw e;
+      varLines.push(`! could not look for the pipeline's variables: ${errorMessage(e)}`);
+      return undefined;
+    });
+    if (vars?.missing.length) log.step('warn', `pipeline variables without a value: ${vars.missing.map((n) => `$${n}`).join(', ')}`, varLines);
+    saveMark(app.stateDir, projectMark(root));
+    this.prepared.set(key, index);
+    return index;
+  }
+
+  /** The conversation of a session so far (kept in the project's state folder; empty for a new one). */
+  private conversation(s: SessionData): ChatMessage[] {
+    const file = conversationFile(s);
+    const kept = readJson<{ version?: number; messages?: ChatMessage[] }>(file);
+    return Array.isArray(kept?.messages) ? kept.messages : [];
+  }
+
+  private keepConversation(s: SessionData, messages: ChatMessage[]): void {
+    const file = conversationFile(s);
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ version: 1, messages }));
+    } catch (e) {
+      this.emit('notify', { title: 'Kurultay', body: `the conversation could not be kept: ${errorMessage(e)}` });
     }
   }
 
@@ -1546,42 +1634,6 @@ export class DesktopService extends EventEmitter {
     }
     writeSubmoduleState(stateDir, { ...state, accepted: state.missing.map((m) => m.path) });
     log.step('info', `going on without ${names} – the analysis and the agent know their code is not here`, [], { stage: 'project' });
-  }
-
-  /**
-   * A task whose request asks no change – a question about the code, or the cause of a problem –
-   * would run the agent until its steps say nothing: Kurultay reads the request first and, when it
-   * reads as another mode than the one chosen, asks which one to go on in. The stages show only
-   * once the mode is settled.
-   */
-  private async decideMode(s: SessionData, t: Turn, live: LiveTurn, app: App): Promise<void> {
-    const { log, ctl } = live;
-    try {
-      if (app.config.orchestrator.autoPlan === false || !app.router.size) return;
-      const kind = await requestKind(app.router, t.text, ctl.signal);
-      if (kind !== 'question' && kind !== 'problem') return;
-      const other = kind === 'question' ? 'Ask' : 'Plan';
-      const text = kind === 'question'
-        ? 'This looks like a question about the code – it asks no change. Go on in Ask or as a task?'
-        : 'This asks for the cause of a problem, not for a change yet. Go on in Plan (the finding and the fix, nothing changed) or as a task?';
-      const detail = kind === 'question'
-        ? ['Ask reads the project and answers; nothing is built or changed.', 'A task runs the agent, which may change the project.']
-        : ['Plan finds the cause and writes the fix as a plan; Implement under it does the work.', 'A task runs the agent, which may change the project.'];
-      log.step('wait', text, detail, { stage: 'project' });
-      const yes = await this.askUser(s, live, { text, detail, yes: `Go on in ${other}`, no: 'Go on as a task' }, `${other} or task?`);
-      if (!yes) {
-        log.step('info', 'goes on as a task (your choice)', [], { stage: 'project' });
-        return;
-      }
-      t.mode = kind === 'question' ? 'question' : 'plan';
-      live.reads = false;
-      t.autoMode = true;
-      log.step('info', kind === 'question' ? 'answered as a question (Ask, your choice) – nothing is changed' : 'planned (Plan, your choice): the finding and the fix; nothing is changed, Implement under the plan does the work', [], { stage: 'project' });
-    } finally {
-      t.deciding = false;
-      this.save(s);
-      this.changed('session', s.id);
-    }
   }
 
   /** Ask the user a question the work waits on (two answers); true for `yes`. Stop rejects. */
@@ -1808,8 +1860,18 @@ export class DesktopService extends EventEmitter {
           });
           app = await this.openProject(root, bus);
         }
+        // git says whether the project changed since its last analysis: the same → nothing is read again
+        const mark = projectMark(root);
+        const loaded = ProjectIndex.load(root, app.stateDir);
+        if (mark && loaded && mark === savedMark(app.stateDir) && existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) {
+          this.prepared.set(root, loaded);
+          tr.end('up to date – the project is as it was at its last analysis (git)');
+          return;
+        }
         const index = await tr.index(app, ctl.signal);
         tr.end(await architecture(app, index, bus, ctl.signal));
+        saveMark(app.stateDir, projectMark(root));
+        this.prepared.set(root, index);
       } catch (e) {
         tr.end(undefined, ctl.signal.aborted ? 'stopped – the first task analyses the project' : errorMessage(e));
       }

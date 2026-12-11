@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { DesktopService } from '../../src/desktop/service.js';
+import type { LocalProject, LocalReviewState } from '../../src/desktop/local-review.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { tmpProject } from '../helpers.js';
+
+/**
+ * A local review in the desktop service: a project open in the app, on this computer – no GitLab.
+ * What is not committed yet (new files too), or the branch against a target branch; the reviewer
+ * (a model of the test, by a script) reads and comments; nothing of it goes into the project or
+ * the user's git staging. A fix is applied to its file, all of them at once, and put back by
+ * Discard; a finding without a fix goes to the agent of a session.
+ */
+
+const home = tmpProject({}, { prefix: 'k-desktop-local-review-home-' });
+process.env.KURULTAY_HOME = home;
+
+const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(25);
+  }
+}
+
+const MATH = `export function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+export function avg(list) {
+  let sum = 0;
+  for (const x of list) sum += x;
+  return sum / list.length;
+}
+`;
+
+type Get = { project: LocalProject; review: LocalReviewState | null };
+type Applied = LocalReviewState & { done: number; skipped: Array<{ id: string; why: string }> };
+
+describe('desktop service: a local review', () => {
+  let mock: MockServerHandle;
+  let script: (step: number, req: MockRequest) => MockReply | undefined;
+  const briefs: Array<{ system: string; task: string }> = [];
+  /** the agent of a session waits while this is set */
+  let agentHeld: Promise<void> | undefined;
+  const svcs: DesktopService[] = [];
+  let svc: DesktopService;
+  let proj = '';
+  const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+  const comment = (path: string, line: number, severity: string, text: string, extra: Record<string, unknown> = {}) => call('review_comment', { path, line, severity, comment: text, ...extra });
+  const service = () => {
+    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30 });
+    svcs.push(s);
+    return s;
+  };
+  const get = () => svc.call('local.get', { root: proj }) as Promise<Get>;
+  const ended = () => until(async () => {
+    const r = await get();
+    return r.review && r.review.status !== 'running' ? r.review : undefined;
+  }, 120_000, 'the end of the local review');
+  const staged = () => g(proj, 'diff', '--cached', '--name-only').trim();
+  const status = () => g(proj, 'status', '--porcelain=v1', '--untracked-files=all');
+
+  before(async () => {
+    mock = await startMockServer([
+      {
+        id: 'reviewer',
+        quality: 'good',
+        tools: true,
+        ctx: 65_536,
+        handler: (r) => {
+          const system = r.messages[0]?.content ?? '';
+          if (/You review a change in a project/.test(system)) {
+            const step = r.messages.filter((m) => m.role === 'tool').length;
+            if (step === 0) briefs.push({ system, task: r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n') });
+            return script(step, r);
+          }
+          if (agentHeld && /You are working with the user in a conversation/.test(system)) return { content: 'thinking', after: agentHeld };
+          return undefined;
+        },
+      },
+    ]);
+    // a project with a dev branch, a feature branch made from it with a commit, and work not committed:
+    // a changed file, a new file, and a change the user staged
+    proj = tmpProject({ 'src/math.js': MATH, 'README.md': '# app\n', 'test.js': "import { clamp } from './src/math.js';\nif (clamp(5, 0, 3) !== 3) throw new Error('clamp');\n" }, { prefix: 'k-local-review-proj-' });
+    g(proj, 'init', '-q', '-b', 'dev');
+    g(proj, 'add', '.');
+    g(proj, 'commit', '-qm', 'one');
+    g(proj, 'checkout', '-q', '-b', 'feature/avg');
+    writeFileSync(join(proj, 'src/math.js'), MATH.replace('return sum / list.length;', 'return list.length ? sum / list.length : 0;'));
+    g(proj, 'commit', '-qam', 'avg of nothing');
+    writeFileSync(join(proj, 'src/math.js'), MATH.replace('return sum / list.length;', 'return list.length ? sum / list.length : 0;').replace('  return Math.min(Math.max(value, min), max);', '  if (min > max) return value;\n  return Math.min(Math.max(value, min), min);'));
+    writeFileSync(join(proj, 'src/new.js'), 'export const twice = (x) => x * 3;\n');
+    writeFileSync(join(proj, 'README.md'), '# app\n\nMath helpers.\n');
+    g(proj, 'add', 'README.md');
+    svc = service();
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } });
+    await svc.call('projects.add', { path: proj });
+  });
+  after(async () => {
+    for (const s of svcs) await s.dispose();
+    await mock?.close();
+  });
+
+  it('lists the open projects with their branch, how many files are changed, and the branch to compare with', async () => {
+    const plain = tmpProject({ 'a.txt': 'a' }, { prefix: 'k-local-review-plain-' });
+    await svc.call('projects.add', { path: plain });
+    const list = (await svc.call('local.list', {})) as LocalProject[];
+    const p = list.find((x) => x.root === proj)!;
+    assert.deepEqual([p.git, p.branch, p.changed, p.target, p.running], [true, 'feature/avg', 3, 'dev', false]);
+    assert.deepEqual(p.branches, ['dev']);
+    const q = list.find((x) => x.root === plain)!;
+    assert.deepEqual([q.git, q.changed, q.branches], [false, 0, []]);
+    await svc.call('projects.remove', { path: plain });
+    // a folder without git cannot be reviewed locally – it says why
+    await svc.call('projects.add', { path: plain });
+    svc.call('local.start', { root: plain });
+    const failed = await until(async () => {
+      const r = (await svc.call('local.get', { root: plain })) as Get;
+      return r.review?.status === 'failed' ? r.review : undefined;
+    }, 30_000, 'the failed review');
+    assert.match(failed.error ?? '', /not a git repository/);
+    await svc.call('projects.remove', { path: plain });
+  });
+
+  it('what is not committed: the new file too, line by line; findings stay here – nothing in the project, the staging untouched', async () => {
+    const before = status();
+    assert.equal(staged(), 'README.md');
+    script = (step) =>
+      [
+        comment('src/math.js', 3, 'major', 'The upper bound is `min`: clamp(5, 0, 3) gives 0.', { suggestion: '  return Math.min(Math.max(value, min), max);' }),
+        comment('src/new.js', 1, 'minor', 'twice multiplies by 3.', { suggestion: 'export const twice = (x) => x * 2;' }),
+        comment('src/math.js', 2, 'minor', 'Swapped bounds return the value unclamped; say why or swap them.'),
+        call('finish', { summary: 'clamp has the wrong upper bound; twice is wrong.' }),
+      ][step];
+    const st = (await svc.call('local.start', { root: proj })) as LocalReviewState;
+    assert.equal(st.status, 'running');
+    const r = await ended();
+    assert.equal(r.status, 'done', r.error);
+    assert.equal(r.summary, 'clamp has the wrong upper bound; twice is wrong.');
+    assert.deepEqual(r.scope, { kind: 'uncommitted' });
+    assert.equal(r.branch, 'feature/avg');
+    assert.equal(r.base, g(proj, 'rev-parse', 'HEAD').trim(), 'what is not committed: against HEAD');
+    // the change: the staged README, the changed file, the new file – not the commit of the branch
+    assert.deepEqual(r.files.map((f) => [f.path, f.status, f.added, f.removed]), [
+      ['README.md', 'modified', 2, 0],
+      ['src/math.js', 'modified', 2, 1],
+      ['src/new.js', 'added', 1, 0],
+    ]);
+    const math = r.files.find((f) => f.path === 'src/math.js')!;
+    assert.deepEqual(math.rows.filter((x) => x.kind !== 'ctx'), [
+      { kind: 'hunk', text: '@@ -1,5 +1,6 @@' },
+      { kind: 'del', old: 2, text: '  return Math.min(Math.max(value, min), max);' },
+      { kind: 'add', line: 2, text: '  if (min > max) return value;' },
+      { kind: 'add', line: 3, text: '  return Math.min(Math.max(value, min), min);' },
+    ]);
+    assert.deepEqual(r.findings.map((f) => [f.id, f.path, f.line, f.severity, f.state, f.text, !!f.suggestion]), [
+      ['f1', 'src/math.js', 3, 'major', 'open', '  return Math.min(Math.max(value, min), min);', true],
+      ['f2', 'src/new.js', 1, 'minor', 'open', 'export const twice = (x) => x * 3;', true],
+      ['f3', 'src/math.js', 2, 'minor', 'open', '  if (min > max) return value;', false],
+    ]);
+    // the reviewer was told what it looks at, with the lines numbered as the files are now
+    const brief = briefs.at(-1)!;
+    assert.match(brief.system, /\(what is not committed yet\); you do not change it/);
+    assert.match(brief.task, /Review this change of the project: what is not committed yet\./);
+    assert.match(brief.task, /\+ {4}3 {4}return Math\.min\(Math\.max\(value, min\), min\);/);
+    assert.match(brief.task, /### src\/new\.js \(new file\)/);
+    // nothing of the review in the project, the user's staging as it was
+    assert.equal(status(), before);
+    assert.equal(staged(), 'README.md');
+    assert.ok(!existsSync(join(proj, '.kurultay')));
+    const listed = ((await svc.call('local.list', {})) as LocalProject[]).find((x) => x.root === proj)!;
+    assert.deepEqual(listed.review && [listed.review.status, listed.review.findings, listed.review.open], ['done', 3, 3]);
+  });
+
+  it('Apply: a fix in its file; the findings below move with it; one without a fix, or applied twice, says so', async () => {
+    const was = readFileSync(join(proj, 'src/math.js'), 'utf8');
+    // a fix of two lines for the line above the others: they move down by one
+    script = (step) => [comment('src/math.js', 2, 'minor', 'Swap the bounds.', { suggestion: '  if (min > max) [min, max] = [max, min];\n  // swapped' }), comment('src/math.js', 3, 'major', 'Upper bound.', { suggestion: '  return Math.min(Math.max(value, min), max);' }), call('finish', { summary: 'two' })][step];
+    await svc.call('local.start', { root: proj });
+    const r = await ended();
+    const a = (await svc.call('local.apply', { root: proj, finding: 'f1' })) as LocalReviewState;
+    assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), was.replace('  if (min > max) return value;', '  if (min > max) [min, max] = [max, min];\n  // swapped'));
+    assert.deepEqual(a.findings.map((f) => [f.id, f.state, f.line, f.reviewedLine]), [['f1', 'applied', 2, 2], ['f2', 'open', 4, 3]]);
+    await assert.rejects(svc.call('local.apply', { root: proj, finding: 'f1' }), /applied already/);
+    // the moved finding is applied on its new line
+    await svc.call('local.apply', { root: proj, finding: 'f2' });
+    assert.match(readFileSync(join(proj, 'src/math.js'), 'utf8'), /\/\/ swapped\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n\}/);
+    await assert.rejects(svc.call('local.apply', { root: proj, finding: 'nope' }), /no such finding/);
+    // Discard: the file as it was before the first fix, the findings open on their reviewed lines
+    const d = (await svc.call('local.discard', { root: proj })) as LocalReviewState & { restored: string[]; kept: string[] };
+    assert.deepEqual([d.restored, d.kept], [['src/math.js'], []]);
+    assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), was);
+    assert.deepEqual(d.findings.map((f) => [f.id, f.state, f.line]), [['f1', 'open', 2], ['f2', 'open', 3]]);
+    await assert.rejects(svc.call('local.discard', { root: proj }), /no fix of this review is applied/);
+    // nothing with a fix left to apply
+    await svc.call('local.apply', { root: proj, finding: 'f1' });
+    await svc.call('local.apply', { root: proj, finding: 'f2' });
+    await assert.rejects(svc.call('local.applyAll', { root: proj }), /no open finding has a fix to apply/);
+    await svc.call('local.discard', { root: proj });
+    assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), was);
+    assert.equal(r.findings.length, 2);
+  });
+
+  it('Apply all: every open fix, from the bottom up; a line changed since the review is named and left; Discard leaves a file changed after the fix', async () => {
+    const math = readFileSync(join(proj, 'src/math.js'), 'utf8');
+    const neu = readFileSync(join(proj, 'src/new.js'), 'utf8');
+    script = (step) =>
+      [
+        comment('src/math.js', 2, 'minor', 'Swap.', { suggestion: '  if (min > max) [min, max] = [max, min];' }),
+        comment('src/math.js', 3, 'major', 'Upper bound.', { suggestion: '  return Math.min(Math.max(value, min), max);' }),
+        comment('src/new.js', 1, 'minor', 'Times two.', { suggestion: 'export const twice = (x) => x * 2;' }),
+        comment('src/math.js', 9, 'nit', 'No fix here.'),
+        call('finish', { summary: 'three fixes' }),
+      ][step];
+    await svc.call('local.start', { root: proj });
+    await ended();
+    // the user changes the line of the fix in new.js before applying
+    writeFileSync(join(proj, 'src/new.js'), 'export const twice = (x) => x + x + x;\n');
+    const all = (await svc.call('local.applyAll', { root: proj })) as Applied;
+    assert.equal(all.done, 2);
+    assert.deepEqual(all.skipped.map((x) => [x.id, x.why]), [['f3', 'line 1 of src/new.js changed since the review – review again']]);
+    assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), math.replace('  if (min > max) return value;\n  return Math.min(Math.max(value, min), min);', '  if (min > max) [min, max] = [max, min];\n  return Math.min(Math.max(value, min), max);'));
+    assert.deepEqual(all.findings.map((f) => f.state), ['applied', 'applied', 'open', 'open']);
+    // again: only the one left, still not applied
+    const again = (await svc.call('local.applyAll', { root: proj })) as Applied;
+    assert.deepEqual([again.done, again.skipped.map((x) => x.id)], [0, ['f3']]);
+    // a line of the user's after the fix: Discard names the file and leaves it
+    writeFileSync(join(proj, 'src/math.js'), `${readFileSync(join(proj, 'src/math.js'), 'utf8')}// mine\n`);
+    const d = (await svc.call('local.discard', { root: proj })) as LocalReviewState & { restored: string[]; kept: string[] };
+    assert.deepEqual([d.restored, d.kept], [[], ['src/math.js']]);
+    assert.match(readFileSync(join(proj, 'src/math.js'), 'utf8'), /\/\/ mine\n$/);
+    // put back as the test had it
+    writeFileSync(join(proj, 'src/math.js'), math);
+    writeFileSync(join(proj, 'src/new.js'), neu);
+  });
+
+  it('a finding without a fix goes to the agent: a session of the project gets it, the next one goes to the same session', async () => {
+    script = (step) => [comment('src/math.js', 2, 'minor', 'Swapped bounds return the value unclamped.'), comment('src/new.js', 1, 'minor', 'twice multiplies by 3.'), call('finish', { summary: 'two' })][step];
+    await svc.call('local.start', { root: proj });
+    await ended();
+    const sent = (await svc.call('local.toAgent', { root: proj, finding: 'f1' })) as LocalReviewState & { session: string };
+    assert.ok(sent.session);
+    assert.deepEqual(sent.findings.map((f) => [f.state, f.session]), [['sent', sent.session], ['open', undefined]]);
+    const sess = (await svc.call('sessions.get', { id: sent.session })) as { project: string; turns: Array<{ text: string }> };
+    assert.equal(sess.project, proj);
+    assert.equal(sess.turns[0]!.text, 'Fix this finding of a review of the changes not committed yet:\n\nsrc/math.js:2 (minor) – Swapped bounds return the value unclamped.');
+    await until(async () => !((await svc.call('sessions.get', { id: sent.session })) as { running: boolean }).running, 120_000, 'the session turn');
+    const second = (await svc.call('local.toAgent', { root: proj, finding: 'f2' })) as LocalReviewState & { session: string };
+    assert.equal(second.session, sent.session, 'the same session');
+    const s2 = await until(async () => {
+      const x = (await svc.call('sessions.get', { id: sent.session })) as { running: boolean; turns: Array<{ text: string }> };
+      return !x.running && x.turns.length === 2 ? x : undefined;
+    }, 120_000, 'the second turn');
+    assert.match(s2.turns[1]!.text, /src\/new\.js:1 \(minor\) – twice multiplies by 3\./);
+    // the agent may have changed the files: the test puts them back
+    g(proj, 'checkout', '--', 'src/math.js');
+  });
+
+  it('while a session works in the folder no fix is applied or put back', async () => {
+    script = (step) => [comment('src/math.js', 3, 'major', 'Upper bound.', { suggestion: '  return Math.min(Math.max(value, min), max);' }), call('finish', { summary: 'one' })][step];
+    writeFileSync(join(proj, 'src/math.js'), MATH.replace('return sum / list.length;', 'return list.length ? sum / list.length : 0;').replace('  return Math.min(Math.max(value, min), max);', '  if (min > max) return value;\n  return Math.min(Math.max(value, min), min);'));
+    await svc.call('local.start', { root: proj });
+    await ended();
+    let release!: () => void;
+    agentHeld = new Promise<void>((r) => (release = r));
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is avg defined?' })) as { id: string };
+    await until(async () => ((await svc.call('sessions.get', { id })) as { running: boolean }).running, 30_000, 'the session runs');
+    await assert.rejects(svc.call('local.apply', { root: proj, finding: 'f1' }), /a session works in this folder now/);
+    await assert.rejects(svc.call('local.applyAll', { root: proj }), /a session works in this folder now/);
+    agentHeld = undefined;
+    release();
+    await svc.call('sessions.stop', { id });
+    await until(async () => !((await svc.call('sessions.get', { id })) as { running: boolean }).running, 60_000, 'the session ends');
+    await svc.call('local.apply', { root: proj, finding: 'f1' });
+    await svc.call('local.discard', { root: proj });
+  });
+
+  it('this branch against a target: the commits of the branch and what is not committed; an unknown target says so', async () => {
+    script = (step) => [call('finish', { summary: 'fine' })][step];
+    await svc.call('local.start', { root: proj, scope: 'branch', target: 'dev' });
+    const r = await ended();
+    assert.equal(r.status, 'done', r.error);
+    assert.deepEqual(r.scope, { kind: 'branch', target: 'dev' });
+    assert.equal(r.base, g(proj, 'rev-parse', 'dev').trim(), 'where the branch left dev');
+    const math = r.files.find((f) => f.path === 'src/math.js')!;
+    // the branch's commit (avg of nothing) and the change not committed (clamp) are both in it
+    assert.ok(math.rows.some((x) => x.kind === 'add' && /list\.length \? sum/.test(x.text)));
+    assert.ok(math.rows.some((x) => x.kind === 'add' && /if \(min > max\)/.test(x.text)));
+    assert.match(briefs.at(-1)!.task, /the branch feature\/avg against dev, with what is not committed yet/);
+    svc.call('local.start', { root: proj, scope: 'branch', target: 'nope' });
+    const bad = await ended();
+    assert.deepEqual([bad.status, bad.error], ['failed', 'there is no branch nope here']);
+    svc.call('local.start', { root: proj, scope: 'branch', target: '' });
+    assert.equal((await ended()).error, 'choose the branch to compare with');
+  });
+
+  it('nothing changed: a review says so without a model; Stop ends a running one and keeps it as stopped', async () => {
+    const clean = tmpProject({ 'a.js': 'export const a = 1;\n' }, { prefix: 'k-local-review-clean-' });
+    g(clean, 'init', '-q', '-b', 'main');
+    g(clean, 'add', '.');
+    g(clean, 'commit', '-qm', 'one');
+    await svc.call('projects.add', { path: clean });
+    const asked = briefs.length;
+    svc.call('local.start', { root: clean });
+    const r = await until(async () => {
+      const x = (await svc.call('local.get', { root: clean })) as Get;
+      return x.review && x.review.status !== 'running' ? x.review : undefined;
+    }, 30_000, 'the review of nothing');
+    assert.deepEqual([r.status, r.files.length, r.summary], ['done', 0, 'Nothing is changed that is not committed.']);
+    assert.equal(briefs.length, asked, 'no model was asked');
+    await svc.call('projects.remove', { path: clean });
+    // a review that runs: Stop, and the next start is a new one
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    script = (step) => [{ content: '', toolCall: { name: 'read_file', args: { path: 'src/math.js' } }, after: held } as MockReply, call('finish', { summary: 'late' })][step];
+    await svc.call('local.start', { root: proj });
+    await until(async () => (await get()).review?.phase === 'reviewing', 60_000, 'reviewing');
+    await assert.rejects(svc.call('local.apply', { root: proj, finding: 'f1' }), /the review still runs/);
+    assert.equal(((await svc.call('local.start', { root: proj })) as LocalReviewState).startedAt, (await get()).review!.startedAt, 'a second start is the running one');
+    assert.deepEqual(await svc.call('local.stop', { root: proj }), { ok: true });
+    release();
+    const st = await ended();
+    assert.deepEqual([st.status, st.error], ['stopped', 'stopped']);
+    assert.deepEqual(await svc.call('local.stop', { root: proj }), { ok: false });
+    // the review is forgotten on request; the files stay
+    await svc.call('local.remove', { root: proj });
+    assert.equal((await get()).review, null);
+  });
+
+  it('the app closed while a review ran: it is shown as stopped, with why', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    script = (step) => [comment('src/math.js', 3, 'major', 'Upper bound.'), { content: '', toolCall: { name: 'read_file', args: { path: 'src/math.js' } }, after: held } as MockReply, call('finish', { summary: 'x' })][step];
+    const one = service();
+    await one.call('local.start', { root: proj });
+    await until(async () => ((await one.call('local.get', { root: proj })) as Get).review?.findings.length === 1, 60_000, 'one finding');
+    await one.dispose();
+    release();
+    svc = service();
+    const r = ((await svc.call('local.get', { root: proj })) as Get).review!;
+    assert.deepEqual([r.status, r.findings.length], ['stopped', 1]);
+  });
+});

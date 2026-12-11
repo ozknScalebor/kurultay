@@ -34,14 +34,13 @@ describe('the model state shown', () => {
 });
 
 describe('desktop: work log', () => {
-  it('tells a session run as stages, steps and detail lines', () => {
+  it('tells a session turn as one list of steps as they come – no stages set out before – with detail lines', () => {
     let now = 1000;
     const log = new WorkLog('session', () => now);
     let changes = 0;
     log.onChange = () => changes++;
     const snap0 = log.snapshot();
-    assert.deepEqual(snap0.stages.map((s) => s.id), ['project', 'agent', 'verify', 'apply']);
-    assert.equal(snap0.stages[1].lines[0].k, 'pend', 'stages not reached show what comes');
+    assert.deepEqual(snap0.stages.map((s) => [s.id, s.name, s.lines.length]), [['agent', '', 0]], 'nothing is shown before it happens');
     log.begin('project');
     log.step('info', 'folder /p');
     log.onEvent(ev('log.info', { source: '.gitlab-ci.yml', build: 'make', test: 'make test' }, { source: 'verify', message: 'x' }));
@@ -88,8 +87,16 @@ describe('desktop: work log', () => {
     log.onEvent(ev('nothing.known'));
     log.finish('done');
     const s = log.snapshot();
-    const [project, agent, verify, apply] = s.stages;
-    assert.equal(project.st, 'done');
+    assert.equal(s.stages.length, 1, 'the project, the build and the changes are steps of the one list');
+    const all = s.stages[0];
+    const [project, agent, verify] = [all, all, all];
+    assert.equal(all.st, 'done');
+    assert.equal(all.summary, `${all.lines.length} steps`);
+    // the steps are in the order they came: the project's, the agent's, the build's, the changes
+    const at = (k: string, re: RegExp) => all.lines.findIndex((l) => l.k === k && re.test(l.what));
+    assert.ok(at('analysis', /files summarised/) < at('search', /clamp/) && at('search', /clamp/) < at('run', /passed/));
+    // what changed in the folder is told by the session at the turn's end (with + and − lines), not by the merge event
+    assert.ok(!all.lines.some((l) => l.logs.includes('- old.js')));
     assert.ok(project.lines.some((l) => l.k === 'run' && /from \.gitlab-ci\.yml/.test(l.what) && l.logs.includes('test: make test')));
     const analysis = project.lines.find((l) => l.k === 'analysis')!;
     assert.equal(analysis.what, '2/3 files summarised');
@@ -99,7 +106,7 @@ describe('desktop: work log', () => {
     const grep = agent.lines.find((l) => l.k === 'search')!;
     assert.match(grep.what, /^T1-1 · searching "clamp"/, 'several agents: each step says whose it is');
     assert.deepEqual(grep.logs, ['a.js:1: clamp', 'b.js:2: clamp']);
-    const run = agent.lines.find((l) => l.k === 'run')!;
+    const run = agent.lines.find((l) => l.k === 'run' && l.what.includes('node t.js') && l.logs.includes('! boom'))!;
     assert.deepEqual(run.logs, ['$ node t.js', '! boom']);
     const todo = agent.lines.find((l) => l.k === 'todo')!;
     assert.deepEqual(todo.logs, ['[x] one', '[>] two', '[ ] three']);
@@ -114,13 +121,9 @@ describe('desktop: work log', () => {
     assert.equal(agent.lines.filter((l) => /stopped answering/.test(l.what)).length, 1, 'failover warnings are told once (worker.failover)');
     assert.ok(verify.lines.some((l) => l.k === 'fail' && l.logs.includes('AssertionError')));
     assert.ok(verify.lines.some((l) => l.k === 'run' && /passed/.test(l.what)));
-    assert.equal(verify.st, 'done');
-    assert.equal(apply.st, 'done');
-    assert.deepEqual(apply.lines[0].logs, ['src/a.js', '- old.js']);
-    assert.match(apply.summary, /2 files changed/);
     assert.ok(changes > 10);
     const text = WorkLog.text(s);
-    assert.match(text, /## Project – .* \[done\]/);
+    assert.match(text, /^## Work – \d+ steps .*\[done\]$/m);
     assert.match(text, /^ {4}\$ node t\.js$/m);
     // a saved log is shown again as it was
     assert.deepEqual(WorkLog.from(s).snapshot().stages, s.stages);
@@ -134,7 +137,7 @@ describe('desktop: work log', () => {
     log.onEvent(ev('llm.request', {}, { source: 'big@e' }));
     now = 40_000;
     log.heartbeat(30_000, 'plan.draft');
-    const agent = () => log.snapshot().stages[1];
+    const agent = () => log.snapshot().stages[0];
     assert.match(agent().lines[0].what, /waiting for big for 40 s \(drafting a plan\)/);
     now = 100_000;
     log.heartbeat(30_000);
@@ -154,13 +157,20 @@ describe('desktop: work log', () => {
     for (let i = 0; i < 405; i++) log.step('info', `s${i}`);
     assert.equal(agent().lines.length, 400);
     log.onEvent(ev('run.verify', { ok: true, skipped: true, steps: [] }));
-    const verify = log.snapshot().stages[2];
-    assert.equal(verify.summary, 'no build/test commands');
-    assert.equal(verify.st, 'warn', 'not built or tested: orange, not green');
+    // the end of a part of the work does not end the list: it ends with the turn
     log.end('apply', 'done', 'nothing');
     log.summary('agent', 'sum');
     log.onEvent(ev('run.end'));
-    assert.equal(log.snapshot().stages[3].summary, 'nothing');
+    assert.equal(agent().st, 'running');
+    // the summary counts every step taken (the list keeps the last 400), whatever a part of the work says
+    assert.ok(Number(/^(\d+) steps$/.exec(agent().summary)?.[1]) > agent().lines.length, agent().summary);
+    log.finish('done');
+    assert.equal(agent().st, 'done');
+    // a session's log of an earlier version keeps its stages and their summaries
+    const old = WorkLog.from({ kind: 'session', startedAt: 0, endedAt: 1, stages: [{ id: 'project', name: 'Project', st: 'done', summary: 'p', time: '0:01', lines: [] }, { id: 'apply', name: 'Changes', st: 'done', summary: '1 file changed', time: '0:01', lines: [] }] });
+    old.step('warn', 'discarded', [], { stage: 'apply' });
+    old.end('apply', 'done', 'discarded');
+    assert.deepEqual(old.snapshot().stages.map((x) => [x.id, x.summary, x.lines.length]), [['project', 'p', 0], ['apply', 'discarded', 1]]);
     assert.equal(toolKind('read_file'), 'read');
     assert.equal(toolKind('write_file'), 'write');
     assert.equal(toolKind('skill'), 'skill');

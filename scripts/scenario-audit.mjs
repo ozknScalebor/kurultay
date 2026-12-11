@@ -137,8 +137,7 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   if (envBroken && told) add('ok', 'broken build told', 'the agent heard the build cannot run here');
   // a result
   const changed = diffFiles(diff);
-  if (!changed.length && !answer && !['stopped'].includes(status) && turn.mode !== 'question') add('fail', 'no result', `nothing changed and nothing answered (${status ?? 'no status'})`);
-  if (turn.mode === 'question' && !answer && status !== 'stopped') add('fail', 'no answer', 'a question without an answer');
+  if (!changed.length && !answer && !['stopped'].includes(status)) add('fail', 'no result', `nothing changed and nothing answered (${status ?? 'no status'})`);
   // the change at its origin
   const gutted = guttedMethods(diff);
   if (gutted.length) add('fail', 'emptied methods', `bodies taken out, the methods kept: ${gutted.join(', ')}`);
@@ -164,10 +163,6 @@ export function auditExpect(sc) {
     add(fix.passed ? 'ok' : 'fail', 'fix passes', fix.passed ? `the upstream fix passes (${fix.seconds} s)` : `the upstream fix does not pass: ${fix.reason}`);
     return f;
   }
-  // a request that reads both ways ("is anything missing?") may expect either mode: ["plan", "question"]
-  const modes = [x.mode].flat().filter(Boolean);
-  if (modes.length && first) add(modes.includes(first.mode) ? 'ok' : 'fail', 'mode', `${first.mode}${first.autoMode ? ' (switched from task)' : ''} – expected ${modes.join(' or ')}`);
-  if (x.autoMode && first) add(first.autoMode ? 'ok' : 'fail', 'mode switched', first.autoMode ? 'the task was recognised as a question' : 'the task was not recognised as a question');
   const allDiff = turns.map((t) => t.diff ?? '').join('\n');
   const files = diffFiles(allDiff);
   if (x.noChange) add(files.length ? 'fail' : 'ok', 'nothing changed', files.length ? `changed: ${files.join(', ')}` : 'the project was not changed');
@@ -216,7 +211,12 @@ export function auditExpect(sc) {
     add(read ? 'ok' : 'fail', 'message read', read ? 'the agent read the message while it worked' : 'the message was not read');
   }
   if (x.verifyPass) add(turns.some((t) => t.result?.verify === 'passed') ? 'ok' : 'fail', 'build and tests', turns.map((t) => t.result?.verify).filter(Boolean).join(', ') || 'not run');
-  if (x.planned) add(turns.some((t) => t.mode === 'plan' && t.result?.status === 'planned') && turns.some((t) => t.fromPlan) ? 'ok' : 'fail', 'plan → implement', turns.map((t) => `${t.mode}${t.fromPlan ? ' (from the plan)' : ''}: ${t.result?.status}`).join(' → '));
+  // a plan asked for: the first turn writes it and changes nothing; a later message ("do it") makes the change
+  if (x.planned) {
+    const planOnly = !!first && !diffFiles(first.diff ?? '').length && !!(first.answer || first.hasAnswer);
+    const doneLater = turns.slice(1).some((t) => diffFiles(t.diff ?? '').length > 0);
+    add(planOnly && doneLater ? 'ok' : 'fail', 'plan → change', turns.map((t, i) => `${i + 1}: ${diffFiles(t.diff ?? '').length ? `${diffFiles(t.diff ?? '').length} files changed` : t.answer || t.hasAnswer ? 'answered, nothing changed' : 'nothing'}`).join(' → '));
+  }
   if (x.failover) {
     // either the hung model is left (continuing on …) or a second model was asked and answered first
     const fo = turns.some((t) => /continuing on|answered first/.test(`${t.logText ?? ''}\n${t.eventText ?? ''}`));
@@ -264,7 +264,7 @@ export function auditAll(out, title = 'Scenarios') {
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });
     const fails = findings.filter((x) => x.level === 'fail').length;
     const warns = findings.filter((x) => x.level === 'warn').length;
-    results.push({ id: sc.id, title: sc.title, platform: sc.platform, seconds: sc.seconds, solved: sc.grade ? !!sc.grade.passed : undefined, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, mode: t.mode, autoMode: t.autoMode, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
+    results.push({ id: sc.id, title: sc.title, platform: sc.platform, seconds: sc.seconds, solved: sc.grade ? !!sc.grade.passed : undefined, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
   }
   const n = (v) => results.filter((r) => r.verdict === v).length;
   const graded = results.filter((r) => r.solved !== undefined);
@@ -276,7 +276,7 @@ export function auditAll(out, title = 'Scenarios') {
     '',
     '| Scenario | Verdict | Time | Turns |',
     '|---|---|---|---|',
-    ...results.map((r) => `| ${r.id} – ${r.title} | ${r.verdict === 'pass' ? '✅' : r.verdict === 'warn' ? '⚠️' : '❌'} ${r.verdict} | ${Math.round((r.seconds ?? 0) / 60)} min | ${r.turns.map((t) => `${t.mode}${t.autoMode ? '*' : ''}: ${t.status ?? '–'}${t.files.length ? ` (${t.files.length} files)` : ''}`).join(' → ') || '–'} |`),
+    ...results.map((r) => `| ${r.id} – ${r.title} | ${r.verdict === 'pass' ? '✅' : r.verdict === 'warn' ? '⚠️' : '❌'} ${r.verdict} | ${Math.round((r.seconds ?? 0) / 60)} min | ${r.turns.map((t) => `${t.n}: ${t.status ?? '–'}${t.files.length ? ` (${t.files.length} files)` : ''}`).join(' → ') || '–'} |`),
     '',
     ...results.flatMap((r) => [`## ${r.id} – ${r.verdict}`, '', ...r.findings.filter((x) => x.level !== 'ok').map((x) => `- **${x.level}** ${x.turn ? `turn ${x.turn} · ` : ''}${x.check}: ${x.detail}`), ...r.findings.filter((x) => x.level === 'ok').map((x) => `- ok ${x.check}: ${x.detail}`), '']),
   ].join('\n');

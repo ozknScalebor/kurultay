@@ -295,14 +295,10 @@ async function main() {
           }
           continue;
         }
-        if (step.implement) {
-          const s = await svc.call('sessions.get', { id });
-          const plan = [...s.turns].reverse().find((t) => t.mode === 'plan');
-          if (!plan) throw new Error('no plan to implement');
-          await svc.call('sessions.implement', { id, turn: plan.id });
-        } else if (step.send) {
-          if (!id) id = (await svc.call('sessions.start', { project, text: step.send, mode: step.mode ?? 'task' })).id;
-          else await svc.call('sessions.send', { id, text: step.send, mode: step.mode ?? 'task' });
+        if (step.send) {
+          // no mode: the agent reads from the message whether to answer, plan or change
+          if (!id) id = (await svc.call('sessions.start', { project, text: step.send })).id;
+          else await svc.call('sessions.send', { id, text: step.send });
         }
         await drive(svc, id, step, rec, dirOut, project, t0);
       }
@@ -371,10 +367,12 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     await sleep(2000);
     s = await svc.call('sessions.get', { id });
     const t = s.turns[s.turns.length - 1];
-    const agent = t?.log?.stages?.find((x) => x.id === 'agent');
-    if (agent && agent.st !== 'pend' && !agentAt) agentAt = Date.now();
-    const project_ = t?.log?.stages?.find((x) => x.id === 'project');
-    const inStage = !step.stopInStage || (step.stopInStage === 'project' && project_?.st === 'running');
+    // a turn's log is one list of steps: the agent has started at its "the agent starts" step
+    const lines = (t?.log?.stages ?? []).flatMap((x) => x.lines ?? []);
+    if (!agentAt && lines.some((l) => /^the agent starts/.test(l.what ?? ''))) agentAt = Date.now();
+    // the first analysis runs while its step is the last one and the agent has not started
+    const analysing = !agentAt && lines.at(-1)?.k === 'analysis' && !!s.running;
+    const inStage = !step.stopInStage || (step.stopInStage === 'analysis' && analysing);
     if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000 && inStage) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
       stopAt = Date.now();
       rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
@@ -383,7 +381,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     if (!messaged && step.messageAfterAgentSec && agentAt && Date.now() - agentAt > step.messageAfterAgentSec[0] * 1000 && s.running) {
       messaged = true;
       rec.events.push({ at: Date.now() - t0, what: `message: ${step.messageAfterAgentSec[1]}` });
-      await svc.call('sessions.send', { id, text: step.messageAfterAgentSec[1], mode: 'task' });
+      await svc.call('sessions.send', { id, text: step.messageAfterAgentSec[1] });
     }
     if (s.question) {
       // a question the work waits on (submodules that could not be fetched): the step's answer, else go on
@@ -428,7 +426,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       events = readFileSync(join(sdir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length;
     }
     if (existsSync(join(sdir, 'changes.diff')) && !existsSync(join(dirOut, `turn-${n}.diff`))) copyFileSync(join(sdir, 'changes.diff'), join(dirOut, `turn-${n}.diff`));
-    rec.turns.push({ n, id: t.id, text: t.text, mode: t.mode, autoMode: !!t.autoMode, fromPlan: t.fromPlan, implemented: !!t.implemented, model: t.model, result: t.result, hasAnswer: !!t.answer, events, stopLatency: n === rec.turns.length + 1 ? stopLatency : undefined, seconds: (Date.now() - start) / 1000 });
+    rec.turns.push({ n, id: t.id, text: t.text, model: t.model, result: t.result, hasAnswer: !!t.answer, events, stopLatency: n === rec.turns.length + 1 ? stopLatency : undefined, seconds: (Date.now() - start) / 1000 });
   }
   const last = rec.turns[rec.turns.length - 1];
   if (last && stopLatency !== undefined) last.stopLatency = stopLatency;

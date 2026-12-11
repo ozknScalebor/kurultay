@@ -7,7 +7,7 @@ import { Bm25Index, chunkFile, type Chunk } from './bm25.js';
 import { VectorStore, chunkText, cosine, rrf, type Embedder } from './embeddings.js';
 import { buildGraph, pageRank, type Edge } from './graph.js';
 import { runSteps, runStepsYielding } from '../util/async.js';
-import { CODE_LANGS, scanSteps, type ScannedFile, type ScanOptions, type ScanProgress } from './scanner.js';
+import { CODE_LANGS, scanOne, scanSteps, type ScannedFile, type ScanOptions, type ScanProgress } from './scanner.js';
 import { extractSymbols, type SymbolDef } from './symbols.js';
 
 export type BuildStats = { added: number; changed: number; removed: number; total: number };
@@ -165,6 +165,46 @@ export class ProjectIndex {
     this.data = { version: 1, root: this.root, builtAt: new Date().toISOString(), files: next, edges, ranks: Object.fromEntries(ranks) };
     this.reindexMaps();
     return { added, changed, removed, total: next.length };
+  }
+
+  /**
+   * Bring the index up to date for a few files (what a turn of the agent changed) without scanning
+   * the project: a changed file is read again (its symbols, its place in the graph), a removed one
+   * leaves the index, a new one comes in. Its summary stays as it was until the next analysis.
+   * Returns how many entries changed.
+   */
+  refreshFiles(paths: string[], opts: ScanOptions = {}): number {
+    const files = new Map(this.byPath);
+    let n = 0;
+    for (const p of new Set(paths.map((x) => x.split('\\').join('/')))) {
+      const s = scanOne(this.root, p, opts);
+      const old = files.get(p);
+      if (!s) {
+        if (old && files.delete(p)) n++;
+        continue;
+      }
+      let content: string;
+      try {
+        content = readFileSync(s.abs, 'utf8');
+      } catch {
+        continue;
+      }
+      const hash = sha1(content);
+      if (old && old.hash === hash) {
+        files.set(p, { ...old, mtimeMs: s.mtimeMs, size: s.size });
+        continue;
+      }
+      const sym = CODE_LANGS.has(s.lang) ? extractSymbols(content, s.lang) : { defs: [], refs: {}, imports: [] };
+      files.set(p, { path: p, lang: s.lang, size: s.size, lines: content.split('\n').length, hash, mtimeMs: s.mtimeMs, defs: sym.defs, refs: sym.refs, imports: sym.imports, summary: old?.summary, summaryHash: old?.summaryHash, summaryModel: old?.summaryModel });
+      n++;
+    }
+    if (!n) return 0;
+    const next = [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const { edges } = buildGraph(next);
+    const ranks = pageRank(next.map((f) => f.path), edges);
+    this.data = { ...this.data, builtAt: new Date().toISOString(), files: next, edges, ranks: Object.fromEntries(ranks) };
+    this.reindexMaps();
+    return n;
   }
 
   /** Files whose summary is missing or stale. */

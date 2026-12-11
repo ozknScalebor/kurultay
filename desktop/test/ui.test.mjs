@@ -56,6 +56,12 @@ const reviewScript = (task, step) =>
       : { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış: `clamp(42, 0, 10)` 0 döner.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
     { content: '', toolCall: { name: 'finish', args: { summary: /One more test/.test(task) ? 'Bir test eklendi.' : 'clamp eklendi; üst sınır yanlış.' } } },
   ][step];
+/** the reviewer of a local review: a finding with a fix, one without, then its closing word */
+const localScript = (step) => [
+  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
+  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.' } } },
+  { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } } },
+][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
 const PROJECT = {
   'src/mathutil.js': TODO,
@@ -219,7 +225,7 @@ async function discardLast(scope = w) {
   await scope.getByRole('button', { name: 'Discard', exact: true }).click();
   const dialog = w.getByRole('alertdialog');
   await dialog.getByText('Discard the changes of this task?').waitFor();
-  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
 }
 /** A button shown on hover: the side panel is drawn again when the models' usage changes and the row loses the hover – hover again, as a user does. */
 async function hoverClick(row, button) {
@@ -234,6 +240,7 @@ before(async () => {
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
     if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    if (/You review a change in a project/.test(r.messages[0]?.content ?? '')) return localScript(r.messages.filter((x) => x.role === 'tool').length);
     if (/You review a merge request/.test(r.messages[0]?.content ?? '')) return reviewScript(r.messages.filter((x) => x.role === 'user').map((x) => x.content ?? '').join('\n'), r.messages.filter((x) => x.role === 'tool').length);
     return undefined;
   } })));
@@ -474,7 +481,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const bar = w.getByRole('progressbar', { name: 'Analysis of the project' });
   await w.locator('.anbar', { hasText: 'Analysing the project' }).or(w.locator('.anbar', { hasText: 'The analysis is up to date' })).waitFor();
   // read at once: while it says "Analysing", the box is locked and the bar shows its per cent
-  const now = await w.evaluate(() => ({ busy: /Analysing the project/.test(document.querySelector('.anbar')?.textContent ?? ''), locked: document.querySelector('textarea[aria-label="Task or question"]')?.disabled, pct: document.querySelector('.anbar .anpct')?.textContent }));
+  const now = await w.evaluate(() => ({ busy: /Analysing the project/.test(document.querySelector('.anbar')?.textContent ?? ''), locked: document.querySelector('textarea[aria-label="Message"]')?.disabled, pct: document.querySelector('.anbar .anpct')?.textContent }));
   if (now.busy) {
     assert.equal(now.locked, true);
     assert.match(now.pct ?? '', /^\d+ %$/);
@@ -482,46 +489,46 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   }
   await w.locator('.anbar', { hasText: 'The analysis is up to date' }).waitFor({ timeout: 120_000 });
   assert.equal(await bar.getAttribute('aria-valuenow'), '100');
-  assert.equal(await w.getByLabel('Task or question').isDisabled(), false);
-  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
-  await w.getByLabel('Task or question').press('Control+Enter');
+  assert.equal(await w.getByLabel('Message').isDisabled(), false);
+  await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
+  await w.getByLabel('Message').press('Control+Enter');
   // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
-  await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\. Build\/tests: passed\.$/).waitFor({ timeout: 120_000 });
+  await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\. Build\/tests: passed \(run by the agent\)\.$/).waitFor({ timeout: 120_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
-  await w.getByRole('button', { name: 'Discard' }).waitFor();
+  await w.getByRole('button', { name: 'Discard', exact: true }).waitFor();
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
-  // the work is part of the conversation: each stage a heading, a finished one folded to its line
+  // the work is part of the conversation: one list of steps, no fixed stages – folded to its line once done
   const flow = w.locator('.turn').last().locator('.flow');
   assert.equal(await w.locator('.turns .worklog').count(), 0, 'no log box in the conversation');
-  assert.deepEqual(await flow.locator('.sth b').allTextContents(), ['Project', 'Agent', 'Build & tests', 'Changes']);
-  assert.deepEqual(await flow.locator('.sth .mk').allTextContents(), ['✓', '✓', '✓', '✓']);
+  assert.equal(await flow.locator('.fstage').count(), 1, 'one list of steps');
+  assert.equal(await flow.locator('.sth b').count(), 0, 'no stage names (Project, Agent, Build …)');
   const agentStage = flow.locator('.fstage[data-stage="agent"]');
-  assert.equal(await agentStage.locator('.fstep').count(), 0, 'a finished stage is folded');
+  assert.equal(await agentStage.locator('.sth .mk').textContent(), '✓');
+  assert.equal(await agentStage.locator('.fstep').count(), 0, 'a finished turn is folded');
   assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'false');
-  assert.match(await agentStage.locator('.sth .sum').textContent(), /1 file/);
-  // the last stage says what changed
-  assert.match(await flow.locator('.fstage[data-stage="apply"] .sth .sum').textContent(), /1 file changed/);
+  assert.match(await agentStage.locator('.sth .sum').textContent(), /^\d+ steps$/);
   await agentStage.locator('.sth').click();
   assert.equal(await agentStage.locator('.sth').getAttribute('aria-expanded'), 'true');
+  if (await agentStage.locator('.fmore').count()) await agentStage.locator('.fmore').click();
+  // the folder was analysed when it was opened: the message does not analyse it again
+  assert.equal(await agentStage.locator('.fstep', { hasText: /analys/i }).count(), 0, (await agentStage.locator('.fstep').allTextContents()).join(' | '));
   // the steps in plain words, paths as code; an edit says how many lines it added and removed
   const edit = agentStage.locator('.fstep', { hasText: /^Writing/ }).first();
   await edit.waitFor();
   assert.equal(await edit.locator('code').first().textContent(), 'mathutil.js');
-  assert.equal(await agentStage.locator('.fstep', { hasText: /^Running/ }).locator('code').textContent(), 'node test.js');
+  assert.equal(await agentStage.locator('.fstep', { hasText: /^Running/ }).first().locator('code').textContent(), 'node test.js');
   assert.equal(await edit.locator('.fdiff').textContent(), '+1 −1');
   // a step's detail when it is clicked: the diff, coloured
   await edit.locator('.fline').click();
   await edit.locator('.fdetail .ln.add', { hasText: 'Math.min' }).waitFor();
   await edit.locator('.fline').click();
   assert.equal(await edit.locator('.fdetail').count(), 0);
+  // a command's detail: the command
+  await agentStage.locator('.fstep .fline', { hasText: 'node test.js' }).first().click();
+  await agentStage.locator('.fdetail .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();
   await agentStage.locator('.sth').click();
   assert.equal(await agentStage.locator('.fstep').count(), 0, 'folded again');
-  // a build step's detail: the command
-  const verifyStage = flow.locator('.fstage[data-stage="verify"]');
-  await verifyStage.locator('.sth').click();
-  await verifyStage.locator('.fstep .fline', { hasText: 'node test.js' }).first().click();
-  await verifyStage.locator('.fdetail .ln.cmd', { hasText: '$ node test.js' }).waitFor();
   // Full log: the whole log, as the Jira work shows it – follow the end, copy
   await flow.getByRole('button', { name: 'Full log' }).click();
   const dialog = w.getByRole('dialog', { name: 'Full log' });
@@ -549,7 +556,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   }
   await dialog.getByRole('button', { name: 'Copy log' }).click();
   await toast(/clipboard/);
-  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /## Project[\s\S]*## Agent[\s\S]*## Build & tests/);
+  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /## Work[\s\S]*\$ node test\.js/);
   await shot('08b-full-log');
   await w.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -569,13 +576,14 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.locator('.side .sess', { hasText: 'Implement clamp in src/mathutil.js' }).locator('.smark.done').waitFor();
   assert.equal(await w.locator('.side .status .ubar').count(), 2);
   assert.equal(await w.locator('.side .legend').count(), 0, 'the marks explain themselves');
-  assert.match(await w.locator('.turn .meta .mode').nth(1).textContent(), /mock-coder/, 'each turn names the model it worked on');
+  assert.match(await w.locator('.turn .meta .mode').first().textContent(), /mock-coder/, 'each turn names the model it worked on');
   await shot('08-applied');
 });
 
-test('the same session: a question, then a task that is discarded', async () => {
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
-  await w.getByLabel('Task or question').fill('Where is clamp defined? It is called like this:\n```js\nclamp(5, 0, 10)\n```');
+test('the same session goes on: a question, then a task that is discarded', async () => {
+  // no mode to choose: the agent sees a question and answers it
+  assert.equal(await w.getByRole('group', { name: 'Mode' }).count(), 0, 'no Agent / Plan / Ask');
+  await w.getByLabel('Message').fill('Where is clamp defined? It is called like this:\n```js\nclamp(5, 0, 10)\n```');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'src/mathutil.js' }).waitFor({ timeout: 60_000 });
   // code pasted into the message is shown coloured, with its language and Copy
@@ -585,9 +593,14 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(await pasted.locator('.cbh span').textContent(), 'JavaScript');
   await pasted.getByRole('button', { name: 'Copy the code' }).click();
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'clamp(5, 0, 10)');
+  // a question changes nothing, says nothing about changes, and is not analysed again
+  const second = w.locator('.turn').nth(1);
+  assert.equal(await second.locator('.result').count(), 0, 'an answer has no result bar');
+  await second.locator('.fstage .sth').click();
+  assert.equal(await second.locator('.fstep', { hasText: /analys/i }).count(), 0, 'the project was made ready by the first message');
+  await second.locator('.fstage .sth').click();
   writeFileSync(join(project, 'src/mathutil.js'), TODO);
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task' }).click();
-  await w.getByLabel('Task or question').fill('Implement clamp once more');
+  await w.getByLabel('Message').fill('Implement clamp once more');
   await w.getByRole('button', { name: 'Send' }).click();
   const third = w.locator('.turn').nth(2);
   await third.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
@@ -595,7 +608,7 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 1);
   assert.equal(await w.locator('aside.details .filerow').count(), 1);
   // the question first; Cancel leaves everything
-  await third.getByRole('button', { name: 'Discard' }).click();
+  await third.getByRole('button', { name: 'Discard', exact: true }).click();
   await w.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
   await third.getByText(/^Changed in your folder: /).waitFor();
   await discardLast(third);
@@ -603,15 +616,18 @@ test('the same session: a question, then a task that is discarded', async () => 
   await third.getByText(/^Discarded – 1 file put back as it was before this task\.$/).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.locator('.turn').count(), 3);
-  // the stage of the turn says so too
-  assert.match(await third.locator('.fstage[data-stage="apply"] .sth .sum').textContent(), /discarded/);
+  // a step of the turn says so too
+  await third.locator('.fstage .sth').click();
+  if (await third.locator('.fmore').count()) await third.locator('.fmore').click();
+  await third.locator('.fstep', { hasText: /^Discarded – 1 file put back as it was before this task$/ }).waitFor();
+  await third.locator('.fstage .sth').click();
   // the side panel lists no change once they are discarded
   await w.locator('aside.details', { hasText: 'none – the last changes were discarded' }).waitFor();
   assert.equal(await w.locator('aside.details .filerow').count(), 0);
   await shot('09-question-and-discard');
   // the task before it is the one Discard means now – its file was changed by hand since (above): asked, and kept
   const first = w.locator('.turn').first();
-  await first.getByRole('button', { name: 'Discard' }).waitFor();
+  await first.getByRole('button', { name: 'Discard', exact: true }).waitFor();
   await discardLast(first);
   const since = w.getByRole('alertdialog', { name: 'You changed files after the task' });
   await since.getByText('src/mathutil.js').waitFor();
@@ -622,7 +638,7 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
   assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing left to discard');
   // "put these back too": a task, an edit by hand after it, and both are gone
-  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js');
+  await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
   await w.getByRole('button', { name: 'Send' }).click();
   const fourth = w.locator('.turn').nth(3);
   await fourth.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
@@ -639,61 +655,41 @@ test('the same session: a question, then a task that is discarded', async () => 
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
 });
 
-test('plan mode: a plan, nothing changed; Implement works it through as a task', async () => {
+test('a plan when asked for one: nothing changed; "do it" goes on from the plan in the same conversation', async () => {
   const before = readFileSync(join(project, 'src/mathutil.js'), 'utf8');
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Plan' }).click();
-  await w.getByLabel('Task or question').fill('Fix clamp so it keeps the value within min and max');
+  await w.getByLabel('Message').fill('Make a plan to fix clamp so it keeps the value within min and max');
   await w.getByRole('button', { name: 'Send' }).click();
   // the plan's Markdown is formatted: its headings and numbered steps
-  await w.locator('.turn').last().locator('.answer h4', { hasText: 'Steps' }).waitFor({ timeout: 60_000 });
-  assert.equal(await w.locator('.turn').last().locator('.answer ol li').count(), 2);
-  const turn = w.locator('.turn').nth((await w.locator('.turn').count()) - 1);
-  assert.equal(await turn.locator('.meta .mode').first().textContent(), 'Plan');
+  const turn = w.locator('.turn').last();
+  await turn.locator('.answer h4', { hasText: 'Steps' }).waitFor({ timeout: 60_000 });
+  assert.equal(await turn.locator('.answer ol li').count(), 2);
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'a plan changes nothing');
-  await turn.getByText(/^Implement this plan\?/).waitFor();
-  await shot('09c-plan');
-  await turn.getByRole('button', { name: 'Implement' }).click();
-  await turn.getByText(/^Implemented – the task follows this plan/).waitFor();
-  const task = w.locator('.turn').last();
-  assert.equal(await task.locator('.meta .mode').first().textContent(), 'Task · the plan');
-  await task.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
-  await discardLast(task);
-  await task.getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
-  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
-  // the plan is implemented once
+  assert.equal(await turn.locator('.result').count(), 0, 'nothing to discard, nothing to implement by a button');
   assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
+  await shot('09c-plan');
+  // the next message goes on from the plan
+  const turns = await w.locator('.turn').count();
+  await w.getByLabel('Message').fill('Do it');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const task = w.locator('.turn').nth(turns);
+  await task.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
+  assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max\(value, min\), max\)/);
+  await discardLast(task);
+  await task.locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
   // the session's screen does not scroll as a whole: its turns and its side bar scroll on their own
   const page = await w.locator('main.screen').evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight, below: [...e.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().bottom > window.innerHeight + 1 && !c.closest('.turns, .details, .log')).map((c) => `${c.tagName}.${c.className}`).slice(0, 8) }));
   assert.deepEqual([page.top, page.over <= 0], [0, true], JSON.stringify(page));
 });
 
-test('a task that reads as a question: Kurultay asks which mode, and shows no stages until then', async () => {
-  const name = project.split(/[\\/]/).pop();
-  await go(`#/new/${encodeURIComponent(project)}`);
-  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task', exact: true }).click();
-  await w.getByLabel('Task or question').fill('Where is clamp defined?');
-  await w.getByRole('button', { name: 'Send' }).click();
-  const turn = w.locator('.turn').last();
-  await turn.locator('.result.question', { hasText: 'looks like a question' }).waitFor({ timeout: 60_000 });
-  assert.equal(await turn.locator('.flow').count(), 0, 'no stages while the mode is open');
-  await shot('09d-mode-question');
-  await turn.getByRole('button', { name: 'Go on in Ask' }).click();
-  await turn.locator('.answer').waitFor({ timeout: 60_000 });
-  assert.equal(await turn.locator('.flow').count(), 0, 'an Ask has no stages');
-  assert.match(await turn.locator('.meta .mode').first().textContent(), /Ask · sent as a task/);
-  assert.ok(name);
-});
-
 test('the agent asks a question with options; the answer lets the work go on', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Task', exact: true }).click();
-  await w.getByLabel('Task or question').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
+  await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
   await w.getByRole('button', { name: 'Send' }).click();
   const box = w.getByRole('group', { name: 'The agent asks' });
   await box.waitFor({ timeout: 60_000 });
-  // the questions are a message in the conversation, under the stages
+  // the questions are a message in the conversation, under the steps
   assert.equal(await w.locator('.turn').last().locator('.flow + .qmsg').count(), 1);
   assert.match(await box.locator('.who').textContent(), /Kurultay asks · 2 questions/i);
   const bounds = box.getByRole('group', { name: 'Should clamp also accept min > max (swap them)?' });
@@ -713,7 +709,7 @@ test('the agent asks a question with options; the answer lets the work go on', a
   // Esc: the box writes to the agent again; Answer the agent brings the answer back
   await answer.press('Escape');
   assert.equal(await w.locator('.composer.answering').count(), 0);
-  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
+  assert.equal(await w.getByLabel('Message').isVisible(), true);
   assert.match(await composer.locator('.answering').textContent(), /The agent waits for your answer/);
   await composer.getByRole('button', { name: 'Answer the agent' }).click();
   await w.locator('.composer.answering').waitFor();
@@ -745,12 +741,12 @@ test('the agent asks a question with options; the answer lets the work go on', a
   assert.match(await answer.getAttribute('placeholder'), /press Enter to send the chosen options/);
   await shot('09e-agent-asks');
   await answer.press('Enter');
-  await w.getByRole('button', { name: 'Discard' }).waitFor({ timeout: 120_000 });
+  await w.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
   // the box is the session's again
   assert.equal(await w.locator('.composer.answering').count(), 0);
   assert.equal(await composer.locator('.answering').isVisible(), false);
-  assert.equal(await w.getByLabel('Task or question').isVisible(), true);
+  assert.equal(await w.getByLabel('Message').isVisible(), true);
   // the answers are steps of the agent
   const agent = w.locator('.turn').last().locator('.fstage[data-stage="agent"]');
   await agent.locator('.sth').click();
@@ -760,7 +756,7 @@ test('the agent asks a question with options; the answer lets the work go on', a
   assert.ok(said.some((t) => /^You answered: Swap them$/.test(t)), said.join(' | '));
   assert.ok(said.some((t) => /^You answered: Below min, NaN$/.test(t)), said.join(' | '));
   await discardLast(w.locator('.turn').last());
-  await w.locator('.turn').last().getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
+  await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
 });
 
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
@@ -781,19 +777,18 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
-  await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
-  await w.getByLabel('Task or question').fill('Which file has clamp?');
+  await w.getByLabel('Message').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
-  // a question shows no stages – only its answer
-  assert.equal(await w.locator('.turn').last().locator('.flow, .worklog').count(), 0);
+  // a question: its answer, and nothing changed
+  assert.equal(await w.locator('.turn').last().locator('.result').count(), 0);
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
   await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
   await w.getByText('What should Kurultay do?').waitFor();
-  await w.getByLabel('Task or question').fill('Implement clamp, then stop');
+  await w.getByLabel('Message').fill('Implement clamp, then stop');
   await w.getByRole('button', { name: 'Send' }).click();
   const stop = w.getByRole('button', { name: 'Stop' });
   await stop.waitFor({ timeout: 30_000 });
@@ -1028,7 +1023,8 @@ test('notes on an issue, and a question with no project', async () => {
   await w.getByRole('heading', { name, exact: true }).first().waitFor();
   // the open project's + shows without a hover
   assert.equal(await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).count(), 1);
-  await w.getByRole('group', { name: 'Mode' }).waitFor();
+  await w.getByLabel('Message').waitFor();
+  assert.equal(await w.getByRole('group', { name: 'Mode' }).count(), 0);
   await shot('35-project');
   assert.deepEqual(errors, []);
 });
@@ -1086,8 +1082,7 @@ test('a git server that asks for a password: typed in the session, then the work
     await w.locator('.side .proj', { hasText: proj.split(/[\\/]/).pop() }).waitFor();
     await go(`#/new/${encodeURIComponent(proj)}`);
     await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, proj);
-    await w.getByLabel('Task or question').fill('Where is clamp defined?');
-    await w.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Ask', exact: true }).click();
+    await w.getByLabel('Message').fill('Where is clamp defined?');
     await w.getByRole('button', { name: 'Send' }).click();
     const box = w.getByRole('group', { name: 'Git credentials' });
     await box.waitFor({ timeout: 60_000 });
@@ -1175,34 +1170,61 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await side.locator('a.item').count(), 1);
   await side.getByLabel('Which merge requests').selectOption('all');
   await side.getByText('3 merge requests').waitFor();
-  // the projects: under the kind, above the text – each with its count; the text searches in what they leave
-  const projects = side.locator('.rvprojects');
-  assert.deepEqual(await side.locator('.rvfilter > *').evaluateAll((els) => els.map((e) => e.className)), ['rvscope', 'rvprojects', 'rvfind']);
-  assert.match(await projects.locator('summary').textContent(), /Projects\s*all 1/);
-  await projects.locator('summary').click();
-  assert.deepEqual(await projects.locator('label').allTextContents(), ['team/app3']);
-  await projects.locator('label', { hasText: 'team/app' }).locator('input').check();
-  assert.match(await projects.locator('summary').textContent(), /Projects\s*app/);
+  // two lists, the project on top, then the kind, then the text – which searches in what they leave
+  const project = side.getByLabel('Project', { exact: true });
+  const kind = side.getByLabel('Which merge requests');
+  assert.deepEqual(await side.locator('.rvfilter > *').evaluateAll((els) => els.map((e) => `${e.tagName}.${e.className}`)), ['SELECT.rvproject', 'SELECT.rvscope', 'INPUT.rvfind']);
+  const options = () => project.locator('option').allTextContents();
+  assert.deepEqual(await options(), ['All projects (3)', 'team/app (3)']);
+  await project.selectOption('team/app');
+  assert.equal(await project.inputValue(), 'team/app');
   assert.equal(await side.locator('a.item').count(), 3);
   await side.getByLabel('Filter merge requests').fill('clamp');
   await side.getByText('1 of 3').waitFor();
   await side.getByLabel('Filter merge requests').fill('');
-  assert.equal(await projects.evaluate((e) => e.open), true, 'the list stays open while projects are chosen');
-  // a kind with fewer merge requests: the counts follow it
-  await side.getByLabel('Which merge requests').selectOption('mine');
-  assert.deepEqual(await side.locator('.rvprojects label').allTextContents(), ['team/app1']);
-  await side.getByLabel('Which merge requests').selectOption('all');
-  // a chosen project that has no merge request any more hides the others – and can be taken off
-  await w.evaluate(() => window.localStorage.setItem('reviewFilter', JSON.stringify({ scope: 'all', text: '', projects: ['old/gone'] })));
+  // a kind with fewer merge requests: the counts follow it, the project stays chosen
+  await kind.selectOption('mine');
+  assert.deepEqual(await options(), ['All projects (1)', 'team/app (1)']);
+  assert.equal(await project.inputValue(), 'team/app');
+  assert.equal(await side.locator('a.item').count(), 1);
+  await kind.selectOption('all');
+  assert.equal(await side.locator('a.item').count(), 3);
+  // a list stays as it is while it is open: the app's updates (here: the projects changed) do not draw
+  // the panel again under it – once it is left, they do
+  await project.evaluate((e) => {
+    e.focus();
+    e.dataset.kept = 'yes';
+  });
+  const other = tmp('k-ui-redraw-');
+  await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), other);
+  await w.waitForTimeout(700);
+  assert.equal(await project.getAttribute('data-kept'), 'yes', 'not drawn again while it is open');
+  for (const v of ['', 'team/app']) {
+    await project.selectOption(v);
+    assert.equal(await project.inputValue(), v, 'an option can be chosen');
+  }
+  assert.equal(await project.getAttribute('data-kept'), 'yes', 'choosing does not draw it again either');
+  await side.locator('.sub').click();
+  await w.waitForFunction(() => !document.querySelector('.side .rvproject')?.dataset.kept);
+  assert.equal(await project.inputValue(), 'team/app', 'drawn again, with the choice');
+  await project.selectOption('');
+  await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), other);
+  // a chosen project that has no merge request any more is still the filter – it can be taken off
+  await w.evaluate(() => window.localStorage.setItem('reviewFilter', JSON.stringify({ scope: 'all', text: '', project: 'old/gone' })));
   await w.reload();
-  await w.locator('.side .rvprojects').waitFor();
+  await w.locator('.side .rvproject').waitFor();
   await side.getByText('0 of 3').waitFor();
-  assert.match(await side.locator('.rvprojects summary').textContent(), /Projects\s*gone/);
-  await side.locator('.rvprojects summary').click();
-  assert.deepEqual(await side.locator('.rvprojects label').allTextContents(), ['old/gone0', 'team/app3']);
-  await side.getByLabel('Clear the project filter').click();
+  assert.deepEqual(await options(), ['All projects (3)', 'old/gone (0)', 'team/app (3)']);
+  assert.equal(await project.inputValue(), 'old/gone');
+  await project.selectOption('');
   await side.getByText('3 merge requests').waitFor();
-  assert.equal(await w.evaluate(() => JSON.parse(window.localStorage.getItem('reviewFilter')).projects.length), 0);
+  assert.equal(await w.evaluate(() => JSON.parse(window.localStorage.getItem('reviewFilter')).project), '');
+  // a filter kept by 0.3.18 (a list of projects): its one project is kept
+  await w.evaluate(() => window.localStorage.setItem('reviewFilter', JSON.stringify({ scope: 'all', text: '', projects: ['team/app'] })));
+  await w.reload();
+  await w.locator('.side .rvproject').waitFor();
+  assert.equal(await project.inputValue(), 'team/app');
+  await project.selectOption('');
 
   // choosing a merge request far down the list does not move the list back to its top
   await w.setViewportSize({ width: 1440, height: 420 });
@@ -1343,13 +1365,13 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
   await f.waitFor({ state: 'detached' });
   await draft.getByText('No line comments: the reviewer found nothing to put on a line.').waitFor();
-  await draft.getByRole('button', { name: 'Discard' }).click();
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
   const dialog = w.getByRole('alertdialog');
   await dialog.getByText('Throw this draft away?').waitFor();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await draft.waitFor();
-  await draft.getByRole('button', { name: 'Discard' }).click();
-  await w.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
+  await w.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
   await w.getByText('Nobody has commented on this merge request yet.').waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
   assert.equal(mrPosts.length, posts);
@@ -1422,6 +1444,83 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   assert.deepEqual(errors, []);
 });
 
+test('review, Local: a project open here – what is not committed, its findings under the lines, Apply, Discard, Fix with the agent', async () => {
+  // a git project with work not committed: a changed file and a new one
+  const lp = write(tmp('k-ui-local-'), { 'src/mathutil.js': '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n', 'test.js': 'console.log("ok");\n' });
+  git(lp, 'init', '-q', '-b', 'dev');
+  git(lp, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
+  git(lp, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  git(lp, 'checkout', '-q', '-b', 'feature/x');
+  const broken = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), min);\n}\n';
+  writeFileSync(join(lp, 'src/mathutil.js'), broken);
+  writeFileSync(join(lp, 'src/extra.js'), 'export const extra = 1;\n');
+  await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), lp);
+  const name = lp.split(/[\\/]/).pop();
+  await go('#/review');
+  const side = w.locator('.side');
+  // GitLab | Local on top: a choice of two, not a list
+  const tabs = side.getByRole('tablist', { name: 'What to review' });
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['GitLab', 'Local']);
+  assert.equal(await tabs.getByRole('tab', { name: 'GitLab' }).getAttribute('aria-selected'), 'true');
+  await tabs.getByRole('tab', { name: 'Local' }).click();
+  // Local: no filters, the projects open here with their branch and changed files
+  assert.equal(await side.locator('.rvfilter').count(), 0, 'no filters for local projects');
+  const row = side.locator(`a.item[data-local="${lp.replace(/\\/g, '\\\\')}"]`);
+  await row.waitFor();
+  assert.match(await row.textContent(), new RegExp(`${name}feature/x · 2 changed files`));
+  await w.getByRole('heading', { name: 'Review – local' }).waitFor();
+  assert.equal(await w.evaluate(() => JSON.parse(window.localStorage.getItem('reviewFilter')).source), 'local', 'kept for the next time');
+  await row.click();
+  const scope = w.getByRole('radiogroup', { name: 'What to review' });
+  assert.equal(await scope.getByLabel('What is not committed').isChecked(), true, 'what is not committed, by default');
+  assert.equal(await w.getByLabel('Compare with').isDisabled(), true);
+  await scope.getByLabel('This branch, against').check();
+  assert.equal(await w.getByLabel('Compare with').isDisabled(), false);
+  assert.equal(await w.getByLabel('Compare with').inputValue(), 'dev');
+  await scope.getByLabel('What is not committed').check();
+  await w.getByRole('button', { name: 'Review', exact: true }).click();
+  // the findings under their lines, the files of the change with both line numbers
+  const f1 = w.locator('.lrf[data-finding="f1"]');
+  await f1.waitFor({ timeout: 60_000 });
+  await w.locator('.issuehead .pill', { hasText: 'Findings open' }).waitFor({ timeout: 60_000 });
+  const math = w.locator('details.lrfilebox[data-file="src/mathutil.js"]');
+  assert.equal(await math.evaluate((e) => e.open), true);
+  assert.equal(await math.locator('.lrdiff .dl.add + .lrnotes .lrf[data-finding="f1"]').count(), 1, 'the finding stands under its line');
+  assert.equal(await math.locator('.dl.del').count(), 1);
+  assert.match(await f1.textContent(), /Majorsrc\/mathutil\.js:3/);
+  await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
+  assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
+  await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
+  await shot('49-local-review');
+  // Apply: the fix in the file; Discard puts it back (asked first)
+  await f1.getByRole('button', { name: 'Apply', exact: true }).click();
+  await toast(/^Applied in src\/mathutil\.js\.$/);
+  await f1.locator('.pill', { hasText: 'Applied' }).waitFor();
+  assert.match(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), /Math\.max\(value, min\), max\)/);
+  assert.equal(await w.getByRole('button', { name: /^Apply all/ }).count(), 0);
+  await w.locator('.rvsection').getByRole('button', { name: 'Discard', exact: true }).click();
+  await w.getByRole('alertdialog', { name: 'Put the applied fixes back?' }).getByRole('button', { name: 'Discard' }).click();
+  await toast(/^Put back: 1 file\.$/);
+  await f1.getByRole('button', { name: 'Apply', exact: true }).waitFor();
+  assert.equal(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), broken);
+  // Apply all
+  await w.getByRole('button', { name: 'Apply all (1)' }).click();
+  await toast(/^Applied 1 fix\.$/);
+  assert.match(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), /Math\.max\(value, min\), max\)/);
+  // a finding without a fix: to the agent of a session of the project
+  await w.locator('.lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).click();
+  await toast(/The agent has the finding/);
+  await w.locator('.lrf[data-finding="f2"]').getByRole('link', { name: 'Open the session' }).click();
+  await w.locator('.turn .bubble', { hasText: 'Fix this finding of a review of the changes not committed yet' }).waitFor();
+  await w.locator('.sessionhead .pill', { hasText: /Done|Failed|Stopped/ }).waitFor({ timeout: 120_000 });
+  // the GitLab tab: its filters again
+  await go('#/review');
+  await side.getByRole('tab', { name: 'GitLab' }).click();
+  await side.locator('.rvfilter').waitFor();
+  await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), lp);
+  assert.deepEqual(errors, []);
+});
+
 test('a large window: the groups of the settings and the panes of a review fill it; a small one keeps one column', async () => {
   /** the boxes of what a screen shows, against the page they stand in */
   const boxes = (sel) => w.evaluate((s) => {
@@ -1491,9 +1590,9 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   assert.match(await side.locator('.model').first().getAttribute('title'), /^being tested/);
   // a new session: the box is closed and says why
   await go('#/new');
-  const box = w.getByLabel('Task or question');
+  const box = w.getByLabel('Message');
   await box.waitFor();
-  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Task or question"]')?.disabled === true);
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]')?.disabled === true);
   assert.equal(await box.getAttribute('placeholder'), 'The models are being tested – you can write when the test is done …');
   assert.equal(await w.getByRole('button', { name: 'Send' }).isDisabled(), true);
   // a question with no project: the same
@@ -1520,8 +1619,8 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.disabled === false);
   assert.equal(await q.getAttribute('placeholder'), 'Ask anything – no project needed …');
   await go('#/new');
-  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Task or question"]')?.disabled === false);
-  assert.match(await box.getAttribute('placeholder'), /^Describe a task/);
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]')?.disabled === false);
+  assert.match(await box.getAttribute('placeholder'), /^Ask, ask for a plan, or describe a task/);
   await shot('46-tested');
 });
 

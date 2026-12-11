@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A session is a conversation.** Every message goes on from the ones before it: the agent gets the earlier messages, its replies and what it did, as in a chat – "and the tests too", "no, the other one" now mean what they say. The conversation is kept with the session (`~/.kurultay/projects/<project>/sessions/chat-<id>.json`) and comes back when the app opens again; a session of an earlier version tells its turns to the agent once.
+- **No modes.** *Agent / Plan / Ask* and **Implement** are gone: write what you want and the agent reads from the message whether to answer, write a plan (nothing changes) or make a change. "Do it" after a plan makes it.
+- **The project is made ready once, not before every message.** The first message of a run of the app brings the index and the analysis up to date; git tells whether anything changed since the last analysis (the commit, the changed and new files and their content) – nothing changed, nothing is read again. The next messages start the agent at once. The branch is compared with its remote on the first message and again after 30 minutes at the earliest; submodules and models not measured yet are looked at on the first message. What the agent changes goes into the index as it works.
+- **One list of steps** instead of the fixed *Project / Agent / Build & tests / Changes* headings. The build and the tests run after a change only when the agent did not run them itself after its last edit; when they fail, the same agent fixes it in the same conversation.
+- **Review, Local.** *GitLab | Local* on top of the Review panel. *Local* reviews a project open in the app, on this computer, without GitLab: **what is not committed** (new files too), or **this branch against** another one. The reviewer reads the project and cannot change it; nothing is written into the project and git's staging is left alone. The findings stand under the lines of the change. **Apply** puts a finding's fix into its file, **Apply all** every open fix, **Discard** puts the files back (a file changed since is left alone); a finding without a fix goes to a session's agent with **Fix with the agent**.
+- **Review: two lists for the filter, the project on top.** The project is a plain list (with each project's count) above the kind. The list of projects no longer closed before an option could be clicked: the sidebar does not draw itself again while one of its lists or boxes is in use.
+
 ## v0.3.18
 
 - **Nothing of Kurultay is written into your project any more.** The `.kurultay` folder is gone from the project: the index, the analysis, the sessions, saved tool output and the project's own skills, rules and settings are kept in `~/.kurultay/projects/<project>` (the folder's name and a mark of its path). There is nothing to add to `.gitignore`, and `.git/info/exclude` is left alone.

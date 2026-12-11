@@ -100,8 +100,27 @@ function allText(messages: Msg[]): string {
 /** The scripted coding agent: read → write solution → run tests → finish. */
 function agentStep(model: MockModel, messages: Msg[], canAsk = false): { text?: string; call?: { name: string; args: Record<string, unknown> } } {
   const sys = messages[0]?.content ?? '';
-  const first = messages.find((m) => m.role === 'user')?.content ?? '';
-  let toolResults = messages.filter((m) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'))).length;
+  // a conversation that goes on: this turn begins after the agent's last finish call (and its result)
+  const isResult = (m: Msg) => m.role === 'tool' || (m.role === 'user' && (m.content ?? '').startsWith('<tool_result'));
+  let from = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as Msg & { tool_calls?: Array<{ function: { name: string } }> };
+    // a finish ended a turn when it was taken (its kept result says so); one turned back (open items, a changed request) did not
+    if (m.role === 'assistant' && (m.tool_calls?.some((t) => t.function.name === 'finish') || /"name"\s*:\s*"finish"/.test(m.content ?? '')) && (messages[i + 1] === undefined || /^(ok\s*$|Your reply was given)|<tool_result name="finish">\s*Your reply was given/.test(messages[i + 1]?.content ?? ''))) {
+      from = i + 1;
+      break;
+    }
+  }
+  const turn = messages.slice(from);
+  let skip = 0;
+  if (from && turn[0] && isResult(turn[0])) {
+    // the result of the last finish call; in the text protocol the new message may follow it in the same message
+    const rest = turn[0].role === 'user' ? (turn[0].content ?? '').replace(/^<tool_result[^>]*>[\s\S]*?<\/tool_result>\s*/, '') : '';
+    if (rest) turn[0] = { role: 'user', content: rest };
+    else skip = 1;
+  }
+  const first = turn.slice(skip).find((m) => m.role === 'user' && !isResult(m))?.content ?? messages.find((m) => m.role === 'user')?.content ?? '';
+  let toolResults = turn.slice(skip).filter(isResult).length;
   // a request that says "SAY NOTHING": empty replies, as an overloaded server sends them
   if (/SAY NOTHING/.test(first)) return { text: '' };
   // a request that says "ASK THE USER": the agent asks first (ask_user), then works as usual
@@ -120,10 +139,24 @@ function agentStep(model: MockModel, messages: Msg[], canAsk = false): { text?: 
       };
     toolResults--;
   }
-  const pathMatch = first.match(/Files likely involved: ([^\s,]+)/) ?? first.match(/Overall goal:[^\n]*?\b([\w/.-]+\.(?:js|c|py|java|ts))\b/) ?? first.match(/\b([\w/.-]+\.(?:js|c|py|java|ts))\b/);
+  // the user's words: after the project's context (# TASK) and without Kurultay's notes
+  const said = (first.includes('# TASK\n') ? first.slice(first.lastIndexOf('# TASK\n') + 7) : first).split('\n').filter((l) => !l.startsWith('[Kurultay]')).join('\n').trim();
+  const pathMatch = said.match(/\b([\w/.-]+\.(?:js|c|py|java|ts))\b/) ?? first.match(/Files likely involved: ([^\s,]+)/) ?? first.match(/Overall goal:[^\n]*?\b([\w/.-]+\.(?:js|c|py|java|ts))\b/) ?? (/You are working with the user in a conversation/.test(sys) ? null : first.match(/\b([\w/.-]+\.(?:js|c|py|java|ts))\b/));
   const target = pathMatch?.[1] ?? 'src/mathutil.js';
-  const fixing = /has problems that must be fixed|fail verification/.test(first);
+  const fixing = /has problems that must be fixed|fail verification|build\/tests fail after your change/.test(first);
   const verifyCmd = sys.match(/run_command before finishing\):\n- (.+)/)?.[1];
+  // in a conversation the model reads from the message what is asked: a question is answered, a plan written – nothing changes
+  if (/You are working with the user in a conversation/.test(sys) && !fixing) {
+    const plan = /\bplan\b|how would you|nasıl yapar/i.test(said);
+    const question = !plan && (/\?\s*$/.test(said) || /^(where|which|what|how|why|nerede|hangi|neden)\b/i.test(said));
+    if (plan || question) {
+      if (toolResults === 0) return { call: { name: 'read_file', args: { path: target } } };
+      const summary = plan
+        ? `## Goal\nclamp keeps the value within [min, max] (plan by ${model.id}).\n## Steps\n1. In ${target}, clamp: return Math.min(Math.max(value, min), max).\n2. Run the tests.\n## Checks\n- node test.js`
+        : `clamp is defined in ${target} (answer by ${model.id}).`;
+      return { call: { name: 'finish', args: { summary, status: 'no_change' } } };
+    }
+  }
   // Plan mode: read, then the plan as the summary – nothing is written
   if (/You plan a change; you do not make it/.test(sys)) {
     if (toolResults === 0) return { call: { name: 'read_file', args: { path: target } } };

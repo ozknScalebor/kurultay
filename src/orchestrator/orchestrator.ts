@@ -6,7 +6,8 @@ import type { KurultayConfig } from '../config.js';
 import { diffStat, unifiedDiff } from '../agent/diff.js';
 import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
 import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '../agent/rules.js';
-import { AgentWorker, type WorkerResult } from '../agent/worker.js';
+import { AgentWorker, keptConversation, type WorkerResult } from '../agent/worker.js';
+import type { ChatMessage } from '../llm/types.js';
 import { CheckpointRecorder } from '../agent/checkpoint.js';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import type { AskQuestion, ToolContext } from '../agent/tools.js';
@@ -207,6 +208,25 @@ export interface RunReport {
   modelsUsed: string[];
   skills: { available: number; used: SkillUsage[]; diagnostics: SkillDiagnostic[] };
 }
+
+/** A turn of a conversation (Orchestrator.converse): its report and the conversation to go on from. */
+export interface ConverseReport extends RunReport {
+  /** the conversation after this turn (no system message): the next turn goes on from it */
+  conversation: ChatMessage[];
+  /** the agent's reply to the user: its finish summary */
+  reply: string;
+  /** the build/tests the agent ran itself after its last change, and their result (Kurultay did not run them again) */
+  verifiedByAgent?: boolean;
+  /** the agent failed (no model answered, it stopped): why */
+  error?: string;
+}
+
+/** How the agent works in a conversation (Qwen Code): the newest message says what to do – no mode is picked for it. */
+export const CONVERSATION_INSTRUCTIONS = `You are working with the user in a conversation about this project. The conversation so far is above; the user's newest message is the last one. Read what it asks and do exactly that:
+- A question, an explanation, a review, an investigation: read what you need and answer it in finish (status "no_change"). Do not change any file.
+- A plan ("plan …", "how would you …", "plan yap", "nasıl yaparsın"): read what you need and write the plan in finish (status "no_change"). Change nothing and do not start on it – the user decides whether and when it is done.
+- A task (change, fix, add, implement, "do it", "uygula", "yap", "devam et"): do it – also when it points at an earlier message, a plan or a change of this conversation.
+When it is unclear which of these the user means, ask with ask_user. "This", "it", "the plan", "your change" point at the conversation above. The project's files may have changed since an earlier message (the user edits too): read a file again before you rely on what you saw of it earlier. Your finish summary is your reply to the user: answer them directly, in their language.`;
 
 interface Winner {
   overlay: Overlay;
@@ -430,6 +450,151 @@ export class Orchestrator {
     } finally {
       meter.dispose();
     }
+  }
+
+  /**
+   * One turn of a conversation (Qwen Code): the agent goes on from the conversation so far with the
+   * user's newest message – a question, a plan or a task, it decides by what is written; no planner,
+   * no localisation, no second model. It works in the project folder like run() (Discard and
+   * rewind work the same). When it changed files and did not run the project's build/test commands
+   * itself after its last change, they are run once; a failure goes back to the same agent, in the
+   * same conversation, at most twice.
+   */
+  async converse(message: string, opts: RunOptions & { conversation?: ChatMessage[]; languageOf?: string } = {}): Promise<ConverseReport> {
+    let sessionId = opts.sessionId ?? new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    if (!opts.sessionId) for (let n = 2, base = sessionId; existsSync(join(this.stateDir, 'sessions', sessionId)); n++) sessionId = `${base}-${n}`;
+    this.begin(sessionId, opts, message);
+    const meter = this.startMeter(emptyUsage(), opts);
+    this.bus.emitEvent('run.start', { message, data: { sessionId, models: this.router.size, conversation: true } });
+    const title = cleanTitle(message.split('\n').find((l) => l.trim() && !l.startsWith('[Kurultay]')) ?? message).slice(0, 120) || 'the request';
+    const sub: SubTask = { id: 'T1', title, description: message, files: [], dependsOn: [], critical: true };
+    const st: SessionState = {
+      version: 2,
+      sessionId,
+      task: message,
+      fullTask: message,
+      plan: { understanding: '', acceptance: [], subtasks: [sub], authors: [] },
+      overlay: new Overlay('integration', this.root).toJSON(),
+      reports: [],
+      iteration: 1,
+      inProgress: true,
+      queue: [],
+      doneIds: [],
+      phase: 'running',
+      usage: meter.usage,
+      options: { dryRun: opts.dryRun },
+    };
+    const integration = Overlay.fromJSON(this.root, st.overlay);
+    const out: { conversation: ChatMessage[]; reply: string; verifiedByAgent: boolean; error?: string } = { conversation: opts.conversation ?? [], reply: '', verifiedByAgent: false };
+    try {
+      await this.materializer.begin(integration, {
+        journal: join(this.sessionDir, 'live.json'),
+        signal: anySignal(opts.signal, meter.signal),
+        onWait: () => this.bus.info('run', 'another task is working in this folder – this one starts when that one is done'),
+      });
+      let report: RunReport;
+      try {
+        try {
+          await this.converseLoop(st, sub, integration, message, opts, meter, out);
+        } catch (e) {
+          st.phase = 'stopped';
+          st.stopReason = this.stopReason ?? errorMessage(e);
+          this.persist(st, integration);
+          if (!this.stopReason) throw e;
+          report = await this.finish(st, integration, 'incomplete', meter);
+          return { ...report, ...out };
+        }
+        report = await this.finish(st, integration, undefined, meter, false, opts);
+      } finally {
+        this.leave(st);
+      }
+      return { ...report, ...out };
+    } finally {
+      meter.dispose();
+    }
+  }
+
+  private async converseLoop(st: SessionState, sub: SubTask, integration: Overlay, message: string, opts: RunOptions & { conversation?: ChatMessage[]; languageOf?: string }, meter: ReturnType<Orchestrator['startMeter']>, out: { conversation: ChatMessage[]; reply: string; verifiedByAgent: boolean; error?: string }): Promise<void> {
+    const signal = anySignal(opts.signal, meter.signal);
+    const model = this.router.pick('coder', 1)[0]?.caps.key;
+    if (!model) throw new Error('no model can do the work');
+    const report: SubtaskReport = { subtask: sub, iteration: 1, candidates: [], fixes: 0, status: 'failed' };
+    st.reports.push(report);
+    const overlay = integration.fork('T1-1');
+    const skills = this.skillsFor(sub, message);
+    // the project's context goes with the first message of a conversation; later turns have it above
+    const first = !out.conversation.length;
+    const context = first ? this.buildContext(message, [], this.contextBudget(0.3, [model]), await this.retrieve(message, signal)) : '';
+    // the build/test commands the agent ran itself, and whether they passed after its last change
+    const own = [this.cfg.verify.build, this.cfg.verify.test].filter((c): c is string => !!c);
+    let edits = 0;
+    const ran = new Map<string, { ok: boolean; after: number }>();
+    let pending: { cmd: string; failed: boolean } | undefined;
+    const watch = (e: KEvent) => {
+      if (e.source !== overlay.id) return;
+      if (e.type === 'tool.edit' || e.type === 'tool.write') edits++;
+      else if (e.type === 'tool.command') pending = { cmd: String(e.message ?? ''), failed: false };
+      else if (e.type === 'tool.command.failed' && pending && String(e.message ?? '') === pending.cmd) pending.failed = true;
+      else if (e.type === 'worker.tool.done' && pending && /^(run_command|shell)$/.test(String(e.data?.tool ?? ''))) {
+        for (const c of own) if (pending.cmd.includes(c)) ran.set(c, { ok: !pending.failed && !e.data?.error, after: edits });
+        pending = undefined;
+      }
+    };
+    this.bus.on('event', watch);
+    try {
+      let task = message;
+      let model0 = model;
+      for (let round = 0; ; round++) {
+        const w = new AgentWorker(
+          { id: overlay.id, task, history: out.conversation, languageOf: opts.languageOf ?? message, context: round === 0 ? context : '', model: model0, overlay, skills: round === 0 || !first ? skills : { ...skills, preload: [] }, roleInstructions: CONVERSATION_INSTRUCTIONS },
+          this.router,
+          this.cfg,
+          { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal, external: this.external, inbox: this.inbox, onCheckpoint: this.onCheckpoint, askUser: this.askUserFor(overlay.id) },
+        );
+        const r = await w.run();
+        r.models.forEach((m) => this.used.add(m));
+        for (const f of r.failovers) (report.failovers ??= []).push({ worker: overlay.id, ...f });
+        this.recordSkills(overlay.id, r, skills.reasons);
+        out.conversation = keptConversation(r.transcript ?? []);
+        // a failed run has no reply: what went wrong is its error, not an answer
+        out.reply = r.status === 'failed' ? '' : (r.summary || r.finalText).trim();
+        if (r.status === 'failed') out.error = (r.error && !/^(aborted|cancelled)$/.test(r.error) ? r.summary || r.error : r.summary).trim();
+        report.candidates.push({ worker: overlay.id, models: r.models, status: r.status, files: projectChanges(overlay).length, summary: (out.reply || out.error || '').slice(0, 5000) });
+        report.winner = { worker: overlay.id, models: r.models };
+        report.status = r.status === 'failed' && !projectChanges(overlay).length ? 'failed' : 'done';
+        // an answer, a plan, a look into something: nothing had to change – that is the result, not a failure
+        if (r.noChange || (r.status !== 'failed' && !projectChanges(overlay).length)) report.noChange = out.reply.slice(0, 1500) || 'nothing to change';
+        if (r.status === 'failed' && projectChanges(overlay).length) report.partial = true;
+        model0 = r.finalModel || model0;
+        if (signal?.aborted) throw signal.reason ?? new Error('cancelled');
+        if (r.status === 'failed' || !projectChanges(overlay).length) break;
+        // the agent built and tested its last change itself: that is the result's build
+        if (own.length && own.every((c) => (ran.get(c)?.after ?? -1) >= edits && ran.get(c)!.ok)) {
+          out.verifiedByAgent = true;
+          st.finalVerify = { skipped: false, ok: true, score: 1, steps: own.map((c) => ({ name: c === this.cfg.verify.test ? 'test' : 'build', command: c, ok: true, code: 0, timedOut: false, output: 'run by the agent after its last change', ms: 0 })) };
+          this.bus.emitEvent('run.verify', { data: { ok: true, skipped: false, byAgent: true, steps: st.finalVerify.steps.map((v) => ({ name: v.name, command: v.command, ok: true, ms: 0, tail: '' })) } });
+          break;
+        }
+        const v = await this.verify(overlay, signal);
+        st.finalVerify = v;
+        this.bus.emitEvent('run.verify', { data: { ok: v.ok, skipped: v.skipped, steps: v.steps.map((x) => ({ name: x.name, command: x.command, ok: x.ok, ms: x.ms, tail: x.output.trimEnd().split('\n').slice(-12).join('\n') })) } });
+        if (v.skipped || v.ok || round >= 2 || this.cfg.verify.fixFailures === false) break;
+        const cannot = await this.cannotBuild(v, signal);
+        if (cannot) {
+          st.envFailure = cannot;
+          this.bus.warn('verify', `${cannot} – the build/test step is skipped (a problem of the environment or the build command, not of this work)`);
+          st.finalVerify = { skipped: true, ok: true, score: 0, steps: [], note: cannot };
+          break;
+        }
+        // the same agent, in the same conversation, fixes what its change broke
+        report.fixes++;
+        task = `[Kurultay] The project's build/tests fail after your change. Fix what your change broke, without dropping what the user asked for:\n${verifyFailureText(v)}`;
+      }
+    } finally {
+      this.bus.off('event', watch);
+    }
+    integration.absorb(overlay);
+    st.inProgress = false;
   }
 
   /**

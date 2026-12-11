@@ -186,7 +186,7 @@ function renderRail() {
 
 async function loadSide(refreshJira = false) {
   const p = place();
-  const [status, projects, jira, queue, goals, asks, skills, reviews] = await Promise.all([
+  const [status, projects, jira, queue, goals, asks, skills, reviews, local] = await Promise.all([
     call('status.get').catch(() => null),
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
@@ -195,9 +195,10 @@ async function loadSide(refreshJira = false) {
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
     // the merge requests come from the GitLab server: read when the Review place is open
-    p === 'review' ? call('reviews.list', { refresh: refreshJira }).catch((e) => ({ configured: true, items: [], error: e.message })) : S.reviews,
+    p === 'review' && reviewFilter.get().source !== 'local' ? call('reviews.list', { refresh: refreshJira }).catch((e) => ({ configured: true, items: [], error: e.message })) : S.reviews,
+    p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
   ]);
-  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, reviews });
+  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, reviews, local });
   renderSide();
   S.screen?.status?.();
 }
@@ -260,7 +261,23 @@ const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding'
 /** where the sidebar's list was scrolled to before a new screen was shown (see show) */
 let sideTop;
 
+/** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
+let sideWaits = false;
+
 function renderSide() {
+  const at = document.activeElement;
+  if (at && side.contains(at) && (at.tagName === 'SELECT' || at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)))) {
+    renderRail();
+    if (!sideWaits) {
+      sideWaits = true;
+      at.addEventListener('blur', () => {
+        sideWaits = false;
+        // drawn once the focus has moved on (the click that took it may itself redraw)
+        setTimeout(() => renderSide(), 0);
+      }, { once: true });
+    }
+    return;
+  }
   renderRail();
   const r = route();
   const p = place(r);
@@ -700,7 +717,7 @@ function flowLog() {
       const head = [
         h('span', { class: 'chev', 'aria-hidden': 'true' }, pending || !st.lines.length ? '' : open ? '▾' : '▸'),
         h('span', { class: `mk st-${st.st}`, 'aria-hidden': 'true' }, MARK[st.st]),
-        h('b', {}, st.name),
+        st.name ? h('b', {}, st.name) : null,
         h('span', { class: 'sr' }, ` – ${WORD[st.st]}`),
         h('span', { class: 'sum' }, st.summary),
         h('span', { class: 'tm' }, pending ? '' : st.time),
@@ -819,18 +836,12 @@ function sessionScreen(id, projectArg, opts = {}) {
   // a new session picks its project under the box, like a folder chip
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : null, titleEl), pill, stop);
   const turns = h('div', { class: 'turns' });
-  const input = h('textarea', { rows: '2', placeholder: 'Describe a task, or ask about the project …', 'aria-label': 'Task or question' });
-  // Plan: the agent only reads the project and writes how it would do the task – Implement runs it ·
-  // Task: the agent changes the project · Ask: it only reads it and answers (no stages)
-  const mode = { value: 'task' };
-  const MODES = [['plan', 'Plan', 'Describe what to plan – nothing is changed …'], ['task', 'Task', 'Describe a task …'], ['question', 'Ask', 'Ask about the project …']];
-  const modeBtns = MODES.map(([m, label]) => h('button', { type: 'button', 'aria-pressed': String(m === 'task'), onclick: () => setMode(m) }, label));
-  const setMode = (m) => {
-    mode.value = m;
-    modeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === m)));
-    input.placeholder = MODES.find((x) => x[0] === m)[2];
+  // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
+  const PLACEHOLDER = 'Ask, ask for a plan, or describe a task …';
+  const input = h('textarea', { rows: '2', placeholder: PLACEHOLDER, 'aria-label': 'Message' });
+  const setMode = () => {
+    input.placeholder = PLACEHOLDER;
   };
-  const modeEl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Mode' }, ...modeBtns);
   const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
   // the model of the session: Auto (the best free one) or one the user picks
@@ -839,7 +850,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
-  const composer = h('div', { class: 'composer' }, answering, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, modeEl, sendBtn));
+  const composer = h('div', { class: 'composer' }, answering, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, sendBtn));
   // the analysis of the project just opened: a bar over the box; the box waits for it
   const anBar = h('div', { class: 'anbar', style: 'display:none' });
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
@@ -854,7 +865,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (busy) input.placeholder = 'Kurultay analyses the project – you can write when it is done …';
     else if (testing) input.placeholder = WAIT_TEST;
     else if (input.placeholder.startsWith('Kurultay analyses') || input.placeholder === WAIT_TEST) {
-      setMode(mode.value);
+      setMode();
       syncComposer();
     }
     // a folder's analysis shows its end for a minute; a turn's update says it in the turn's log
@@ -965,12 +976,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (!id) {
         const project = projSelect.value;
         if (!project) throw new Error('Open a project folder first.');
-        const r = await call('sessions.start', { project, text, mode: mode.value, model: chosen });
+        const r = await call('sessions.start', { project, text, model: chosen });
         input.value = '';
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
       }
-      const r = await call('sessions.send', { id, text, mode: mode.value });
+      const r = await call('sessions.send', { id, text });
       input.value = '';
       if (r.queued) toast('The agent reads it at its next step.');
       await refresh();
@@ -982,17 +993,6 @@ function sessionScreen(id, projectArg, opts = {}) {
     const want = projectArg || projSelect.value || projects[0]?.path || '';
     projSelect.disabled = !projects.length;
     set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want }, `${p.name} – ${p.path}`)) : h('option', { value: '' }, 'No project yet'));
-  }
-
-  /** Under a plan: implement it (a task that follows it) – once, when the session is not working. */
-  function planBar(t, live) {
-    if (live || t.result?.status !== 'planned') return t.result?.error ? h('div', { class: `result ${t.result.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, `${t.result.status === 'stopped' ? 'Stopped' : 'Failed'}: ${t.result.error}`)) : null;
-    if (t.implemented) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, 'Implemented – the task follows this plan.'));
-    return h('div', { class: 'result wait' }, h('span', { class: 'txt' }, 'Implement this plan? The agent works it through as a task; you still apply the changes yourself.'),
-      h('button', { class: 'btn small green', disabled: data.running || testingNow(), title: testingNow() ? 'The models are being tested – press it when the test is done' : '', onclick: (e) => act(e.currentTarget, async () => {
-        await call('sessions.implement', { id, turn: t.id });
-        await refresh();
-      }) }, 'Implement'));
   }
 
   // a question the work waits on (e.g. go on without the submodules that could not be fetched)
@@ -1103,7 +1103,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       hint.textContent = 'Enter answers · Shift+Enter new line';
       return;
     }
-    input.setAttribute('aria-label', 'Task or question');
+    input.setAttribute('aria-label', 'Message');
     if (asking?.aside) {
       answering.style.display = '';
       set(answering, h('span', { class: 'muted' }, 'The agent waits for your answer.'), h('span', { class: 'grow' }), h('button', { class: 'btn small', type: 'button', onclick: () => {
@@ -1112,7 +1112,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         input.focus();
       } }, 'Answer the agent'));
     } else answering.style.display = 'none';
-    if (input.placeholder.startsWith('Write your')) setMode(mode.value);
+    if (input.placeholder.startsWith('Write your')) setMode();
     hint.textContent = data?.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
   }
 
@@ -1145,7 +1145,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const removed = files.reduce((a, f) => a + f.removed, 0);
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
     const viewDiff = h('button', { class: 'btn small', onclick: () => showDiff() }, 'View diff');
-    if (r.status === 'answered') return null;
+    if (r.status === 'answered' || r.status === 'planned') return null;
     // the last turn whose changes are still in the folder can be discarded – when nothing is working
     const canDiscard = !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
     const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null;
@@ -1210,10 +1210,10 @@ function sessionScreen(id, projectArg, opts = {}) {
   function renderTurns() {
     if (!id) {
       if (fixedProject) {
-        set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · Plan only plans, Task changes the project, Ask only reads it.`)));
+        set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · ask, ask for a plan, or say what to change – Kurultay reads from your message what to do.`)));
         return;
       }
-      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box, describe a task or ask a question. Kurultay indexes and analyses the project, works with every model, builds and tests – and asks before it changes your folder.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
     const nodes = data.turns.map((t, i) => {
@@ -1224,12 +1224,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         logs.set(t.id, wl);
       }
       wl.update(t.log);
-      // a question has no stages: only its answer (or that it is being read); a plan has its stages, its plan and Implement
+      // a turn: its steps as they come, then the agent's reply (an answer, a plan, a report) and what changed.
+      // A question of an earlier version (Ask) has no steps: only its answer
       const q = t.mode === 'question';
-      // a task whose request is still being read: no stages until it is settled whether it runs as a task
-      const deciding = !!(t.deciding && live);
-      const label = `${q ? 'Ask' : t.mode === 'plan' ? 'Plan' : t.fromPlan ? 'Task · the plan' : 'Task'}${t.autoMode ? ' · sent as a task' : ''}`;
-      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, h('span', { class: 'mode' }, label), t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q || deciding ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : deciding && !data.question ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the request …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null, q ? null : t.mode === 'plan' ? planBar(t, live) : resultBar(t, live));
+      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null, q ? null : resultBar(t, live));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -1389,10 +1387,14 @@ const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'don
 
 /** The filter of the Review panel: kept for the next time the app opens. */
 const reviewFilter = (() => {
-  let f = { scope: 'all', text: '', projects: [] };
+  let f = { source: 'gitlab', scope: 'all', text: '', project: '' };
   try {
     f = { ...f, ...JSON.parse(window.localStorage.getItem('reviewFilter') ?? '{}') };
-    if (!Array.isArray(f.projects)) f.projects = [];
+    // a filter kept by 0.3.18 chose projects in a list: its single choice is kept
+    if (Array.isArray(f.projects)) f.project = f.projects.length === 1 ? String(f.projects[0]) : f.project;
+    delete f.projects;
+    if (typeof f.project !== 'string') f.project = '';
+    if (f.source !== 'local') f.source = 'gitlab';
   } catch {
     /* no storage: the default */
   }
@@ -1412,54 +1414,87 @@ const reviewFilter = (() => {
 function reviewsShown() {
   const f = reviewFilter.get();
   const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
-  return reviewsInScope().filter((m) => (!f.projects.length || f.projects.includes(m.project)) && words.every((w) => `${m.title} ${m.project}!${m.iid} ${m.author.name} ${m.author.username} ${m.sourceBranch} ${m.targetBranch}`.toLowerCase().includes(w)));
+  return reviewsInScope().filter((m) => (!f.project || m.project === f.project) && words.every((w) => `${m.title} ${m.project}!${m.iid} ${m.author.name} ${m.author.username} ${m.sourceBranch} ${m.targetBranch}`.toLowerCase().includes(w)));
 }
 
 /** The merge requests of the chosen kind (all, for me, mine): what the project filter and the text then narrow. */
-function reviewsInScope() {
-  const f = reviewFilter.get();
-  return (S.reviews?.items ?? []).filter((m) => (f.scope === 'forme' ? m.forMe : f.scope === 'mine' ? m.mine : true));
+function reviewsInScope(scope = reviewFilter.get().scope) {
+  return (S.reviews?.items ?? []).filter((m) => (scope === 'forme' ? m.forMe : scope === 'mine' ? m.mine : true));
 }
 
-/** The Review panel: every open merge request in its group, with a filter on top. */
+/** What the Review panel shows: GitLab's merge requests, or the projects open here (a local review). */
+function reviewSource(r) {
+  const f = reviewFilter.get();
+  const pick = (v) => {
+    if (reviewFilter.get().source === v) return;
+    reviewFilter.set({ source: v });
+    // the screen of the other kind is left for the start of this one
+    if (route().name === 'review' && route().arg) location.hash = '#/review';
+    else renderSide();
+    void loadSide();
+    S.screen?.refresh?.('review-source');
+  };
+  const tab = (v, label, title) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(f.source === v), title, onclick: () => pick(v) }, label);
+  void r;
+  return h('div', { class: 'rvsource', role: 'tablist', 'aria-label': 'What to review' },
+    tab('gitlab', 'GitLab', 'The open merge requests of your GitLab'),
+    tab('local', 'Local', 'The projects open here: what is not committed, or a branch against another – nothing goes to GitLab'));
+}
+
+/** The Review panel: GitLab or Local on top; GitLab's merge requests in their groups with a filter, or the projects open here. */
 function reviewPanel(r) {
+  return [reviewSource(r), ...[reviewFilter.get().source === 'local' ? localPanel(r) : gitlabPanel(r)].flat()];
+}
+
+/** The projects open in the app, for a local review: each with its branch and how many files are changed. */
+function localPanel(r) {
+  const list = S.local;
+  if (!list) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the projects …'));
+  const on = r.name === 'review' && r.arg.startsWith('local/') ? r.arg.slice(6) : '';
+  return h('div', { class: 'scroll', 'aria-label': 'Projects to review' },
+    h('div', { class: 'sub' }, `${plural(list.length, 'project')} · reviewed here, nothing goes to GitLab`),
+    list.map((p) => {
+      const rv = p.review;
+      const st = p.running ? 'running' : rv?.status === 'done' ? (rv.open ? 'waiting' : 'done') : rv?.status === 'failed' ? 'failed' : 'waiting';
+      return h('a', { class: `item${on === p.root ? ' on' : ''}${p.git ? '' : ' dim'}`, href: `#/review/local/${encodeURIComponent(p.root)}`, title: p.root, 'data-local': p.root },
+        mark(st, p.running ? 'being reviewed' : rv ? `${rv.findings} findings` : 'not reviewed'),
+        h('span', { class: 'txt' }, h('span', { class: 'key' }, p.name), h('span', { class: 't' }, p.git ? `${p.branch ?? 'detached'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'}` : 'not a git repository')),
+        rv?.open ? h('span', { class: 'badge', title: 'findings not applied yet' }, String(rv.open)) : null);
+    }),
+    list.length ? null : h('div', { class: 'note' }, 'No project is open – open one in Projects.'));
+}
+
+/** The merge requests of GitLab in their groups, with a filter on top. */
+function gitlabPanel(r) {
   const data = S.reviews;
   if (!data) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the merge requests …'));
   // what is missing is said (the address, the token, or settings that cannot be read) – not one text for all of them
   if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note', 'data-review-setup': '' }, data.error || 'GitLab is not set up: its address and an access token with the scope api are needed', ' – ', h('a', { href: '#/settings/gitlab' }, 'open Settings › GitLab')));
   const f = reviewFilter.get();
+  // two lists, the project first: the projects that have open merge requests (each with how many it
+  // has, of the kind chosen below), then the kind. Both only filter what is shown here: they never
+  // redraw the panel, so a list stays open while the app updates other things.
+  const project = h('select', { class: 'rvproject', 'aria-label': 'Project' });
+  const fillProjects = () => {
+    const cur = reviewFilter.get();
+    const counts = new Map();
+    for (const m of reviewsInScope(cur.scope)) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
+    // a chosen project with no merge request (of this kind, or any more) stays in the list: it is still the filter
+    const names = [...new Set([...counts.keys(), ...(cur.project ? [cur.project] : [])])].sort((a, b) => a.localeCompare(b));
+    const all = [...counts.values()].reduce((a, b) => a + b, 0);
+    set(project, h('option', { value: '', selected: !cur.project }, `All projects (${all})`), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
+    project.value = cur.project;
+  };
+  project.addEventListener('change', () => {
+    reviewFilter.set({ project: project.value });
+    fill();
+  });
   const scope = h('select', { class: 'rvscope', 'aria-label': 'Which merge requests' }, REVIEW_SCOPES.map(([v, l]) => h('option', { value: v, selected: f.scope === v }, l)));
   scope.addEventListener('change', () => {
     reviewFilter.set({ scope: scope.value });
-    renderSide();
+    fillProjects();
+    fill();
   });
-  // the projects of the merge requests of that kind, each with how many it has; none chosen: all of them
-  const counts = new Map();
-  for (const m of reviewsInScope()) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
-  const names = [...new Set([...counts.keys(), ...f.projects])].sort((a, b) => a.localeCompare(b));
-  const chosen = () => reviewFilter.get().projects;
-  const projSum = h('summary', {});
-  const projFind = names.length > 8 ? h('input', { class: 'rvfind', type: 'search', placeholder: 'Find a project …', 'aria-label': 'Find a project' }) : null;
-  const projList = h('div', { class: 'rvprojlist', role: 'group', 'aria-label': 'Projects' });
-  const projects = h('details', { class: 'rvprojects', open: S.reviewProjectsOpen ? '' : null }, projSum, projFind, projList);
-  projects.addEventListener('toggle', () => (S.reviewProjectsOpen = projects.open));
-  const fillProjects = () => {
-    const sel = chosen();
-    set(projSum, h('span', {}, 'Projects'), h('small', {}, sel.length ? (sel.length === 1 ? sel[0].split('/').pop() : `${sel.length} chosen`) : `all ${names.length}`),
-      sel.length ? h('button', { class: 'iconbtn', type: 'button', title: 'Show every project', 'aria-label': 'Clear the project filter', onclick: (e) => { e.preventDefault(); reviewFilter.set({ projects: [] }); fillProjects(); fill(); } }, icon('x')) : null);
-    const q = (projFind?.value ?? '').toLowerCase().trim();
-    set(projList, names.filter((n) => !q || n.toLowerCase().includes(q)).map((n) => {
-      const box = h('input', { type: 'checkbox', checked: sel.includes(n) });
-      box.addEventListener('change', () => {
-        const now = chosen();
-        reviewFilter.set({ projects: box.checked ? [...now, n] : now.filter((x) => x !== n) });
-        fillProjects();
-        fill();
-      });
-      return h('label', { title: n }, box, h('span', { class: 'pn' }, n), h('small', {}, String(counts.get(n) ?? 0)));
-    }));
-  };
-  projFind?.addEventListener('input', () => fillProjects());
   const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Search in these – title, author, branch …', 'aria-label': 'Filter merge requests', value: f.text });
   const list = h('div', { class: 'scroll', 'aria-label': 'Merge requests' });
   const fill = () => {
@@ -1481,12 +1516,12 @@ function reviewPanel(r) {
     reviewFilter.set({ text: text.value });
     fill();
   });
-  fill();
   fillProjects();
-  return [h('div', { class: 'rvfilter' }, scope, names.length ? projects : null, text), list];
+  fill();
+  return [h('div', { class: 'rvfilter' }, project, scope, text), list];
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 /** A few lines of a change, as a diff: the commented line is the last "+" or the marked one. */
 function codeLines(code, path, at) {
@@ -1508,6 +1543,15 @@ function commentText(body) {
 
 /** Review: the open merge requests; one of them with what was said on it and Kurultay's review. */
 function reviewScreen(id) {
+  if (id?.startsWith('local/')) return localReviewScreen(id.slice(6));
+  if (!id && reviewFilter.get().source === 'local') {
+    const el = h('main', { class: 'screen' },
+      h('header', { class: 'topbar' }, h('h1', {}, 'Review – local')),
+      h('div', { class: 'page' },
+        h('p', { class: 'lead' }, 'A review of a project open here, on this computer – nothing goes to GitLab. Choose a project on the left: the models read what is not committed yet, or the branch against another one, in the project – with the review skills of its language – and write their findings under the lines of the change.'),
+        h('p', { class: 'lead' }, 'A finding with a fix is applied to its file with Apply (or all of them with Apply all), and Discard puts the files back. A finding without a fix goes to the agent of a session of the project with Fix with the agent.')));
+    return { el, refresh: (topic) => (topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined) };
+  }
   if (!id) {
     const counts = h('div', { class: 'toolbar' });
     const el = h('main', { class: 'screen' },
@@ -1523,7 +1567,7 @@ function reviewScreen(id) {
         : REVIEW_GROUPS.map(([g, label]) => h('span', { class: 'chip', 'data-count': g }, `${label}: ${items.filter((m) => m.group === g).length}`)));
     };
     fill();
-    return { el, refresh: (topic) => (topic === 'reviews' ? fill() : undefined), status: fill };
+    return { el, refresh: (topic) => (topic === 'reviews' ? fill() : topic === 'review-source' && reviewFilter.get().source === 'local' ? show() : undefined), status: fill };
   }
 
   const title = h('h1', {}, '');
@@ -1690,6 +1734,162 @@ function reviewScreen(id) {
   }
   void refresh(true);
   return { el, refresh: (topic, cid) => ((topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
+}
+
+/** A local review: one project's change – what is not committed, or the branch against another – its findings under its lines, Apply and Discard. */
+function localReviewScreen(root) {
+  const title = h('h1', {}, root.split(/[\\/]/).pop());
+  const sub = h('span', { class: 'rvsub' });
+  const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
+  const actions = h('span', { class: 'rvacts' });
+  const body = h('div', { class: 'page rvpage' });
+  const el = h('main', { class: 'screen' },
+    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
+    body);
+  let data;
+  let loading = false;
+  let again = false;
+  // what the next review looks at: chosen here, kept while the screen is open
+  let scope = 'uncommitted';
+  let target = '';
+  let chosen = false;
+  const run = (btn, fn) => act(btn, async () => {
+    await fn();
+    await refresh();
+    void loadSide();
+  });
+
+  function header() {
+    const { project: p, review: rv } = data;
+    const running = p.running;
+    set(sub, p.git ? `${p.branch ?? 'detached HEAD'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'} · ` : 'not a git repository · ', h('span', { class: 'mono' }, root));
+    const g = running ? ['Reviewing', 's-running'] : !rv ? ['Not reviewed', 's-waiting'] : rv.status === 'failed' ? ['Failed', 's-failed'] : rv.status === 'stopped' ? ['Stopped', 's-stopped'] : rv.findings.some((f) => f.state === 'open') ? ['Findings open', 's-paused'] : ['Reviewed', 's-done'];
+    pill.className = `pill ${g[1]}`;
+    pill.lastChild.textContent = g[0];
+    set(actions, running ? h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('local.stop', { root })) }, 'Stop') : null);
+  }
+
+  function scopeCard() {
+    const { project: p, review: rv } = data;
+    if (!chosen && rv) {
+      scope = rv.scope.kind;
+      target = rv.scope.kind === 'branch' ? rv.scope.target : p.target ?? '';
+    }
+    if (!target) target = p.target ?? '';
+    const name = 'lrscope';
+    const radio = (v, label) => {
+      const i = h('input', { type: 'radio', name, value: v, checked: scope === v, disabled: !p.git || p.running });
+      i.addEventListener('change', () => {
+        scope = v;
+        chosen = true;
+        render();
+      });
+      return h('label', { class: 'lrradio' }, i, label);
+    };
+    const sel = h('select', { class: 'lrtarget', 'aria-label': 'Compare with', disabled: !p.git || p.running || scope !== 'branch' || !p.branches.length }, p.branches.map((b) => h('option', { value: b, selected: b === target }, b)));
+    sel.addEventListener('change', () => {
+      target = sel.value;
+      chosen = true;
+    });
+    const testing = testingNow();
+    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The models read the change and write their findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target })) }, rv ? 'Review again' : 'Review');
+    return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
+      h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
+        radio('uncommitted', 'What is not committed'),
+        h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
+      h('span', { class: 'grow' }), start,
+      p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
+  }
+
+  function progress(rv) {
+    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
+      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null),
+      rv.activity?.length ? h('div', { class: 'rvact mono' }, rv.activity.map((a) => h('div', {}, a))) : null);
+  }
+
+  function findingEl(f, rv, busy) {
+    const sev = SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity;
+    const btns = [];
+    if (f.state === 'applied') btns.push(h('span', { class: 'pill s-done' }, h('i'), 'Applied'));
+    else if (f.state === 'sent') btns.push(h('span', { class: 'pill s-running' }, h('i'), 'Sent to the agent'), f.session ? h('a', { class: 'btn small', href: `#/s/${encodeURIComponent(f.session)}` }, 'Open the session') : null);
+    else if (f.suggestion !== undefined) btns.push(h('button', { class: 'btn small green', disabled: busy, title: 'Put this fix in the file', onclick: (e) => run(e.currentTarget, async () => { await call('local.apply', { root, finding: f.id }); toast(`Applied in ${f.path}.`); }) }, 'Apply'));
+    else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'Give this finding to the agent of a session of the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent has the finding.'); void r; }) }, 'Fix with the agent'));
+    return h('article', { class: `rvf lrf sev-${f.severity}`, 'data-finding': f.id, 'data-state': f.state },
+      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns),
+      markdownEl(f.body, 'md rvbody'),
+      f.suggestion !== undefined ? h('div', { class: 'rvsug' }, h('small', {}, 'Fix'), codeBlock(f.suggestion || '(the line is taken out)', langOfPath(f.path))) : null);
+  }
+
+  function fileEl(file, rv, busy) {
+    const lang = langOfPath(file.path);
+    const mine = rv.findings.filter((f) => f.path === file.path);
+    const at = new Map();
+    for (const f of mine) at.set(f.reviewedLine, [...(at.get(f.reviewedLine) ?? []), f]);
+    const placed = new Set();
+    const rows = file.rows.map((x) => {
+      const line = x.kind === 'hunk'
+        ? h('div', { class: 'dl hunk' }, h('span', { class: 'ln' }), h('span', { class: 'ln' }), h('span', { class: 'dm' }), x.text)
+        : h('div', { class: `dl ${x.kind === 'add' ? 'add' : x.kind === 'del' ? 'del' : 'ctx'}` }, h('span', { class: 'ln' }, x.old === undefined ? '' : String(x.old)), h('span', { class: 'ln' }, x.line === undefined ? '' : String(x.line)), h('span', { class: 'dm' }, x.kind === 'add' ? '+' : x.kind === 'del' ? '-' : ' '), tokensEl(highlight(x.text, lang)));
+      const here = x.kind !== 'del' && x.line !== undefined ? at.get(x.line) : undefined;
+      if (!here) return line;
+      for (const f of here) placed.add(f.id);
+      return [line, h('div', { class: 'lrnotes' }, here.map((f) => findingEl(f, rv, busy)))];
+    });
+    const rest = mine.filter((f) => !placed.has(f.id));
+    const head = h('summary', { class: 'lrfile' }, h('span', { class: 'mono' }, file.path), file.status === 'modified' ? null : h('small', {}, ` · ${file.status}`), h('span', { class: 'grow' }), mine.length ? h('span', { class: 'badge' }, String(mine.length)) : null, h('small', { class: 'lrstat' }, h('span', { class: 'plus' }, `+${file.added}`), ' ', h('span', { class: 'minus' }, `−${file.removed}`)));
+    return h('details', { class: 'lrfilebox', 'data-file': file.path, open: mine.length > 0 || rv.files.length <= 3 },
+      head,
+      file.binary ? h('div', { class: 'note' }, 'A binary file.') : h('div', { class: 'diff rvcode rvhunk lrdiff' }, rows),
+      file.cut ? h('div', { class: 'note' }, `${file.cut} more lines of this file are not shown.`) : null,
+      rest.length ? h('div', { class: 'lrnotes' }, rest.map((f) => findingEl(f, rv, busy))) : null);
+  }
+
+  function results(rv) {
+    const busy = data.project.running;
+    const open = rv.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined);
+    const applied = rv.findings.filter((f) => f.state === 'applied');
+    const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
+    return h('section', { class: 'rvsection', 'aria-label': 'Local review' },
+      h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
+        !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
+        !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); }) }, `Apply all (${open.length})`) : null),
+      rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
+      h('div', { class: 'rvfacts' },
+        rv.languages.map((l) => h('span', { class: 'chip' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
+        rv.skills.map((k) => h('span', { class: 'chip' }, icon('skills'), k.name)),
+        rv.model ? h('span', { class: 'chip' }, rv.model.split('@')[0]) : null,
+        rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
+      rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
+      !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, 'No findings: the reviewer found nothing to put on a line.') : null,
+      rv.files.map((f) => fileEl(f, rv, busy)));
+  }
+
+  function render() {
+    if (!data) return;
+    header();
+    const rv = data.review;
+    set(body, scopeCard(), rv && data.project.running ? progress(rv) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
+  }
+
+  async function refresh() {
+    if (loading) return void (again = true);
+    loading = true;
+    try {
+      data = await call('local.get', { root });
+      render();
+    } catch (e) {
+      if (!data) set(body, h('div', { class: 'rverr' }, e.message));
+      else toast(e.message, true);
+    } finally {
+      loading = false;
+      if (again) {
+        again = false;
+        void refresh();
+      }
+    }
+  }
+  void refresh();
+  return { el, refresh: (topic, cid) => (topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
 }
 
 function jiraScreen() {
@@ -2542,7 +2742,7 @@ const refreshStatus = debounce(async () => {
   S.screen?.status?.();
 }, 300);
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills', 'reviews'].includes(c.topic)) refreshSide();
+  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id);

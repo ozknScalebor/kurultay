@@ -127,6 +127,28 @@ export function scanProject(root: string, opts: ScanOptions = {}): ScannedFile[]
 }
 
 /** The scan in steps: yields its progress every SCAN_STEP entries, returns the files. */
+/**
+ * One file as a scan would take it (a file the agent just changed): the same rules – the project's
+ * include/exclude, a known language, not empty, not too large, not binary. undefined: not indexed.
+ */
+export function scanOne(root: string, rel: string, opts: ScanOptions = {}): ScannedFile | undefined {
+  const path = rel.split(sep).join('/').replace(/^\.\//, '');
+  const excludes = [...DEFAULT_IGNORES.map((d) => globToRegExp(d + '/')), ...(opts.exclude ?? []).map(globToRegExp)];
+  const includes = (opts.include ?? []).map(globToRegExp);
+  if (excludes.some((r) => r.test(path)) || (includes.length && !includes.some((r) => r.test(path)))) return undefined;
+  const lang = langOf(path);
+  if (!lang) return undefined;
+  const abs = join(root, path);
+  let st;
+  try {
+    st = statSync(abs);
+  } catch {
+    return undefined;
+  }
+  if (!st.isFile() || st.size === 0 || st.size > (opts.maxFileBytes ?? 512 * 1024) || isProbablyBinary(abs)) return undefined;
+  return { path, abs, lang, size: st.size, mtimeMs: st.mtimeMs };
+}
+
 export function* scanSteps(root: string, opts: ScanOptions = {}): Generator<ScanProgress, ScannedFile[]> {
   const maxBytes = opts.maxFileBytes ?? 512 * 1024;
   const own = (opts.exclude ?? []).map(globToRegExp);

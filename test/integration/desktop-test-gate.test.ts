@@ -158,14 +158,10 @@ describe('desktop service: no new work while the models are tested', () => {
     // a session and a plan from before the test
     slowMs = 0;
     await svc.call('test.models', { kind: 'quick' });
-    const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?' })) as { id: string };
     await until(async () => !((await svc.call('sessions.get', { id })) as SessionView).running, 60_000, 'the first answer');
-    const { id: planId } = (await svc.call('sessions.start', { project, text: 'Plan clamp in src/mathutil.js', mode: 'plan' })) as { id: string };
-    const plan = await until(async () => {
-      const s = (await svc.call('sessions.get', { id: planId })) as SessionView & { turns: Array<{ id: string }> };
-      return s.running ? undefined : s;
-    }, 60_000, 'the plan');
-    const planTurn = (plan.turns[0] as unknown as { id: string }).id;
+    const { id: planId } = (await svc.call('sessions.start', { project, text: 'Make a plan for clamp in src/mathutil.js' })) as { id: string };
+    await until(async () => !((await svc.call('sessions.get', { id: planId })) as SessionView).running, 60_000, 'the plan');
     const { id: askId } = (await svc.call('ask.send', { text: 'What is a clamp function?' })) as { id: string };
     await until(async () => !((await svc.call('ask.get', { id: askId })) as { running?: boolean }).running, 60_000, 'the answer');
 
@@ -174,9 +170,9 @@ describe('desktop service: no new work while the models are tested', () => {
     const test = svc.call('test.models', { kind: 'quick' });
     const why = /the models are being tested – .* when the test is done \(Settings › Models › Stop ends it\)/;
     await assert.rejects(svc.call('sessions.start', { project, text: 'Implement clamp', mode: 'task' }), why);
-    await assert.rejects(svc.call('sessions.start', { project, text: 'Where is clamp?', mode: 'question' }), why);
-    await assert.rejects(svc.call('sessions.send', { id, text: 'And where is it used?', mode: 'question' }), why);
-    await assert.rejects(svc.call('sessions.implement', { id: planId, turn: planTurn }), /press Implement when the test is done/);
+    await assert.rejects(svc.call('sessions.start', { project, text: 'Where is clamp?' }), why);
+    await assert.rejects(svc.call('sessions.send', { id, text: 'And where is it used?' }), why);
+    await assert.rejects(svc.call('sessions.send', { id: planId, text: 'Do it' }), why);
     await assert.rejects(svc.call('ask.send', { text: 'Another question' }), /ask when the test is done/);
     await assert.rejects(svc.call('ask.send', { id: askId, text: 'And one more' }), why);
     await assert.rejects(svc.call('jira.run'), /press Run when the test is done/);
@@ -185,6 +181,7 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.equal(((await svc.call('sessions.get', { id })) as SessionView).turns.length, 1);
     assert.equal(((await svc.call('ask.get', { id: askId })) as { turns: unknown[] }).turns.length, 1);
     assert.equal(((await svc.call('projects.list')) as Array<{ sessions: unknown[] }>)[0].sessions.length, 2);
+    assert.equal(((await svc.call('sessions.get', { id: planId })) as SessionView).turns.length, 1);
     assert.equal(jiraHits, hitsBefore, 'the Jira work did not start');
     // what does not start work is still answered
     assert.ok(await svc.call('sessions.get', { id }));
@@ -195,10 +192,10 @@ describe('desktop service: no new work while the models are tested', () => {
     await test;
 
     // the same requests after the test
-    const sent = (await svc.call('sessions.send', { id, text: 'And where is it used?', mode: 'question' })) as { queued: boolean };
+    const sent = (await svc.call('sessions.send', { id, text: 'And where is it used?' })) as { queued: boolean };
     assert.equal(sent.queued, false);
     await until(async () => !((await svc.call('sessions.get', { id })) as SessionView).running, 60_000, 'the second answer');
-    assert.deepEqual(await svc.call('sessions.implement', { id: planId, turn: planTurn }), { ok: true });
+    assert.deepEqual(await svc.call('sessions.send', { id: planId, text: 'Do it' }), { queued: false });
     await svc.call('sessions.stop', { id: planId });
     assert.ok(((await svc.call('ask.send', { id: askId, text: 'And one more' })) as { id: string }).id);
     await until(async () => !((await svc.call('sessions.get', { id: planId })) as SessionView).running, 60_000, 'the stopped task');
@@ -212,7 +209,7 @@ describe('desktop service: no new work while the models are tested', () => {
     svc.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id));
     const done = svc.startupChecks();
     await until(() => steps.some((s) => /^slow: connect/.test(s)), 10_000, 'the test of slow');
-    await assert.rejects(svc.call('sessions.start', { project, text: 'x', mode: 'question' }), /being tested/);
+    await assert.rejects(svc.call('sessions.start', { project, text: 'x' }), /being tested/);
     const t0 = Date.now();
     await svc.call('test.stop');
     await done;
@@ -220,7 +217,7 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.ok(Date.now() - t0 < 2000, 'a stop ends the start-up checks – no second test a minute later');
     assert.equal((await status(svc)).testing, undefined);
     assert.deepEqual(await marks(svc), [['work', true], ['slow', undefined]]);
-    const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?' })) as { id: string };
     await svc.call('sessions.stop', { id });
     await until(async () => !((await svc.call('sessions.get', { id })) as SessionView).running, 30_000, 'the stopped session');
   });
@@ -304,7 +301,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const quick = svc.call('test.models', { kind: 'quick' });
     svc.resumeWatch();
     const full = svc.call('test.models', { kind: 'full' }) as Promise<{ rows: Array<{ name: string; reachable: boolean }>; error?: string }>;
-    await assert.rejects(svc.call('sessions.start', { project, text: 'x', mode: 'question' }), /being tested/);
+    await assert.rejects(svc.call('sessions.start', { project, text: 'x' }), /being tested/);
     // the quick test goes on; the full one behind it is held in turn
     openQuick();
     await quick;
@@ -406,18 +403,21 @@ describe('desktop service: no new work while the models are tested', () => {
     const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-run-' });
     await svc.call('projects.add', { path: proj });
     // the first question brings the analysis up to date
-    const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     await until(async () => !((await svc.call('sessions.get', { id: warm.id })) as SessionView).running, 120_000, 'the first answer');
 
     workMs = 500;
-    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?', mode: 'question' })) as { id: string };
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?' })) as { id: string };
     await sleep(100);
     holdTest();
     const test = svc.call('test.models', { kind: 'quick' });
     assert.equal((await testing(svc)).running, true);
-    // the session works: the message is taken – it is the next turn, behind the one that runs
-    const sent = (await svc.call('sessions.send', { id, text: 'And where is it tested?', mode: 'question' })) as { queued: boolean; next?: boolean };
-    assert.deepEqual(sent, { queued: true, next: true });
+    // the session works: the message is taken – its agent reads it at its next step
+    const sent = (await svc.call('sessions.send', { id, text: 'And where is it tested?' })) as { queued: boolean; next?: boolean };
+    assert.deepEqual(sent, { queued: true });
+    // a message nothing read before the turn ended becomes the next turn (as when it is written while the turn ends)
+    const live = (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!;
+    live.next = { text: 'And where else?', mode: 'task' };
     // the first turn ends during the test; the next one starts, and waits
     const waiting = await until(async () => {
       const s = (await svc.call('sessions.get', { id })) as SessionView;
@@ -445,13 +445,14 @@ describe('desktop service: no new work while the models are tested', () => {
     await svc.call('test.models', { kind: 'quick' });
     const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-stop-' });
     await svc.call('projects.add', { path: proj });
-    const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
+    const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     await until(async () => !((await svc.call('sessions.get', { id: warm.id })) as SessionView).running, 120_000, 'the first answer');
     workMs = 300;
-    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?', mode: 'question' })) as { id: string };
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?' })) as { id: string };
     holdTest();
     const test = svc.call('test.models', { kind: 'quick' });
-    await svc.call('sessions.send', { id, text: 'And where is it tested?', mode: 'question' });
+    // a message nothing read before the turn ended: the next turn, which waits for the test
+    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task' };
     await until(async () => JSON.stringify(((await svc.call('sessions.get', { id })) as SessionView).turns[1]?.log ?? '').includes('waiting for the test'), 20_000, 'the queued turn');
     await svc.call('sessions.stop', { id });
     const s = await until(async () => {

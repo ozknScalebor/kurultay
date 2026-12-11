@@ -3,7 +3,7 @@ import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import { inScratchDir } from './scratch.js';
 import type { ModelHandle, Router } from '../llm/router.js';
-import { LlmError, type ChatMessage, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
+import { LlmError, type ChatMessage, type ChatRequest, type ChatResult, type ToolCall, type ToolSpec } from '../llm/types.js';
 import { SkillRegistry, type Skill } from '../skills/skills.js';
 import { errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
@@ -48,6 +48,14 @@ export interface WorkerSpec {
   skills?: WorkerSkills;
   /** sampling temperature for models without a publisher preset (default 0.2) */
   temperature?: number;
+  /**
+   * The conversation so far (without the system message): the agent goes on from it – the user's
+   * earlier messages, its own tool calls and their results, its replies. `task` is then the
+   * user's newest message.
+   */
+  history?: ChatMessage[];
+  /** the text whose language the agent answers in (default: the task) – the user's words, when the task is a note of Kurultay's */
+  languageOf?: string;
 }
 
 export interface WorkerResult {
@@ -174,6 +182,8 @@ export class AgentWorker {
   /** the agent was reminded once to write its todo list */
   private todoAsked = false;
   private readonly onCheckpoint?: (s: WorkSnapshot) => void;
+  /** index of the user's newest message (a conversation goes on from earlier turns) */
+  private turnStart = 1;
 
   constructor(
     private readonly spec: WorkerSpec,
@@ -336,7 +346,7 @@ export class AgentWorker {
     const verify = [this.cfg.verify.build, this.cfg.verify.test, this.cfg.verify.lint].filter(Boolean);
     const parts = [BASE_SYSTEM];
     if (this.spec.roleInstructions) parts.push(this.spec.roleInstructions);
-    const lang = requestLanguage(this.spec.task);
+    const lang = requestLanguage(this.spec.languageOf ?? this.spec.task);
     if (lang) parts.push(`The user wrote the request in ${lang}: write your finish summary and every report in ${lang} (code, identifiers and file names stay as they are).`);
     parts.push(shellNote());
     // questions to the user (Qwen Code): where someone answers, ask; where nobody does, assume and say so
@@ -376,6 +386,8 @@ export class AgentWorker {
         })
         .join('\n\n')}`;
     }
+    // a conversation that goes on: the newest message as the user wrote it (the project's context is in its first message)
+    if (this.spec.history?.length) return `${[this.spec.context, skills.trim()].filter(Boolean).join('\n\n')}${this.spec.context || skills ? '\n\n' : ''}${this.spec.task}${acc}`;
     return `${this.spec.context}${skills}\n\n# TASK\n${this.spec.task}${acc}`;
   }
 
@@ -460,8 +472,14 @@ export class AgentWorker {
     }
     this.previousSummary = notes;
     const todos = this.toolCtx.todos?.length ? `\n\n${renderTodos(this.toolCtx.todos)}` : '';
-    this.messages = [this.messages[0], this.messages[1], { role: 'user', content: `<progress_notes>\n${notes}\n</progress_notes>${todos}\nContinue the task from these notes.` }, ...this.messages.slice(cut)];
-    while (this.messages[3]?.role === 'tool') this.messages.splice(3, 1);
+    // the user's newest message is never summarised away: the work goes on with it as it was written
+    const lost = this.turnStart > 1 && this.turnStart < cut;
+    const current: ChatMessage[] = lost ? [{ role: 'assistant', content: 'Noted – the earlier conversation is summarised above.' }, { role: 'user', content: `# THE USER'S NEWEST MESSAGE (what to do now)\n${this.spec.task}` }] : [];
+    const head = [this.messages[0], this.messages[1], { role: 'user' as const, content: `<progress_notes>\n${notes}\n</progress_notes>${todos}\n${this.turnStart > 1 ? 'The notes cover the conversation so far. ' : ''}Continue the task from these notes.` }, ...current];
+    const rest = this.messages.slice(cut);
+    while (rest[0]?.role === 'tool') rest.shift();
+    this.turnStart = lost ? head.length - 1 : this.turnStart > 1 ? this.turnStart - (cut - head.length) : 1;
+    this.messages = [...head, ...rest];
     this.toolCtx.readCache?.clear();
     this.interventions.push('condense');
     this.bus?.info(this.spec.id, 'context compacted');
@@ -798,10 +816,9 @@ export class AgentWorker {
     // no step limit unless one is set: a long task is not cut off half done (the agent hears how
     // its work goes instead, and a stuck one is stopped by the loop checks)
     const maxSteps = this.spec.maxSteps ?? (this.cfg.orchestrator.maxStepsPerWorker > 0 ? this.cfg.orchestrator.maxStepsPerWorker : Infinity);
-    this.messages = [
-      { role: 'system', content: this.systemPrompt() },
-      { role: 'user', content: this.firstUserMessage() },
-    ];
+    this.messages = conversationStart(this.systemPrompt(), this.spec.history ?? [], this.firstUserMessage(), this.nativeTools);
+    // where the user's newest message is: kept through a compaction of the conversation
+    this.turnStart = this.messages.length - 1;
     let idle = 0;
     // where the replies without a tool call began: dropped when the work moves to another model
     let idleFrom = 0;
@@ -960,7 +977,8 @@ export class AgentWorker {
         else results.push(`<tool_result name="${c.name}"${out.isError ? ' error="true"' : ''}>\n${text}\n</tool_result>`);
       }
       // no todo list after the first step: asked for once (the user follows the work on it)
-      const remind = !this.todoAsked && !this.spec.readOnly && !this.toolCtx.todos?.length && (!this.toolCtx.allowed || this.toolCtx.allowed.has('todo_write')) && !calls.some((c) => c.name === 'todo_write');
+      // in a conversation only once the agent changes something: a question or a plan needs no list
+      const remind = !this.todoAsked && !this.spec.readOnly && !this.toolCtx.todos?.length && (!this.toolCtx.allowed || this.toolCtx.allowed.has('todo_write')) && !calls.some((c) => c.name === 'todo_write') && (this.spec.history === undefined || this.touched.modified.size > 0);
       if (remind) {
         this.todoAsked = true;
         const ask = '[Kurultay] Write your todo list now with todo_write (the steps you will take), then go on – and keep it up to date as each step is done.';
@@ -1018,7 +1036,7 @@ export class AgentWorker {
   /** At the step limit: one answer with no tools – what was found, changed and is left – for the user. */
   private async finalReport(why = 'The step limit is reached:'): Promise<string> {
     if (this.signal?.aborted) return '';
-    const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in ${requestLanguage(this.spec.task) ?? 'the language of the request'}: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
+    const ask = `[Kurultay] ${why} no more tools. Write your report for the user now, in ${requestLanguage(this.spec.languageOf ?? this.spec.task) ?? 'the language of the request'}: what you found (with file:line where it matters), what you changed, and what is left to do or to check. Answer the request as far as you can from what you have seen.`;
     const emit = (text: string): string => {
       if (text) this.bus?.emitEvent('worker.report', { source: this.spec.id, message: text.split('\n')[0].slice(0, 160), data: { chars: text.length } });
       return text;
@@ -1083,6 +1101,54 @@ export class AgentWorker {
     this.bus?.emitEvent('worker.end', { source: this.spec.id, data: { status, ...(res.noChange ? { noChange: true, summary: summary.slice(0, 600) } : {}), steps, files: res.changedFiles.filter((p) => !inScratchDir(p)).length, models: res.models, skills: res.skills.map((s) => s.name) } });
     return res;
   }
+}
+
+/**
+ * The messages a run starts with: the system message, the conversation so far and the newest user
+ * message. Tool calls of earlier turns are written as text for a model without native tool calls;
+ * two user messages in a row (a text-protocol tool result, then the new message) become one.
+ */
+export function conversationStart(system: string, history: ChatMessage[], user: string, nativeTools: boolean): ChatMessage[] {
+  const earlier = (nativeTools ? history : toTextProtocol(history)).filter((m) => m.role !== 'system');
+  const out: ChatMessage[] = [{ role: 'system', content: system }, ...earlier];
+  const last = out[out.length - 1];
+  if (last.role === 'user' && out.length > 1) out[out.length - 1] = { role: 'user', content: `${last.content ?? ''}\n\n${user}` };
+  else out.push({ role: 'user', content: user });
+  return out;
+}
+
+/**
+ * A finished run's conversation as it is kept for the next turn: without the system message and
+ * the models' reasoning, every tool call answered (a call the run ended on – finish – gets its
+ * result, so the next request is valid).
+ */
+export function keptConversation(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  const answered = new Set(messages.filter((m) => m.role === 'tool' && m.tool_call_id).map((m) => m.tool_call_id!));
+  // the calls of the last assistant message still without a result: answered after the results it has
+  let open: ToolCall[] = [];
+  const close = () => {
+    for (const tc of open) {
+      if (answered.has(tc.id)) continue;
+      out.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: tc.function.name === 'finish' ? 'Your reply was given to the user.' : '(not run: the turn ended)' });
+      answered.add(tc.id);
+    }
+    open = [];
+  };
+  for (const m of messages) {
+    if (m.role === 'system') continue;
+    if (m.role !== 'tool') close();
+    const { reasoning_content: _r, ...rest } = m;
+    out.push(rest);
+    if (m.role === 'assistant' && m.tool_calls?.length) open = [...m.tool_calls];
+  }
+  close();
+  // a model without native tool calls wrote its finish as text: its result too
+  const last = out[out.length - 1];
+  if (last?.role === 'assistant' && !last.tool_calls?.length && /<tool_call>[\s\S]*"name"\s*:\s*"finish"/.test(last.content ?? '')) out.push({ role: 'user', content: '<tool_result name="finish">\nYour reply was given to the user.\n</tool_result>' });
+  // a tool result must follow its call: results whose call is not kept (cut off by a compaction) go
+  const calls = new Set(out.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []).map((t) => t.id) : [])));
+  return out.filter((m) => m.role !== 'tool' || !m.tool_call_id || calls.has(m.tool_call_id));
 }
 
 /** The summary of a finish call among tool calls: the report of a model that answered with a tool anyway. */
