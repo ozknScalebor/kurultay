@@ -1,0 +1,131 @@
+--- /dev/null
++++ b/average.py
+@@ -0,0 +1,39 @@
++"""Komut satırından verilen sayıların ortalamasını hesaplayan küçük araç."""
++
++import sys
++
++
++def parse_numbers(args):
++    """Komut satırı argümanlarını sayı listesine çevirir."""
++    numbers = []
++    for arg in args:
++        try:
++            numbers.append(float(arg))
++        except ValueError:
++            raise ValueError("geçersiz sayı: {!r}".format(arg))
++    return numbers
++
++
++def compute_average(numbers):
++    """Verilen sayıların aritmetik ortalamasını döndürür."""
++    if not numbers:
++        raise ValueError("ortalama için en az bir sayı gerekli")
++    return sum(numbers) / len(numbers)
++
++
++def main(argv=None):
++    """Aracı çalıştırır; süreç çıkış kodunu döndürür."""
++    if argv is None:
++        argv = sys.argv[1:]
++    try:
++        numbers = parse_numbers(argv)
++        average = compute_average(numbers)
++    except ValueError as error:
++        print("Hata: {}".format(error), file=sys.stderr)
++        return 1
++    print(average)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_average.py
+@@ -0,0 +1,86 @@
++import io
++import os
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import average
++
++
++class ParseNumbersTests(unittest.TestCase):
++    def test_parses_integers_and_floats(self):
++        self.assertEqual(average.parse_numbers(["1", "2.5", "-3"]), [1.0, 2.5, -3.0])
++
++    def test_empty_input_gives_empty_list(self):
++        self.assertEqual(average.parse_numbers([]), [])
++
++    def test_invalid_number_raises_value_error(self):
++        with self.assertRaises(ValueError):
++            average.parse_numbers(["1", "abc"])
++
++
++class ComputeAverageTests(unittest.TestCase):
++    def test_average_of_three_numbers(self):
++        self.assertEqual(average.compute_average([1.0, 2.0, 3.0]), 2.0)
++
++    def test_average_of_single_number(self):
++        self.assertEqual(average.compute_average([2.5]), 2.5)
++
++    def test_average_of_negative_and_fractional_numbers(self):
++        self.assertAlmostEqual(average.compute_average([-2.0, 1.0, 0.5]), -0.16666666666666666)
++
++    def test_empty_list_raises_value_error(self):
++        with self.assertRaises(ValueError):
++            average.compute_average([])
++
++
++class MainTests(unittest.TestCase):
++    def test_prints_average_and_returns_zero(self):
++        stdout = io.StringIO()
++        with redirect_stdout(stdout):
++            exit_code = average.main(["1", "2", "3"])
++        self.assertEqual(exit_code, 0)
++        self.assertEqual(stdout.getvalue().strip(), "2.0")
++
++    def test_no_arguments_reports_error_and_returns_one(self):
++        stderr = io.StringIO()
++        with redirect_stderr(stderr):
++            exit_code = average.main([])
++        self.assertEqual(exit_code, 1)
++        self.assertIn("Hata", stderr.getvalue())
++
++    def test_invalid_argument_reports_error_and_returns_one(self):
++        stderr = io.StringIO()
++        with redirect_stderr(stderr):
++            exit_code = average.main(["1", "not-a-number"])
++        self.assertEqual(exit_code, 1)
++        self.assertIn("geçersiz sayı", stderr.getvalue())
++
++
++class CommandLineTests(unittest.TestCase):
++    def test_script_prints_average(self):
++        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "average.py")
++        result = subprocess.run(
++            [sys.executable, script, "10", "20", "30"],
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            universal_newlines=True,
++        )
++        self.assertEqual(result.returncode, 0)
++        self.assertEqual(result.stdout.strip(), "20.0")
++
++    def test_script_without_arguments_fails(self):
++        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "average.py")
++        result = subprocess.run(
++            [sys.executable, script],
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            universal_newlines=True,
++        )
++        self.assertEqual(result.returncode, 1)
++        self.assertIn("Hata", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

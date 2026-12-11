@@ -1,0 +1,119 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "platform": "linux",
+      "seconds": 470.112,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "completed",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "average.py",
+            "test_average.py"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 470.105
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "platform": "linux",
+      "seconds": 190.048,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "build and tests",
+          "detail": "passed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "completed",
+          "verify": "passed",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 190.046
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "platform": "linux",
+      "seconds": 232.058,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "failover",
+          "detail": "no failover seen"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "completed",
+          "verify": "passed",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 232.054
+        }
+      ]
+    }
+  ]
+}

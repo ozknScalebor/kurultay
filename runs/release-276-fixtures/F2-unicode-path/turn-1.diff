@@ -1,0 +1,21 @@
+--- a/stats.js
++++ b/stats.js
+@@ -4,7 +4,7 @@
+ }
+ 
+ function average(xs) {
+-  return sum(xs) / xs.length;
++  return xs.length ? sum(xs) / xs.length : 0;
+ }
+ 
+ function max(xs) {
+--- a/test.js
++++ b/test.js
+@@ -3,6 +3,7 @@
+ 
+ assert.equal(sum([1, 2, 3]), 6);
+ assert.equal(average([2, 4]), 3);
++assert.equal(average([1, 2, 3]), 2);
+ assert.equal(average([]), 0);
+ assert.equal(max([3, 9, 1]), 9);
+ console.log('ok');

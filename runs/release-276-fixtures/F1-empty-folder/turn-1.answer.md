@@ -1,0 +1,6 @@
+Boş klasöre komut satırı aracı ve testi eklendi.
+
+- `average.py`: `parse_numbers` argümanları float'a çevirir (geçersiz değerde `ValueError`), `compute_average` aritmetik ortalamayı döndürür (liste boşsa `ValueError`), `main` ise ortalamayı `stdout`'a yazar; argüman yoksa veya geçersizse `stderr`'a "Hata: ..." basıp çıkış kodu `1` döndürür. Negatif sayılar (`-1`) seçenek sanılmadığı için değer olarak işlenir.
+- `test_average.py`: `unittest` tabanlı 12 test — parse (tam/ondalık/negatif, boş, geçersiz), ortalama (`[1,2,3] -> 2.0`, tek eleman, negatif+ondalık, boş liste hatası), `main` (çıktı ve çıkış kodu 0/1) ve alt süreç üzerinden gerçek CLI çalıştırması.
+
+Doğrulama: proje için yapılandırılmış test komutu olmadığından `.kurultay-scratch/self_check.py` yazıldı ve `python3 .kurultay-scratch/self_check.py` ile çalıştırıldı; 12 testin tamamı geçti, ayrıca `average.py 1 2 3 4 -> 2.5`, `average.py 2.5 7.5 -> 5.0`, `average.py -1 1 -> 0.0` çıktıları doğrulandı. Test sırasında oluşan `__pycache__` silindi; teslim edilen dosyalar yalnızca `average.py` ve `test_average.py`.

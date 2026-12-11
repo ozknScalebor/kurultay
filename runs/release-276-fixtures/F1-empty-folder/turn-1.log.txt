@@ -1,0 +1,306 @@
+## Project – 0 files · 0 skills (6:02) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/empty-1796989933488/boş proje
+0:04 INFO git: not a git repository – not compared with a server
+0:04 MODEL measuring 3 new models once: moonshotai/kimi-k3.1-pro, minimaxai/minimax-m3.1-flash, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    minimaxai/minimax-m3.1-flash: connect
+    minimaxai/minimax-m3.1-flash: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    minimaxai/minimax-m3.1-flash: tool calling
+    minimaxai/minimax-m3.1-flash: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    minimaxai/minimax-m3.1-flash: instructions
+    moonshotai/kimi-k3.1-pro: speed
+    moonshotai/kimi-k3.1-pro: tool calling
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+    moonshotai/kimi-k3.1-pro: JSON
+    moonshotai/kimi-k3.1-pro: instructions
+    minimaxai/minimax-m3.1-flash: context window
+    minimaxai/minimax-m3.1-flash: coding
+    moonshotai/kimi-k3.1-pro: context window
+    moonshotai/kimi-k3.1-pro: coding
+    minimaxai/minimax-m3.1-flash: editing
+    moonshotai/kimi-k3.1-pro: editing
+0:35 WAIT still working
+6:02 MODEL works on minimaxai/minimax-m3.1-flash (the best free model)
+6:02 ANALYSIS index: 0 files
+6:02 ANALYSIS 0 files to summarise
+    done
+6:02 ANALYSIS analysed: 0 files summarised, 0 modules
+    /home/runner/work/_temp/run-work/empty-1796989933488/boş proje/.kurultay/ARCHITECTURE.md
+6:02 SKILL no skills
+
+## Agent – 9 steps · 14 tool calls · 2 files (1:48) [done]
+6:02 WARN no build/test commands: the code will not be compiled or tested (no CI pipeline with build/test steps found; set "verify" in kurultay.config.json, or run kurultay init)
+6:02 INFO subtask T1: Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir ara
+    models: minimaxai/minimax-m3.1-flash
+6:02 MODEL the agent starts on minimaxai/minimax-m3.1-flash
+6:04 SEARCH browsing .
+    Empty or not found: .
+6:04 RUN running `ls -la && find . -maxdepth 3 -not -path…`
+    $ ls -la && find . -maxdepth 3 -not -path './.git/*' | head -50
+    $ ls -la && find . -maxdepth 3 -not -path './.git/*' | head -50
+    [exit code 0]
+    total 12
+    drwxr-xr-x 3 runner runner 4096 Dec 11 11:52 .
+    drwxr-xr-x 3 runner runner 4096 Dec 11 11:52 ..
+    drwxr-xr-x 4 runner runner 4096 Dec 11 11:58 .kurultay
+    .
+    ./.kurultay
+    ./.kurultay/index
+    ./.kurultay/index/index.json
+    ./.kurultay/INDEX.md
+    ./.kurultay/sessions
+    ./.kurultay/sessions/desktop-2026-12-11T11-52-13-1
+    ./.kurultay/ARCHITECTURE.md
+6:27 TODO 5 items
+    [>] Proje yapısını ve mevcut dosyaları incele (.kurultay belgeleri)
+    [ ] Komut satırından sayı alıp ortalama hesaplayan Python aracını yaz
+    [ ] Aracın testlerini yaz (geçerli sayılar, boş/hatalı girdi)
+    [ ] .kurultay-scratch/ altında self-check yazıp run_command ile çalıştır
+    [ ] Değişiklikleri gözden geçirip Türkçe özetle bitir
+6:27 READ reading INDEX.md
+    ! Tool error (read_file): protected folder: .kurultay/INDEX.md
+6:27 READ reading ARCHITECTURE.md
+    ! Tool error (read_file): protected folder: .kurultay/ARCHITECTURE.md
+7:00 WAIT still working · waiting for minimaxai/minimax-m3.1-flash for 33 s
+7:03 WRITE writing average.py
+    @@ -0,0 +1,39 @@
+    +"""Komut satırından verilen sayıların ortalamasını hesaplayan küçük araç."""
+    +
+    +import sys
+    +
+    +
+    +def parse_numbers(args):
+    +    """Komut satırı argümanlarını sayı listesine çevirir."""
+    +    numbers = []
+    +    for arg in args:
+    +        try:
+    +            numbers.append(float(arg))
+    +        except ValueError:
+    +            raise ValueError("geçersiz sayı: {!r}".format(arg))
+    +    return numbers
+    +
+    +
+    +def compute_average(numbers):
+    +    """Verilen sayıların aritmetik ortalamasını döndürür."""
+    +    if not numbers:
+    +        raise ValueError("ortalama için en az bir sayı gerekli")
+    +    return sum(numbers) / len(numbers)
+    +
+    +
+    +def main(argv=None):
+    +    """Aracı çalıştırır; süreç çıkış kodunu döndürür."""
+    +    if argv is None:
+    +        argv = sys.argv[1:]
+    +    try:
+    +        numbers = parse_numbers(argv)
+    +        average = compute_average(numbers)
+    +    except ValueError as error:
+    +        print("Hata: {}".format(error), file=sys.stderr)
+    +        return 1
+    +    print(average)
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+7:03 WRITE writing test_average.py
+    @@ -0,0 +1,86 @@
+    +import io
+    +import os
+    +import subprocess
+    +import sys
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +
+    +import average
+    +
+    +
+    +class ParseNumbersTests(unittest.TestCase):
+    +    def test_parses_integers_and_floats(self):
+    +        self.assertEqual(average.parse_numbers(["1", "2.5", "-3"]), [1.0, 2.5, -3.0])
+    +
+    +    def test_empty_input_gives_empty_list(self):
+    +        self.assertEqual(average.parse_numbers([]), [])
+    +
+    +    def test_invalid_number_raises_value_error(self):
+    +        with self.assertRaises(ValueError):
+    +            average.parse_numbers(["1", "abc"])
+    +
+    +
+    +class ComputeAverageTests(unittest.TestCase):
+    +    def test_average_of_three_numbers(self):
+    +        self.assertEqual(average.compute_average([1.0, 2.0, 3.0]), 2.0)
+    +
+    +    def test_average_of_single_number(self):
+    +        self.assertEqual(average.compute_average([2.5]), 2.5)
+    +
+    +    def test_average_of_negative_and_fractional_numbers(self):
+    +        self.assertAlmostEqual(average.compute_average([-2.0, 1.0, 0.5]), -0.16666666666666666)
+    +
+    +    def test_empty_list_raises_value_error(self):
+    +        with self.assertRaises(ValueError):
+    +            average.compute_average([])
+    +
+    +
+    +class MainTests(unittest.TestCase):
+    +    def test_prints_average_and_returns_zero(self):
+    +        stdout = io.StringIO()
+    +        with redirect_stdout(stdout):
+    +            exit_code = average.main(["1", "2", "3"])
+    +        self.assertEqual(exit_code, 0)
+    +        self.assertEqual(stdout.getvalue().strip(), "2.0")
+    +
+    +    def test_no_arguments_reports_error_and_returns_one(self):
+    +        stderr = io.StringIO()
+    +        with redirect_stderr(stderr):
+    +            exit_code = average.main([])
+    +        self.assertEqual(exit_code, 1)
+    +        self.assertIn("Hata", stderr.getvalue())
+    +
+    +    def test_invalid_argument_reports_error_and_returns_one(self):
+    +        stderr = io.StringIO()
+    +        with redirect_stderr(stderr):
+    +            exit_code = average.main(["1", "not-a-number"])
+    +        self.assertEqual(exit_code, 1)
+    +        self.assertIn("geçersiz sayı", stderr.getvalue())
+    +
+    +
+    +class CommandLineTests(unittest.TestCase):
+    +    def test_script_prints_average(self):
+    +        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "average.py")
+    +        result = subprocess.run(
+    +            [sys.executable, script, "10", "20", "30"],
+    +            stdout=subprocess.PIPE,
+    +            stderr=subprocess.PIPE,
+    +            universal_newlines=True,
+    +        )
+    +        self.assertEqual(result.returncode, 0)
+    +        self.assertEqual(result.stdout.strip(), "20.0")
+    +
+    +    def test_script_without_arguments_fails(self):
+    +        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "average.py")
+    +        result = subprocess.run(
+    +            [sys.executable, script],
+    +            stdout=subprocess.PIPE,
+    +            stderr=subprocess.PIPE,
+    +            universal_newlines=True,
+    … 8 more lines
+7:08 WRITE writing self_check.py
+    @@ -0,0 +1,27 @@
+    +"""average.py aracının ve testlerinin kendi kendine doğrulama betiği."""
+    +
+    +import os
+    +import subprocess
+    +import sys
+    +
+    +ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    +
+    +
+    +def run(command):
+    +    print("$ {}".format(" ".join(command)))
+    +    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    +    print(result.stdout)
+    +    if result.returncode != 0:
+    +        raise SystemExit("komut başarısız: {} (çıkış kodu {})".format(" ".join(command), result.returncode))
+    +
+    +
+    +def main():
+    +    run([sys.executable, "-m", "unittest", "discover", "-v"])
+    +    run([sys.executable, "average.py", "1", "2", "3", "4"])
+    +    run([sys.executable, "average.py", "2.5", "7.5"])
+    +    run([sys.executable, "average.py", "-1", "1"])
+    +    print("self-check başarılı")
+    +
+    +
+    +if __name__ == "__main__":
+    +    main()
+7:10 RUN running `python3 .kurultay-scratch/self_check.py`
+    $ python3 .kurultay-scratch/self_check.py
+    $ python3 .kurultay-scratch/self_check.py
+    [exit code 0]
+    $ /usr/bin/python3 -m unittest discover -v
+    test_script_prints_average (test_average.CommandLineTests.test_script_prints_average) ... ok
+    test_script_without_arguments_fails (test_average.CommandLineTests.test_script_without_arguments_fails) ... ok
+    test_average_of_negative_and_fractional_numbers (test_average.ComputeAverageTests.test_average_of_negative_and_fractional_numbers) ... ok
+    test_average_of_single_number (test_average.ComputeAverageTests.test_average_of_single_number) ... ok
+    test_average_of_three_numbers (test_average.ComputeAverageTests.test_average_of_three_numbers) ... ok
+    test_empty_list_raises_value_error (test_average.ComputeAverageTests.test_empty_list_raises_value_error) ... ok
+    test_invalid_argument_reports_error_and_returns_one (test_average.MainTests.test_invalid_argument_reports_error_and_returns_one) ... ok
+    test_no_arguments_reports_error_and_returns_one (test_average.MainTests.test_no_arguments_reports_error_and_returns_one) ... ok
+    test_prints_average_and_returns_zero (test_average.MainTests.test_prints_average_and_returns_zero) ... ok
+    test_empty_input_gives_empty_list (test_average.ParseNumbersTests.test_empty_input_gives_empty_list) ... ok
+    test_invalid_number_raises_value_error (test_average.ParseNumbersTests.test_invalid_number_raises_value_error) ... ok
+    test_parses_integers_and_floats (test_average.ParseNumbersTests.test_parses_integers_and_floats) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 12 tests in 0.024s
+    
+    OK
+    
+    $ /usr/bin/python3 average.py 1 2 3 4
+    2.5
+    
+    $ /usr/bin/python3 average.py 2.5 7.5
+    5.0
+    
+    $ /usr/bin/python3 average.py -1 1
+    0.0
+    
+    … 2 more lines
+7:23 TODO 5 items
+    [x] Proje yapısını ve mevcut dosyaları incele (.kurultay belgeleri)
+    [x] Komut satırından sayı alıp ortalama hesaplayan Python aracını yaz
+    [x] Aracın testlerini yaz (geçerli sayılar, boş/hatalı girdi)
+    [x] .kurultay-scratch/ altında self-check yazıp run_command ile çalıştır
+    [>] Değişiklikleri gözden geçirip Türkçe özetle bitir
+7:23 RUN running `ls -la && ls -la .kurultay-scratch && p…`
+    $ ls -la && ls -la .kurultay-scratch && python3 -c "import ast,sys; [ast.parse(ope…
+    $ ls -la && ls -la .kurultay-scratch && python3 -c "import ast,sys; [ast.parse(open(f).read()) for f in ['average.py','test_average.py']]; print('syntax ok')"
+    [exit code 0]
+    total 28
+    drwxr-xr-x 5 runner runner 4096 Dec 11 11:59 .
+    drwxr-xr-x 3 runner runner 4096 Dec 11 11:52 ..
+    drwxr-xr-x 4 runner runner 4096 Dec 11 11:58 .kurultay
+    drwxr-xr-x 2 runner runner 4096 Dec 11 11:59 .kurultay-scratch
+    drwxr-xr-x 2 runner runner 4096 Dec 11 11:59 __pycache__
+    -rw-r--r-- 1 runner runner 1044 Dec 11 11:59 average.py
+    -rw-r--r-- 1 runner runner 2963 Dec 11 11:59 test_average.py
+    total 12
+    drwxr-xr-x 2 runner runner 4096 Dec 11 11:59 .
+    drwxr-xr-x 5 runner runner 4096 Dec 11 11:59 ..
+    -rw-r--r-- 1 runner runner  860 Dec 11 11:59 self_check.py
+    syntax ok
+7:31 RUN running `rm -rf __pycache__ && ls -la`
+    $ rm -rf __pycache__ && ls -la
+    $ rm -rf __pycache__ && ls -la
+    [exit code 0]
+    total 24
+    drwxr-xr-x 4 runner runner 4096 Dec 11 11:59 .
+    drwxr-xr-x 3 runner runner 4096 Dec 11 11:52 ..
+    drwxr-xr-x 4 runner runner 4096 Dec 11 11:58 .kurultay
+    drwxr-xr-x 2 runner runner 4096 Dec 11 11:59 .kurultay-scratch
+    -rw-r--r-- 1 runner runner 1044 Dec 11 11:59 average.py
+    -rw-r--r-- 1 runner runner 2963 Dec 11 11:59 test_average.py
+7:35 TODO 5 items
+    [x] Proje yapısını ve mevcut dosyaları incele (.kurultay belgeleri)
+    [x] Komut satırından sayı alıp ortalama hesaplayan Python aracını yaz
+    [x] Aracın testlerini yaz (geçerli sayılar, boş/hatalı girdi)
+    [x] .kurultay-scratch/ altında self-check yazıp run_command ile çalıştır
+    [x] Değişiklikleri gözden geçirip Türkçe özetle bitir
+7:49 OK finishing up
+7:49 OK the agent is done – 2 files changed
+
+## Build & tests – no build/test commands (0:00) [warn]
+7:49 WARN no build/test commands – the changes are not compiled or tested
+
+## Changes – 2 files changed (0:00) [done]
+7:49 OK the changes are in /home/runner/work/_temp/run-work/empty-1796989933488/boş proje – Discard puts the folder back as it was
+    average.py
+    test_average.py
