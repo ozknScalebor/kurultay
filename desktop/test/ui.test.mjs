@@ -228,6 +228,9 @@ async function newSessionIn(root) {
   await w.locator('.side .places').getByRole('link', { name: 'Projects', exact: true }).click();
   await w.locator('.side .proj a.pl', { hasText: name }).click();
   await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).click();
+  // the project's own screen asks "What should Kurultay do?" too: wait for the new session's
+  await w.waitForFunction(() => location.hash.startsWith('#/new/'));
+  await w.waitForFunction((r) => document.querySelector('select[aria-label="Project"]')?.value === r, root);
 }
 /** Discard the changes of the last task: the button under the turn, then the question it asks. */
 async function discardLast(scope = w) {
