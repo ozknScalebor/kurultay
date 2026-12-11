@@ -58,6 +58,10 @@ export interface FakeGitLab {
   fail?: (method: string, path: string) => number | undefined;
   /** the server gives no diff_refs with a merge request (as an old one, or while it prepares them) */
   noDiffRefs?: boolean;
+  /** the server has no /diffs for a merge request (a GitLab before 15.7): only the older /changes */
+  noDiffs?: boolean;
+  /** the versions of each merge request: the commits its change was between, each time its branch moved */
+  versions: Map<number, Array<{ id: number; head: string; base: string }>>;
   /** answers are held while this is set (a slow server) */
   hold?: Promise<void>;
   git(args: string[], cwd?: string): string;
@@ -117,6 +121,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     projectId: opts.projectId ?? 7,
     mrs: [],
     discussions: new Map(),
+    versions: new Map(),
     posts: [],
     hits: [],
     token: opts.token ?? 'glpat-test',
@@ -140,6 +145,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       git(['update-ref', `refs/merge-requests/${mr.iid}/head`, sha], bare);
       const full: FakeMr = { ...mr, target, sha, base };
       g.mrs.push(full);
+      g.versions.set(mr.iid, [{ id: 1, head: sha, base }]);
       return full;
     },
     sync(iid) {
@@ -147,6 +153,8 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       mr.sha = git(['rev-parse', mr.branch]);
       mr.base = git(['merge-base', mr.target, mr.branch]);
       git(['update-ref', `refs/merge-requests/${iid}/head`, mr.sha], bare);
+      const vs = g.versions.get(iid) ?? [];
+      if (vs.at(-1)?.head !== mr.sha) g.versions.set(iid, [...vs, { id: vs.length + 1, head: mr.sha, base: mr.base }]);
       return mr;
     },
     shut(iid) {
@@ -162,6 +170,18 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
   };
 
   const user = (u: string) => ({ username: u, name: u[0]!.toUpperCase() + u.slice(1) });
+  /** the change between two commits, file by file, as the server gives it: paths and the hunks */
+  const fileDiffs = (base: string, head: string) =>
+    execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '-M', base, head], { cwd: bare, env, encoding: 'utf8' })
+      .split(/^diff --git /m)
+      .filter(Boolean)
+      .map((part) => {
+        const from = /^--- (?:a\/(.+)|\/dev\/null)$/m.exec(part)?.[1];
+        const to = /^\+\+\+ (?:b\/(.+)|\/dev\/null)$/m.exec(part)?.[1];
+        const names = /^a\/(.+?) b\/(.+)$/m.exec(part.split('\n')[0] ?? '');
+        const at = part.indexOf('\n@@ ');
+        return { old_path: from ?? to ?? names?.[1] ?? '', new_path: to ?? from ?? names?.[2] ?? '', diff: at < 0 ? '' : part.slice(at + 1) };
+      });
   const view = (m: FakeMr) => ({
     iid: m.iid,
     project_id: g.projectId,
@@ -198,6 +218,17 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
       if (p === '/merge_requests') return send(200, g.mrs.map(view), { 'x-next-page': '' });
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });
+      const dm = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/(diffs|changes|versions)(?:/(\\d+))?$`).exec(p);
+      if (dm) {
+        const of = g.mrs.find((x) => x.iid === Number(dm[1]));
+        if (!of) return send(404, { message: '404 Not found' });
+        const vs = g.versions.get(of.iid) ?? [];
+        if (dm[2] === 'diffs') return g.noDiffs ? send(404, { message: '404 Not Found' }) : send(200, fileDiffs(of.base, of.sha), { 'x-next-page': '' });
+        if (dm[2] === 'changes') return send(200, { ...view(of), changes: fileDiffs(of.base, of.sha) });
+        if (!dm[3]) return send(200, vs.map((v) => ({ id: v.id, head_commit_sha: v.head, base_commit_sha: v.base })).reverse(), { 'x-next-page': '' });
+        const v = vs.find((x) => x.id === Number(dm[3]));
+        return v ? send(200, { id: v.id, head_commit_sha: v.head, diffs: fileDiffs(v.base, v.head) }) : send(404, { message: '404 Not found' });
+      }
       const m = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)(/discussions|/notes)?$`).exec(p);
       const mr = m ? g.mrs.find((x) => x.iid === Number(m[1])) : undefined;
       if (!m || !mr) return send(404, { message: '404 Not found' });

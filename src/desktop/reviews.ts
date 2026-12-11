@@ -4,9 +4,9 @@ import type { ReviewComment } from '../agent/tools.js';
 import { loadOrBuildIndexAsync, type App } from '../app.js';
 import { kurultayHome, type GitLabConfig, type KurultayConfig } from '../config.js';
 import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
-import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
+import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
-import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
@@ -199,6 +199,8 @@ export class Reviews {
   private listing?: Promise<void>;
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
   private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[] }>();
+  /** the change of a merge request at a commit, file by file (for the lines a comment stands on): the last few read */
+  private readonly changes = new Map<string, Promise<MrFileDiff[]>>();
   private closing = false;
 
   constructor(private readonly deps: ReviewsDeps) {}
@@ -213,6 +215,29 @@ export class Reviews {
       if (url) return { ...g, url };
     }
     return g;
+  }
+
+  /**
+   * The lines of the change a comment stands on – the commented line and a few above it, as the
+   * server's page shows them. For a comment made on an earlier commit: the change as it was then.
+   * Nothing when the server does not give the change (the comment is shown without its lines).
+   */
+  private async commented(c: GitLabMrs, projectId: number, iid: number, d: MrDiscussion, at: string | undefined, head: string, signal?: AbortSignal): Promise<HunkLine[]> {
+    const key = `${projectId}!${iid}@${at ?? head}`;
+    let files = this.changes.get(key);
+    if (!files) {
+      files = c.diffs(projectId, iid, at, signal);
+      this.changes.set(key, files);
+      // a failed read is not kept: the next look tries again
+      files.catch(() => this.changes.delete(key));
+      for (const old of [...this.changes.keys()].slice(0, Math.max(0, this.changes.size - 12))) this.changes.delete(old);
+    }
+    try {
+      const file = (await files).find((f) => (d.line !== undefined ? f.path === d.path : f.oldPath === d.path || f.path === d.path));
+      return file ? hunkExcerpt(file.diff, { line: d.line, oldLine: d.line === undefined ? d.oldLine : undefined }) : [];
+    } catch {
+      return [];
+    }
   }
 
   private client(): GitLabMrs {
@@ -369,7 +394,11 @@ export class Reviews {
         error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
       }
     }
-    const discussions = (talk?.items ?? []).map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: !!d.sha && !!mr!.sha && d.sha !== mr!.sha }));
+    const discussions = await Promise.all((talk?.items ?? []).map(async (d) => {
+      const outdated = !!d.sha && !!mr!.sha && d.sha !== mr!.sha;
+      const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, outdated ? d.sha : undefined, mr!.sha, signal) : [];
+      return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(mr!.webUrl && d.notes[0] ? { url: `${mr!.webUrl}#note_${d.notes[0].id}` } : {}) };
+    }));
     return {
       mr: mr!,
       group: this.group({ ...mr!, userNotes: Math.max(mr!.userNotes, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),

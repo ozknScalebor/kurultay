@@ -187,3 +187,50 @@ export function numbered(f: FileDiff): string {
   }
   return out.join('\n');
 }
+
+/** A line of a hunk as a merge request page shows it: the line numbers of both sides. */
+export interface HunkLine {
+  /** line number in the old file (a removed or unchanged line) */
+  old?: number;
+  /** line number in the new file (an added or unchanged line) */
+  line?: number;
+  kind: 'add' | 'del' | 'context';
+  text: string;
+}
+
+/**
+ * The lines of a file's diff a comment stands on, as the server's page shows them: the commented
+ * line last, a few lines of the same hunk above it (removed lines too). `diff` is one file's
+ * hunks ("@@ -a,b +c,d @@" …), with or without the file header. A comment on a removed line names
+ * `oldLine` only. Nothing when the diff does not show the line.
+ */
+export function hunkExcerpt(diff: string, at: { line?: number; oldLine?: number }, before = 5): HunkLine[] {
+  if (at.line === undefined && at.oldLine === undefined) return [];
+  let hunk: HunkLine[] = [];
+  let o = 0;
+  let n = 0;
+  let inHunk = false;
+  const found = (): HunkLine[] | undefined => {
+    const i = hunk.findIndex((l) => (at.line !== undefined ? l.line === at.line && l.kind !== 'del' : l.old === at.oldLine && l.kind !== 'add'));
+    return i < 0 ? undefined : hunk.slice(Math.max(0, i - before), i + 1);
+  };
+  for (const raw of diff.split('\n')) {
+    const row = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
+    if (h) {
+      const hit = found();
+      if (hit) return hit;
+      hunk = [];
+      o = Number(h[1]);
+      n = Number(h[2]);
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (row.startsWith('+')) hunk.push({ line: n++, kind: 'add', text: row.slice(1) });
+    else if (row.startsWith('-')) hunk.push({ old: o++, kind: 'del', text: row.slice(1) });
+    else if (row.startsWith(' ')) hunk.push({ old: o++, line: n++, kind: 'context', text: row.slice(1) });
+    // "\ No newline at end of file" and an empty last row are not lines of the file
+  }
+  return found() ?? [];
+}

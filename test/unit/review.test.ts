@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { commentBody, REVIEW_MARK, summaryBody } from '../../src/desktop/reviews.js';
 import { gitlabBase, GitLabMrs, type GitLabError } from '../../src/integrations/gitlab-mr.js';
 import { BUILTIN_REVIEW_SKILLS } from '../../src/review/builtin.js';
-import { anchor, changedRanges, excerpt, numbered, parseDiff } from '../../src/review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff } from '../../src/review/diff.js';
 import { cppStandard, detectLanguages, javaVersion, languageOf, satisfies, versionOf } from '../../src/review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection, type ReviewSkill } from '../../src/review/skills.js';
 import { SkillRegistry } from '../../src/skills/skills.js';
@@ -141,6 +141,52 @@ describe('review: the diff of a merge request', () => {
     assert.match(numbered(by('new/name.h')), /^### new\/name\.h \(renamed from old\/name\.h\)\n@@ line 1\n {5}1 {2}#pragma once\n- {7}int f\(\);\n\+ {4}2 {2}long f\(\);/);
     assert.equal(numbered(by('img.png')), '### img.png (new file)\n(binary file)');
     assert.match(numbered(by('gone.txt')), /^### gone\.txt \(deleted\)\n@@ line 0\n- {7}one\n- {7}two$/);
+  });
+});
+
+describe('review: the lines of a hunk a comment stands on', () => {
+  const DIFF = ['@@ -3,6 +3,7 @@ void f() {', ' three', ' four', '-five', '+FIVE', '+five and a half', ' six', ' seven', ' eight', '@@ -40,3 +41,2 @@', ' forty', '-forty-one', ' forty-two', '\\ No newline at end of file', ''].join('\n');
+  const show = (r: ReturnType<typeof hunkExcerpt>) => r.map((l) => `${l.old ?? ''}|${l.line ?? ''}|${l.kind[0]}|${l.text}`);
+
+  it('ends at the commented line and starts at most five lines above it, within its hunk', () => {
+    assert.deepEqual(show(hunkExcerpt(DIFF, { line: 6 })), ['3|3|c|three', '4|4|c|four', '5||d|five', '|5|a|FIVE', '|6|a|five and a half']);
+    assert.deepEqual(show(hunkExcerpt(DIFF, { line: 9 })), ['5||d|five', '|5|a|FIVE', '|6|a|five and a half', '6|7|c|six', '7|8|c|seven', '8|9|c|eight']);
+    assert.deepEqual(show(hunkExcerpt(DIFF, { line: 9 }, 1)), ['7|8|c|seven', '8|9|c|eight']);
+    // the first line of a hunk: nothing of the hunk before is taken
+    assert.deepEqual(show(hunkExcerpt(DIFF, { line: 41 })), ['40|41|c|forty']);
+    assert.deepEqual(show(hunkExcerpt(DIFF, { line: 3 })), ['3|3|c|three']);
+  });
+
+  it('finds a removed line by its old number, and never takes an added line for it (or the other way round)', () => {
+    assert.deepEqual(show(hunkExcerpt(DIFF, { oldLine: 5 })), ['3|3|c|three', '4|4|c|four', '5||d|five']);
+    assert.deepEqual(show(hunkExcerpt(DIFF, { oldLine: 41 })), ['40|41|c|forty', '41||d|forty-one']);
+    // new line 5 is the added "FIVE", not the removed old line 5
+    assert.equal(show(hunkExcerpt(DIFF, { line: 5 })).at(-1), '|5|a|FIVE');
+    // an unchanged line can be named by either number
+    assert.equal(show(hunkExcerpt(DIFF, { oldLine: 6 })).at(-1), '6|7|c|six');
+    // the new number decides when both are given
+    assert.equal(show(hunkExcerpt(DIFF, { line: 7, oldLine: 3 })).at(-1), '6|7|c|six');
+  });
+
+  it('gives nothing for a line the diff does not show, an empty diff or no line at all', () => {
+    assert.deepEqual(hunkExcerpt(DIFF, { line: 20 }), []);
+    assert.deepEqual(hunkExcerpt(DIFF, { oldLine: 99 }), []);
+    assert.deepEqual(hunkExcerpt('', { line: 1 }), []);
+    assert.deepEqual(hunkExcerpt(DIFF, {}), []);
+    // "\ No newline at end of file" is not a line of the file
+    assert.ok(!show(hunkExcerpt(DIFF, { line: 42 })).some((l) => /No newline/.test(l)));
+    assert.equal(show(hunkExcerpt(DIFF, { line: 42 })).at(-1), '42|42|c|forty-two');
+  });
+
+  it('reads a diff with its file header and with Windows line ends', () => {
+    const full = `diff --git a/x.c b/x.c\nindex 1..2 100644\n--- a/x.c\n+++ b/x.c\n${DIFF}`;
+    assert.equal(show(hunkExcerpt(full, { line: 6 })).at(-1), '|6|a|five and a half');
+    // "--- a/x.c" and "+++ b/x.c" of the header are not lines of a hunk
+    assert.ok(!show(hunkExcerpt(full, { line: 3 })).some((l) => /x\.c/.test(l)));
+    assert.deepEqual(show(hunkExcerpt(DIFF.replace(/\n/g, '\r\n'), { line: 5 })).at(-1), '|5|a|FIVE');
+    // a line of the file that itself starts with "@@" inside a hunk does not start a new one
+    const tricky = ['@@ -1,2 +1,3 @@', ' a', '+@@ not a hunk', ' b'].join('\n');
+    assert.deepEqual(show(hunkExcerpt(tricky, { line: 3 })), ['1|1|c|a', '|2|a|@@ not a hunk', '2|3|c|b']);
   });
 });
 

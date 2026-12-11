@@ -4,6 +4,10 @@
 
 - **Review says what is missing.** "GitLab is not set up" named neither the address nor the token. Now the screen says which one is missing – e.g. "the address is known (https://gitlab…) but the access token is missing" – and that a user name and password are for git only: the merge requests are read through GitLab's API, which takes a personal access token with the scope api.
 - **The GitLab address is also taken from the repositories of the Jira work** (`jira.repos`) when neither the address nor a test repository is set.
+- **Review: the lines a comment stands on.** A comment of a merge request shows the lines of the change it was made on, as GitLab's page does – old and new line numbers, the commented line last and marked; a comment made on an earlier commit shows the change as it was then. Its place (`file:line`) is the link to that comment in GitLab.
+- **Review: a filter by project** between the kind (All / For me to review / Mine) and the text: the projects of those merge requests with their counts, any number of them can be chosen. The text searches in what the two filters above leave.
+- **The list of the sidebar keeps its place** when an item is chosen (it jumped back to the top).
+- **Lists opened by a select** use the app's colours (they turned light under the pointer on Windows).
 
 ## v0.3.17
 

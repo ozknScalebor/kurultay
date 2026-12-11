@@ -141,6 +141,18 @@ async function fakeServers() {
     if (url === '/api/v4/user') return json(200, person('oz'));
     if (url.startsWith('/api/v4/merge_requests?')) return gitlabDown ? json(503, { message: '503 Service Unavailable' }) : json(200, Object.values(MRS).map(mrView));
     if (url === '/api/v4/projects/7') return json(200, { path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href });
+    // the change of a merge request file by file (for the lines a comment stands on); no earlier versions are kept
+    const df = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)\/(diffs|versions)(?:\?.*)?$/.exec(url);
+    if (df) {
+      const mr = MRS[df[1]];
+      if (!mr) return json(404, { message: '404 Not found' });
+      if (df[2] === 'versions') return json(200, []);
+      return json(200, git(bare, 'diff', '--no-color', mr.base, mr.sha).split(/^diff --git /m).filter(Boolean).map((part) => {
+        const to = /^\+\+\+ b\/(.+)$/m.exec(part)?.[1] ?? '';
+        const at = part.indexOf('\n@@ ');
+        return { old_path: /^--- a\/(.+)$/m.exec(part)?.[1] ?? to, new_path: to, diff: at < 0 ? '' : part.slice(at + 1) };
+      }));
+    }
     const rv = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)(\/discussions|\/notes)?(?:\?.*)?$/.exec(url);
     if (rv) {
       const mr = MRS[rv[1]];
@@ -1159,6 +1171,49 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await side.locator('a.item').count(), 1);
   await side.getByLabel('Which merge requests').selectOption('all');
   await side.getByText('3 merge requests').waitFor();
+  // the projects: under the kind, above the text – each with its count; the text searches in what they leave
+  const projects = side.locator('.rvprojects');
+  assert.deepEqual(await side.locator('.rvfilter > *').evaluateAll((els) => els.map((e) => e.className)), ['rvscope', 'rvprojects', 'rvfind']);
+  assert.match(await projects.locator('summary').textContent(), /Projects\s*all 1/);
+  await projects.locator('summary').click();
+  assert.deepEqual(await projects.locator('label').allTextContents(), ['team/app3']);
+  await projects.locator('label', { hasText: 'team/app' }).locator('input').check();
+  assert.match(await projects.locator('summary').textContent(), /Projects\s*app/);
+  assert.equal(await side.locator('a.item').count(), 3);
+  await side.getByLabel('Filter merge requests').fill('clamp');
+  await side.getByText('1 of 3').waitFor();
+  await side.getByLabel('Filter merge requests').fill('');
+  assert.equal(await projects.evaluate((e) => e.open), true, 'the list stays open while projects are chosen');
+  // a kind with fewer merge requests: the counts follow it
+  await side.getByLabel('Which merge requests').selectOption('mine');
+  assert.deepEqual(await side.locator('.rvprojects label').allTextContents(), ['team/app1']);
+  await side.getByLabel('Which merge requests').selectOption('all');
+  // a chosen project that has no merge request any more hides the others – and can be taken off
+  await w.evaluate(() => window.localStorage.setItem('reviewFilter', JSON.stringify({ scope: 'all', text: '', projects: ['old/gone'] })));
+  await w.reload();
+  await w.locator('.side .rvprojects').waitFor();
+  await side.getByText('0 of 3').waitFor();
+  assert.match(await side.locator('.rvprojects summary').textContent(), /Projects\s*gone/);
+  await side.locator('.rvprojects summary').click();
+  assert.deepEqual(await side.locator('.rvprojects label').allTextContents(), ['old/gone0', 'team/app3']);
+  await side.getByLabel('Clear the project filter').click();
+  await side.getByText('3 merge requests').waitFor();
+  assert.equal(await w.evaluate(() => JSON.parse(window.localStorage.getItem('reviewFilter')).projects.length), 0);
+
+  // choosing a merge request far down the list does not move the list back to its top
+  await w.setViewportSize({ width: 1440, height: 420 });
+  const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
+  await side.locator('.scroll').evaluate((e) => (e.scrollTop = e.scrollHeight));
+  const [was, room] = await listTop();
+  assert.ok(room > 0 && was > 0, `the list scrolls in this window (${was} of ${room})`);
+  await side.locator('a.item').last().click();
+  await w.locator('.issuehead h1').waitFor();
+  await side.locator('a.item.on').waitFor();
+  // as far down as before (or as far as the list now goes)
+  const [nowTop, nowRoom] = await listTop();
+  assert.ok(nowTop > 0 && nowTop === Math.min(was, nowRoom), `the list kept its place (${nowTop} of ${nowRoom}, was ${was})`);
+  await w.setViewportSize({ width: 1440, height: 900 });
+  await go('#/review');
 
   // a reviewed one: the comments in order, each with its place and its replies
   await side.locator('a.item', { hasText: 'Add a readme' }).click();
@@ -1169,6 +1224,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.deepEqual(await ds.locator('.rvloc').allTextContents(), ['README.md:3', 'General']);
   assert.deepEqual(await ds.first().locator('.rvnote').evaluateAll((els) => els.map((e) => [e.classList.contains('reply'), e.querySelector('.rvwho b').textContent, e.querySelector('.rvbody').textContent.trim()])), [[false, 'Ayşe', 'Bir cümle daha iyi olur.'], [true, 'Test User', 'Ekledim.']]);
   assert.equal(await ds.nth(1).locator('.rvbody b').textContent(), 'tamam', 'a comment is shown as Markdown');
+  // the lines the comment stands on, as on the merge request's page: both line numbers, the commented line last and marked
+  const hunk = ds.first().locator('.rvhunk .dl');
+  assert.ok(await hunk.count() >= 1);
+  assert.deepEqual(await hunk.last().evaluate((e) => [e.classList.contains('at'), e.classList.contains('add'), [...e.querySelectorAll('.ln')].map((x) => x.textContent), e.querySelector('.dm').textContent]), [true, true, ['', '3'], '+']);
+  assert.equal(await ds.nth(1).locator('.rvhunk').count(), 0, 'a general comment has no lines');
+  // the place is the comment's link on the server
+  assert.equal(await ds.first().locator('a.rvloc').getAttribute('href'), 'https://gitlab.local/team/app/-/merge_requests/2#note_1');
+  await ds.first().locator('a.rvloc').click();
+  assert.ok((await app.evaluate(() => globalThis.__kurultayOpened)).includes('https://gitlab.local/team/app/-/merge_requests/2#note_1'));
+  assert.match(await w.locator('.issuehead h1').textContent(), /Add a readme/, 'the app stays on the merge request');
   await shot('48-review-comments');
 
   // an unreviewed one: nothing to show but the way to review it

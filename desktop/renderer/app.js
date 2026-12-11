@@ -257,6 +257,9 @@ function dayOf(iso) {
 
 const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
+/** where the sidebar's list was scrolled to before a new screen was shown (see show) */
+let sideTop;
+
 function renderSide() {
   renderRail();
   const r = route();
@@ -329,6 +332,9 @@ function renderSide() {
     body = h('div', { class: 'scroll' }, [['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
   }
   const status = S.status ?? { models: [] };
+  // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
+  const keep = side.dataset.place === p ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
+  side.dataset.place = p;
   set(side,
     foldButton(side, 'left', 'the sidebar'),
     head,
@@ -350,6 +356,10 @@ function renderSide() {
         h('div', { 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name)),
     ),
   );
+  if (keep) {
+    const list = side.querySelector('.scroll');
+    if (list) list.scrollTop = keep;
+  }
 }
 
 // ---------- folding bars ----------
@@ -1379,9 +1389,10 @@ const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'don
 
 /** The filter of the Review panel: kept for the next time the app opens. */
 const reviewFilter = (() => {
-  let f = { scope: 'all', text: '' };
+  let f = { scope: 'all', text: '', projects: [] };
   try {
     f = { ...f, ...JSON.parse(window.localStorage.getItem('reviewFilter') ?? '{}') };
+    if (!Array.isArray(f.projects)) f.projects = [];
   } catch {
     /* no storage: the default */
   }
@@ -1401,7 +1412,13 @@ const reviewFilter = (() => {
 function reviewsShown() {
   const f = reviewFilter.get();
   const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
-  return (S.reviews?.items ?? []).filter((m) => (f.scope === 'forme' ? m.forMe : f.scope === 'mine' ? m.mine : true) && words.every((w) => `${m.title} ${m.project}!${m.iid} ${m.author.name} ${m.author.username} ${m.sourceBranch} ${m.targetBranch}`.toLowerCase().includes(w)));
+  return reviewsInScope().filter((m) => (!f.projects.length || f.projects.includes(m.project)) && words.every((w) => `${m.title} ${m.project}!${m.iid} ${m.author.name} ${m.author.username} ${m.sourceBranch} ${m.targetBranch}`.toLowerCase().includes(w)));
+}
+
+/** The merge requests of the chosen kind (all, for me, mine): what the project filter and the text then narrow. */
+function reviewsInScope() {
+  const f = reviewFilter.get();
+  return (S.reviews?.items ?? []).filter((m) => (f.scope === 'forme' ? m.forMe : f.scope === 'mine' ? m.mine : true));
 }
 
 /** The Review panel: every open merge request in its group, with a filter on top. */
@@ -1416,7 +1433,34 @@ function reviewPanel(r) {
     reviewFilter.set({ scope: scope.value });
     renderSide();
   });
-  const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Filter – title, project, author …', 'aria-label': 'Filter merge requests', value: f.text });
+  // the projects of the merge requests of that kind, each with how many it has; none chosen: all of them
+  const counts = new Map();
+  for (const m of reviewsInScope()) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
+  const names = [...new Set([...counts.keys(), ...f.projects])].sort((a, b) => a.localeCompare(b));
+  const chosen = () => reviewFilter.get().projects;
+  const projSum = h('summary', {});
+  const projFind = names.length > 8 ? h('input', { class: 'rvfind', type: 'search', placeholder: 'Find a project …', 'aria-label': 'Find a project' }) : null;
+  const projList = h('div', { class: 'rvprojlist', role: 'group', 'aria-label': 'Projects' });
+  const projects = h('details', { class: 'rvprojects', open: S.reviewProjectsOpen ? '' : null }, projSum, projFind, projList);
+  projects.addEventListener('toggle', () => (S.reviewProjectsOpen = projects.open));
+  const fillProjects = () => {
+    const sel = chosen();
+    set(projSum, h('span', {}, 'Projects'), h('small', {}, sel.length ? (sel.length === 1 ? sel[0].split('/').pop() : `${sel.length} chosen`) : `all ${names.length}`),
+      sel.length ? h('button', { class: 'iconbtn', type: 'button', title: 'Show every project', 'aria-label': 'Clear the project filter', onclick: (e) => { e.preventDefault(); reviewFilter.set({ projects: [] }); fillProjects(); fill(); } }, icon('x')) : null);
+    const q = (projFind?.value ?? '').toLowerCase().trim();
+    set(projList, names.filter((n) => !q || n.toLowerCase().includes(q)).map((n) => {
+      const box = h('input', { type: 'checkbox', checked: sel.includes(n) });
+      box.addEventListener('change', () => {
+        const now = chosen();
+        reviewFilter.set({ projects: box.checked ? [...now, n] : now.filter((x) => x !== n) });
+        fillProjects();
+        fill();
+      });
+      return h('label', { title: n }, box, h('span', { class: 'pn' }, n), h('small', {}, String(counts.get(n) ?? 0)));
+    }));
+  };
+  projFind?.addEventListener('input', () => fillProjects());
+  const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Search in these – title, author, branch …', 'aria-label': 'Filter merge requests', value: f.text });
   const list = h('div', { class: 'scroll', 'aria-label': 'Merge requests' });
   const fill = () => {
     const shown = reviewsShown();
@@ -1438,7 +1482,8 @@ function reviewPanel(r) {
     fill();
   });
   fill();
-  return [h('div', { class: 'rvfilter' }, scope, text), list];
+  fillProjects();
+  return [h('div', { class: 'rvfilter' }, scope, names.length ? projects : null, text), list];
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -1447,6 +1492,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function codeLines(code, path, at) {
   const lang = langOfPath(path);
   return h('div', { class: 'diff rvcode' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang)))));
+}
+
+/** Lines of a change with the line numbers of both sides (old, new), the last one being the commented line. */
+function hunkLines(code, path) {
+  const lang = langOfPath(path);
+  return h('div', { class: 'diff rvcode rvhunk', 'aria-label': 'The commented lines' }, code.map((c, i) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : c.kind === 'del' ? 'del' : 'ctx'}${i === code.length - 1 ? ' at' : ''}` },
+    h('span', { class: 'ln' }, c.old === undefined ? '' : String(c.old)), h('span', { class: 'ln' }, c.line === undefined ? '' : String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : c.kind === 'del' ? '-' : ' '), tokensEl(highlight(c.text, lang)))));
 }
 
 /** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
@@ -1586,11 +1638,16 @@ function reviewScreen(id) {
       h('div', { class: 'toolbar' }, h('h2', {}, 'On the merge request'), h('small', { style: 'color:var(--muted)' }, `${plural(ds.length, 'discussion')} · ${plural(ds.reduce((n, d) => n + d.notes.length, 0), 'comment')}`)),
       ds.map((d) => h('article', { class: `rvd${d.resolved ? ' resolved' : ''}`, 'data-discussion': d.id },
         h('div', { class: 'rvfhead' },
-          h('span', { class: 'mono rvloc' }, d.path ? `${d.path}${d.line ? `:${d.line}` : d.oldLine ? `:${d.oldLine} (old)` : ''}` : 'General'),
+          (() => {
+            const where = d.path ? `${d.path}${d.line ? `:${d.line}` : d.oldLine ? `:${d.oldLine} (old)` : ''}` : 'General';
+            return d.url ? h('a', { class: 'mono rvloc', href: d.url, title: 'Open this comment in GitLab' }, where) : h('span', { class: 'mono rvloc' }, where);
+          })(),
           h('span', { class: 'grow' }),
           d.kurultay ? h('span', { class: 'chip', title: 'written by a Kurultay review' }, 'Kurultay') : null,
           d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null),
+        // the lines of the change the comment stands on, as on the merge request's page: the commented line last
+        d.code?.length ? hunkLines(d.code, d.path) : null,
         d.notes.map((n, i) => h('div', { class: `rvnote${i ? ' reply' : ''}` },
           h('div', { class: 'rvwho' }, h('b', {}, n.author.name || n.author.username), h('small', {}, n.at ? ` · ${relTime(n.at)}` : '')),
           markdownEl(commentText(n.body), 'md rvbody'))))));
@@ -2467,8 +2524,11 @@ function show() {
     r.name === 'review' ? reviewScreen(r.arg) :
     sessionScreen(undefined);
   S.screen = screen;
+  // taking the sidebar off the page and putting it back loses where its list was scrolled to: kept for renderSide
+  sideTop = side.querySelector('.scroll')?.scrollTop;
   set(app, rail, side, screen.el);
   renderSide();
+  sideTop = undefined;
   // the panel of goals, questions and skills reads its list when it opens
   if (['notes', 'ask', 'skills', 'review'].includes(place(r))) void loadSide();
   screen.focus?.();

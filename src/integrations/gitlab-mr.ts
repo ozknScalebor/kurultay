@@ -60,8 +60,17 @@ export interface MrDiscussion {
   oldLine?: number;
   /** the commit the comment was made on */
   sha?: string;
+  /** the first comment on the server's page (its link) */
+  url?: string;
   resolvable: boolean;
   resolved: boolean;
+}
+
+/** One file of a merge request's change: its hunks as text. */
+export interface MrFileDiff {
+  path: string;
+  oldPath: string;
+  diff: string;
 }
 
 export class GitLabError extends Error {
@@ -225,6 +234,29 @@ export class GitLabMrs {
   async detail(projectId: number, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }> {
     const m = await this.get<RawMr>(`/projects/${projectId}/merge_requests/${iid}`, signal);
     return { ...info(m, this.base), ...(m.diff_refs?.head_sha ? { diffRefs: m.diff_refs } : {}) };
+  }
+
+  /**
+   * The change of a merge request file by file, as the server shows it (each file's hunks) – for
+   * showing the lines a comment stands on, without a clone. `headSha`: the change as it was at
+   * that commit (an earlier version of the merge request); nothing when the server no longer has it.
+   */
+  async diffs(projectId: number, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]> {
+    type Raw = { old_path?: string; new_path?: string; diff?: string };
+    const files = (list: Raw[] | undefined): MrFileDiff[] => (list ?? []).map((d) => ({ path: d.new_path ?? d.old_path ?? '', oldPath: d.old_path ?? d.new_path ?? '', diff: d.diff ?? '' }));
+    const mr = `/projects/${projectId}/merge_requests/${iid}`;
+    if (headSha) {
+      const versions = await this.pages<{ id: number; head_commit_sha?: string }>(`${mr}/versions`, signal);
+      const v = versions.items.find((x) => x.head_commit_sha === headSha);
+      return v ? files((await this.get<{ diffs?: Raw[] }>(`${mr}/versions/${v.id}`, signal)).diffs) : [];
+    }
+    try {
+      return files((await this.pages<Raw>(`${mr}/diffs`, signal)).items);
+    } catch (e) {
+      // a GitLab before 15.7 has no /diffs: the older /changes gives the same files
+      if (!(e instanceof GitLabError) || e.status !== 404) throw e;
+      return files((await this.get<{ changes?: Raw[] }>(`${mr}/changes`, signal)).changes);
+    }
   }
 
   /** Where a project is cloned from. */
