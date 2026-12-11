@@ -2,6 +2,10 @@
 
 ## v0.3.18
 
+- **Nothing of Kurultay is written into your project any more.** The `.kurultay` folder is gone from the project: the index, the analysis, the sessions, saved tool output and the project's own skills, rules and settings are kept in `~/.kurultay/projects/<project>` (the folder's name and a mark of its path). There is nothing to add to `.gitignore`, and `.git/info/exclude` is left alone.
+  - A `.kurultay` folder an earlier version left in a project is **moved there the first time the project is used** and removed from the project – the analysis, the sessions, the skills and rules go on working. (A git worktree made with `/worktree` stays where git knows it.)
+  - The project's skills and rules are read from that folder only. What a repository carries itself is still read: `kurultay.config.json`, `AGENTS.md`, `.agents/skills`, `.claude/skills` and the like.
+  - Folders Kurultay makes itself (the clones of the Jira work, the work trees of reviews) keep their state inside, as before. `stateDir` set to another folder name keeps the state in the project under that name.
 - **Review says what is missing.** "GitLab is not set up" named neither the address nor the token. Now the screen says which one is missing – e.g. "the address is known (https://gitlab…) but the access token is missing" – and that a user name and password are for git only: the merge requests are read through GitLab's API, which takes a personal access token with the scope api.
 - **The GitLab address is also taken from the repositories of the Jira work** (`jira.repos`) when neither the address nor a test repository is set.
 - **Review: the lines a comment stands on.** A comment of a merge request shows the lines of the change it was made on, as GitLab's page does – old and new line numbers, the commented line last and marked; a comment made on an earlier commit shows the change as it was then. Its place (`file:line`) is the link to that comment in GitLab.
