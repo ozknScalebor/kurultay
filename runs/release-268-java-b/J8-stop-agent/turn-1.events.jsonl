@@ -1,0 +1,25 @@
+{"ts":1796952319872,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":200000,"maxTokens":32768}}
+{"ts":1796952320605,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"request.kind","ms":732,"in":342,"out":3,"finish":"stop","window":200000}}
+{"ts":1796952321328,"type":"analyze.done","data":{"usage":{},"failures":0}}
+{"ts":1796952321330,"type":"log.info","source":"orchestrator","message":"much slower than minimaxai/minimax-m3.1-flash@nvidia: mistralai/mistral-large-4-1t-a52b@nvidia2 – kept out of the steps that wait for everyone until the fast models fail"}
+{"ts":1796952321331,"type":"run.start","message":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","data":{"sessionId":"desktop-2026-12-11T01-25-19-1","models":3}}
+{"ts":1796952321331,"type":"run.plan","data":{"mode":"single","subtasks":["Alternate mix aracının dosya tablosundan Pace sütununu kaldır"],"acceptance":[],"round":1,"fast":true}}
+{"ts":1796952321332,"type":"run.iteration","data":{"iteration":1,"subtasks":1}}
+{"ts":1796952321332,"type":"subtask.start","source":"T1","data":{"title":"Alternate mix aracının dosya tablosundan Pace sütununu kaldır","models":["minimaxai/minimax-m3.1-flash@nvidia"]}}
+{"ts":1796952321792,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.files","attempt":1,"prompt":1496,"window":200000,"maxTokens":32768}}
+{"ts":1796952323251,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.files","ms":1459,"in":1411,"out":119,"finish":"stop","window":200000}}
+{"ts":1796952323251,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.elements","attempt":1,"prompt":546,"window":200000,"maxTokens":32768}}
+{"ts":1796952323311,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 4 parallel requests to it for now"}
+{"ts":1796952323311,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":1,"purpose":"localize.elements","retry":true}}
+{"ts":1796952323311,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":5000,"purpose":"localize.elements"}}
+{"ts":1796952328311,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.elements","attempt":2,"prompt":546,"window":200000,"maxTokens":32768}}
+{"ts":1796952328382,"type":"log.info","source":"router","message":"nvidia answers \"too many requests\": 2 parallel requests to it for now"}
+{"ts":1796952328382,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}","data":{"kind":"rate_limit","attempt":2,"purpose":"localize.elements","retry":true}}
+{"ts":1796952328382,"type":"llm.wait","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"reason":"rate_limit","ms":10000,"purpose":"localize.elements"}}
+{"ts":1796952338381,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.elements","attempt":3,"prompt":546,"window":200000,"maxTokens":32768}}
+{"ts":1796952340837,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"localize.elements","ms":2455,"in":647,"out":157,"finish":"stop","window":200000}}
+{"ts":1796952340838,"type":"log.info","source":"T1","message":"localised: pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixParametersBuilder.java:AlternateMixParametersBuilder, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:AlternateMixSelectionPane, pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixParametersBuilderTest.java:AlternateMixParametersBuilderTest, pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:AlternateMixSelectionPaneTest"}
+{"ts":1796952340856,"type":"worker.start","source":"T1-1","data":{"model":"minimaxai/minimax-m3.1-flash@nvidia","task":"Overall goal: Alternate mix aracının dosya tablosundan Pace sütununu kaldır\n\nYour subtask (T1 – Alternate mix aracının dosya tablosundan Pace sütununu kaldır):\nAlternate mix aracının dosya tablosundan","skills":[]}}
+{"ts":1796952340857,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"worker:T1-1","attempt":1,"prompt":34972,"window":200000,"maxTokens":32768,"parts":{"system":1211,"tools":1844,"task":33761,"history":0}}}
+{"ts":1796952351881,"type":"llm.error","source":"minimaxai/minimax-m3.1-flash@nvidia","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"worker:T1-1","retry":false}}
+{"ts":1796952351881,"type":"worker.end","source":"T1-1","data":{"status":"failed","steps":1,"files":0,"models":[],"skills":[]}}

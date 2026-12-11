@@ -1,0 +1,44 @@
+--- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
++++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+@@ -48,8 +48,7 @@
+     public RotateSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                 IntColumn.PAGES,
+-                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                LongColumn.LAST_MODIFIED);
++                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+@@ -37,6 +37,7 @@
+ import java.util.function.Consumer;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyString;
+@@ -47,6 +48,7 @@
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
++import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+ /**
+  * @author Andrea Vacondio
+@@ -70,6 +72,13 @@
+         builder = mock(RotateParametersBuilder.class);
+         onError = mock(Consumer.class);
+         victim = new RotateSelectionPane(TOOL);
++    }
++
++    @Test
++    public void noLastModifiedColumn() {
++        assertEquals(6, victim.table().getColumns().size());
++        assertFalse(victim.table().getColumns().stream()
++                .anyMatch(c -> i18n().tr("Modified").equals(c.getText())));
+     }
+ 
+     @Test
