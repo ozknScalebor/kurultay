@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -252,7 +253,8 @@ describe('desktop service: merge request reviews', () => {
     assert.match(readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), /return total\(v\) \/ v\.size\(\);/);
     assert.match(readFileSync(join(tree, '.kurultay', 'review', 'change.diff'), 'utf8'), /^### src\/total\.cpp\n@@ line 9/);
     assert.ok(readFileSync(join(home, 'reviews', 'repos', 'team_app', '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
-    assert.equal(gl.git(['status', '--porcelain'], tree), '', 'Kurultay\'s own folder is not a change of the tree');
+    // asked with the settings the tree was checked out with (line endings differ by machine)
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim(), '', 'Kurultay\'s own folder is not a change of the tree');
   });
 
   it('the draft is edited and published: each finding on its line with the commits of the change, then the closing note', async () => {
