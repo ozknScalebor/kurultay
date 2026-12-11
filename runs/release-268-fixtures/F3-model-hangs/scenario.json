@@ -1,0 +1,64 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-11T03:14:51.334Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-11T03-14-51-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "mistralai/mistral-large-4-1t-a52b",
+      "result": {
+        "status": "dry-run",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 9,
+            "removed": 2
+          },
+          {
+            "path": "test.js",
+            "added": 5,
+            "removed": 1
+          }
+        ],
+        "verify": "passed",
+        "applied": false,
+        "diffPath": "/home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi/.kurultay/sessions/desktop-2026-12-11T03-14-51-1/changes.diff",
+        "tokens": 69469,
+        "requests": 9,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 134,
+      "seconds": 814.128
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 3,
+      "what": "the main model hangs after 6 of its requests (fault proxy)"
+    },
+    {
+      "at": 812130,
+      "what": "apply asked – discarded (the project stays as it is)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi",
+  "architecture": true,
+  "seconds": 814.133
+}

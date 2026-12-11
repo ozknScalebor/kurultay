@@ -1,0 +1,115 @@
+--- /dev/null
++++ b/average.py
+@@ -0,0 +1,43 @@
++#!/usr/bin/env python3
++"""Komut satırından verilen sayıların aritmetik ortalamasını hesaplar.
++
++Kullanım:
++    python average.py 1 2 3 4
++"""
++
++import sys
++
++
++def parse_numbers(arguments):
++    """Komut satırı argümanlarını float değerlerine dönüştürür."""
++    numbers = []
++    for argument in arguments:
++        try:
++            numbers.append(float(argument))
++        except ValueError:
++            raise ValueError("geçersiz sayı: {!r}".format(argument)) from None
++    return numbers
++
++
++def average(numbers):
++    """Sayı listesinin aritmetik ortalamasını döndürür."""
++    if not numbers:
++        raise ValueError("en az bir sayı girilmelidir")
++    return sum(numbers) / len(numbers)
++
++
++def main(argv=None):
++    """CLI giriş noktası; başarılıysa 0, hata durumunda 1 döndürür."""
++    if argv is None:
++        argv = sys.argv[1:]
++    try:
++        result = average(parse_numbers(argv))
++    except ValueError as error:
++        print("Hata: {}".format(error), file=sys.stderr)
++        return 1
++    print(result)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_average.py
+@@ -0,0 +1,66 @@
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import average
++
++
++class AverageFunctionTests(unittest.TestCase):
++    def test_average_of_three_numbers(self):
++        self.assertEqual(average.average([1.0, 2.0, 3.0]), 2.0)
++
++    def test_average_of_single_number(self):
++        self.assertEqual(average.average([5.0]), 5.0)
++
++    def test_average_of_five_numbers(self):
++        self.assertEqual(average.average([1.0, 2.0, 2.0, 3.0, 4.0]), 2.4)
++
++    def test_average_of_negative_and_decimal_numbers(self):
++        self.assertEqual(average.average([-2.0, 1.5, 4.5]), 4.0 / 3.0)
++
++    def test_average_of_empty_list_raises(self):
++        with self.assertRaises(ValueError):
++            average.average([])
++
++
++class ParseNumbersTests(unittest.TestCase):
++    def test_parses_integers_and_decimals(self):
++        self.assertEqual(average.parse_numbers(["1", "2.5", "-3"]), [1.0, 2.5, -3.0])
++
++    def test_invalid_number_raises(self):
++        with self.assertRaises(ValueError):
++            average.parse_numbers(["1", "abc"])
++
++    def test_empty_arguments_produce_empty_list(self):
++        self.assertEqual(average.parse_numbers([]), [])
++
++
++class MainTests(unittest.TestCase):
++    def run_main(self, argv):
++        stdout = io.StringIO()
++        stderr = io.StringIO()
++        with redirect_stdout(stdout), redirect_stderr(stderr):
++            status = average.main(argv)
++        return status, stdout.getvalue(), stderr.getvalue()
++
++    def test_main_prints_average(self):
++        status, stdout, stderr = self.run_main(["1", "2", "3"])
++        self.assertEqual(status, 0)
++        self.assertEqual(stdout, "2.0\n")
++        self.assertEqual(stderr, "")
++
++    def test_main_without_arguments_fails(self):
++        status, stdout, stderr = self.run_main([])
++        self.assertEqual(status, 1)
++        self.assertEqual(stdout, "")
++        self.assertIn("en az bir sayı", stderr)
++
++    def test_main_with_invalid_argument_fails(self):
++        status, stdout, stderr = self.run_main(["1", "x"])
++        self.assertEqual(status, 1)
++        self.assertEqual(stdout, "")
++        self.assertIn("geçersiz sayı", stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
