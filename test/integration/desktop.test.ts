@@ -58,6 +58,8 @@ async function fakeServers() {
     if (url.startsWith('/rest/api/2/issue/ABC-7')) return json(200, issue);
     if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
     if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
+    // the list of the open merge requests (the connection test asks for it); a POST opens one
+    if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
     if (url.includes('/merge_requests')) {
       mrs.push(b);
       return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });
@@ -180,7 +182,7 @@ describe('desktop service', () => {
     assert.equal(jira.version, 'Jira 8.20');
     assert.deepEqual(jira.rows.map((r) => r.st), ['ok', 'ok', 'ok', 'ok', 'warn']);
     const gl = (await svc.call('test.gitlab')) as { rows: Array<{ st: string; label: string; detail: string }> };
-    assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Repository access', 'ok'], ['git over HTTPS', 'ok'], ['Target branch', 'ok'], ['Submodules', 'ok']]);
+    assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Repository access', 'ok'], ['git over HTTPS', 'ok'], ['Target branch', 'ok'], ['Submodules', 'ok'], ['Merge requests', 'ok']]);
     const st = (await svc.call('status.get')) as { jira: string; gitlab: string; jiraOk: boolean };
     assert.deepEqual([st.jira, st.gitlab, st.jiraOk], ['Jira 8.20', 'GitLab 19.2', true]);
     const view = (await svc.call('settings.get')) as { checks: { jira: unknown; gitlab: unknown; models: unknown }; access: { models: string[] } };

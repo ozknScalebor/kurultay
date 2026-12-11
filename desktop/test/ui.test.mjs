@@ -230,7 +230,8 @@ before(async () => {
   const exe = packaged ?? (await import('electron')).default;
   app = await _electron.launch({
     executablePath: exe,
-    args: [...(packaged ? [] : [appDir]), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
+    args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token' },
   });
   w = await app.firstWindow();
@@ -1363,8 +1364,11 @@ test('a large window: the groups of the settings and the panes of a review fill 
       assert.ok(wide.items.length >= min, `${tab}: ${wide.items.length} groups`);
       const firstRow = wide.items.filter((b) => b.top === wide.items[0].top);
       if (wide.items.length > 1) assert.ok(firstRow.length >= 2, `${tab}: the groups stand beside each other in a large window (${JSON.stringify(wide.items)})`);
-      // the last group of a full row ends at the page's edge: no empty strip beside the groups
-      if (wide.items.length >= 3) assert.ok(wide.right - Math.max(...wide.items.map((b) => b.right)) <= 2, `${tab}: the groups reach the right edge (${wide.right} vs ${Math.max(...wide.items.map((b) => b.right))})`);
+      // every row of groups ends at the page's edge – also a single group and a last row that is not full: no empty strip beside them
+      for (const top of new Set(wide.items.map((b) => b.top))) {
+        const rowRight = Math.max(...wide.items.filter((b) => b.top === top).map((b) => b.right));
+        assert.ok(wide.right - rowRight <= 2, `${tab}: the row at ${top} reaches the right edge (${wide.right} vs ${rowRight})`);
+      }
       assert.ok(wide.items.every((b) => b.width >= 600), `${tab}: no group is squeezed`);
       await w.setViewportSize({ width: 1100, height: 800 });
       const narrow = await boxes('.setgrid .setcard');

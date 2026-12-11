@@ -86,18 +86,21 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   const rows: CheckRow[] = [];
   const timeout = opts.timeoutMs ?? 15_000;
   const doFetch = opts.fetch ?? fetch;
-  if (!gl.repo) {
-    rows.unshift(row('warn', 'Test repository', 'not set – enter a repository to test the connection (the Jira work uses the one each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
+  const server = gl.url?.trim().replace(/\/+$/, '');
+  if (!gl.repo && !server) {
+    rows.unshift(row('warn', 'GitLab address', 'not set – enter the GitLab address (and a test repository to test cloning; the Jira work uses the one each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
     return { at, rows };
   }
   let base: string;
-  let path: string;
-  try {
-    ({ base, path } = projectOf(gl.repo, gl.url));
-  } catch (e) {
-    rows.unshift(row('fail', 'Repository', `not a repository address: ${errorMessage(e)}`));
-    return { at, rows };
-  }
+  let path = '';
+  if (gl.repo) {
+    try {
+      ({ base, path } = projectOf(gl.repo, gl.url));
+    } catch (e) {
+      rows.unshift(row('fail', 'Repository', `not a repository address: ${errorMessage(e)}`));
+      return { at, rows };
+    }
+  } else base = server as string;
   const head: CheckRow[] = [];
   let version: string | undefined;
   const api = async (p: string) => {
@@ -130,6 +133,24 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
       head.push(row('warn', 'Token', `could not be read (${why(e, timeout)})`));
     }
   } else head.push(row('warn', 'Token', 'not set – git asks the system for credentials, merge requests go through git push options'));
+  // The review reads the merge requests of the whole server: no repository is needed for it.
+  const mergeRequests = async (): Promise<void> => {
+    if (!gl.token) return;
+    try {
+      const r = await doFetch(`${base}/api/v4/merge_requests?state=opened&scope=all&per_page=1`, { headers: { 'private-token': gl.token, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
+      const total = r.headers?.get?.('x-total');
+      head.push(r.ok ? row('ok', 'Merge requests', `${total ? `${plural(Number(total), 'open merge request')} in your projects` : 'the open ones of your projects can be read'} – the Review screen shows them`) : row('fail', 'Merge requests', `cannot be read (HTTP ${r.status})${r.status === 401 || r.status === 403 ? ' – the token needs the scope api' : ''}`));
+    } catch (e) {
+      head.push(row('warn', 'Merge requests', `could not be read (${why(e, timeout)})`));
+    }
+  };
+  if (!gl.repo) {
+    await mergeRequests();
+    head.push(row('ok', 'Test repository', 'not set – cloning and pushing were not tested (enter a repository to test them)'));
+    rows.unshift(...head);
+    return { at, rows, version };
+  }
+  const repo = gl.repo;
   let defaultBranch: string | undefined;
   try {
     const p = await api(`/projects/${encodeURIComponent(path)}`);
@@ -152,7 +173,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
     }
   });
   try {
-    const r = await runGit(['ls-remote', '--heads', gl.repo]);
+    const r = await runGit(['ls-remote', '--heads', repo]);
     head.push(r.code === 0 ? row('ok', 'git over HTTPS', `ls-remote works${gl.token ? ' with the token (nothing stored on disk)' : ''}`) : row('fail', 'git over HTTPS', gitFailure(r.stderr, r.code)));
   } catch (e) {
     head.push(row('fail', 'git over HTTPS', `${errorMessage(e)} – is git installed?`));
@@ -174,7 +195,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
         const urls = [...(await r.text()).matchAll(/^\s*url\s*=\s*(.+)$/gm)].map((m) => m[1].trim());
         const bad: string[] = [];
         for (const u of urls) {
-          const abs = /^\.\.?\//.test(u) ? new URL(u, `${gl.repo.replace(/\.git$/, '')}/`).href : u;
+          const abs = /^\.\.?\//.test(u) ? new URL(u, `${repo.replace(/\.git$/, '')}/`).href : u;
           const res = await runGit(['ls-remote', '--heads', abs]).catch(() => ({ code: 1, stderr: '' }));
           if (res.code !== 0) bad.push(abs.replace(/^[a-z]+:\/\/[^/]+\//i, ''));
         }
@@ -184,6 +205,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
       head.push(row('warn', 'Submodules', `could not be read (${why(e, timeout)})`));
     }
   }
+  await mergeRequests();
   rows.unshift(...head);
   return { at, rows, version };
 }

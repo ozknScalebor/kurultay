@@ -2394,7 +2394,7 @@ export class DesktopService extends EventEmitter {
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
       if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
     };
-    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo ? run('test.gitlab') : undefined, models(), update]);
+    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo || cfg.gitlab?.url ? run('test.gitlab') : undefined, models(), update]);
   }
 
   /** ends the wait of the start-up checks when the app closes */

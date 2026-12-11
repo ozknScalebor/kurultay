@@ -510,9 +510,47 @@ describe('desktop: checks', () => {
     assert.match(down.rows[0].detail, /no answer within 1 s/);
   });
 
+  it('tests GitLab with the address alone: the server, the token and the merge requests – no repository is asked for', async () => {
+    const seen: string[] = [];
+    const server = (over: Record<string, number> = {}): typeof fetch =>
+      (async (input: string | URL | Request) => {
+        const u = String(input instanceof Request ? input.url : input);
+        seen.push(u);
+        for (const [k, st] of Object.entries(over)) if (u.includes(k)) return new Response('', { status: st });
+        if (u.endsWith('/api/v4/version')) return Response.json({ version: '19.2.7-ee' });
+        if (u.endsWith('/personal_access_tokens/self')) return Response.json({ scopes: ['api'], expires_at: null });
+        if (u.includes('/api/v4/merge_requests?')) return new Response('[]', { status: 200, headers: { 'x-total': '7' } });
+        return new Response('', { status: 404 });
+      }) as typeof fetch;
+    const git = async () => {
+      throw new Error('git must not run without a repository');
+    };
+    // the address under a path of its own, with a slash at the end
+    const r = await testGitLab({ url: 'https://gitlab.local/gitlab/', token: 'x' }, { fetch: server(), git });
+    assert.equal(r.version, 'GitLab 19.2');
+    assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok'], ['Test repository', 'ok']]);
+    assert.match(r.rows[2].detail, /7 open merge requests in your projects/);
+    assert.match(r.rows[3].detail, /cloning and pushing were not tested/);
+    assert.ok(seen.every((u) => u.startsWith('https://gitlab.local/gitlab/api/v4/')), seen.join(' '));
+    assert.ok(seen.some((u) => u.includes('scope=all') && u.includes('state=opened')));
+    assert.ok(!seen.some((u) => u.includes('/projects/')), 'no project is asked about');
+    // a token that may not read them: said as a failure
+    const denied = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: server({ '/merge_requests?': 403 }), git });
+    assert.deepEqual(denied.rows.find((x) => x.label === 'Merge requests')?.st, 'fail');
+    assert.match(denied.rows.find((x) => x.label === 'Merge requests')?.detail ?? '', /HTTP 403.*scope api/);
+    // without a token the merge requests are not asked for
+    seen.length = 0;
+    const noToken = await testGitLab({ url: 'https://gitlab.local' }, { fetch: server(), git });
+    assert.deepEqual(noToken.rows.map((x) => x.label), ['GitLab answers', 'Token', 'Test repository']);
+    assert.ok(!seen.some((u) => u.includes('merge_requests')));
+    // a server that does not answer: said at once, nothing else is tried
+    const down = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: (async () => { throw new Error('connect ECONNREFUSED'); }) as typeof fetch, git });
+    assert.deepEqual(down.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'fail']]);
+  });
+
   it('tests GitLab step by step', async () => {
     const noRepo = await testGitLab({});
-    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['Test repository', 'warn']]);
+    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['GitLab address', 'warn']]);
     assert.match(noRepo.rows[0].detail, /each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
     const badUrl = await testGitLab({ repo: '::nonsense' });
     assert.equal(badUrl.rows[0].st, 'fail');
@@ -520,6 +558,7 @@ describe('desktop: checks', () => {
       fakeFetch((u) => {
         for (const [k, v] of Object.entries(over)) if (u.includes(k)) return v;
         if (u.endsWith('/api/v4/version')) return { status: 200, body: { version: '19.2.7-ee' } };
+        if (u.includes('/api/v4/merge_requests?')) return { status: 200, body: [] };
         if (u.endsWith('/personal_access_tokens/self')) return { status: 200, body: { scopes: ['api'], expires_at: new Date(Date.now() + 41 * 86_400_000).toISOString() } };
         if (u.includes('/repository/branches/')) return { status: 200, body: {} };
         if (u.includes('/repository/files/.gitmodules')) return { status: 200, text: '[submodule "lib"]\n  path = lib\n  url = ../lib.git\n[submodule "ext"]\n  url = https://github.com/x/ext.git\n' };
@@ -536,6 +575,7 @@ describe('desktop: checks', () => {
       ['git over HTTPS', 'ok'],
       ['Target branch', 'ok'],
       ['Submodules', 'warn'],
+      ['Merge requests', 'ok'],
     ]);
     assert.match(r.rows[1].detail, /scope api · expires in 4\d days/);
     assert.match(r.rows[2].detail, /team\/app · Developer: may push/);
@@ -550,7 +590,7 @@ describe('desktop: checks', () => {
       }),
       git: async () => ({ code: 128, stderr: 'fatal: Authentication failed\n' }),
     });
-    assert.deepEqual(weak.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'fail', 'fail', 'ok']);
+    assert.deepEqual(weak.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'fail', 'fail', 'ok', 'ok']);
     assert.match(weak.rows[1].detail, /does not expire – without "api"/);
     assert.match(weak.rows[2].detail, /Reporter – Developer is needed/);
     assert.match(weak.rows[3].detail, /Authentication failed – check the token/);
@@ -596,7 +636,7 @@ describe('desktop: checks', () => {
       git,
       timeoutMs: 1000,
     });
-    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn']);
+    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'warn']);
   });
 
   it('names the role of every model', () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Settings › GitLab works with the address alone.** "Test GitLab" and the test at the start of the app no longer ask for a repository: with the GitLab address and a token they check the server, the token and that the open merge requests of your projects can be read (what the Review screen shows). A test repository is only needed to test cloning and pushing.
+- **Large window:** a single group of settings (Models, Jira) and a last row that is not full now use the whole width instead of staying a narrow column.
+
 ## v0.3.16
 
 - **The agent works in the project folder itself.** Files change in your folder as the agent writes them, and its commands – git, the build, the tests – run there, not in a copy under `.kurultay/sandboxes`. Before, a command ran in a copy of the project that had no repository of its own: `git diff -- <file>` printed nothing, a file a command wrote could not be read by the next tool, and every build started without the build folders. Now `git status`, `git diff` with a path and the build caches work as in your own terminal.
