@@ -1,0 +1,91 @@
+{
+  "id": "J6-step-budget",
+  "group": "java",
+  "title": "Few steps for a wide change: the agent must hear its budget and finish",
+  "expect": {
+    "budgetNote": true,
+    "noLimitWithoutReport": true
+  },
+  "platform": "linux",
+  "started": "2026-12-11T10:47:00.453Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-11T10-47-00-1",
+      "text": "Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "completed",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java",
+            "added": 7,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java",
+            "added": 8,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java",
+            "added": 7,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java",
+            "added": 7,
+            "removed": 1
+          },
+          {
+            "path": "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java",
+            "added": 27,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java",
+            "added": 27,
+            "removed": 0
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": true,
+        "diffPath": "/home/runner/work/_temp/run-work/pdfsam/pdfsam/.kurultay/sessions/desktop-2026-12-11T10-47-00-1/changes.diff",
+        "tokens": 767779,
+        "requests": 15,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 236,
+      "seconds": 648.257
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 648.27
+}

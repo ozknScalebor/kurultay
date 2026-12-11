@@ -1,0 +1,13 @@
+{"ts":1796987354840,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","attempt":1,"prompt":199,"window":131072,"maxTokens":32768}}
+{"ts":1796987357364,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"request.kind","ms":2524,"in":179,"out":408,"finish":"stop","window":131072}}
+{"ts":1796987357897,"type":"analyze.start","message":"9 files to summarise","data":{"files":9,"models":3}}
+{"ts":1796987357897,"type":"log.info","source":"analyze","message":"summarising 9 files in 1 batch on 18 parallel slots"}
+{"ts":1796987357897,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9933,"window":131072,"maxTokens":32768}}
+{"ts":1796987366162,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","ms":8265,"in":8492,"out":883,"finish":"stop","window":131072}}
+{"ts":1796987366162,"type":"model.outcome","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"role":"summarizer","ok":1}}
+{"ts":1796987366162,"type":"analyze.progress","data":{"phase":"files","done":9,"total":9}}
+{"ts":1796987366178,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","attempt":1,"prompt":1940,"window":131072,"maxTokens":32768}}
+{"ts":1796987371787,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.module","ms":5609,"in":1581,"out":802,"finish":"stop","window":131072}}
+{"ts":1796987371787,"type":"analyze.progress","data":{"phase":"modules","module":"pdfsam-tools/pdfsam-extract","done":1,"total":1}}
+{"ts":1796987371790,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"architecture.update","attempt":1,"prompt":8239,"window":131072,"maxTokens":32768}}
+{"ts":1796987386845,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"architecture.update","retry":false}}

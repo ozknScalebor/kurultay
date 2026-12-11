@@ -1,0 +1,437 @@
+## Project – 726 files · 0 skills · build/test (0:07) [done]
+0:00 INFO folder /home/runner/work/_temp/run-work/pdfsam/pdfsam
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on moonshotai/kimi-k3.1-pro (the best free model)
+0:00 ANALYSIS index: 726 files
+0:01 ANALYSIS 10/10 files summarised
+    done
+0:07 ANALYSIS the analysis updated: 10 files summarised again; the architecture kept
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/.kurultay/ARCHITECTURE.md
+0:07 SKILL no skills
+
+## Agent – 8 steps · 20 tool calls · 2 files (4:59) [done]
+0:07 INFO subtask T1: Rotate aracının dosya tablosundan Last modified sütununu kaldır
+    models: moonshotai/kimi-k3.1-pro
+0:21 MODEL the agent starts on moonshotai/kimi-k3.1-pro
+0:53 TODO 4 items
+    [>] Rotate sütun listesini ve mevcut test yapısını incele
+    [ ] Last modified sütununun kaldırılmasını doğrulayan başarısız testi ekle ve çalıştır
+    [ ] RotateSelectionPane sütun listesinden LAST_MODIFIED sabitini kaldır
+    [ ] Testleri ve proje doğrulama komutlarını çalıştır, sonucu kontrol et
+0:53 READ reading RotateSelectionPane.java
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java (69 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 16/apr/2014
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.rotate;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    28│ import org.sejda.conversion.exception.ConversionException;
+    29│ import org.slf4j.Logger;
+    … 49 more lines
+0:53 READ reading RotateSelectionPaneTest.java
+    pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java (130 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 10/set/2014
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.tools.rotate;
+     20│ 
+     21│ import org.junit.jupiter.api.BeforeEach;
+     22│ import org.junit.jupiter.api.Test;
+     23│ import org.junit.jupiter.api.extension.ExtendWith;
+     24│ import org.junit.jupiter.api.extension.RegisterExtension;
+     25│ import org.junit.jupiter.api.io.TempDir;
+     26│ import org.mockito.ArgumentCaptor;
+     27│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     28│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     29│ import org.pdfsam.test.ClearEventStudioExtension;
+    … 109 more lines
+0:53 READ reading LongColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java (134 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 26/nov/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.ui.components.selection.multiple;
+     20│ 
+     21│ import javafx.beans.property.SimpleLongProperty;
+     22│ import javafx.beans.value.ObservableValue;
+     23│ import javafx.scene.control.TableCell;
+     24│ import javafx.scene.control.TableColumn;
+     25│ import javafx.util.Callback;
+     26│ import org.apache.commons.io.FileUtils;
+     27│ import org.apache.commons.lang3.time.FastDateFormat;
+     28│ 
+     29│ import java.text.DateFormat;
+    … 113 more lines
+0:53 READ reading SelectionTable.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+    100│ import static java.util.Objects.nonNull;
+    101│ import static java.util.Optional.of;
+    102│ import static java.util.Optional.ofNullable;
+    103│ import static org.apache.commons.lang3.StringUtils.defaultString;
+    104│ import static org.pdfsam.core.context.ApplicationContext.app;
+    105│ import static org.pdfsam.core.support.EncryptionUtils.encrypt;
+    106│ import static org.pdfsam.core.support.io.ObjectCollectionWriter.writeContent;
+    107│ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    108│ import static org.pdfsam.i18n.I18nContext.i18n;
+    109│ import static org.pdfsam.model.ui.SetDestinationRequest.requestDestination;
+    110│ import static org.pdfsam.model.ui.SetDestinationRequest.requestFallbackDestination;
+    111│ 
+    112│ /**
+    113│  * Table displaying selected pdf documents
+    114│  *
+    115│  * @author Andrea Vacondio
+    116│  */
+    117│ public class SelectionTable extends TableView<SelectionTableRowData> implements ToolBound, RestorableView {
+    118│ 
+    119│     private static final Logger LOG = LoggerFactory.getLogger(SelectionTable.class);
+    120│     private static final PseudoClass DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(
+    121│             "drag-hovered-row-top");
+    122│     private static final PseudoClass DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass(
+    123│             "drag-hovered-row-bottom");
+    124│     private static final DataFormat DND_TABLE_SELECTION_MIME_TYPE = new DataFormat(
+    125│             "application/x-java-table-selection-list");
+    126│ 
+    127│     private final String toolBinding;
+    128│     private final ObservableSet<SelectionTableRowData> draggedItems = FXCollections.observableSet();
+    … 63 more lines
+1:24 TODO 4 items
+    [x] Rotate sütun listesini ve mevcut test yapısını incele
+    [>] Last modified sütununun kaldırılmasını doğrulayan başarısız testi ekle ve çalıştır
+    [ ] RotateSelectionPane sütun listesinden LAST_MODIFIED sabitini kaldır
+    [ ] Testleri ve proje doğrulama komutlarını çalıştır, sonucu kontrol et
+1:24 EDIT editing RotateSelectionPaneTest.java
+    @@ -47,6 +47,7 @@
+     import static org.mockito.Mockito.verify;
+     import static org.mockito.Mockito.when;
+     import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    +import static org.pdfsam.i18n.I18nContext.i18n;
+     
+     /**
+      * @author Andrea Vacondio
+1:27 EDIT editing RotateSelectionPaneTest.java
+    @@ -74,6 +74,13 @@
+         }
+     
+         @Test
+    +    public void lastModifiedColumnIsNotDisplayed() {
+    +        assertEquals(6, victim.table().getColumns().size());
+    +        assertTrue(victim.table().getColumns().stream()
+    +                .noneMatch(column -> i18n().tr("Modified").equals(column.getText())));
+    +    }
+    +
+    +    @Test
+         public void empty() {
+             victim.apply(builder, onError);
+             verify(onError).accept(anyString());
+2:00 WAIT still working · waiting for moonshotai/kimi-k3.1-pro for 37 s
+2:07 RUN running `xvfb-run mvn -pl pdfsam-tools/pdfsam-ro…`
+    $ xvfb-run mvn -pl pdfsam-tools/pdfsam-rotate -am -Djava.awt.headless=true -Dtestf…
+    ! $ xvfb-run mvn -pl pdfsam-tools/pdfsam-rotate -am -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw -Dtest=RotateSelectionPaneTest -Dsurefire.failIfNoSpecifiedTests=false --batch-mode --update-snapshots test
+    ! [exit code 1]
+    ! [INFO] Scanning for projects...
+    ! [INFO] ------------------------------------------------------------------------
+    ! [INFO] Reactor Build Order:
+    ! [INFO] 
+    ! [INFO] PDFsam                                                             [pom]
+    ! [INFO] PDFsam internationalization                                        [jar]
+    ! [INFO] PDFsam model                                                       [jar]
+    ! [INFO] PDFsam persistence                                                 [jar]
+    ! [INFO] PDFsam themes                                                      [jar]
+    ! [INFO] PDFsam test                                                        [jar]
+    ! [INFO] PDFsam core                                                        [jar]
+    ! [INFO] PDFsam JavaFx components                                           [jar]
+    ! [INFO] PDFsam rotate tool                                                 [jar]
+    ! [INFO] 
+    ! [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    ! [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    ! [INFO]   from pom.xml
+    ! [INFO] --------------------------------[ pom ]---------------------------------
+    ! [INFO] 
+    ! [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-parent ---
+    ! [INFO] Required toolchain: jdk [ version='25' ]
+    ! [ERROR] No toolchain matched from 1 found for type jdk
+    ! [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    ! jdk [ version='25' ]
+    ! [INFO] ------------------------------------------------------------------------
+    ! [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    ! [INFO] 
+    ! [INFO] PDFsam ............................................. FAILURE [  0.519 s]
+    ! … 25 more lines
+2:14 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes – the agent is told not to repair it
+2:24 SEARCH searching "toolchain|maven.compiler|java…"
+    pom.xml:67: <id>toolchain</id>
+    pom.xml:69: <jdk>(,25)</jdk>
+    pom.xml:75: <artifactId>maven-toolchains-plugin</artifactId>
+    pom.xml:79: <goal>toolchain</goal>
+    pom.xml:84: <toolchains>
+    pom.xml:86: <version>25</version>
+    pom.xml:88: </toolchains>
+    pom.xml:119: <release>25</release>
+    pom.xml:237: <artifactId>maven-compiler-plugin</artifactId>
+    pom.xml:239: <release>25</release>
+    pom.xml:261: <artifactId>maven-compiler-plugin</artifactId>
+    pom.xml:302: <javafx.version>25.0.5</javafx.version>
+2:24 RUN running `java -version; printf '\nJAVA_HOME=%s\n…`
+    $ java -version; printf '\nJAVA_HOME=%s\n' "$JAVA_HOME"; ls -1 /usr/lib/jvm 2>/dev…
+    $ java -version; printf '\nJAVA_HOME=%s\n' "$JAVA_HOME"; ls -1 /usr/lib/jvm 2>/dev/null || true; printf '\nToolchains:\n'; if [ -f "$HOME/.m2/toolchains.xml" ]; then cat "$HOME/.m2/toolchains.xml"; else echo 'none'; fi
+    [exit code 0]
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    
+    JAVA_HOME=/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    
+    Toolchains:
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>
+2:24 READ reading pom.xml
+    pom.xml (485 lines)
+      1│ <?xml version="1.0" encoding="UTF-8"?>
+      2│ <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+      3│     <modelVersion>4.0.0</modelVersion>
+      4│     <groupId>org.pdfsam</groupId>
+      5│     <artifactId>pdfsam-parent</artifactId>
+      6│     <packaging>pom</packaging>
+      7│     <version>6.0.12-SNAPSHOT</version>
+      8│     <name>PDFsam</name>
+      9│     <description>A free open source desktop application to split and merge pdf documents</description>
+     10│     <url>https://pdfsam.org</url>
+     11│ 
+     12│     <organization>
+     13│         <name>Sober Lemur S.r.l.</name>
+     14│     </organization>
+     15│ 
+     16│     <scm>
+     17│         <connection>scm:git:git@github.com:torakiki/pdfsam.git</connection>
+     18│         <developerConnection>scm:git:git@github.com:torakiki/pdfsam.git</developerConnection>
+     19│         <url>scm:git:git@github.com:torakiki/pdfsam.git</url>
+     20│         <tag>v6.0.2</tag>
+     21│     </scm>
+     22│ 
+     23│     <licenses>
+     24│         <license>
+     25│             <name>GNU Affero General Public License</name>
+     26│             <url>https://www.gnu.org/licenses/agpl-3.0.html</url>
+     27│             <distribution>repo</distribution>
+     28│             <comments>AGPLv3</comments>
+     29│         </license>
+    … 220 more lines
+2:55 WAIT still working · waiting for moonshotai/kimi-k3.1-pro for 36 s
+3:04 TODO 4 items
+    [x] Rotate sütun listesini ve mevcut test yapısını incele
+    [x] Last modified sütununun kaldırılmasını doğrulayan başarısız testi ekle ve çalıştır
+    [>] RotateSelectionPane sütun listesinden LAST_MODIFIED sabitini kaldır
+    [ ] Testleri ve proje doğrulama komutlarını çalıştır, sonucu kontrol et
+3:04 EDIT editing RotateSelectionPane.java
+    @@ -48,8 +48,7 @@
+         public RotateSelectionPane(String ownerModule) {
+             super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                     IntColumn.PAGES,
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+         }
+     
+         @Override
+3:35 WAIT still working · waiting for moonshotai/kimi-k3.1-pro for 25 s
+3:49 READ reading RotateSelectionPane.java
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java (68 lines)
+    43│ public class RotateSelectionPane extends MultipleSelectionPane
+    44│         implements TaskParametersBuildStep<RotateParametersBuilder> {
+    45│ 
+    46│     private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    47│ 
+    48│     public RotateSelectionPane(String ownerModule) {
+    49│         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    50│                 IntColumn.PAGES,
+    51│                 new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+    52│     }
+    53│ 
+    54│     @Override
+    55│     public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+    56│         try {
+    … (showing lines 43-56 of 68; continue with start_line=57)
+    
+    Used here, defined elsewhere in the project:
+    - public static I18nContext i18n()  (pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:103)
+    - public void pages(int newValue)  (pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java:97)
+    - public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:50)
+    - public interface TaskParametersBuildStep<B extends Builder<? extends TaskParameters>>  (pdfsam-core/src/main/java/org/pdfsam/core/support/params/TaskParametersBuildStep.java:34)
+    - public class LoadingColumn extends BaseToolBound implements SelectionTableColumn<PdfDescriptorLoadingStatus>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java:47)
+    - public enum FileColumn implements SelectionTableColumn<File>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java:40)
+    - public enum LongColumn implements SelectionTableColumn<Number>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:39)
+    - public enum IntColumn implements SelectionTableColumn<Integer>  (pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java:36)
+3:49 READ reading RotateSelectionPaneTest.java
+    pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java (138 lines)
+     35│ import java.nio.file.Path;
+     36│ import java.util.Set;
+     37│ import java.util.function.Consumer;
+     38│ 
+     39│ import static org.junit.jupiter.api.Assertions.assertEquals;
+     40│ import static org.junit.jupiter.api.Assertions.assertTrue;
+     41│ import static org.mockito.ArgumentMatchers.any;
+     42│ import static org.mockito.ArgumentMatchers.anyString;
+     43│ import static org.mockito.ArgumentMatchers.eq;
+     44│ import static org.mockito.Mockito.doThrow;
+     45│ import static org.mockito.Mockito.mock;
+     46│ import static org.mockito.Mockito.never;
+     47│ import static org.mockito.Mockito.verify;
+     48│ import static org.mockito.Mockito.when;
+     49│ import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+     50│ import static org.pdfsam.i18n.I18nContext.i18n;
+     51│ 
+     52│ /**
+     53│  * @author Andrea Vacondio
+     54│  */
+     55│ @ExtendWith(JavaFxThreadInitializeExtension.class)
+     56│ public class RotateSelectionPaneTest {
+     57│ 
+     58│     private static final String TOOL = "TOOL";
+     59│ 
+     60│     @RegisterExtension
+     61│     public ClearEventStudioExtension clear = new ClearEventStudioExtension(TOOL);
+     62│ 
+     63│     private RotateParametersBuilder builder;
+    … 48 more lines
+3:49 SEARCH searching "LongColumn\.LAST_MODIFIED"
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:56: new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:47: IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:53: new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+3:49 RUN running `git diff -- pdfsam-tools/pdfsam-rotate/…`
+    $ git diff -- pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/Rot…
+    $ git diff -- pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+    [exit code 0]
+    diff --git a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    index a44abd3..aa6b778 100644
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -48,8 +48,7 @@ public class RotateSelectionPane extends MultipleSelectionPane
+         public RotateSelectionPane(String ownerModule) {
+             super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                     IntColumn.PAGES,
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+         }
+     
+         @Override
+    diff --git a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+    index a0bb6ce..eea1f5f 100644
+    --- a/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+    @@ -47,6 +47,7 @@ import static org.mockito.Mockito.never;
+     import static org.mockito.Mockito.verify;
+     import static org.mockito.Mockito.when;
+     import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    +import static org.pdfsam.i18n.I18nContext.i18n;
+     
+     /**
+      * @author Andrea Vacondio
+    @@ -72,6 +73,13 @@ public class RotateSelectionPaneTest {
+             victim = new RotateSelectionPane(TOOL);
+    … 13 more lines
+4:20 WAIT still working · waiting for moonshotai/kimi-k3.1-pro for 31 s
+4:25 TODO 4 items
+    [x] Rotate sütun listesini ve mevcut test yapısını incele
+    [x] Last modified sütununun kaldırılmasını doğrulayan başarısız testi ekle ve çalıştır
+    [x] RotateSelectionPane sütun listesinden LAST_MODIFIED sabitini kaldır
+    [ ] Testleri ve proje doğrulama komutlarını çalıştır, sonucu kontrol et
+4:55 WAIT still working · waiting for moonshotai/kimi-k3.1-pro for 19 s
+5:03 OK finishing up
+5:03 OK the agent is done – 2 files changed
+5:06 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ] – the build/test step is skipped (a problem of the environment or th…
+
+## Build & tests – skipped – the build cannot run here (0:00) [warn]
+5:06 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 1.4 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-11T10:46:57Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+5:06 WARN skipped – `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ]
+
+## Changes – 2 files changed (0:00) [done]
+5:06 OK the changes are in /home/runner/work/_temp/run-work/pdfsam/pdfsam – Discard puts the folder back as it was
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java

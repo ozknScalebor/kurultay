@@ -1,0 +1,42 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.slf4j.Logger;
+@@ -43,8 +42,8 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER, LongColumn.SIZE,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
++                IntColumn.PAGES);
+     }
+ 
+     @Override
+--- a/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+@@ -76,6 +76,18 @@
+     }
+ 
+     @Test
++    public void sizeColumnIsNotDisplayed() {
++        assertTrue(victim.table().getColumns().stream()
++                .noneMatch(column -> i18n().tr("Size").equals(column.getText())));
++    }
++
++    @Test
++    public void lastModifiedColumnIsNotDisplayed() {
++        assertTrue(victim.table().getColumns().stream()
++                .noneMatch(column -> i18n().tr("Modified").equals(column.getText())));
++    }
++
++    @Test
+     public void empty() {
+         victim.apply(builder, onError);
+         verify(onError).accept(anyString());
