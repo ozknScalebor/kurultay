@@ -1,0 +1,63 @@
+{
+  "id": "C1-change-broken-build",
+  "group": "cpp",
+  "title": "A change where the build cannot run (submodules missing)",
+  "expect": {
+    "mode": "task",
+    "asked": true,
+    "envNote": true,
+    "changes": {
+      "include": [
+        "button"
+      ]
+    },
+    "noRepair": true
+  },
+  "platform": "linux",
+  "started": "2026-12-11T11:14:00.124Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-11T11-14-00-1",
+      "text": "Button sınıfına köşe yarıçapını ayarlamak için setCornerRadius ve cornerRadius metotlarını ekle ve çizimde kullan",
+      "mode": "task",
+      "autoMode": false,
+      "implemented": false,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "completed",
+        "files": [
+          {
+            "path": "include/nanogui/button.h",
+            "added": 24,
+            "removed": 0
+          },
+          {
+            "path": "src/button.cpp",
+            "added": 7,
+            "removed": 4
+          }
+        ],
+        "verify": "not run (no build/test commands)",
+        "applied": true,
+        "diffPath": "/home/runner/work/_temp/run-work/nanogui/nanogui/.kurultay/sessions/desktop-2026-12-11T11-14-00-1/changes.diff",
+        "tokens": 991244,
+        "requests": 23,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 512,
+      "seconds": 1450.88
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 10365,
+      "what": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "architecture": true,
+  "seconds": 1451.241
+}
