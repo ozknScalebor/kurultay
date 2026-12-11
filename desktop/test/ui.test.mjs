@@ -39,6 +39,8 @@ const mrPosts = [];
 /** what the reviewer of the mock does, step by step: one finding on the file the merge request changes, then its closing word */
 /** the review of "Slow one": 'hold' – one finding, then it waits until reviewHeld lets go; 'fail' – it says nothing at all */
 let slowReview = 'hold';
+/** set while the agent of the session that is stopped must keep working */
+let stopHeld;
 let reviewHeld;
 /** the GitLab of the test refuses its lists while this is set */
 let gitlabDown = false;
@@ -247,6 +249,8 @@ before(async () => {
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
     if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    // the agent of "… then stop" waits until the test lets it go on: it is stopped while it works
+    if (stopHeld && /You are working with the user in a conversation/.test(r.messages[0]?.content ?? '') && /Implement clamp, then stop/.test(JSON.stringify(r.messages))) return { content: '', after: stopHeld };
     if (/You review a change in a project/.test(r.messages[0]?.content ?? '')) return localScript(r.messages.filter((x) => x.role === 'tool').length);
     if (/You review a merge request/.test(r.messages[0]?.content ?? '')) return reviewScript(r.messages.filter((x) => x.role === 'user').map((x) => x.content ?? '').join('\n'), r.messages.filter((x) => x.role === 'tool').length);
     return undefined;
@@ -797,21 +801,21 @@ test('a session chooses its model; the picker shows the usage and the performanc
 test('a new session from the sidebar, stopped while it works', async () => {
   await newSessionIn(project);
   await w.getByText('What should Kurultay do?').waitFor();
-  await w.getByLabel('Message').fill('Implement clamp, then stop');
-  await w.getByRole('button', { name: 'Send' }).click();
-  const stop = w.getByRole('button', { name: 'Stop' });
-  await stop.waitFor({ timeout: 30_000 });
-  // the mock run can end between seeing Stop and clicking it (Stop is hidden then): the states below
-  // cover that, so a click that finds no visible Stop any more is not a failure
-  await stop.click({ timeout: 5_000 }).catch(async (e) => {
-    if (await stop.isVisible()) throw e;
-  });
-  await w.locator('.sessionhead .pill', { hasText: /Stopped|Done|Waiting/ }).waitFor({ timeout: 60_000 });
-  const label = await w.locator('.sessionhead .pill').textContent();
-  if (/Waiting/.test(label)) {
-    // the run was faster than the click: the stop came while it waited for Apply
-    await w.getByRole('button', { name: 'Stop' }).click();
-    await w.locator('.sessionhead .pill', { hasText: /Stopped/ }).waitFor({ timeout: 30_000 });
+  let release;
+  stopHeld = new Promise((r) => (release = r));
+  try {
+    await w.getByLabel('Message').fill('Implement clamp, then stop');
+    await w.getByRole('button', { name: 'Send' }).click();
+    // while it works: what it does now, Stop beside it, and how long the turn takes in the head
+    const activity = w.getByRole('status', { name: 'What the agent does now' });
+    await activity.waitFor({ timeout: 60_000 });
+    await w.locator('.sessionhead .pill', { hasText: /^Working · \d+s$/ }).waitFor();
+    await activity.getByRole('button', { name: 'Stop' }).click();
+    await w.locator('.sessionhead .pill', { hasText: /^Stopped$/ }).waitFor({ timeout: 60_000 });
+    assert.equal(await activity.count(), 0, 'nothing works any more');
+  } finally {
+    stopHeld = undefined;
+    release();
   }
   // the sessions of the project in the sidebar; one opens again
   await w.locator('.side .sess').nth(1).waitFor();
