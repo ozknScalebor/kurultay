@@ -1,0 +1,1 @@
+Sayfa sayısı, seçim tablosuna eklenen belge nesnesi olan `pdfsam-model` modülündeki **`PdfDocument`** sınıfından okunuyor. PDF yüklenirken hesaplanan sayfa sayısı bu modelde saklanıyor ve `pdfsam-ui-components` modülündeki **`SelectionTable`** tarafından "Sayfalar" sütununda gösteriliyor.
