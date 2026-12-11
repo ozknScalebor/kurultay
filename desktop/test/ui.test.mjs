@@ -1488,6 +1488,9 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.equal(await math.locator('.lrdiff .dl.add + .lrnotes .lrf[data-finding="f1"]').count(), 1, 'the finding stands under its line');
   assert.equal(await math.locator('.dl.del').count(), 1);
   assert.match(await f1.textContent(), /Majorsrc\/mathutil\.js:3/);
+  // a finding in the diff is text, not code: the app's font, the code of its fix in the code font
+  assert.match(await f1.locator('.rvbody').evaluate((e) => getComputedStyle(e).fontFamily), /^Inter/);
+  assert.match(await f1.locator('.rvsug pre, .rvsug code').first().evaluate((e) => getComputedStyle(e).fontFamily), /JetBrains Mono/);
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();

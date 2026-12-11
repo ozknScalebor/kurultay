@@ -684,6 +684,6 @@ select.lrtarget:disabled { opacity: 0.55; }
 .lrstat .plus { color: var(--green); } .lrstat .minus { color: var(--red); }
 .lrdiff { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; }
 .lrdiff .dl.hunk { color: var(--dim); background: var(--panel2); }
-.lrnotes { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; white-space: normal; font-family: inherit; font-size: calc(13px * var(--ts, 1)); position: sticky; left: 0; box-sizing: border-box; width: 100%; }
+.lrnotes { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; white-space: normal; font-family: Inter, 'Segoe UI', system-ui, sans-serif; line-height: 1.45; font-size: calc(13px * var(--ts, 1)); position: sticky; left: 0; box-sizing: border-box; width: 100%; }
 .lrfilebox > .lrnotes { position: static; }
 .chip.sev { font-weight: 600; } .chip.sev-blocker { color: var(--red); } .chip.sev-major { color: var(--orange); } .chip.sev-minor { color: var(--yellow); }
