@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.16
 
 - **The agent works in the project folder itself.** Files change in your folder as the agent writes them, and its commands – git, the build, the tests – run there, not in a copy under `.kurultay/sandboxes`. Before, a command ran in a copy of the project that had no repository of its own: `git diff -- <file>` printed nothing, a file a command wrote could not be read by the next tool, and every build started without the build folders. Now `git status`, `git diff` with a path and the build caches work as in your own terminal.
 - **Discard instead of Apply.** A task no longer waits for "Apply to project": when it ends its changes are in the folder. **Discard** under the turn puts every file back as it was before the task and removes the files and folders the task made – also what the agent's commands changed, made or deleted (a formatter, a generator). A file you changed after the task is named first and left alone unless you say otherwise. Discard works on the last task whose changes are still there, then on the one before it.
