@@ -68,6 +68,8 @@ export interface Turn {
   /** a task whose request is being read: does it ask a change? (its stages are not shown yet) */
   deciding?: boolean;
   log: WorkLogSnapshot;
+  /** the context of the agent's last request: the prompt's tokens and the model's window */
+  context?: { used: number; window: number };
   answer?: string;
   todos: Array<{ content: string; status: string }>;
   /** the agent the todo list belongs to */
@@ -95,6 +97,34 @@ export interface Turn {
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
+/** The branch a project folder is on (read from git's HEAD file, no git run): a short commit when detached, none without git. */
+export function branchOf(root: string): string | undefined {
+  try {
+    let git = join(root, '.git');
+    if (statSync(git).isFile()) {
+      const to = /^gitdir:\s*(.+)$/m.exec(readFileSync(git, 'utf8'))?.[1]?.trim();
+      if (!to) return undefined;
+      git = resolve(root, to);
+    }
+    const head = readFileSync(join(git, 'HEAD'), 'utf8').trim();
+    const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+    return ref ? ref[1] : /^[0-9a-f]{7,}$/.test(head) ? head.slice(0, 8) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a session's last turn left, in a word for the list: its changes (+/−) while they are in the folder, or that it answered. */
+export function sessionTag(s: Pick<SessionData, 'turns'>): string | undefined {
+  const t = [...s.turns].reverse().find((x) => x.result);
+  const r = t?.result;
+  if (!r) return undefined;
+  if (r.files?.length && r.applied && !r.discarded) return `+${r.files.reduce((a, f) => a + f.added, 0)} −${r.files.reduce((a, f) => a + f.removed, 0)}`;
+  if (r.discarded) return 'discarded';
+  if (t.answer && !r.files?.length) return 'answer';
+  return undefined;
+}
+
 /** What a local review looks at: what is not committed (the default), or the branch against a target. */
 const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'branch' ? { kind: 'branch', target: typeof p.target === 'string' ? p.target : '' } : { kind: 'uncommitted' });
 
@@ -147,6 +177,9 @@ export interface JiraRow {
   last: string;
   url: string;
   mr?: string;
+  /** when Kurultay last worked on it, and the branch it works on */
+  at?: string;
+  branch?: string;
   /** place in the queue (1 = next) */
   queued?: number;
 }
@@ -947,10 +980,11 @@ export class DesktopService extends EventEmitter {
       /** a folder Kurultay made (a Jira repository's): deleting the project deletes it whole */
       managed: isInside(r.path, join(kurultayHome(), 'projects')),
       analysis: this.analysisOf(r.path),
+      branch: branchOf(r.path),
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((x) => ({ id: x.id, title: x.title, status: x.status, updatedAt: x.updatedAt })),
+        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}) })),
     }));
   }
 
@@ -1395,9 +1429,18 @@ export class DesktopService extends EventEmitter {
     const bus = new EventBus();
     bus.on('event', (e) => log.onEvent(e));
     bus.on('event', this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session'));
+    let agentOn = false;
     bus.on('event', (e) => {
-      if (e.type === 'worker.start') t.model = short(String(e.data?.model ?? ''));
-      else if (e.type === 'worker.failover') t.model = short(String(e.data?.to ?? ''));
+      if (e.type === 'worker.start') {
+        t.model = short(String(e.data?.model ?? ''));
+        agentOn = true;
+      } else if (e.type === 'worker.failover') t.model = short(String(e.data?.to ?? ''));
+      // how full the agent's context is: its last request (the server's count once it answered)
+      else if (agentOn && (e.type === 'llm.request' || e.type === 'llm.response')) {
+        const window = Number(e.data?.window) || t.context?.window || 0;
+        const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
+        if (window && used) t.context = { used, window };
+      }
     });
     const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
@@ -2028,7 +2071,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig): JiraRow {
-    const base = { key: i.key, title: i.summary, project: repoName(repoFor(i, cfg.jira?.repos, undefined, mention)) ?? i.project, url: i.url, last: relTime(st?.at), ...(st?.mr ? { mr: st.mr } : {}) };
+    const base = { key: i.key, title: i.summary, project: repoName(repoFor(i, cfg.jira?.repos, undefined, mention)) ?? i.project, url: i.url, last: relTime(st?.at), at: st?.at, ...(st?.mr ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);

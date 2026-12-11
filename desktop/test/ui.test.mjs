@@ -220,6 +220,13 @@ const toast = async (re) => {
   }
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+/** A new session in a project: Projects, the project, its + (a session's own screen shows the work list, not the projects). */
+async function newSessionIn(root) {
+  const name = root.split(/[\\/]/).pop();
+  await w.locator('.side .places').getByRole('link', { name: 'Projects', exact: true }).click();
+  await w.locator('.side .proj a.pl', { hasText: name }).click();
+  await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).click();
+}
 /** Discard the changes of the last task: the button under the turn, then the question it asks. */
 async function discardLast(scope = w) {
   await scope.getByRole('button', { name: 'Discard', exact: true }).click();
@@ -299,8 +306,8 @@ test('first start: the settings ask for the model server', async () => {
   await shot('01-first-start');
   // Home: the version only – no "offline" beside the name
   await go('#/new');
-  assert.match(await w.locator('.side .logo small').textContent(), /^v\d/);
-  assert.doesNotMatch(await w.locator('.side .logo').textContent(), /offline/);
+  assert.match(await w.locator('.side .brand .home').getAttribute('title'), /Kurultay v\d/);
+  assert.doesNotMatch(await w.locator('.side .brand').textContent(), /offline/);
   await go('#/settings/models');
 });
 
@@ -496,7 +503,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\. Build\/tests: passed \(run by the agent\)\.$/).waitFor({ timeout: 120_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
-  await w.getByRole('button', { name: 'Discard', exact: true }).waitFor();
+  await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor();
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
   // the work is part of the conversation: one list of steps, no fixed stages – folded to its line once done
   const flow = w.locator('.turn').last().locator('.flow');
@@ -563,7 +570,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the changes in the side panel while they wait for Apply
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
   await shot('06-work-done');
-  await w.getByRole('button', { name: 'View diff' }).click();
+  await w.locator('.turns').getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
   // the changed line is tinted, the code in it coloured as JavaScript (from the file's name)
   assert.ok((await w.locator('.diff .dl.add .tk-k', { hasText: 'return' }).count()) >= 1);
@@ -605,7 +612,9 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   const third = w.locator('.turn').nth(2);
   await third.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
   // only the last task's changes can be discarded: one button
-  assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 1);
+  assert.equal(await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).count(), 1);
+  // the Session card has it too, for the same task
+  assert.equal(await w.locator('aside.details').getByRole('button', { name: 'Discard', exact: true }).count(), 1);
   assert.equal(await w.locator('aside.details .filerow').count(), 1);
   // the question first; Cancel leaves everything
   await third.getByRole('button', { name: 'Discard', exact: true }).click();
@@ -741,7 +750,7 @@ test('the agent asks a question with options; the answer lets the work go on', a
   assert.match(await answer.getAttribute('placeholder'), /press Enter to send the chosen options/);
   await shot('09e-agent-asks');
   await answer.press('Enter');
-  await w.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
+  await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
   // the box is the session's again
   assert.equal(await w.locator('.composer.answering').count(), 0);
@@ -769,24 +778,24 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await dlg.locator('.pickrow[data-model="mock-coder-weak"]').click();
   await toast(/From the next task on: mock-coder-weak/);
   await dlg.waitFor({ state: 'detached' });
-  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^mock-coder-weak$/ }).waitFor();
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="auto"]').click();
-  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: Auto' }).waitFor();
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^Auto( · .+)?$/ }).waitFor();
   // a new session (the project's +) takes the choice with it
-  await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
+  await newSessionIn(project);
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
   await w.getByLabel('Message').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
-  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: 'Model: mock-coder-weak' }).waitFor();
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^mock-coder-weak$/ }).waitFor();
   // a question: its answer, and nothing changed
   assert.equal(await w.locator('.turn').last().locator('.result').count(), 0);
 });
 
 test('a new session from the sidebar, stopped while it works', async () => {
-  await w.getByRole('button', { name: `New session in ${project.split(/[\\/]/).pop()}` }).click();
+  await newSessionIn(project);
   await w.getByText('What should Kurultay do?').waitFor();
   await w.getByLabel('Message').fill('Implement clamp, then stop');
   await w.getByRole('button', { name: 'Send' }).click();
@@ -1009,16 +1018,17 @@ test('notes on an issue, and a question with no project', async () => {
   await w.getByRole('link', { name: 'Projects', exact: true }).click();
   const name = project.split(/[\\/]/).pop();
   // the panel's + stands right after its title
-  await w.getByRole('button', { name: 'Open a project folder', exact: true }).waitFor();
+  await w.locator('.side .ptitle', { hasText: 'Projects' }).waitFor();
+  await w.locator('.side .logo').getByRole('button', { name: 'Open a folder', exact: true }).waitFor();
   const gap = await w.evaluate(() => {
     const t = document.querySelector('.side .ptitle').getBoundingClientRect();
     const b = document.querySelector('.side .logo .acts button').getBoundingClientRect();
     return b.left - t.right;
   });
   assert.ok(gap >= 0 && gap < 20, `the + is ${gap}px from "Projects"`);
-  // a new session starts in a project (its +): the panel has no "New session" of its own
+  // a new session starts in a project (its +), or with New session at the top of the sidebar
   await w.locator('.side .proj a.pl', { hasText: name }).waitFor();
-  assert.equal(await w.locator('.side').getByRole('button', { name: 'New session', exact: true }).count(), 0);
+  assert.equal(await w.locator('.side .brand').getByRole('button', { name: 'New session', exact: true }).count(), 1);
   await w.locator('.side .proj a.pl', { hasText: name }).click();
   await w.getByRole('heading', { name, exact: true }).first().waitFor();
   // the open project's + shows without a hover
@@ -1078,7 +1088,7 @@ test('a git server that asks for a password: typed in the session, then the work
     git(proj, 'config', 'branch.dev.merge', 'refs/heads/dev');
     git(proj, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
     await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), proj);
-    await go('#/new');
+    await go('#/projects');
     await w.locator('.side .proj', { hasText: proj.split(/[\\/]/).pop() }).waitFor();
     await go(`#/new/${encodeURIComponent(proj)}`);
     await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, proj);
@@ -1108,7 +1118,10 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   await go('#/jira/ABC-7');
   await w.getByRole('button', { name: 'Hide the sidebar' }).click();
   assert.equal(await w.locator('nav.side.folded').count(), 1);
-  assert.ok((await w.locator('nav.side').boundingBox()).width <= 32, 'a thin rail');
+  assert.ok((await w.locator('nav.side').boundingBox()).width <= 60, 'a thin strip');
+  // the strip: open it again, a new session, Settings
+  await w.locator('nav.side').getByRole('button', { name: 'New session', exact: true }).waitFor();
+  await w.locator('nav.side').getByRole('link', { name: 'Settings' }).waitFor();
   await w.getByRole('button', { name: 'Hide the details' }).click();
   assert.equal(await w.locator('.rbar.folded aside.details').isVisible(), false);
   await shot('30-bars-folded');
@@ -1123,7 +1136,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   await shot('31-bars-open');
 
   const name = project.split(/[\\/]/).pop();
-  // Home: the panel with the Jira issues and the projects with their sessions
+  // Home: the work – the sessions of every project, the Jira issues – in its groups
   await go('#/new');
   const files = () => readdirSync(join(home, 'sessions')).filter((f) => f.endsWith('.json'));
   const before = files().length;
@@ -1138,6 +1151,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
 
   assert.ok(existsSync(stateOf(project)));
   assert.ok(!existsSync(join(project, '.kurultay')), 'nothing of Kurultay is in the project');
+  await go('#/projects');
   await hoverClick(w.locator('.side .proj', { hasText: name }), w.getByRole('button', { name: `Delete project ${name}` }));
   const dialog = w.getByRole('alertdialog', { name: 'Delete the project?' });
   assert.match(await dialog.textContent(), /The project folder itself is not touched/);
@@ -1150,7 +1164,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
 });
 
 test('review: the open merge requests in their groups, what was said on one, a review as a draft, edited and published; another through the queue', async () => {
-  await w.locator('.rail a[aria-label="Review"]').click();
+  await w.locator('.side .places a[aria-label="Review"]').click();
   const side = w.locator('.side');
   await side.getByText('3 merge requests').waitFor({ timeout: 30_000 });
   const groups = () => side.locator('.day').evaluateAll((els) => els.map((e) => e.textContent.trim()));
@@ -1623,7 +1637,7 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   assert.equal(await q.getAttribute('placeholder'), 'Ask anything – no project needed …');
   await go('#/new');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]')?.disabled === false);
-  assert.match(await box.getAttribute('placeholder'), /^Ask, ask for a plan, or describe a task/);
+  assert.match(await box.getAttribute('placeholder'), /^Ask, plan or describe a task/);
   await shot('46-tested');
 });
 

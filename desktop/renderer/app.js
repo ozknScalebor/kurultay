@@ -44,8 +44,9 @@ function add(el, kids) {
 }
 
 const ICON = {
-  logo: '<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="kbrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#92ACE2"/><stop offset="1" stop-color="#B4A6E0"/></linearGradient></defs><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="url(#kbrand)" stroke-width="2"/><path d="M8 18V8M8 13l7-5M8 13l7 5" fill="none" stroke="url(#kbrand)" stroke-width="2" stroke-linecap="round"/></svg>',
-  // the rail: plain line icons in the text colour
+  // the mark: a K on a rounded square in the text colour (the ground's colour inside)
+  logo: '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="currentColor"/><path d="M9.5 18V8M9.5 13l6.5-5M9.5 13l6.5 5" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  // the places: plain line icons in the text colour
   home: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>',
   folderbig: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></svg>',
   goal: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-4a1 1 0 0 1 1-1h4M8 9h8M8 12.5h5"/></svg>',
@@ -69,6 +70,14 @@ const ICON = {
   maximize: '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
   minimize: '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/></svg>',
   x: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  // the bars: a panel with its side marked
+  panelLeft: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M10 5v14"/></svg>',
+  panelRight: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M14 5v14"/></svg>',
+  search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  folderPlus: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h6l2 2h8v9H4z"/><path d="M12 11.5v4M10 13.5h4"/></svg>',
+  dots: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>',
+  attach: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>',
 };
 const icon = (name, cls) => h('span', { class: cls, html: ICON[name], style: 'display:inline-flex' });
 
@@ -149,40 +158,28 @@ function setTheme(t) {
   void api.theme?.(t)?.catch?.(() => undefined);
 }
 
-// ---------- the rail and the panel beside it ----------
+// ---------- the sidebar: the places on top, the panel of each place, the models at the bottom ----------
 
-const rail = h('nav', { class: 'rail', 'aria-label': 'Places' });
 const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 
-/** The place a route belongs to: the rail button that is on, and what the panel shows. */
+/** The place a route belongs to: the icon that is on, and what the panel shows. */
 function place(r = route()) {
   if (r.name === 'new') return r.arg ? 'projects' : 'home';
-  if (r.name === 's' || r.name === 'projects') return 'projects';
+  if (r.name === 's') return 'home';
+  if (r.name === 'projects') return 'projects';
   return ['jira', 'queue', 'review', 'notes', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
 }
 
+/** The places beside the sessions (the logo and New session lead back to them). */
 const PLACES = [
-  ['home', '#/new', 'home', 'Home'],
-  ['ask', '#/ask', 'ask', 'Ask'],
   ['projects', '#/projects', 'folderbig', 'Projects'],
   ['jira', '#/jira', 'issues', 'Jira'],
   ['queue', '#/queue', 'queue', 'Queue'],
   ['review', '#/review', 'review', 'Review'],
+  ['ask', '#/ask', 'ask', 'Ask'],
   ['notes', '#/notes', 'goal', 'Notes'],
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
-
-/** The rail: one button per place, Settings at the bottom. */
-function renderRail() {
-  const on = place();
-  const item = (id, href, name, label) => h('a', { class: `ri${on === id ? ' on' : ''}`, href, title: label, 'aria-label': label, 'aria-current': on === id ? 'page' : undefined }, icon(name));
-  set(rail,
-    h('a', { class: 'home', href: '#/new', title: `Kurultay v${S.info?.version ?? ''}`, 'aria-label': 'Kurultay', html: ICON.logo }),
-    PLACES.map(([id, href, name, label]) => item(id, href, name, label)),
-    h('span', { class: 'grow' }),
-    item('settings', '#/settings', 'settings', 'Settings'),
-  );
-}
 
 async function loadSide(refreshJira = false) {
   const p = place();
@@ -264,10 +261,117 @@ let sideTop;
 /** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
 let sideWaits = false;
 
+/** The search of the sessions list: open, and what it looks for. */
+const SEARCH = { open: false, text: '' };
+/** the Done group shows its newest; all of them on a click */
+let allDone = false;
+
+/** A short age: 1m, 3h, yday, 4d. */
+function ago(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return s < 172800 ? 'yday' : `${Math.floor(s / 86400)}d`;
+}
+
+const mrNumber = (url) => (/\/merge_requests\/(\d+)/.exec(url ?? '')?.[1] ? `!${/\/merge_requests\/(\d+)/.exec(url)[1]}` : undefined);
+
+/**
+ * Everything Kurultay works on, in one list: the sessions of every project, the Jira issues and the
+ * reviews – In work (running, queued, paused), Waiting (Jira issues not started) and Done – each with
+ * its project and branch, its issue or merge request, and when it last moved.
+ */
+function workRows(r) {
+  const rows = [];
+  const queue = S.queue?.items ?? [];
+  for (const p of S.projects ?? []) {
+    for (const x of p.sessions) {
+      const st = x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting';
+      rows.push({ kind: 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' ? 'work' : 'done', right: st === 'running' ? 'working' : ago(x.updatedAt), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
+    }
+  }
+  for (const i of S.jira?.issues ?? []) {
+    const q = queue.find((y) => !y.review && y.key === i.key);
+    const group = i.state === 'running' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' ? 'waiting' : 'done';
+    const mr = mrNumber(i.mr);
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+  }
+  // merge requests: in the queue, or being reviewed now
+  const running = (S.reviews?.items ?? []).filter((m) => m.running);
+  for (const m of running) rows.push({ kind: 'review', key: m.id, title: `Review ${m.project.split('/').pop()}!${m.iid} ${m.title}`, href: `#/review/${encodeURIComponent(m.id)}`, where: `${m.project}${m.sourceBranch ? ` · ${m.sourceBranch}` : ''}`, tag: `!${m.iid}`, tagKind: 'mr', mark: 'running', group: 'work', right: 'review', at: new Date().toISOString(), on: r.name === 'review' && r.arg === m.id });
+  for (const q of queue.filter((y) => y.review && !running.some((m) => m.id === y.review))) rows.push({ kind: 'review', key: q.review, title: `Review ${q.title ?? q.key}`, href: `#/review/${encodeURIComponent(q.review)}`, where: q.key, tag: q.key.includes('!') ? `!${q.key.split('!').pop()}` : q.key, tagKind: 'mr', mark: 'waiting', group: 'work', right: `queued #${q.position}`, at: '', on: r.name === 'review' && r.arg === q.review });
+  return rows;
+}
+
+function workRow(x) {
+  const link = h('a', { href: x.href, title: x.title },
+    h('span', { class: 'wl1' }, h('span', { class: 'wt' }, x.title), h('span', { class: 'wr' }, mark(x.mark, x.title), x.right)),
+    h('span', { class: 'wl2' }, h('span', { class: 'ww mono' }, x.where), x.tag ? h('span', { class: `wtag mono t-${x.tagKind}` }, x.tag) : null));
+  return h('div', { class: `wk${x.kind === 'session' ? ' sess' : ''}${x.on ? ' on' : ''}`, 'data-kind': x.kind },
+    link,
+    x.kind === 'session' ? h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x.x) }, icon('trash')) : null);
+}
+
+/** Home: the work in its groups, the search on top when it is open. */
+function homePanel(r) {
+  const words = SEARCH.open ? SEARCH.text.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  const rows = workRows(r).filter((x) => words.every((w) => `${x.title} ${x.where} ${x.tag ?? ''}`.toLowerCase().includes(w)));
+  const byAt = (a, b) => (b.at ?? '').localeCompare(a.at ?? '');
+  const groups = [
+    ['work', 'In work', 'var(--orange)', rows.filter((x) => x.group === 'work').sort((a, b) => (a.mark === 'running' ? 0 : 1) - (b.mark === 'running' ? 0 : 1) || byAt(a, b))],
+    ['waiting', 'Waiting', 'var(--muted)', rows.filter((x) => x.group === 'waiting').sort(byAt)],
+    ['done', 'Done', 'var(--green)', rows.filter((x) => x.group === 'done').sort(byAt)],
+  ];
+  const find = SEARCH.open ? h('input', { class: 'sfind', type: 'search', placeholder: 'Search the work – title, project, branch, issue …', 'aria-label': 'Search the work', value: SEARCH.text }) : null;
+  if (find) {
+    find.addEventListener('input', () => {
+      SEARCH.text = find.value;
+      set(list, fill());
+    });
+    find.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      SEARCH.open = false;
+      SEARCH.text = '';
+      find.blur();
+      renderSide();
+    });
+    window.queueMicrotask(() => find.isConnected && document.activeElement !== find && !find.dataset.seen && ((find.dataset.seen = '1'), find.focus()));
+  }
+  const list = h('div', { class: 'scroll', 'aria-label': 'Work' });
+  const fill = () => {
+    const ws = SEARCH.text.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = (g) => g.filter((x) => ws.every((w) => `${x.title} ${x.where} ${x.tag ?? ''}`.toLowerCase().includes(w)));
+    const out = groups.map(([id, label, color, items]) => {
+      const its = shown(items);
+      if (!its.length) return null;
+      const cut = id === 'done' && !allDone && !ws.length ? 20 : Infinity;
+      return h('section', { class: 'wgroup', 'data-group': id, 'aria-label': label },
+        h('div', { class: 'whead' }, h('span', { class: 'ring', style: `border-color:${color}` }), label, h('span', { class: 'wcount' }, String(its.length))),
+        its.slice(0, cut).map(workRow),
+        its.length > cut ? h('button', { class: 'fmore wmore', type: 'button', onclick: () => { allDone = true; renderSide(); } }, `${its.length - cut} more`) : null);
+    });
+    return out.some(Boolean) ? out : h('div', { class: 'note' }, ws.length ? 'Nothing matches.' : 'No work yet – New session starts one; the folder icon opens a project.');
+  };
+  set(list, fill());
+  return [find ? h('div', { class: 'sfindrow' }, find) : null, list];
+}
+
+/** The sidebar folded: a thin strip – open it again, start a session, and whether something works. */
+function sideStrip() {
+  const working = workRows(route()).filter((x) => x.group === 'work').length;
+  return h('div', { class: 'strip' },
+    h('button', { class: 'iconbtn ghost on', type: 'button', title: 'Show the sidebar', 'aria-label': 'Show the sidebar', 'aria-expanded': 'false', onclick: () => fold('left') }, icon('panelLeft')),
+    h('button', { class: 'iconbtn ghost', type: 'button', title: 'New session', 'aria-label': 'New session', onclick: () => (location.hash = '#/new') }, icon('plus')),
+    working ? h('span', { class: 'smark running', role: 'img', 'aria-label': `${working} in work`, title: `${working} in work` }) : null,
+    h('span', { class: 'grow' }),
+    h('a', { class: 'ri', href: '#/settings', title: 'Settings', 'aria-label': 'Settings' }, icon('settings')));
+}
+
 function renderSide() {
   const at = document.activeElement;
   if (at && side.contains(at) && (at.tagName === 'SELECT' || at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)))) {
-    renderRail();
     if (!sideWaits) {
       sideWaits = true;
       at.addEventListener('blur', () => {
@@ -278,9 +382,14 @@ function renderSide() {
     }
     return;
   }
-  renderRail();
   const r = route();
   const p = place(r);
+  side.classList.toggle('folded', !!FOLD.left);
+  if (FOLD.left) {
+    side.dataset.place = p;
+    set(side, sideStrip());
+    return;
+  }
   const refreshBtn = h('button', { class: `iconbtn${S.refreshing ? ' spin' : ''}`, title: 'Refresh from Jira', 'aria-label': 'Refresh Jira issues', onclick: async () => {
     S.refreshing = true;
     renderSide();
@@ -290,16 +399,30 @@ function renderSide() {
     S.screen?.refresh?.('jira');
   } }, icon('refresh'));
   const projects = S.projects ?? [];
-  const newSession = h('button', { class: `new${r.name === 'new' && !r.arg ? ' on' : ''}`, onclick: () => (location.hash = '#/new') }, icon('pencil'), 'New session');
-  let head;
+  const brand = h('div', { class: 'brand' },
+    h('a', { class: 'home', href: '#/new', title: `Your work · Kurultay v${S.info?.version ?? ''}`, 'aria-label': 'Kurultay', 'aria-current': p === 'home' ? 'page' : undefined }, h('span', { class: 'mark', html: ICON.logo }), h('b', {}, 'Kurultay')),
+    h('span', { class: 'grow' }),
+    h('button', { class: `new${r.name === 'new' && !r.arg ? ' on' : ''}`, type: 'button', onclick: () => (location.hash = '#/new') }, icon('plus'), 'New session'),
+    h('button', { class: 'iconbtn ghost', type: 'button', title: 'Hide the sidebar', 'aria-label': 'Hide the sidebar', 'aria-expanded': 'true', onclick: () => fold('left') }, icon('panelLeft')));
+  const ri = (id, href, name, label) => h('a', { class: `ri${p === id ? ' on' : ''}`, href, title: label, 'aria-label': label, 'aria-current': p === id ? 'page' : undefined }, icon(name));
+  const places = h('div', { class: 'places', role: 'navigation', 'aria-label': 'Places' },
+    PLACES.map(([id, href, name, label]) => ri(id, href, name, label)),
+    h('span', { class: 'grow' }),
+    h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
+      SEARCH.open = !(SEARCH.open && p === 'home');
+      if (!SEARCH.open) SEARCH.text = '';
+      if (p !== 'home') location.hash = '#/new';
+      else renderSide();
+    } }, icon('search')),
+    h('button', { class: 'iconbtn ghost', type: 'button', title: 'Open a project folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('folderPlus')));
+  let head = null;
   let body;
   if (p === 'home') {
-    head = h('div', { class: 'logo' }, h('div', {}, h('b', {}, 'Kurultay'), h('small', {}, `v${S.info?.version ?? ''}`)));
-    body = [newSession, h('div', { class: 'scroll' }, jiraSection(r, refreshBtn, false), h('div', { class: 'label' }, h('span', {}, 'Projects')), projects.map((x) => projectTree(r, x)))];
+    body = homePanel(r);
   } else if (p === 'projects') {
     const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
-    head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('plus')));
-    // a new session starts in a project: its + (the button "New session" lives on Home)
+    head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('plus')));
+    // a new session starts in a project: its +
     body = [h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
   } else if (p === 'jira') {
     head = panelHead('Jira', refreshBtn);
@@ -353,7 +476,8 @@ function renderSide() {
   const keep = side.dataset.place === p ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
   side.dataset.place = p;
   set(side,
-    foldButton(side, 'left', 'the sidebar'),
+    brand,
+    places,
     head,
     body,
     h('div', { class: 'status' },
@@ -368,9 +492,12 @@ function renderSide() {
               h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
           })
         : h('div', {}, h('i', {}), 'no model set up'),
-      // Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
-      ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].filter(([, name]) => name).map(([k, name, ok]) =>
-        h('div', { 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name)),
+      // Settings, then Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
+      h('div', { class: 'foot' },
+        h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
+        h('span', { class: 'grow' }),
+        ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].filter(([, name]) => name).map(([k, name, ok]) =>
+          h('span', { class: 'svc', 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name))),
     ),
   );
   if (keep) {
@@ -389,36 +516,40 @@ const FOLD = (() => {
   }
 })();
 
-/** The button on a bar's inner edge that folds it to a thin rail and back (remembered). */
-function foldButton(bar, which, what) {
-  const btn = h('button', { class: 'edge', type: 'button' });
-  const chevron = (left) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${left ? 'M7.5 2.5L4 6l3.5 3.5' : 'M4.5 2.5L8 6l-3.5 3.5'}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const apply = () => {
-    const folded = !!FOLD[which];
-    bar.classList.toggle('folded', folded);
-    btn.title = `${folded ? 'Show' : 'Hide'} ${what}`;
-    btn.setAttribute('aria-label', btn.title);
-    btn.setAttribute('aria-expanded', String(!folded));
-    // the arrow points where the bar goes
-    btn.innerHTML = chevron(which === 'left' ? !folded : folded);
-  };
-  btn.onclick = () => {
-    FOLD[which] = !FOLD[which];
-    try {
-      window.localStorage.setItem('kurultay.folded', JSON.stringify(FOLD));
-    } catch {
-      /* not kept – folds for this window only */
-    }
-    apply();
-  };
-  apply();
-  return btn;
+/** Fold a bar (the sidebar, or the details on the right of a screen) or open it again – remembered. */
+function fold(which) {
+  FOLD[which] = !FOLD[which];
+  try {
+    window.localStorage.setItem('kurultay.folded', JSON.stringify(FOLD));
+  } catch {
+    /* not kept – folds for this window only */
+  }
+  if (which === 'left') renderSide();
+  else paintRight();
 }
 
-/** The right bar of a screen (details of a session or an issue), foldable. */
+/** The right bars of the screen and their buttons, as FOLD says. */
+function paintRight() {
+  const folded = !!FOLD.right;
+  for (const bar of document.querySelectorAll('.rbar')) bar.classList.toggle('folded', folded);
+  for (const b of document.querySelectorAll('button.rtoggle')) {
+    b.title = `${folded ? 'Show' : 'Hide'} the details`;
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-expanded', String(!folded));
+    b.classList.toggle('on', !folded);
+  }
+}
+
+/** The button in a screen's head that folds its right bar. */
+function rightToggle() {
+  const b = h('button', { class: 'iconbtn ghost rtoggle', type: 'button', onclick: () => fold('right') }, icon('panelRight'));
+  window.queueMicrotask(paintRight);
+  return b;
+}
+
+/** The right bar of a screen (details of a session or an issue), foldable from its head. */
 function rightBar(aside) {
-  const bar = h('div', { class: 'rbar' });
-  bar.append(foldButton(bar, 'right', 'the details'), aside);
+  const bar = h('div', { class: `rbar${FOLD.right ? ' folded' : ''}` }, aside);
   return bar;
 }
 
@@ -494,7 +625,7 @@ const STAGE_COLOR = { prepare: 'var(--cyan)', project: 'var(--blue)', agent: 'va
 function todoSection(todos, owner) {
   const cls = (t) => ({ completed: 'done', in_progress: 'doing', dropped: 'dropped' })[t.status] ?? '';
   return h('section', { 'data-todos': owner ?? '' },
-    h('h2', { class: 'cap' }, 'TODO', owner ? h('span', { class: 'owner', title: 'the agent this list belongs to (T1 = task 1, r = retry on another model, c = more candidates, -1 = candidate 1)' }, ` · ${owner}`) : null),
+    h('h2', { class: 'cap' }, 'TODO', todos.length ? h('span', { class: 'tcount' }, ` · ${todos.filter((t) => t.status === 'completed').length}/${todos.length}`) : null, owner ? h('span', { class: 'owner', title: 'the agent this list belongs to (T1 = task 1, r = retry on another model, c = more candidates, -1 = candidate 1)' }, ` · ${owner}`) : null),
     todos.length ? todos.map((t) => h('div', { class: `todo ${cls(t)}` }, h('i'), h('span', {}, t.content))) : h('span', { class: 'dim' }, 'The agent writes its list here.'));
 }
 
@@ -730,7 +861,7 @@ function flowLog() {
         open ? steps(st) : null);
     }));
   }
-  return { el, update, stick: () => full?.wl.stick() };
+  return { el, update, stick: () => full?.wl.stick(), full: () => showFull() };
 }
 
 // ---------- session ----------
@@ -829,28 +960,34 @@ function sessionScreen(id, projectArg, opts = {}) {
   let picker;
   const logs = new Map();
   const titleEl = h('h1', {}, id ? '' : 'New session');
-  const projEl = h('span', { class: 'muted', style: 'font-size:12px' });
+  // the state of the session on the right of its head: a dot and a word (and how long it works)
   const pill = h('span', { class: 'pill', style: 'display:none' }, h('i'), h('span'));
-  const stop = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop');
+  const menuBtn = id ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'More', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', onclick: (e) => sessionMenu(e.currentTarget) }, icon('dots')) : null;
   const projSelect = h('select', { 'aria-label': 'Project' });
-  // a new session picks its project under the box, like a folder chip
-  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, id ? projEl : null, titleEl), pill, stop);
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), menuBtn, h('span', { class: 'grow' }), pill, id ? rightToggle() : null);
   const turns = h('div', { class: 'turns' });
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
-  const PLACEHOLDER = 'Ask, ask for a plan, or describe a task …';
+  const PLACEHOLDER = 'Ask, plan or describe a task · $ for skills · Ctrl+Enter sends';
   const input = h('textarea', { rows: '2', placeholder: PLACEHOLDER, 'aria-label': 'Message' });
   const setMode = () => {
     input.placeholder = PLACEHOLDER;
   };
-  const hint = h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · $name uses a skill');
+  const hint = h('span', { class: 'muted hint', style: 'font-size:12px' });
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
   // the model of the session: Auto (the best free one) or one the user picks
   let chosen = '';
-  const modelBtn = h('button', { class: 'btn small', 'aria-label': 'Model', onclick: () => pickModel() }, 'Model: Auto');
-  const showChoice = () => (modelBtn.textContent = `Model: ${chosen || 'Auto'}`);
+  const modelBtn = h('button', { class: 'btn small modelbtn', 'aria-label': 'Model', title: 'The model of this session', onclick: () => pickModel() });
+  /** Auto names the model it takes now: the first one that answers and does not work for Jira */
+  const autoModel = () => (S.status?.models ?? []).find((m) => m.ok !== false && !m.jira)?.name;
+  const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), chosen ? chosen : autoModel() ? `Auto · ${autoModel()}` : 'Auto');
+  showChoice();
+  // + : a skill of the project or every project, put in the message as $name
+  const attachBtn = h('button', { class: 'iconbtn ghost', type: 'button', title: 'Use a skill', 'aria-label': 'Use a skill', 'aria-haspopup': 'menu', onclick: (e) => skillMenu(e.currentTarget) }, icon('attach'));
+  // where the session works: the project and its branch (a new session picks the project here)
+  const projChip = h('span', { class: 'projchip mono' });
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
-  const composer = h('div', { class: 'composer' }, answering, input, h('div', { class: 'row' }, hint, h('span', { class: 'grow' }), modelBtn, sendBtn));
+  const composer = h('div', { class: 'composer' }, answering, input);
   // the analysis of the project just opened: a bar over the box; the box waits for it
   const anBar = h('div', { class: 'anbar', style: 'display:none' });
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
@@ -893,11 +1030,63 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (!p) return;
     projectArg = p;
     fillProjects();
-  }) }, icon('plus'), 'Open project folder');
-  const where = id || fixedProject ? null : h('div', { class: 'where' }, icon('folder'), projSelect, openBtn);
+  }) }, icon('folderPlus'));
+  openBtn.title = 'Open project folder';
+  openBtn.setAttribute('aria-label', 'Open project folder');
+  openBtn.className = 'iconbtn ghost';
+  const where = id || fixedProject ? projChip : h('span', { class: 'where' }, icon('folder'), projSelect, openBtn);
+  composer.append(h('div', { class: 'row' }, attachBtn, hint, h('span', { class: 'grow' }), where, modelBtn, sendBtn));
   if (fixedProject) {
     titleEl.textContent = fixedProject.name;
     titleEl.title = fixedProject.path;
+    projChip.textContent = `${fixedProject.name}${fixedProject.branch ? ` · ${fixedProject.branch}` : ''}`;
+    projChip.title = fixedProject.path;
+  }
+
+  /** A small menu under a button; Esc, a click outside or a choice closes it. */
+  function popMenu(btn, label, items) {
+    document.querySelector('.popmenu')?.remove();
+    const close = () => {
+      menu.remove();
+      document.removeEventListener('mousedown', outside, true);
+      document.removeEventListener('keydown', esc, true);
+    };
+    const outside = (e) => !menu.contains(e.target) && e.target !== btn && close();
+    const esc = (e) => e.key === 'Escape' && (e.preventDefault(), close(), btn.focus());
+    const menu = h('div', { class: 'popmenu', role: 'menu', 'aria-label': label },
+      items.length ? items.map(([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text)) : h('div', { class: 'mi none' }, 'Nothing here'));
+    const at = btn.getBoundingClientRect();
+    document.body.append(menu);
+    const w = menu.offsetWidth;
+    const hgt = menu.offsetHeight;
+    menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - w - 8))}px`;
+    menu.style.top = `${at.bottom + 6 + hgt > window.innerHeight ? at.top - hgt - 6 : at.bottom + 6}px`;
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', esc, true);
+    menu.querySelector('button')?.focus();
+  }
+
+  function sessionMenu(btn) {
+    const last = data?.turns.at(-1);
+    popMenu(btn, 'Session actions', [
+      last ? ['Full log of the last turn', () => logs.get(last.id)?.full()] : null,
+      ['View diff', () => showDiff()],
+      ['New session in this project', () => (location.hash = `#/new/${encodeURIComponent(data.project)}`)],
+      ['Delete session', () => removeSession(null, { id, title: data.title }), 'danger'],
+    ].filter(Boolean));
+  }
+
+  async function skillMenu(btn) {
+    const root = rootOf();
+    const all = (await call('skills.all').catch(() => ({ skills: [] }))).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
+    popMenu(btn, 'Skills', all.map((k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
+      const at = input.selectionStart ?? input.value.length;
+      const before = input.value.slice(0, at);
+      const put = `${before && !/\s$/.test(before) ? ' ' : ''}$${k.name} `;
+      input.value = `${before}${put}${input.value.slice(at)}`;
+      input.focus();
+      input.selectionStart = input.selectionEnd = at + put.length;
+    }]));
   }
 
   async function pickModel() {
@@ -963,7 +1152,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
-  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, anBar, composer, where));
+  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, anBar, composer));
   projSelect.addEventListener('change', () => showAnalysis());
   const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
@@ -992,7 +1181,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const projects = S.projects ?? [];
     const want = projectArg || projSelect.value || projects[0]?.path || '';
     projSelect.disabled = !projects.length;
-    set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want }, `${p.name} – ${p.path}`)) : h('option', { value: '' }, 'No project yet'));
+    set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want, title: p.path }, `${p.name}${p.branch ? ` · ${p.branch}` : ''}`)) : h('option', { value: '' }, 'No project yet'));
   }
 
   // a question the work waits on (e.g. go on without the submodules that could not be fetched)
@@ -1113,7 +1302,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       } }, 'Answer the agent'));
     } else answering.style.display = 'none';
     if (input.placeholder.startsWith('Write your')) setMode();
-    hint.textContent = data?.running ? 'The agent reads what you write at its next step · Ctrl+Enter sends' : 'Ctrl+Enter sends · $name uses a skill';
+    hint.textContent = data?.running ? 'The agent reads what you write at its next step' : '';
   }
 
   /** A git server asks for credentials before the branch is compared with it: typed here, kept in memory only. */
@@ -1189,23 +1378,78 @@ function sessionScreen(id, projectArg, opts = {}) {
     document.body.append(back);
   }
 
+  /** The Session card on the right: the context, the project, the todo list, the changes, the skills, the log. */
   function renderAside() {
-    const last = data?.turns[data.turns.length - 1];
+    const turnsOf = data?.turns ?? [];
+    const last = turnsOf[turnsOf.length - 1];
     const todos = last?.todos ?? [];
     // the changes of the last task that made some – none once they were discarded
-    const changed = [...(data?.turns ?? [])].reverse().find((t) => t.result?.files?.length)?.result;
+    const changedTurn = [...turnsOf].reverse().find((t) => t.result?.files?.length);
+    const changed = changedTurn?.result;
     const discarded = !!changed && !changed.applied;
     const files = changed && !discarded ? changed.files : [];
-    const skills = [...new Set((data?.turns ?? []).flatMap((t) => t.result?.skills ?? []))];
-    const tokens = (data?.turns ?? []).reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
-    const requests = (data?.turns ?? []).reduce((a, t) => a + (t.result?.requests ?? 0), 0);
-    set(aside, 
+    const skills = [...new Set(turnsOf.flatMap((t) => t.result?.skills ?? []))];
+    const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
+    const requests = turnsOf.reduce((a, t) => a + (t.result?.requests ?? 0), 0);
+    const ctx = [...turnsOf].reverse().find((t) => t.context)?.context;
+    const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
+    const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+    const p = (S.projects ?? []).find((x) => x.path === data?.project);
+    const a = p?.analysis;
+    const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    set(aside, h('div', { class: 'scard' },
+      h('section', { class: 'ctx' }, h('b', { class: 'stitle' }, 'Session'),
+        h('div', { class: 'srow' }, h('span', {}, 'Context'), h('span', { class: 'mono sval' }, ctx ? `${k(ctx.used)} / ${k(ctx.window)} · ${pct}%` : '–')),
+        h('div', { class: 'meter', role: 'meter', 'aria-label': 'Context of the last request', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('div', { style: `width:${pct}%;background:${usageColor(pct)}` })),
+        h('span', { class: 'muted sfoot' }, tokens ? `${k(tokens)} tokens · ${plural(requests, 'request')}` : 'no requests yet')),
+      h('section', {}, h('div', {}, h('b', { class: 'stitle' }, 'Project'), ' ', h('span', { class: 'sval', title: data?.project }, data?.name ?? '')),
+        p?.branch ? h('div', { class: 'mono sval' }, p.branch) : null,
+        a ? h('div', { class: 'muted' }, h('span', { class: 'sdot', style: `background:${a.error ? 'var(--red)' : a.running ? 'var(--orange)' : 'var(--green)'}` }), a.error ? 'The analysis did not finish' : a.running ? `Analysing · ${a.pct} %` : 'Analysis up to date') : null),
       todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet')),
-      h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((s) => h('div', {}, s)) : h('span', { class: 'dim' }, 'none')),
-      h('section', {}, h('h2', { class: 'cap' }, 'CONTEXT'), h('span', { class: 'muted', style: 'font-size:12px' }, tokens ? `${Math.round(tokens / 1000)}K tokens · ${requests} requests` : 'no requests yet')),
-    );
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+        files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
+      h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
+      last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null));
   }
+
+  /** What a running turn does now: its last step, and Stop. */
+  function activityRow() {
+    const last = (data.turns.at(-1)?.log?.stages ?? []).flatMap((x) => x.lines).at(-1);
+    const waits = data.ask || data.question || data.credentials;
+    return h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
+      icon('clock', 'spin'),
+      h('span', { class: 'txt' }, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …'),
+      h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop'));
+  }
+
+  /** The edits of a turn as cards under its steps: per file its changed lines (the first few; View diff shows all). */
+  function changeCards(t) {
+    const edits = (t.log?.stages ?? []).flatMap((x) => x.lines).filter((l) => /^(edit|write)$/.test(l.k) && l.logs?.length);
+    if (!edits.length) return null;
+    const files = new Map();
+    for (const l of edits) {
+      const m = /`([^`]+)`|((?:[\w.-]+\/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{0,6})\b/.exec(l.what);
+      const f = m?.[1] ?? m?.[2] ?? l.what;
+      const lines = l.logs.filter((g) => !/^(\+\+\+|---)/.test(g));
+      files.set(f, [...(files.get(f) ?? []), ...lines]);
+    }
+    const all = [...files];
+    const shown = all.slice(-3);
+    const MAX = 12;
+    return h('div', { class: 'cards' },
+      all.length > shown.length ? h('button', { class: 'linkbtn', type: 'button', onclick: () => showDiff() }, `${plural(all.length - shown.length, 'more file')} – View diff`) : null,
+      shown.map(([f, lines]) => {
+        const lang = langOfPath(f);
+        const plus = lines.filter((g) => g.startsWith('+')).length;
+        const minus = lines.filter((g) => g.startsWith('-')).length;
+        return h('div', { class: 'ccard', 'data-file': f },
+          h('div', { class: 'cchead' }, h('span', { class: 'mono' }, f), h('span', { class: 'grow' }), h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${plus}`), ' ', h('span', { class: 'minus' }, `−${minus}`))),
+          h('div', { class: 'diff mono ccbody' }, lines.slice(0, MAX).map((g) => diffLine(g, lang))),
+          lines.length > MAX ? h('button', { class: 'linkbtn ccmore', type: 'button', onclick: () => showDiff() }, `${lines.length - MAX} more lines – View diff`) : null);
+      }));
+  }
+
+  const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
   function renderTurns() {
     if (!id) {
@@ -1213,7 +1457,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         set(turns, h('div', { class: 'welcome' }, h('h2', {}, fixedProject.name), h('div', { class: 'more mono' }, fixedProject.path), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, `${fixedProject.sessions.length ? `${fixedProject.sessions.length} session${fixedProject.sessions.length === 1 ? '' : 's'} in the panel` : 'No session yet'} · ask, ask for a plan, or say what to change – Kurultay reads from your message what to do.`)));
         return;
       }
-      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project under the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
+      set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
     const nodes = data.turns.map((t, i) => {
@@ -1227,7 +1471,16 @@ function sessionScreen(id, projectArg, opts = {}) {
       // a turn: its steps as they come, then the agent's reply (an answer, a plan, a report) and what changed.
       // A question of an earlier version (Ask) has no steps: only its answer
       const q = t.mode === 'question';
-      return h('div', { class: 'turn', 'data-turn': t.id }, markdownEl(t.text, 'bubble md'), h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, relTime(t.at)), q ? null : wl.el, t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null, live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null, q ? null : resultBar(t, live));
+      // the message; the steps, then what waits for an answer; the edits; the reply; what it does now; what changed; the model and the time
+      return h('div', { class: 'turn', 'data-turn': t.id },
+        markdownEl(t.text, 'bubble md'),
+        q ? null : wl.el,
+        live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
+        q ? null : changeCards(t),
+        t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
+        live ? activityRow() : null,
+        q ? null : resultBar(t, live),
+        h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -1250,13 +1503,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       return;
     }
     titleEl.textContent = data.title;
-    projEl.textContent = data.name;
-    projEl.title = data.project;
-    const [label, cls] = fmtStatus(data);
-    pill.className = `pill ${cls}`;
-    pill.style.display = '';
-    pill.lastChild.textContent = label;
-    stop.style.display = data.running ? '' : 'none';
+    const proj = (S.projects ?? []).find((x) => x.path === data.project);
+    projChip.textContent = `${data.name}${proj?.branch ? ` · ${proj.branch}` : ''}`;
+    projChip.title = data.project;
+    paintPill();
     chosen = data.model ?? '';
     showChoice();
     renderTurns();
@@ -1264,11 +1514,27 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderAside();
     showAnalysis();
   }
+  /** Done, Failed …; while it works: Working and how long the turn takes. */
+  function paintPill() {
+    if (!data) return;
+    const [label, cls] = fmtStatus(data);
+    pill.className = `pill ${cls}`;
+    pill.style.display = '';
+    const since = data.running ? data.turns.at(-1)?.at : undefined;
+    const s = since ? Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000)) : 0;
+    pill.lastChild.textContent = since && !data.question && !data.ask ? `${label} · ${s >= 60 ? `${Math.floor(s / 60)}m ` : ''}${s % 60}s` : label;
+  }
+  const ticker = window.setInterval(() => {
+    if (!el.isConnected) return window.clearInterval(ticker);
+    if (data?.running) paintPill();
+  }, 1000);
+
   void refresh();
   return {
     el,
     refresh: (topic, cid) => {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
+      if (topic === 'usage' || topic === 'status') showChoice();
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
@@ -1338,7 +1604,7 @@ function queueScreen() {
   async function refresh() {
     data = await call('jira.queue').catch((e) => (toast(e.message, true), { items: [], history: [] }));
     S.queue = data;
-    renderRail();
+    renderSide();
     const reviews = data.items.filter((i) => i.review).length;
     count.textContent = `${reviews ? `${data.items.length} in the queue – ${plural(data.items.length - reviews, 'issue')}, ${plural(reviews, 'review')}` : `${data.items.length} ${data.items.length === 1 ? 'issue' : 'issues'} in the queue`}${data.paused ? ' · paused' : ''}`;
     pause.textContent = data.paused ? 'Go on' : 'Pause';
@@ -1981,7 +2247,7 @@ function issueScreen(key) {
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions, rightToggle()),
     h('div', { class: 'issuebody' }, h('div', { class: 'logwrap' }, logcol, goalBox), rightBar(aside)));
   let mention = '@kurultay';
   async function refresh() {
@@ -2726,7 +2992,7 @@ function show() {
   S.screen = screen;
   // taking the sidebar off the page and putting it back loses where its list was scrolled to: kept for renderSide
   sideTop = side.querySelector('.scroll')?.scrollTop;
-  set(app, rail, side, screen.el);
+  set(app, side, screen.el);
   renderSide();
   sideTop = undefined;
   // the panel of goals, questions and skills reads its list when it opens

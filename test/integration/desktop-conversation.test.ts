@@ -86,6 +86,12 @@ describe('desktop: a session is a conversation, and the project is made ready on
     const t2 = two.turns[1];
     assert.ok(!steps(t2).some((l) => l.k === 'analysis' || /^git: |measuring/.test(l.what)), what(t2));
     assert.match(readFileSync(join(proj, 'src/mathutil.js'), 'utf8'), /Math\.min/);
+    // the sidebar's work list: the project's branch, what each session left; the Session card: how full the context was
+    const listed = ((await svc.call('projects.list', {})) as Array<{ path: string; branch?: string; sessions: Array<{ id: string; tag?: string }> }>).find((x) => x.path === proj)!;
+    assert.equal(listed.branch, 'dev');
+    assert.equal(listed.sessions.find((x) => x.id === id)!.tag, '+1 −1');
+    const ctx = two.turns[1].context;
+    assert.ok(ctx && ctx.used > 0 && ctx.window >= ctx.used, JSON.stringify(ctx));
     // a new session of the same project in the same run of the app: ready too
     const other = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     const three = await ended(svc, other.id, 1);
