@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.17
 
 - **Settings › GitLab works with the address alone.** "Test GitLab" and the test at the start of the app no longer ask for a repository: with the GitLab address and a token they check the server, the token and that the open merge requests of your projects can be read (what the Review screen shows). A test repository is only needed to test cloning and pushing.
 - **Large window:** a single group of settings (Models, Jira) and a last row that is not full now use the whole width instead of staying a narrow column.
