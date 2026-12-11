@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: 'also run the real-model scenarios (about 5 hours; they always run for a release)'
+        description: 'also run the real-model scenarios (about 5 hours; for a release only when its commit message has [scenarios])'
         type: boolean
         required: false
         default: false
@@ -26,6 +26,10 @@ on:
         default: 'models,java-a,java-b,cpp,fixtures,windows'
       only:
         description: 'scenario ids (comma separated, empty = every scenario of the job)'
+        required: false
+        default: ''
+      latest:
+        description: 'make this pre-release the latest release (a tag, e.g. v0.3.14) – when its scenarios are not needed'
         required: false
         default: ''
 
@@ -299,17 +303,20 @@ jobs:
 
   # 6d) real-model scenarios (samples/scenarios/scenarios.json): requests and projects like the ones
   #     the app meets at work, driven through the desktop app's service with real models (main: the
-  #     an older GLM model on the user's Z.AI key, second and helper on NVIDIA NIM); every log is audited. Only for a release or
-  #     when asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
+  #     an older GLM model on the user's Z.AI key, second and helper on NVIDIA NIM); every log is audited. They take
+  #     hours and depend on free model servers, so they do not run for every release: only for a release
+  #     whose commit message has [scenarios] beside [release] – one that changes how the agent works
+  #     (the loop, the router, the analysis, the prompts), not the desktop or the packaging – or when
+  #     asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
   scenarios:
     name: Scenarios with real models (${{ matrix.job }})
-    # after the pre-release (or by hand: Run workflow › scenarios)
+    # after the pre-release of a [scenarios] release (or by hand: Run workflow › scenarios)
     needs: [release]
     # the logs go to the branch scenario-logs (the workflow's default is read-only: they were refused)
     permissions:
       contents: write
     if: >-
-      always() && (needs.release.result == 'success' ||
+      always() && ((needs.release.result == 'success' && contains(github.event.head_commit.message, '[scenarios]')) ||
       (github.event_name == 'workflow_dispatch' && inputs.scenarios && needs.release.result == 'skipped'))
     strategy:
       fail-fast: false
@@ -388,6 +395,7 @@ jobs:
         id: rel
         env:
           GH_TOKEN: ${{ github.token }}
+          WITH_SCENARIOS: ${{ contains(github.event.head_commit.message, '[scenarios]') }}
         run: |
           files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
           # the release's files carry no version in their names (the release says which one it is):
@@ -428,14 +436,20 @@ jobs:
           # the notes are this version's section of CHANGELOG.md
           awk -v v="## $tag" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Kurultay $tag" > notes.md
-          # a pre-release until the scenarios with real models passed (job "promote")
-          gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md --prerelease
+          # the latest release at once – unless its scenarios with real models were asked for
+          # ([scenarios]): then a pre-release until they passed (job "promote")
+          kind="--latest"
+          if [ "$WITH_SCENARIOS" = true ]; then kind="--prerelease"; fi
+          gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md $kind
 
-  # 8) the scenarios passed: the pre-release becomes the latest release
+  # 8) the scenarios passed: the pre-release becomes the latest release. Also by hand for a
+  #    pre-release whose scenarios are not needed (Run workflow › latest: its tag).
   promote:
     name: Make it the latest release
     needs: [release, scenarios]
-    if: always() && needs.release.result == 'success'
+    if: >-
+      always() && ((needs.release.result == 'success' && contains(github.event.head_commit.message, '[scenarios]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.latest != ''))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -443,9 +457,10 @@ jobs:
       - name: Latest release when every scenario passed
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.latest || needs.release.outputs.tag }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          if [ "${{ needs.scenarios.result }}" != success ]; then
+          if [ "$BY_HAND" != true ] && [ "${{ needs.scenarios.result }}" != success ]; then
             echo "::warning::$TAG stays a pre-release: the scenarios with real models did not all pass (${{ needs.scenarios.result }}) – see their job summaries; re-run the failed jobs, then this one"
             exit 0
           fi

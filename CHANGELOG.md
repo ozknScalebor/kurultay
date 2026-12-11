@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Releases: the scenarios with real models no longer run for every release – only for one whose commit message has `[scenarios]` (a change in how the agent works), or by hand. A release without them is the latest release at once; *Run workflow › latest* makes an existing pre-release the latest one.
+
 ## v0.3.14
 
 - Desktop: while the models are tested (when the app opens, and from Settings) no new work starts. The boxes of a session and of Ask are closed and say so, Implement and the Jira Run buttons are refused with the reason; the Jira queue and watch, a folder's analysis and a turn queued behind another wait and go on by themselves when the test ends. An agent that already works is not cut off, and what is written to it still reaches it. Before, the start-up test and the Jira queue or a first task ran side by side – on models nobody knew the state of, and with speeds measured under load.
