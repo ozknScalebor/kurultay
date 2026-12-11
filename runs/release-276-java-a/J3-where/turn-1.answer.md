@@ -1,0 +1,3 @@
+Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı, `pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java` içindeki sayfa sayısı sütununda (`IntColumn.PAGES`) okunuyor. Burada satır verisindeki `PdfDocumentDescriptor` üzerinden `getPages()` çağrılarak değer alınıyor.
+
+Sayfa sayısının kendisi model katmanında, `pdfsam-model/src/main/java/org/pdfsam/model/PdfDocumentDescriptor.java` sınıfında tutuluyor; PDF yüklenirken servis katmanında hesaplanıp tanımlayıcıya yazılıyor. Toplam sayfa etiketi (`#total-label`) ise `MultipleSelectionPane` tarafından aynı `descriptor().getPages()` değerlerinden toplanarak güncelleniyor.

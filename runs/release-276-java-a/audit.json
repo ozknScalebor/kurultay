@@ -1,0 +1,220 @@
+{
+  "summary": "5 scenarios: 4 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "J0-stop-analysis",
+      "title": "Pause while the first analysis runs",
+      "platform": "linux",
+      "seconds": 48.896,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 20 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no half analysis",
+          "detail": "no ARCHITECTURE.md from the stopped analysis"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "stopped",
+          "files": [],
+          "seconds": 48.008
+        }
+      ]
+    },
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "platform": "linux",
+      "seconds": 1347.239,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent was told early"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "completed",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java"
+          ],
+          "model": "mistralai/mistral-large-4-1t-a52b",
+          "seconds": 1346.386
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem, sent as a task",
+      "platform": "linux",
+      "seconds": 586.09,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "repeated calls",
+          "detail": "read_file {\"path\":\"pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane ×3; read_file {\"path\":\"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/In ×4; read_file {\"path\":\"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/Mu ×3; read_file {\"path\":\"pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/Se ×4; find_symbol {\"name\":\"MultipleSelectionPane\"} ×2; read_file {\"path\":\"pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java\"} ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "mistralai/mistral-large-4-1t-a52b",
+          "seconds": 586.084
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code, sent as a task",
+      "platform": "linux",
+      "seconds": 184.033,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question (switched from task) – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": true,
+          "status": "answered",
+          "files": [],
+          "seconds": 184.025
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "platform": "linux",
+      "seconds": 336.064,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question (switched from task) – expected plan or question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/SelectionTable/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": true,
+          "status": "answered",
+          "files": [],
+          "seconds": 336.058
+        }
+      ]
+    }
+  ]
+}
