@@ -29,6 +29,18 @@ const write = (root, files) => {
   return root;
 };
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+/** the merge requests of the fake GitLab (filled when its repository is made), what was said on them, and what a review sent */
+const MRS = {};
+const mrTalk = { 2: [{ id: 'd1', notes: [{ id: 1, body: 'Bir cümle daha iyi olur.', author: 'ayse', position: { new_path: 'README.md', old_path: 'README.md', new_line: 3 } }, { id: 2, body: 'Ekledim.', author: 'oz' }] }, { id: 'd2', notes: [{ id: 3, body: 'Genel olarak **tamam**.', author: 'ali' }] }] };
+const mrPosts = [];
+/** what the reviewer of the mock does, step by step: one finding on the file the merge request changes, then its closing word */
+const reviewScript = (task, step) =>
+  [
+    /One more test/.test(task)
+      ? { content: '', toolCall: { name: 'review_comment', args: { path: 'test.js', line: 6, severity: 'nit', comment: 'Bu durum zaten kapsanıyor.' } } }
+      : { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış: `clamp(42, 0, 10)` 0 döner.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
+    { content: '', toolCall: { name: 'finish', args: { summary: /One more test/.test(task) ? 'Bir test eklendi.' : 'clamp eklendi; üst sınır yanlış.' } } },
+  ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
 const PROJECT = {
   'src/mathutil.js': TODO,
@@ -51,6 +63,22 @@ function remote() {
   git(seed, 'add', '.');
   git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
   git(seed, 'push', '-q', bare, 'main');
+  // three open merge requests for the review: each a branch, its head where GitLab keeps it (refs/merge-requests/<iid>/head)
+  const base = git(seed, 'rev-parse', 'HEAD').trim();
+  const branch = (iid, name, files, message) => {
+    git(seed, 'checkout', '-q', '-b', name, 'main');
+    write(seed, files);
+    git(seed, 'add', '.');
+    git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', message);
+    git(seed, 'push', '-q', bare, name);
+    const sha = git(seed, 'rev-parse', 'HEAD').trim();
+    git(bare, 'update-ref', `refs/merge-requests/${iid}/head`, sha);
+    git(seed, 'checkout', '-q', 'main');
+    MRS[iid] = { iid, sha, base, branch: name, title: message };
+  };
+  branch(1, 'feat/clamp', { 'src/mathutil.js': '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), min);\n}\n' }, 'Implement clamp');
+  branch(2, 'docs/readme', { 'README.md': '# app\n\nMath utilities.\n' }, 'Add a readme');
+  branch(3, 'test/more', { 'test.js': PROJECT['test.js'] + 'assert.strictEqual(clamp(0,0,0),0);\n' }, 'One more test');
   return bare;
 }
 
@@ -84,6 +112,24 @@ async function fakeServers() {
       if (url.endsWith('/Kurultay.exe')) return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(update.exe);
     }
     if (url === '/login.action') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Log in</html>');
+    // the merge requests of the review
+    const person = (u) => ({ username: u, name: { oz: 'Test User', ayse: 'Ayşe', ali: 'Ali' }[u] ?? u });
+    const mrView = (m) => ({ iid: m.iid, project_id: 7, title: m.title, description: `About: ${m.title}`, author: person(m.iid === 2 ? 'oz' : 'ali'), source_branch: m.branch, target_branch: 'main', web_url: `https://gitlab.local/team/app/-/merge_requests/${m.iid}`, updated_at: '2026-12-01T10:00:00Z', sha: m.sha, draft: false, user_notes_count: (mrTalk[m.iid] ?? []).reduce((n, d) => n + d.notes.length, 0), reviewers: m.iid === 1 ? [person('oz')] : [], assignees: [], labels: [], references: { full: `team/app!${m.iid}` }, diff_refs: { base_sha: m.base, start_sha: m.base, head_sha: m.sha } });
+    if (url === '/api/v4/user') return json(200, person('oz'));
+    if (url.startsWith('/api/v4/merge_requests?')) return json(200, Object.values(MRS).map(mrView));
+    if (url === '/api/v4/projects/7') return json(200, { path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href });
+    const rv = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)(\/discussions|\/notes)?(?:\?.*)?$/.exec(url);
+    if (rv) {
+      const mr = MRS[rv[1]];
+      if (!mr) return json(404, { message: '404 Not found' });
+      if (!rv[2]) return json(200, mrView(mr));
+      const talk = (mrTalk[mr.iid] ??= []);
+      if (req.method === 'GET') return json(200, talk.map((d) => ({ id: d.id, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: person(n.author), created_at: '2026-12-01T10:00:00Z', system: false, resolvable: !!n.position, resolved: false, ...(n.position ? { position: { ...n.position, head_sha: mr.sha } } : {}) })) })));
+      const sent = JSON.parse(raw);
+      mrPosts.push({ iid: mr.iid, kind: rv[2] === '/notes' ? 'note' : 'line', ...sent });
+      talk.push({ id: `p${mrPosts.length}`, notes: [{ id: 100 + mrPosts.length, body: sent.body, author: 'oz', ...(sent.position ? { position: sent.position } : {}) }] });
+      return json(201, { id: `p${mrPosts.length}` });
+    }
     if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
     if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
     if (url.includes('/merge_requests')) {
@@ -140,7 +186,12 @@ async function hoverClick(row, button) {
 
 before(async () => {
   // the first question of a model test (PONG) can be held back: a test of the models that lasts until the test of this file lets it go on
-  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => (testHeld && /PONG/.test(JSON.stringify(r.messages)) ? { content: 'PONG', after: testHeld } : undefined) })));
+  // … and a merge request review follows a script (reviewScript), step by step
+  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
+    if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    if (/You review a merge request/.test(r.messages[0]?.content ?? '')) return reviewScript(r.messages.filter((x) => x.role === 'user').map((x) => x.content ?? '').join('\n'), r.messages.filter((x) => x.role === 'tool').length);
+    return undefined;
+  } })));
   fake = await fakeServers();
   // KURULTAY_APP_EXE: test the packaged app (release/linux-unpacked/kurultay, release/win-unpacked/Kurultay.exe)
   // the updates come from the fake download server; the "portable exe" they replace is a file of the test
@@ -892,7 +943,7 @@ test('notes on an issue, and a question with no project', async () => {
 test('every screen renders in both themes without a script error', async () => {
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/editor', '#/settings/general', '#/skills']) {
+    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/review', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/editor', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
@@ -1007,6 +1058,145 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
   assert.deepEqual(errors, []);
+});
+
+test('review: the open merge requests in their groups, what was said on one, a review as a draft, edited and published; another through the queue', async () => {
+  await w.locator('.rail a[aria-label="Review"]').click();
+  const side = w.locator('.side');
+  await side.getByText('3 merge requests').waitFor({ timeout: 30_000 });
+  const groups = () => side.locator('.day').evaluateAll((els) => els.map((e) => e.textContent.trim()));
+  assert.deepEqual(await groups(), ['Unreviewed 2', 'Reviewed 1']);
+  assert.match(await side.locator('a.item', { hasText: 'Add a readme' }).textContent(), /app!2 · 3 comments\s*Add a readme/);
+  await shot('47-review-list');
+  // the filter: by words, and "mine"
+  await side.getByLabel('Filter merge requests').fill('clamp');
+  assert.deepEqual(await side.locator('a.item').allTextContents().then((t) => t.length), 1);
+  await side.getByText('1 of 3').waitFor();
+  await side.getByLabel('Filter merge requests').fill('');
+  await side.getByLabel('Which merge requests').selectOption('mine');
+  await side.locator('a.item', { hasText: 'Add a readme' }).waitFor();
+  assert.equal(await side.locator('a.item').count(), 1);
+  await side.getByLabel('Which merge requests').selectOption('forme');
+  await side.locator('a.item', { hasText: 'Implement clamp' }).waitFor();
+  assert.equal(await side.locator('a.item').count(), 1);
+  await side.getByLabel('Which merge requests').selectOption('all');
+  await side.getByText('3 merge requests').waitFor();
+
+  // a reviewed one: the comments in order, each with its place and its replies
+  await side.locator('a.item', { hasText: 'Add a readme' }).click();
+  await w.locator('.issuehead h1', { hasText: 'Add a readme' }).waitFor();
+  await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor();
+  const ds = w.locator('.rvd');
+  await ds.first().waitFor();
+  assert.deepEqual(await ds.locator('.rvloc').allTextContents(), ['README.md:3', 'General']);
+  assert.deepEqual(await ds.first().locator('.rvnote').evaluateAll((els) => els.map((e) => [e.classList.contains('reply'), e.querySelector('.rvwho b').textContent, e.querySelector('.rvbody').textContent.trim()])), [[false, 'Ayşe', 'Bir cümle daha iyi olur.'], [true, 'Test User', 'Ekledim.']]);
+  assert.equal(await ds.nth(1).locator('.rvbody b').textContent(), 'tamam', 'a comment is shown as Markdown');
+  await shot('48-review-comments');
+
+  // an unreviewed one: nothing to show but the way to review it
+  await side.locator('a.item', { hasText: 'Implement clamp' }).click();
+  await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
+  await w.getByText('Nobody has commented on this merge request yet.').waitFor();
+  assert.equal(await w.locator('.rvd').count(), 0);
+  await w.getByRole('button', { name: 'Review', exact: true }).click();
+  // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion
+  const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
+  await draft.getByText('Draft – not on the merge request yet').waitFor({ timeout: 120_000 });
+  const f = draft.locator('.rvf');
+  await f.waitFor();
+  assert.equal(await f.locator('.rvloc').textContent(), 'src/mathutil.js:3');
+  assert.match(await f.locator('.rvbody').textContent(), /Üst sınır yerine min kullanılmış: clamp\(42, 0, 10\) 0 döner\./);
+  assert.deepEqual(await f.locator('.rvcode .dl').evaluateAll((els) => els.map((e) => [e.querySelector('.ln').textContent, e.classList.contains('add'), e.classList.contains('at')])), [['1', false, false], ['2', false, false], ['3', true, true], ['4', false, false]]);
+  assert.match(await f.locator('.rvsug').textContent(), /Suggested\s*.*return Math\.min\(Math\.max\(value, min\), max\);/s);
+  assert.equal(await f.getByLabel('Severity').inputValue(), 'major');
+  assert.equal(await draft.getByLabel('Summary').inputValue(), 'clamp eklendi; üst sınır yanlış.');
+  assert.match(await draft.locator('.rvfacts').textContent(), /JavaScript.*review-general/);
+  await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
+  await side.locator('.day[data-group="draft"]').waitFor();
+  assert.deepEqual(await groups(), ['Draft – not published 1', 'Unreviewed 1', 'Reviewed 1']);
+  assert.equal(mrPosts.length, 0, 'a draft: nothing went to GitLab');
+  await shot('49-review-draft');
+
+  // edit the finding, then publish
+  await f.getByRole('button', { name: 'Edit' }).click();
+  await f.getByRole('textbox', { name: 'Comment' }).fill('Üst sınır yerine `min` kullanılmış.');
+  await f.getByRole('button', { name: 'Save' }).click();
+  await f.locator('.rvbody', { hasText: /^Üst sınır yerine min kullanılmış\.$/ }).waitFor();
+  await f.getByLabel('Severity').selectOption('blocker');
+  await w.locator('.rvf.sev-blocker').waitFor();
+  await draft.getByRole('button', { name: 'Publish 1 comment' }).click();
+  await toast(/The review is on the merge request/);
+  await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor();
+  assert.deepEqual(mrPosts.map((p) => [p.iid, p.kind, p.position?.new_path, p.position?.new_line, p.position?.head_sha]), [[1, 'line', 'src/mathutil.js', 3, MRS[1].sha], [1, 'note', undefined, undefined, undefined]]);
+  assert.match(mrPosts[0].body, /^\*\*Engelleyici:\*\* Üst sınır yerine `min` kullanılmış\.\n\n```suggestion:-0\+0\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n```\n\n<sub>— Kurultay<\/sub>$/);
+  assert.match(mrPosts[1].body, /^## Kurultay incelemesi\n\nclamp eklendi; üst sınır yanlış\./);
+  // what was published is in the conversation now, marked as Kurultay's; the draft is gone
+  await w.locator('.rvd .chip', { hasText: 'Kurultay' }).first().waitFor();
+  assert.deepEqual(await w.locator('.rvd .rvloc').allTextContents(), ['src/mathutil.js:3', 'General']);
+  assert.equal(await w.locator('.rvf').count(), 0);
+  await w.getByText(/Reviewed by Kurultay .* at commit/).waitFor();
+  assert.deepEqual(await groups(), ['Unreviewed 1', 'Reviewed 2']);
+  await shot('50-review-published');
+
+  // through the queue: reviewed when its turn comes, and published at once
+  await side.locator('a.item', { hasText: 'One more test' }).click();
+  await w.locator('.issuehead h1', { hasText: 'One more test' }).waitFor();
+  await w.getByRole('button', { name: 'Add to queue' }).click();
+  await toast(/In the queue/);
+  await go('#/queue');
+  const done = w.locator('.qlist[aria-label="Done"] .qrow', { hasText: 'team/app!3' });
+  const paused = w.getByRole('button', { name: 'Go on' });
+  if (await paused.isVisible().catch(() => false)) await paused.click();
+  await done.waitFor({ timeout: 120_000 });
+  assert.match(await done.textContent(), /Reviewed – 1 comment/);
+  assert.deepEqual(mrPosts.slice(2).map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']]);
+  await done.locator('a.qmain').click();
+  await w.locator('.issuehead h1', { hasText: 'One more test' }).waitFor();
+  await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor();
+});
+
+test('a large window: the groups of the settings and the panes of a review fill it; a small one keeps one column', async () => {
+  /** the boxes of what a screen shows, against the page they stand in */
+  const boxes = (sel) => w.evaluate((s) => {
+    const page = document.querySelector('.screen .page') ?? document.querySelector('.screen');
+    const p = page.getBoundingClientRect();
+    const pad = parseFloat(window.getComputedStyle(page).paddingRight) || 0;
+    return { right: p.right - pad, left: p.left, items: [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent).map((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) }; }) };
+  }, sel);
+  try {
+    for (const [tab, min] of [['general', 4], ['models', 1], ['jira', 1], ['gitlab', 1]]) {
+      await go(`#/settings/${tab}`);
+      await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
+      await w.setViewportSize({ width: 2560, height: 1380 });
+      const wide = await boxes('.setgrid .setcard');
+      assert.ok(wide.items.length >= min, `${tab}: ${wide.items.length} groups`);
+      const firstRow = wide.items.filter((b) => b.top === wide.items[0].top);
+      if (wide.items.length > 1) assert.ok(firstRow.length >= 2, `${tab}: the groups stand beside each other in a large window (${JSON.stringify(wide.items)})`);
+      // the last group of a full row ends at the page's edge: no empty strip beside the groups
+      if (wide.items.length >= 3) assert.ok(wide.right - Math.max(...wide.items.map((b) => b.right)) <= 2, `${tab}: the groups reach the right edge (${wide.right} vs ${Math.max(...wide.items.map((b) => b.right))})`);
+      assert.ok(wide.items.every((b) => b.width >= 600), `${tab}: no group is squeezed`);
+      await w.setViewportSize({ width: 1100, height: 800 });
+      const narrow = await boxes('.setgrid .setcard');
+      assert.ok(new Set(narrow.items.map((b) => b.left)).size === 1, `${tab}: one column in a small window`);
+      assert.ok(narrow.items.every((b) => narrow.right - b.right <= 2), `${tab}: each group as wide as the page`);
+    }
+    // General: the version card above the groups is as wide as they are together
+    await go('#/settings/general');
+    await w.setViewportSize({ width: 2560, height: 1380 });
+    const ver = await boxes('section.card[aria-label="Version"]');
+    assert.ok(ver.right - ver.items[0].right <= 2, 'the version card fills the page');
+    // a review: its comments use the width of the window
+    await go('#/review/7!2');
+    await w.locator('.rvd').first().waitFor();
+    const rv = await boxes('.rvd');
+    assert.ok(rv.items.every((b) => rv.right - b.right <= 2 && b.width > 1800), JSON.stringify(rv));
+    await shot('51-wide-review');
+    await go('#/settings/general');
+    await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
+    await shot('52-wide-settings');
+  } finally {
+    await w.setViewportSize({ width: 1440, height: 900 });
+  }
 });
 
 test('while the models are tested: the sidebar says so, the marks are grey, the boxes are closed – and open again with the colours', async () => {

@@ -8,7 +8,7 @@ import { loadProjectRules, renderRules, selectRules, type ProjectRules } from '.
 import { AgentWorker, type WorkerResult } from '../agent/worker.js';
 import { CheckpointRecorder } from '../agent/checkpoint.js';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
-import type { AskQuestion } from '../agent/tools.js';
+import type { AskQuestion, ToolContext } from '../agent/tools.js';
 import { Overlay, type Materializer, type MergeReport } from '../agent/workspace.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { Router } from '../llm/router.js';
@@ -399,6 +399,31 @@ export class Orchestrator {
     );
     const r = await w.run();
     return { plan: (r.status === 'done' ? r.summary : r.summary || r.finalText).trim(), status: r.status, model: r.finalModel || r.models[0], error: r.error };
+  }
+
+  /**
+   * A merge request review: one agent reads the change and the code around it – it cannot change
+   * anything – and gives each finding with review_comment as it is sure of it; the summary of its
+   * finish is the overall word on the merge request. `role` carries the rules of the review (its
+   * skills, the language of the comments).
+   */
+  async review(
+    task: string,
+    opts: { role: string; files: string[]; onComment: NonNullable<ToolContext['reviewComment']>; signal?: AbortSignal; sessionId?: string },
+  ): Promise<{ summary: string; status: WorkerResult['status']; model?: string; error?: string; steps: number }> {
+    this.begin(opts.sessionId ?? `review-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`, { signal: opts.signal }, task);
+    const mk = this.pickCoders(1)[0]?.caps.key;
+    if (!mk) throw new Error('no model can review the merge request');
+    const context = this.buildContext(task, opts.files.slice(0, 40), this.contextBudget(0.25, [mk]), await this.retrieve(task.slice(0, 2000), opts.signal));
+    const limit = this.cfg.orchestrator.maxStepsPerWorker;
+    const w = new AgentWorker(
+      { id: 'review', task, context, model: mk, overlay: new Overlay('review', this.root), readOnly: true, maxSteps: limit > 0 ? Math.min(REVIEW_STEPS, limit) : REVIEW_STEPS, roleInstructions: opts.role },
+      this.router,
+      this.cfg,
+      { index: this.index, materializer: this.materializer, root: this.root, bus: this.bus, signal: opts.signal, external: this.external, reviewComment: opts.onComment },
+    );
+    const r = await w.run();
+    return { summary: (r.status === 'done' ? r.summary : r.summary || r.finalText).trim(), status: r.status, model: r.finalModel || r.models[0], error: r.error, steps: r.steps };
   }
 
   async run(task: string, opts: RunOptions = {}): Promise<RunReport> {
@@ -1380,6 +1405,9 @@ function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | un
 }
 
 /** what the agent of Plan mode is told */
+/** how many steps a review may take: reading the change, the code around it and its callers */
+const REVIEW_STEPS = 80;
+
 const PLAN_ROLE = `You plan a change; you do not make it. You cannot change files: search and read the code until you know how the task would be done, then call finish – its summary is the plan the user reads and approves. Write it in Markdown, in the language of the request. When the request asks a question (why something happens, where or how something works, whether something is missing), begin with:
 ## Finding
 The answer: the cause or the facts, with file:line, and how sure you are. Then plan what would fix or complete it.

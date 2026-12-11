@@ -330,3 +330,25 @@ export async function runStepsYielding<T, P>(g: Generator<P, T>, onStep?: (p: P)
     await new Promise<void>((res) => setImmediate(res));
   }
 }
+
+/**
+ * Work on one thing at a time: `run(key, fn)` starts `fn` when everything asked before for the
+ * same key has ended – also when that failed. Different keys do not wait for each other.
+ */
+export class KeyedQueue {
+  private readonly tails = new Map<string, Promise<unknown>>();
+
+  run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const before = this.tails.get(key) ?? Promise.resolve();
+    const result = before.then(fn, fn);
+    const tail = result.catch(() => undefined);
+    this.tails.set(key, tail);
+    void tail.then(() => this.tails.get(key) === tail && this.tails.delete(key));
+    return result;
+  }
+
+  /** keys with work running or waiting */
+  get size(): number {
+    return this.tails.size;
+  }
+}

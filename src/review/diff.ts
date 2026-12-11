@@ -1,0 +1,189 @@
+/**
+ * A merge request's changes as git prints them (git diff base head), read into what a review
+ * needs: which lines of the new files are part of the change – only those can carry a comment on
+ * the server – and for each of them the line of the old file beside it.
+ */
+
+export interface DiffLine {
+  /** line number in the new file */
+  line: number;
+  /** line number in the old file (a context line; an added line has none) */
+  old?: number;
+  kind: 'add' | 'context';
+  text: string;
+}
+
+export interface FileDiff {
+  /** path in the new version (the old one for a deleted file) */
+  path: string;
+  /** path before, when the file was renamed */
+  oldPath: string;
+  status: 'added' | 'deleted' | 'renamed' | 'modified';
+  binary: boolean;
+  added: number;
+  removed: number;
+  /** the lines of the new file the diff shows, by line number */
+  lines: Map<number, DiffLine>;
+  /** the diff text of this file (header and hunks) */
+  text: string;
+}
+
+const unquote = (p: string): string => {
+  if (!p.startsWith('"')) return p;
+  try {
+    // git quotes paths with special characters as C strings with octal bytes
+    const bytes: number[] = [];
+    const body = p.slice(1, -1);
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] !== '\\') {
+        bytes.push(...Buffer.from(body[i]!));
+        continue;
+      }
+      const oct = /^[0-7]{3}/.exec(body.slice(i + 1));
+      if (oct) {
+        bytes.push(parseInt(oct[0], 8));
+        i += 3;
+      } else {
+        const c = body[++i]!;
+        bytes.push(...Buffer.from(c === 'n' ? '\n' : c === 't' ? '\t' : c));
+      }
+    }
+    return Buffer.from(bytes).toString('utf8');
+  } catch {
+    return p.slice(1, -1);
+  }
+};
+
+const side = (p: string, prefix: 'a/' | 'b/'): string | undefined => {
+  const u = unquote(p.trim());
+  if (u === '/dev/null') return undefined;
+  return u.startsWith(prefix) ? u.slice(2) : u;
+};
+
+/** Parse the output of `git diff` (unified, with rename detection) into files. */
+export function parseDiff(text: string): FileDiff[] {
+  const out: FileDiff[] = [];
+  const blocks = text.split(/^(?=diff --git )/m).filter((b) => b.startsWith('diff --git '));
+  for (const block of blocks) {
+    const rows = block.split('\n');
+    let oldPath: string | undefined;
+    let newPath: string | undefined;
+    let status: FileDiff['status'] = 'modified';
+    let binary = false;
+    let i = 1;
+    for (; i < rows.length && !rows[i]!.startsWith('@@'); i++) {
+      const r = rows[i]!;
+      if (r.startsWith('new file mode')) status = 'added';
+      else if (r.startsWith('deleted file mode')) status = 'deleted';
+      else if (r.startsWith('rename from ')) {
+        status = 'renamed';
+        oldPath = unquote(r.slice('rename from '.length));
+      } else if (r.startsWith('rename to ')) newPath = unquote(r.slice('rename to '.length));
+      else if (r.startsWith('--- ')) oldPath = side(r.slice(4), 'a/') ?? oldPath;
+      else if (r.startsWith('+++ ')) newPath = side(r.slice(4), 'b/') ?? newPath;
+      else if (r.startsWith('Binary files ') || r.startsWith('GIT binary patch')) binary = true;
+    }
+    if (!oldPath && !newPath) {
+      // no ---/+++ (a pure rename, a mode change, a binary file): the header has the paths
+      const m = /^diff --git (?:"a\/(.+?)"|a\/(.+?)) (?:"b\/(.+?)"|b\/(.+?))$/.exec(rows[0]!);
+      oldPath = m?.[1] ?? m?.[2];
+      newPath = m?.[3] ?? m?.[4];
+    }
+    const path = (status === 'deleted' ? oldPath : newPath) ?? oldPath ?? newPath;
+    if (!path) continue;
+    const lines = new Map<number, DiffLine>();
+    let added = 0;
+    let removed = 0;
+    let o = 0;
+    let n = 0;
+    for (; i < rows.length; i++) {
+      const r = rows[i]!;
+      const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(r);
+      if (h) {
+        o = Number(h[1]);
+        n = Number(h[2]);
+        continue;
+      }
+      if (r.startsWith('+')) {
+        lines.set(n, { line: n, kind: 'add', text: r.slice(1) });
+        n++;
+        added++;
+      } else if (r.startsWith('-')) {
+        o++;
+        removed++;
+      } else if (r.startsWith(' ')) {
+        lines.set(n, { line: n, old: o, kind: 'context', text: r.slice(1) });
+        o++;
+        n++;
+      }
+      // "\ No newline at end of file" and the empty last row: nothing
+    }
+    out.push({ path, oldPath: oldPath ?? path, status, binary, added, removed, lines: status === 'deleted' ? new Map() : lines, text: block.replace(/\n+$/, '') });
+  }
+  return out;
+}
+
+/** The changed line ranges of a file's new version, as text ("12-18, 40, 55-57") – what a comment can be put on. */
+export function changedRanges(f: FileDiff, onlyAdded = false): string {
+  const nums = [...f.lines.values()].filter((l) => !onlyAdded || l.kind === 'add').map((l) => l.line).sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < nums.length; i++) {
+    let j = i;
+    while (j + 1 < nums.length && nums[j + 1] === nums[j]! + 1) j++;
+    parts.push(i === j ? String(nums[i]) : `${nums[i]}-${nums[j]}`);
+    i = j;
+  }
+  return parts.join(', ');
+}
+
+/**
+ * The line of a file's diff a comment may stand on: the line itself when the diff shows it, else
+ * the nearest shown line within `reach` lines (a model is often off by a line or two), else
+ * undefined – the comment then belongs to the summary, not to a line.
+ */
+export function anchor(f: FileDiff, line: number, reach = 3): DiffLine | undefined {
+  const exact = f.lines.get(line);
+  if (exact) return exact;
+  for (let d = 1; d <= reach; d++) {
+    const near = f.lines.get(line + d) ?? f.lines.get(line - d);
+    if (near) return near;
+  }
+  return undefined;
+}
+
+/** A few lines of the new file around a line, as the diff shows them ("+" added, " " context). */
+export function excerpt(f: FileDiff, line: number, before = 3, after = 1): Array<{ line: number; kind: DiffLine['kind']; text: string }> {
+  const out: Array<{ line: number; kind: DiffLine['kind']; text: string }> = [];
+  for (let n = line - before; n <= line + after; n++) {
+    const l = f.lines.get(n);
+    if (l) out.push({ line: l.line, kind: l.kind, text: l.text });
+  }
+  return out;
+}
+
+/**
+ * A file's diff with the new file's line number in front of every line – what a reviewer reads:
+ * it names lines by these numbers. "+" a new line, "-" a removed one (no number: it is not in the
+ * new file), " " an unchanged line shown for context.
+ */
+export function numbered(f: FileDiff): string {
+  const head = f.status === 'renamed' ? `${f.path} (renamed from ${f.oldPath})` : f.status === 'added' ? `${f.path} (new file)` : f.status === 'deleted' ? `${f.path} (deleted)` : f.path;
+  if (f.binary) return `### ${head}\n(binary file)`;
+  const out: string[] = [`### ${head}`];
+  let n = 0;
+  let inHunk = false;
+  for (const r of f.text.split('\n')) {
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(r);
+    if (h) {
+      n = Number(h[1]);
+      inHunk = true;
+      out.push(`@@ line ${n}${h[2] ? ` ·${h[2]}` : ''}`);
+      continue;
+    }
+    if (!inHunk) continue;
+    if (r.startsWith('+')) out.push(`+${String(n++).padStart(5)}  ${r.slice(1)}`);
+    else if (r.startsWith('-')) out.push(`-${' '.repeat(5)}  ${r.slice(1)}`);
+    else if (r.startsWith(' ')) out.push(` ${String(n++).padStart(5)}  ${r.slice(1)}`);
+  }
+  return out.join('\n');
+}

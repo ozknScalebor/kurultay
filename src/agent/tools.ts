@@ -65,9 +65,26 @@ export interface ToolContext {
   subagent?: (question: string) => Promise<ToolOutcome>;
   /** asks the user one to four questions and waits for the answers (ask_user) – only where someone can answer */
   askUser?: (q: { questions: AskQuestion[] }) => Promise<string[]>;
+  /**
+   * Takes a finding of a merge request review (review_comment) – only in a review. Its answer
+   * goes back to the reviewer: taken, or why not (a line that is not part of the change).
+   */
+  reviewComment?: (c: ReviewComment) => { ok: boolean; message: string };
   /** outputs spilled to disk by this worker so far */
   spills?: number;
 }
+
+/** A finding of a review, as the reviewer gives it (review_comment). */
+export interface ReviewComment {
+  path: string;
+  line: number;
+  severity: 'blocker' | 'major' | 'minor' | 'nit';
+  comment: string;
+  /** the corrected lines, when they are short and certain */
+  suggestion?: string;
+}
+
+export const REVIEW_SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const;
 
 /** A question of ask_user (Qwen Code ask_user_question): 2–4 options with what each means; "other" is always open. */
 export interface AskQuestion {
@@ -576,6 +593,44 @@ const TOOLS: Record<string, ToolDef> = {
       const answers = await ctx.askUser({ questions });
       const lines = questions.map((q, i) => `${i + 1}. ${q.question}\n   → ${(answers[i] ?? '').trim() || '(no answer: decide yourself and say what you assumed)'}`);
       return { output: `The user answered:\n${lines.join('\n')}` };
+    },
+  },
+  review_comment: {
+    readOnly: true,
+    spec: {
+      type: 'function',
+      function: {
+        name: 'review_comment',
+        description: `Put one finding of your review on a line of the merge request. Call it once per problem, as soon as you are sure of it – the user sees each finding as it comes.
+- path and line: the file and the line of its NEW version the problem is on; the line must be one the merge request changes or shows (the diff's lines). When the problem is elsewhere (a caller the change breaks), put the comment on the changed line that causes it and name the other place in the text.
+- comment: what goes wrong and when, then what to do instead. One problem per comment. No praise, no restating of the code.
+- suggestion: the corrected lines that would replace the line – only when the fix is short and you are certain of it.
+- severity: blocker (wrong result, crash, data loss, security hole), major (a bug in a case that will happen, a broken caller, a missing check), minor (works, but fragile or misleading), nit (small and optional).`,
+        parameters: {
+          type: 'object',
+          properties: {
+            path: { type: 'string', description: 'file path in the project' },
+            line: { type: 'integer', description: 'line number in the new version of the file' },
+            severity: { type: 'string', enum: [...REVIEW_SEVERITIES] },
+            comment: { type: 'string' },
+            suggestion: { type: 'string', description: 'replacement for the line(s), without line numbers or diff marks' },
+          },
+          required: ['path', 'line', 'severity', 'comment'],
+        },
+      },
+    },
+    async run(a, ctx) {
+      if (!ctx.reviewComment) return { output: 'review_comment is only available in a merge request review.', isError: true };
+      const path = str(a.path, 'path').replace(/\\/g, '/').replace(/^\.\//, '');
+      const line = Number(a.line);
+      const comment = String(a.comment ?? '').trim();
+      if (!Number.isInteger(line) || line < 1) return { output: 'line: give the line number in the new version of the file (a whole number from 1)', isError: true };
+      if (!comment) return { output: 'comment: say what goes wrong and what to do instead', isError: true };
+      const sev = String(a.severity ?? '').trim().toLowerCase();
+      const severity = (REVIEW_SEVERITIES as readonly string[]).includes(sev) ? (sev as ReviewComment['severity']) : 'minor';
+      const suggestion = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
+      const r = ctx.reviewComment({ path, line, severity, comment, ...(suggestion ? { suggestion } : {}) });
+      return { output: r.message, isError: !r.ok };
     },
   },
   find_definition: {

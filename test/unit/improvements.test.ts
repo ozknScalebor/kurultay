@@ -404,6 +404,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'embeddings.mode': 'auto', 'lsp.servers': {}, 'mcp.servers': {}, 'tools.mcpToolBudgetTokens': 1500,
         // the desktop app reads these from the settings view, with the same defaults
         'update.url': UPDATE_URL, 'update.check': true,
+        'review.language': 'Turkish',
       };
       // "Kurultay decides" and empty texts are the same as leaving the setting out
       const unset = new Set(['tools.editFormat', 'tools.readWindow', 'orchestrator.primaryModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'verify.pipelineFile', 'embeddings.endpoint', 'embeddings.model', 'update.token', 'update.user']);

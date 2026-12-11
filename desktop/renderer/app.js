@@ -52,6 +52,8 @@ const ICON = {
   ask: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M10 9.3a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.4M12 14.2v.1"/></svg>',
   issues: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></svg>',
   queue: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3v3M16 3v3M4 9.5h16M10.5 20.5H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3.5"/><circle cx="17" cy="17" r="4"/><path d="M17 15.3V17l1.2 1.1"/></svg>',
+  // a merge request: a branch that joins another
+  review: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="6.5" cy="6" r="2.3"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="17.5" cy="18" r="2.3"/><path d="M6.5 8.3v7.4M17.5 15.7V11a3.5 3.5 0 0 0-3.5-3.5h-2.2M13.6 5l-2 2.5 2 2.5"/></svg>',
   skills: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M11 3.5l2 5.3 5.3 2-5.3 2-2 5.3-2-5.3-5.3-2 5.3-2z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>',
   settings: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.5"/><path d="M12 2.8v2.7M12 18.5v2.7M21.2 12h-2.7M5.5 12H2.8M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9M18.5 18.5l-1.9-1.9M7.4 7.4L5.5 5.5"/></svg>',
   pencil: '<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V12"/><path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L12 14.8l-3.6.8.8-3.6z"/></svg>',
@@ -129,7 +131,7 @@ const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orang
 // ---------- app state ----------
 
 const app = document.getElementById('app');
-const S = { info: null, status: null, projects: [], jira: null, queue: null, goals: null, asks: null, skills: null, screen: null, refreshing: false };
+const S = { info: null, status: null, projects: [], jira: null, queue: null, goals: null, asks: null, skills: null, reviews: null, screen: null, refreshing: false };
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -156,7 +158,7 @@ const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 function place(r = route()) {
   if (r.name === 'new') return r.arg ? 'projects' : 'home';
   if (r.name === 's' || r.name === 'projects') return 'projects';
-  return ['jira', 'queue', 'notes', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
+  return ['jira', 'queue', 'review', 'notes', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
 }
 
 const PLACES = [
@@ -165,6 +167,7 @@ const PLACES = [
   ['projects', '#/projects', 'folderbig', 'Projects'],
   ['jira', '#/jira', 'issues', 'Jira'],
   ['queue', '#/queue', 'queue', 'Queue'],
+  ['review', '#/review', 'review', 'Review'],
   ['notes', '#/notes', 'goal', 'Notes'],
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
@@ -183,7 +186,7 @@ function renderRail() {
 
 async function loadSide(refreshJira = false) {
   const p = place();
-  const [status, projects, jira, queue, goals, asks, skills] = await Promise.all([
+  const [status, projects, jira, queue, goals, asks, skills, reviews] = await Promise.all([
     call('status.get').catch(() => null),
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
@@ -191,8 +194,10 @@ async function loadSide(refreshJira = false) {
     p === 'notes' ? call('goals.list').catch(() => null) : S.goals,
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
+    // the merge requests come from the GitLab server: read when the Review place is open
+    p === 'review' ? call('reviews.list', { refresh: refreshJira }).catch((e) => ({ configured: true, items: [], error: e.message })) : S.reviews,
   ]);
-  Object.assign(S, { status, projects, jira, queue, goals, asks, skills });
+  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, reviews });
   renderSide();
   S.screen?.status?.();
 }
@@ -282,7 +287,17 @@ function renderSide() {
   } else if (p === 'queue') {
     const q = S.queue ?? { items: [] };
     head = panelHead('Queue');
-    body = h('div', { class: 'scroll' }, h('div', { class: 'sub' }, `${q.items.length} in the queue${q.paused ? ' · paused' : ''}`), q.items.length ? q.items.map((i) => h('a', { class: 'item', href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'qn' }, String(i.position)), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title ?? '')), h('span', { class: 'st' }, i.state))) : h('div', { class: 'note' }, 'Nothing in the queue.'));
+    body = h('div', { class: 'scroll' }, h('div', { class: 'sub' }, `${q.items.length} in the queue${q.paused ? ' · paused' : ''}`), q.items.length ? q.items.map((i) => h('a', { class: 'item', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'qn' }, String(i.position)), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title ?? '')), h('span', { class: 'st' }, i.state))) : h('div', { class: 'note' }, 'Nothing in the queue.'));
+  } else if (p === 'review') {
+    head = panelHead('Review', h('button', { class: `iconbtn${S.refreshing ? ' spin' : ''}`, title: 'Read the merge requests again', 'aria-label': 'Refresh merge requests', onclick: async () => {
+      S.refreshing = true;
+      renderSide();
+      await act(null, () => loadSide(true));
+      S.refreshing = false;
+      renderSide();
+      S.screen?.refresh?.('reviews');
+    } }, icon('refresh')));
+    body = reviewPanel(r);
   } else if (p === 'notes') {
     const goals = S.goals?.goals ?? [];
     const keys = [...new Set(goals.map((g) => g.key))];
@@ -1282,7 +1297,7 @@ function queueScreen() {
   const el = h('main', { class: 'screen' },
     h('header', { class: 'topbar' }, h('h1', {}, 'Queue')),
     h('div', { class: 'page' },
-      h('p', { class: 'lead' }, 'Jira issues done one after another, by themselves: when one is done the next one starts – also after the app was closed. Add issues with Queue on Jira issues; Stop on a running one pauses the queue.'),
+      h('p', { class: 'lead' }, 'Jira issues and merge request reviews done one after another, by themselves: when one is done the next one starts – also after the app was closed. Add issues with Queue on Jira issues and merge requests with Add to queue in Review (a review of the queue is published as soon as it is done); Stop on a running one pauses the queue.'),
       h('div', { class: 'toolbar' }, count, h('span', { class: 'grow' }),
         h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, () => refresh()) }, icon('refresh'), 'Refresh'),
         pause,
@@ -1294,7 +1309,8 @@ function queueScreen() {
     data = await call('jira.queue').catch((e) => (toast(e.message, true), { items: [], history: [] }));
     S.queue = data;
     renderRail();
-    count.textContent = `${data.items.length} ${data.items.length === 1 ? 'issue' : 'issues'} in the queue${data.paused ? ' · paused' : ''}`;
+    const reviews = data.items.filter((i) => i.review).length;
+    count.textContent = `${reviews ? `${data.items.length} in the queue – ${plural(data.items.length - reviews, 'issue')}, ${plural(reviews, 'review')}` : `${data.items.length} ${data.items.length === 1 ? 'issue' : 'issues'} in the queue`}${data.paused ? ' · paused' : ''}`;
     pause.textContent = data.paused ? 'Go on' : 'Pause';
     pause.className = `btn${data.paused ? ' soft' : ''}`;
     pause.disabled = !data.items.length && !data.paused;
@@ -1302,10 +1318,10 @@ function queueScreen() {
     set(list, data.items.length
       ? data.items.map((i, n) => h('div', { class: `qrow${i.state === 'running' ? ' live' : ''}`, role: 'listitem' },
           h('span', { class: 'qpos' }, String(i.position)),
-          h('a', { class: 'qmain', href: `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.title ?? ''), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
+          h('a', { class: 'qmain', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.review ? `Review: ${i.title ?? ''}` : (i.title ?? '')), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
           h('span', { class: `pill ${QSTATE[i.state][1]}` }, h('i'), QSTATE[i.state][0]),
           h('span', { class: 'qact' },
-            i.state === 'running' ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => { await call('jira.stop'); await refresh(); }) }, 'Stop') : [
+            i.state === 'running' ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop')); await refresh(); }) }, 'Stop') : [
               move(i.key, -1, 'Move up', n === 0 || data.items[n - 1]?.state === 'running'),
               move(i.key, 1, 'Move down', n === data.items.length - 1),
               h('button', { class: 'iconbtn', title: 'Take it off the queue', 'aria-label': `Remove ${i.key} from the queue`, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.remove', { key: i.key }); await refresh(); }) }, icon('x')),
@@ -1314,17 +1330,286 @@ function queueScreen() {
     clear.disabled = !data.history.length;
     set(hist, data.history.length
       ? data.history.map((x) => {
-          const st = DONE_STATE[x.status] ?? [x.status, 's-waiting'];
+          const st = DONE_STATE[x.status] ?? [capital(x.status), x.review && x.status.startsWith('reviewed') ? 's-done' : 's-waiting'];
           return h('div', { class: 'qrow', role: 'listitem' },
             h('span', { class: 'qpos done' }, '✓'),
-            h('a', { class: 'qmain', href: `#/jira/${encodeURIComponent(x.key)}` }, h('span', { class: 'mono qkey' }, x.key), h('span', { class: 'qt' }, x.title ?? ''), h('small', {}, `${relTime(x.at)}${x.error ? ` · ${x.error}` : ''}`)),
+            h('a', { class: 'qmain', href: x.review ? `#/review/${encodeURIComponent(x.review)}` : `#/jira/${encodeURIComponent(x.key)}` }, h('span', { class: 'mono qkey' }, x.key), h('span', { class: 'qt' }, x.title ?? ''), h('small', {}, `${relTime(x.at)}${x.error ? ` · ${x.error}` : ''}`)),
             h('span', { class: `pill ${st[1]}` }, h('i'), st[0]),
             h('span', { class: 'qact' }, x.mr ? h('button', { class: 'btn small', onclick: () => api.openExternal(x.mr) }, 'Open merge request') : null));
         })
       : h('div', { class: 'empty' }, 'No issue done from the queue yet.'));
   }
   void refresh();
-  return { el, refresh: (topic) => (topic === 'queue' || topic === 'jira' ? refresh() : undefined) };
+  return { el, refresh: (topic) => (topic === 'queue' || topic === 'jira' || topic === 'reviews' ? refresh() : undefined) };
+}
+
+// ---------- merge request reviews ----------
+
+const REVIEW_GROUPS = [
+  ['draft', 'Draft – not published'],
+  ['unreviewed', 'Unreviewed'],
+  ['changed', 'Changed since review'],
+  ['reviewed', 'Reviewed'],
+];
+const REVIEW_SCOPES = [['all', 'All'], ['forme', 'For me to review'], ['mine', 'Mine']];
+const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor'], ['nit', 'Nit']];
+const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
+
+/** The filter of the Review panel: kept for the next time the app opens. */
+const reviewFilter = (() => {
+  let f = { scope: 'all', text: '' };
+  try {
+    f = { ...f, ...JSON.parse(window.localStorage.getItem('reviewFilter') ?? '{}') };
+  } catch {
+    /* no storage: the default */
+  }
+  return {
+    get: () => f,
+    set(change) {
+      f = { ...f, ...change };
+      try {
+        window.localStorage.setItem('reviewFilter', JSON.stringify(f));
+      } catch {
+        /* not kept */
+      }
+    },
+  };
+})();
+
+function reviewsShown() {
+  const f = reviewFilter.get();
+  const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
+  return (S.reviews?.items ?? []).filter((m) => (f.scope === 'forme' ? m.forMe : f.scope === 'mine' ? m.mine : true) && words.every((w) => `${m.title} ${m.project}!${m.iid} ${m.author.name} ${m.author.username} ${m.sourceBranch} ${m.targetBranch}`.toLowerCase().includes(w)));
+}
+
+/** The Review panel: every open merge request in its group, with a filter on top. */
+function reviewPanel(r) {
+  const data = S.reviews;
+  if (!data) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the merge requests …'));
+  if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'GitLab is not set up – ', h('a', { href: '#/settings/gitlab' }, 'Settings › GitLab'), ' (its address or a repository, and a token with the scope api).'));
+  const f = reviewFilter.get();
+  const scope = h('select', { class: 'rvscope', 'aria-label': 'Which merge requests' }, REVIEW_SCOPES.map(([v, l]) => h('option', { value: v, selected: f.scope === v }, l)));
+  scope.addEventListener('change', () => {
+    reviewFilter.set({ scope: scope.value });
+    renderSide();
+  });
+  const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Filter – title, project, author …', 'aria-label': 'Filter merge requests', value: f.text });
+  const list = h('div', { class: 'scroll', 'aria-label': 'Merge requests' });
+  const fill = () => {
+    const shown = reviewsShown();
+    set(list,
+      h('div', { class: 'sub' }, `${data.fetchedAt ? `${data.error ? 'tried' : 'read'} ${relTime(data.fetchedAt)}` : 'not read yet'} · ${shown.length === data.items.length ? plural(data.items.length, 'merge request') : `${shown.length} of ${data.items.length}`}${data.more ? ' (the server has more)' : ''}`),
+      data.error ? h('div', { class: 'note', style: 'color:var(--red)', title: data.error }, data.error.slice(0, 200)) : null,
+      REVIEW_GROUPS.map(([g, label]) => {
+        const items = shown.filter((m) => m.group === g);
+        if (!items.length) return null;
+        return [h('div', { class: 'day', 'data-group': g }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
+          items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
+            mark(reviewMark(m), m.running ? 'being reviewed' : label),
+            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null), h('span', { class: 't' }, m.title))))];
+      }),
+      shown.length || data.error ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
+  };
+  text.addEventListener('input', () => {
+    reviewFilter.set({ text: text.value });
+    fill();
+  });
+  fill();
+  return [h('div', { class: 'rvfilter' }, scope, text), list];
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A few lines of a change, as a diff: the commented line is the last "+" or the marked one. */
+function codeLines(code, path, at) {
+  const lang = langOfPath(path);
+  return h('div', { class: 'diff rvcode' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang)))));
+}
+
+/** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
+function commentText(body) {
+  return body.replace(/<sub>— Kurultay[^<]*<\/sub>\s*$/, '').replace(/(```|~~~)suggestion(?::[-+\d]+)?\n/g, '$1\n').trim();
+}
+
+/** Review: the open merge requests; one of them with what was said on it and Kurultay's review. */
+function reviewScreen(id) {
+  if (!id) {
+    const counts = h('div', { class: 'toolbar' });
+    const el = h('main', { class: 'screen' },
+      h('header', { class: 'topbar' }, h('h1', {}, 'Review')),
+      h('div', { class: 'page' },
+        h('p', { class: 'lead' }, 'The open merge requests of your GitLab. Choose one on the left: you see what was said on it, and Review lets the models read the change – in the project, with the review skills of its language – and write their findings line by line. A review you start here is a draft you can edit before you publish it; Add to queue reviews it when its turn comes and publishes at once.'),
+        counts,
+        h('p', { class: 'lead' }, 'The rules of a review are skills with the tag review (Skills): give them languages: [cpp] and standard: ">=17" to use them for that language and standard only. Kurultay brings general, C, C++ and Java rules of its own; a skill of yours with the same name takes the place of one of them.')));
+    const fill = () => {
+      const items = S.reviews?.items ?? [];
+      set(counts, S.reviews?.configured === false
+        ? h('span', { class: 'chip' }, 'GitLab is not set up – ', h('a', { href: '#/settings/gitlab' }, 'Settings › GitLab'))
+        : REVIEW_GROUPS.map(([g, label]) => h('span', { class: 'chip', 'data-count': g }, `${label}: ${items.filter((m) => m.group === g).length}`)));
+    };
+    fill();
+    return { el, refresh: (topic) => (topic === 'reviews' ? fill() : undefined), status: fill };
+  }
+
+  const title = h('h1', {}, '');
+  const sub = h('span', { class: 'rvsub' });
+  const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
+  const actions = h('span', { class: 'rvacts' });
+  const body = h('div', { class: 'page rvpage' });
+  const el = h('main', { class: 'screen' },
+    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
+    body);
+  let data;
+  let editing = null;
+  let loading = false;
+  let again = false;
+
+  const run = (btn, fn) => act(btn, async () => {
+    await fn();
+    await refresh(true);
+    void loadSide();
+  });
+
+  function header() {
+    const { mr, review, running } = data;
+    title.textContent = mr.title;
+    set(sub, h('span', { class: 'mono' }, `${mr.project}!${mr.iid}`), ` · ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch}${mr.draft ? ' · draft' : ''}${mr.updatedAt ? ` · changed ${relTime(mr.updatedAt)}` : ''}`);
+    const g = running ? ['Reviewing', 's-running'] : { draft: ['Draft – not published', 's-paused'], unreviewed: ['Unreviewed', 's-waiting'], changed: ['Changed since review', 's-paused'], reviewed: ['Reviewed', 's-done'] }[data.group];
+    pill.className = `pill ${g[1]}`;
+    pill.lastChild.textContent = g[0];
+    const queued = (S.queue?.items ?? []).find((i) => i.review === id);
+    const testing = testingNow();
+    set(actions,
+      mr.webUrl ? h('button', { class: 'btn small', onclick: () => api.openExternal(mr.webUrl) }, 'Open in GitLab') : null,
+      running
+        ? h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')
+        : [
+            queued
+              ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
+              : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue'),
+            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The models read the change and write their findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
+          ]);
+  }
+
+  function progress(review) {
+    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
+      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null),
+      review.activity?.length ? h('div', { class: 'rvact mono' }, review.activity.map((a) => h('div', {}, a))) : null);
+  }
+
+  function facts(review) {
+    const chips = [
+      ...review.languages.map((l) => h('span', { class: 'chip', title: l.from ? `from ${l.from}` : 'the build files do not say which standard' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
+      ...review.skills.map((k) => h('span', { class: 'chip', title: k.builtin ? 'one of Kurultay\'s own review skills' : `your skill, from ${k.source}` }, icon('skills'), k.name)),
+      review.model ? h('span', { class: 'chip' }, review.model.split('@')[0]) : null,
+      review.files ? h('span', { class: 'chip' }, `${plural(review.files, 'file')} · +${review.added} −${review.removed}`) : null,
+      review.since ? h('span', { class: 'chip', title: `what changed since commit ${review.since.slice(0, 10)}` }, 'the changes since the last review') : null,
+    ].filter(Boolean);
+    return chips.length ? h('div', { class: 'rvfacts' }, chips) : null;
+  }
+
+  function finding(f, review, canEdit) {
+    const editingThis = editing === f.id;
+    const sev = h('select', { class: 'rvsev', 'aria-label': 'Severity', disabled: !canEdit }, SEVERITIES.map(([v, l]) => h('option', { value: v, selected: f.severity === v }, l)));
+    sev.addEventListener('change', () => run(null, () => call('reviews.edit', { id, finding: f.id, severity: sev.value })));
+    const text = h('textarea', { class: 'inp area', 'aria-label': 'Comment', rows: '4' });
+    text.value = f.body;
+    const sug = h('textarea', { class: 'inp area mono', 'aria-label': 'Suggested code', rows: '2', placeholder: 'Suggested code for this line (empty: none)' });
+    sug.value = f.suggestion ?? '';
+    return h('article', { class: `rvf sev-${f.severity}${f.state === 'failed' ? ' failed' : ''}`, 'data-finding': f.id, 'data-state': f.state },
+      h('div', { class: 'rvfhead' },
+        h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`),
+        f.asked ? h('small', { title: `the reviewer named line ${f.asked}, which is not part of the change` }, ` (near line ${f.asked})`) : null,
+        h('span', { class: 'grow' }),
+        f.state === 'published' ? h('span', { class: 'pill s-done' }, h('i'), f.general ? 'Sent as a general comment' : 'Published') : sev,
+        canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => { editing = f.id; render(); } }, 'Edit') : null,
+        canEdit ? h('button', { class: 'iconbtn', title: 'Take this comment out', 'aria-label': `Remove the comment on ${f.path}:${f.line}`, onclick: (e) => run(e.currentTarget, () => call('reviews.edit', { id, finding: f.id, remove: true })) }, icon('trash')) : null),
+      f.code?.length ? codeLines(f.code, f.path, f.line) : null,
+      editingThis
+        ? h('div', { class: 'rvedit' }, text, sug,
+            h('div', { class: 'toolbar' }, h('span', { class: 'grow' }),
+              h('button', { class: 'btn small', onclick: () => { editing = null; render(); } }, 'Cancel'),
+              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); editing = null; }) }, 'Save')))
+        : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
+      f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
+  }
+
+  function draft(review) {
+    const open = review.findings.filter((f) => f.state !== 'published');
+    const done = review.findings.filter((f) => f.state === 'published');
+    const canEdit = !data.running;
+    const waiting = open.length > 0 || (!review.summaryPublished && review.status !== 'failed');
+    const summary = h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished });
+    summary.value = review.summary ?? '';
+    summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
+    const head = data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
+    return h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' },
+      h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
+        !data.running && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
+        !data.running && waiting ? h('button', { class: 'btn small green', title: 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
+      review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      facts(review),
+      review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || data.running ? markdownEl(review.summary || '—', 'md') : summary),
+      open.map((f) => finding(f, review, canEdit)),
+      // what this review already put on the merge request is in the conversation below
+      done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
+      !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
+  }
+
+  function conversation() {
+    const ds = data.discussions;
+    if (!ds.length) return null;
+    return h('section', { class: 'rvsection', 'aria-label': 'Comments on the merge request' },
+      h('div', { class: 'toolbar' }, h('h2', {}, 'On the merge request'), h('small', { style: 'color:var(--muted)' }, `${plural(ds.length, 'discussion')} · ${plural(ds.reduce((n, d) => n + d.notes.length, 0), 'comment')}`)),
+      ds.map((d) => h('article', { class: `rvd${d.resolved ? ' resolved' : ''}`, 'data-discussion': d.id },
+        h('div', { class: 'rvfhead' },
+          h('span', { class: 'mono rvloc' }, d.path ? `${d.path}${d.line ? `:${d.line}` : d.oldLine ? `:${d.oldLine} (old)` : ''}` : 'General'),
+          h('span', { class: 'grow' }),
+          d.kurultay ? h('span', { class: 'chip', title: 'written by a Kurultay review' }, 'Kurultay') : null,
+          d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
+          d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null),
+        d.notes.map((n, i) => h('div', { class: `rvnote${i ? ' reply' : ''}` },
+          h('div', { class: 'rvwho' }, h('b', {}, n.author.name || n.author.username), h('small', {}, n.at ? ` · ${relTime(n.at)}` : '')),
+          markdownEl(commentText(n.body), 'md rvbody'))))));
+  }
+
+  function render() {
+    if (!data) return;
+    header();
+    const r = data.review;
+    const showDraft = r && (data.running || r.status !== 'published' || r.findings.some((f) => f.state !== 'published'));
+    set(body,
+      data.error ? h('div', { class: 'rverr' }, data.error) : null,
+      data.running && r ? progress(r) : null,
+      showDraft ? draft(r) : null,
+      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r)) : null,
+      conversation(),
+      !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
+  }
+
+  async function refresh(fresh = false) {
+    if (loading) return void (again = true);
+    loading = true;
+    try {
+      data = await call('reviews.get', { id, refresh: fresh });
+      // a text being edited is not thrown away by a refresh of the screen
+      if (!editing || !data.review?.findings.some((f) => f.id === editing)) {
+        editing = null;
+        render();
+      } else header();
+    } catch (e) {
+      if (!data) set(body, h('div', { class: 'rverr' }, e.message));
+      else toast(e.message, true);
+    } finally {
+      loading = false;
+      if (again) {
+        again = false;
+        void refresh();
+      }
+    }
+  }
+  void refresh(true);
+  return { el, refresh: (topic, cid) => ((topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
 }
 
 function jiraScreen() {
@@ -1870,12 +2155,12 @@ function settingsScreen(tabArg) {
   }
   const sample = h('div', { class: 'worklog', 'aria-hidden': 'true' }, h('div', { class: 'log', style: 'max-height:none' },
     h('div', { class: 'step t-read' }, h('h3', {}, h('span', { class: 'tt' }, '0:04'), h('span', { class: 'tag' }, 'READ'), h('span', { class: 'what' }, 'reading src/main.c')), h('div', { class: 'ln' }, '42| int main(void) {'))));
-  const card = (title, note, ...body) => h('section', { class: 'card', 'aria-label': title, style: 'display:flex;flex-direction:column;gap:12px;max-width:980px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, title), h('span', { class: 'muted', style: 'font-size:12px' }, note)), ...body);
+  const card = (title, note, ...body) => h('section', { class: 'card', 'aria-label': title, style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, title), h('span', { class: 'muted', style: 'font-size:12px' }, note)), ...body);
   panes.editor = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     card('Theme', 'saved in settings.json as "ui.theme"', themeBtns),
     card('Text size', 'the work log, the questions and the answers in the middle · "ui.textSize"', sizeBtns, sample),
   );
-  const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;max-width:980px' });
+  const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px' });
   // --- general: the version and its updates
   const updState = h('span', { class: 'updstate', style: 'flex:1;min-width:240px;font-size:13px;line-height:1.5' });
   const checkNow = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
@@ -1895,7 +2180,7 @@ function settingsScreen(tabArg) {
   const versionCard = card('Version', `Kurultay ${S.info?.version ?? ''} · updates from "Update file" below`, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, updState, checkNow, restartNow));
   showUpdate();
   panes.general = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
-    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:980px' }, search),
+    h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:720px' }, search),
     versionCard,
     tabFields.general,
     more,
@@ -1998,7 +2283,7 @@ const TAG_USE = {
   build: ['Build & tests – the build', 'build commands, JDK, mirrors, profiles'],
   testing: ['Build & tests – the tests', 'test commands, which tests, test data'],
   formatting: ['Agent – after editing', 'formatter, line length, imports'],
-  review: ['Review (when it runs)', 'what to look for in the change'],
+  review: ['Review – a merge request review', 'what to look for in the change. In the front matter, languages: [cpp] and standard: ">=17" keep it to merge requests of that language and standard (c, cpp, java, python, …; without them: every review)'],
   deliver: ['Deliver – commit and merge request', 'how commits, branches and merge requests are named'],
   general: ['By keywords, as the task needs it', 'loaded when the task mentions its keywords, or always'],
 };
@@ -2156,12 +2441,13 @@ function show() {
     r.name === 'settings' ? settingsScreen(r.arg) :
     r.name === 'skills' ? skillsScreen(r.arg) :
     r.name === 'queue' ? queueScreen() :
+    r.name === 'review' ? reviewScreen(r.arg) :
     sessionScreen(undefined);
   S.screen = screen;
   set(app, rail, side, screen.el);
   renderSide();
   // the panel of goals, questions and skills reads its list when it opens
-  if (['notes', 'ask', 'skills'].includes(place(r))) void loadSide();
+  if (['notes', 'ask', 'skills', 'review'].includes(place(r))) void loadSide();
   screen.focus?.();
 }
 
@@ -2173,7 +2459,7 @@ const refreshStatus = debounce(async () => {
   S.screen?.status?.();
 }, 300);
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills'].includes(c.topic)) refreshSide();
+  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills', 'reviews'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id);

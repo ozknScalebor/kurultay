@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Desktop: **Review** – a new place in the rail. The open merge requests of your GitLab in groups (*Unreviewed*, *Reviewed*, *Changed since review*, *Draft – not published*) with a filter (all, for you to review, yours, words); a merge request shows what was said on it, in order, with file and line, replies and what is resolved. *Review* lets the models review it: the merge request's branch in a work tree of its own, a reviewer agent that reads the change in the project and cannot change anything, findings on the lines of the change with a severity, the lines around them and a suggested fix. By hand the review is a draft you edit and *Publish*; *Add to queue* reviews it when its turn comes and publishes at once. On GitLab each finding is a comment on its line (the fix as GitLab's own suggestion), then a closing comment; all end with "— Kurultay". A review after new commits looks at what changed since and does not repeat itself. Kurultay never approves or merges.
+- Review skills: skills with `tag: review` are the rules of a review; the new front matter `languages:` and `standard:` keep one to a language and the standard the project builds with (C++17, Java 17 – read from CMake, Makefiles, Meson, Visual Studio projects, Maven, Gradle and OSGi bundles; a `.h` file is told to be C or C++ by its text and its folder). Skills that cannot fit are left out by rule, and of the rest the model picks. Kurultay brings general, C, C++ (all, C++11 and later, before C++11) and Java (all, 8 and later, before 8) review skills; a skill of yours with the same name takes its place.
+- The queue takes merge request reviews beside Jira issues, in one order.
+- Desktop: in a large window (full screen) the groups of the settings fill it – beside each other, as many as fit – instead of one narrow column at the left with the rest of the window empty; the version card and a review's panes use the width too.
+- New setting `review.language` (*Settings › GitLab › Language of the comments*, default Turkish).
 - Releases: the scenarios with real models no longer run for every release – only for one whose commit message has `[scenarios]` (a change in how the agent works), or by hand. A release without them is the latest release at once; *Run workflow › latest* makes an existing pre-release the latest one.
 
 ## v0.3.14

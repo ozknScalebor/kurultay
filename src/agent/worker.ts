@@ -104,7 +104,7 @@ export function shellNote(platform: NodeJS.Platform = process.platform): string 
 /** families whose reasoning is sent back with their tool calls */
 const REASONING_ROUND_TRIP = /^(?:kimi-|k3[.-]|deepseek|glm-|minimax-)/;
 
-const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'find_definition', 'find_references', 'repo_map', 'skill', 'skill_file', 'ask_user', 'finish'];
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search_code', 'grep', 'find_symbol', 'find_definition', 'find_references', 'repo_map', 'skill', 'skill_file', 'ask_user', 'review_comment', 'finish'];
 
 /** what an explore helper is told */
 const EXPLORE_ROLE = `You are a helper of another agent: answer its question about the code base. Search and read as needed (you cannot change files). When you know the answer, call finish: its summary is all the other agent sees – give the facts it asked for with the file:line places and short code excerpts where they matter, no advice and no plan. When something cannot be found, say what you looked at.`;
@@ -179,7 +179,7 @@ export class AgentWorker {
     private readonly spec: WorkerSpec,
     private readonly router: Router,
     private readonly cfg: KurultayConfig,
-    deps: { index?: ProjectIndex; materializer: Materializer; root: string; bus?: EventBus; signal?: AbortSignal; external?: ExternalTools; inbox?: Inbox; onCheckpoint?: (s: WorkSnapshot) => void; askUser?: ToolContext['askUser'] },
+    deps: { index?: ProjectIndex; materializer: Materializer; root: string; bus?: EventBus; signal?: AbortSignal; external?: ExternalTools; inbox?: Inbox; onCheckpoint?: (s: WorkSnapshot) => void; askUser?: ToolContext['askUser']; reviewComment?: ToolContext['reviewComment'] },
     private readonly bus = deps.bus,
     private readonly signal = deps.signal,
   ) {
@@ -213,6 +213,7 @@ export class AgentWorker {
       external: deps.external,
       readCache: new Map(),
       askUser: deps.askUser,
+      reviewComment: deps.reviewComment,
       // the acceptance criteria are the checklist (Qwen Code todo_write); one-rule tasks need none
       todos: (spec.acceptance?.length ?? 0) >= 3 && !spec.readOnly ? spec.acceptance!.map((c, i) => ({ id: `R${i + 1}`, content: c, status: 'pending' as const, task: true })) : undefined,
     };
@@ -291,6 +292,8 @@ export class AgentWorker {
     if (!this.toolCtx.subagent) hidden.add('explore');
     // a question to the user only where someone answers (a desktop session, not the Jira work or a helper)
     if (!this.toolCtx.askUser) hidden.add('ask_user');
+    // a finding goes on a merge request only in a review
+    if (!this.toolCtx.reviewComment) hidden.add('review_comment');
     this.toolCtx.hidden = hidden.size ? hidden : undefined;
   }
 

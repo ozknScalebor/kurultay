@@ -156,6 +156,9 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'gitlab.workDir', tab: 'gitlab', section: 'Merge request pipeline', label: 'Clone folder', type: 'text', default: '', example: '~/.kurultay/jira-work',
     help: 'Where the repositories of the Jira work are cloned, with the work tree of every issue.',
     values: 'A folder path. Empty: ~/.kurultay/jira-work.' },
+  { path: 'review.language', tab: 'gitlab', section: 'Review', label: 'Language of the comments', type: 'text', default: 'Turkish', example: 'English',
+    help: 'The language a merge request review writes its comments and its summary in (Review, in the rail). Code, names and technical terms stay as they are.',
+    values: 'A language name: Turkish, English, …' },
   { path: 'gitlab.url', tab: 'gitlab', section: 'Merge request pipeline', label: 'GitLab address', type: 'text', default: '', example: 'https://gitlab.company.local/gitlab',
     help: 'The base address of GitLab, needed only when GitLab runs under a path (https://server/gitlab) – the API address is then not the repository\'s host.',
     values: 'A URL. Empty: taken from the repository URL.' },
@@ -481,7 +484,7 @@ export function deletePath(o: Record<string, unknown>, path: string): void {
 const SHOWN = new Set([
   'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
-  'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url',
+  'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url', 'review.language',
   'orchestrator.maxIterations', 'orchestrator.maxStepsPerWorker', 'orchestrator.subagents', 'orchestrator.testFirst', 'orchestrator.maxMinutes',
   'verify.build', 'verify.test', 'verify.timeoutMs', 'verify.fixFailures', 'verify.earlyBaseline',
   'tools.allowCommands', 'tools.commandTimeoutMs', 'tools.allowNetworkCommands',

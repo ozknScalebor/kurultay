@@ -1,0 +1,783 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ReviewComment } from '../agent/tools.js';
+import { loadOrBuildIndexAsync, type App } from '../app.js';
+import { kurultayHome, type GitLabConfig, type KurultayConfig } from '../config.js';
+import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
+import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrUser } from '../integrations/gitlab-mr.js';
+import { Orchestrator } from '../orchestrator/orchestrator.js';
+import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
+import { detectLanguages, type ChangeLanguage } from '../review/language.js';
+import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
+import { SkillRegistry } from '../skills/skills.js';
+import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
+import { EventBus, type KEvent } from '../util/events.js';
+
+/**
+ * Merge request reviews of the desktop app: the open merge requests of the GitLab server, what
+ * was said on each, and a review by the models – a reviewer agent that reads the change in a
+ * work tree of the merge request's branch (it sees the whole project, not only the diff), picks
+ * the review skills of the change's languages and standards, and gives its findings line by
+ * line. A review started by hand is a draft the user edits and publishes; one from the queue is
+ * published as soon as it is done.
+ */
+
+export type Severity = ReviewComment['severity'];
+
+export interface Finding {
+  id: string;
+  path: string;
+  oldPath: string;
+  /** line of the new file the comment stands on */
+  line: number;
+  /** the old file's line beside it (a line the change did not touch) */
+  oldLine?: number;
+  /** the line the reviewer named, when the comment was moved to the nearest line of the change */
+  asked?: number;
+  severity: Severity;
+  body: string;
+  suggestion?: string;
+  /** the lines of the change around it */
+  code: Array<{ line: number; kind: 'add' | 'context'; text: string }>;
+  state: 'draft' | 'published' | 'failed';
+  /** published as a comment on the merge request, not on its line (the server refused the line) */
+  general?: boolean;
+  error?: string;
+}
+
+export interface ReviewState {
+  id: string;
+  projectId: number;
+  iid: number;
+  project: string;
+  title: string;
+  webUrl: string;
+  status: 'running' | 'draft' | 'published' | 'failed' | 'stopped';
+  /** by hand: a draft to publish; from the queue: published when done */
+  mode: 'manual' | 'queue';
+  startedAt: string;
+  endedAt?: string;
+  /** the head commit that was reviewed */
+  sha: string;
+  refs?: DiffRefs;
+  /** the head commit of the review before this one (this one looked at what changed since) */
+  since?: string;
+  phase?: string;
+  /** what the reviewer did last (while it runs) */
+  activity?: string[];
+  model?: string;
+  steps?: number;
+  languages: ChangeLanguage[];
+  skills: Array<{ name: string; builtin: boolean; source: string }>;
+  skippedSkills?: string[];
+  files: number;
+  added: number;
+  removed: number;
+  findings: Finding[];
+  summary?: string;
+  summaryPublished?: boolean;
+  error?: string;
+}
+
+export type MrGroup = 'draft' | 'unreviewed' | 'changed' | 'reviewed';
+
+export interface ReviewsDeps {
+  config(): KurultayConfig;
+  openProject(root: string, bus: EventBus): Promise<App>;
+  changed(topic: string, id?: string, delay?: number): void;
+  track(owner: string, label: string): (e: KEvent) => void;
+  endUsage(owner: string): void;
+  /** throws while the models are tested */
+  notTesting(what: string): void;
+  /** folders of the projects open in the app (an analysis of the same repository is used) */
+  projects(): string[];
+  /** a review ended (the queue goes on) */
+  onEnd(id: string, state: ReviewState): void;
+  doFetch?: typeof fetch;
+  /** how long a list of merge requests is good for (default 60 s) */
+  listTtlMs?: number;
+}
+
+const SEVERITY_WORDS: Record<string, Record<Severity, string>> = {
+  turkish: { blocker: 'Engelleyici', major: 'Önemli', minor: 'Küçük', nit: 'Öneri' },
+  english: { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' },
+};
+const WORDS: Record<string, { title: string; none: string; comments: (n: number) => string; commit: string; languages: string; skills: string; since: string; notOnLine: string }> = {
+  turkish: {
+    title: 'Kurultay incelemesi',
+    none: 'Satır yorumu yok.',
+    comments: (n) => `${n} satır yorumu`,
+    commit: 'İncelenen commit',
+    languages: 'Diller',
+    skills: 'Kurallar',
+    since: 'Önceki incelemeden sonra değişenlere bakıldı',
+    notOnLine: 'satıra eklenemedi',
+  },
+  english: {
+    title: 'Kurultay review',
+    none: 'No line comments.',
+    comments: (n) => `${n} line comment${n === 1 ? '' : 's'}`,
+    commit: 'Reviewed commit',
+    languages: 'Languages',
+    skills: 'Rules',
+    since: 'Looked at what changed since the review before',
+    notOnLine: 'could not be put on the line',
+  },
+};
+/** the mark at the end of every comment Kurultay writes: how its comments are told from people's */
+export const REVIEW_MARK = '— Kurultay';
+
+const langKey = (language: string): string => (/^t(ü|u)rk/i.test(language.trim()) ? 'turkish' : 'english');
+const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+
+function readJson<T>(file: string): T | undefined {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+function writeJson(file: string, v: unknown): void {
+  mkdirSync(join(file, '..'), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(v, null, 1));
+  renameSync(tmp, file);
+}
+
+export function reviewsDir(): string {
+  return join(kurultayHome(), 'reviews');
+}
+
+/** A finding as the comment that goes to GitLab: severity, text, the suggestion as GitLab's own block (one click applies it), the mark. */
+export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion'>, language: string, where?: string): string {
+  const sev = SEVERITY_WORDS[langKey(language)]![f.severity];
+  const fence = f.suggestion?.includes('```') ? '~~~' : '```';
+  const sug = f.suggestion ? (where ? `\n\n${fence}\n${f.suggestion}\n${fence}` : `\n\n${fence}suggestion:-0+0\n${f.suggestion}\n${fence}`) : '';
+  return `${where ? `\`${where}\` – ` : ''}**${sev}:** ${f.body.trim()}${sug}\n\n<sub>${REVIEW_MARK}</sub>`;
+}
+
+/** The note that closes a review on the merge request. */
+export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'languages' | 'skills' | 'sha' | 'since' | 'model'>, language: string): string {
+  const k = langKey(language);
+  const w = WORDS[k]!;
+  const sev = SEVERITY_WORDS[k]!;
+  const placed = st.findings.filter((f) => f.state !== 'failed');
+  const counts = (['blocker', 'major', 'minor', 'nit'] as Severity[]).map((s) => [s, placed.filter((f) => f.severity === s).length] as const).filter(([, n]) => n);
+  const lines = [`## ${w.title}`, '', (st.summary ?? '').trim() || w.none, ''];
+  lines.push(placed.length ? `**${w.comments(placed.length)}:** ${counts.map(([s, n]) => `${n} ${sev[s].toLowerCase()}`).join(', ')}` : `**${w.none}**`);
+  if (st.languages.length) lines.push(`${w.languages}: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version}` : ''}`).join(', ')}`);
+  if (st.skills.length) lines.push(`${w.skills}: ${st.skills.map((s) => s.name).join(', ')}`);
+  lines.push(`${w.commit}: ${st.sha.slice(0, 10)}${st.since ? ` (${w.since}: ${st.since.slice(0, 10)})` : ''}`);
+  lines.push('', `<sub>${REVIEW_MARK}${st.model ? ` · ${st.model.split('@')[0]}` : ''}</sub>`);
+  return lines.join('\n');
+}
+
+const REVIEW_ROLE = (language: string) => `You review a merge request; you do not change it. You cannot change files, and you do not build or run the project here: you read.
+
+How to work:
+1. Read the whole change below. When it was cut, the rest is in the file named there.
+2. For every changed function, type or configuration: open the file around it (read_file), then what calls it and what it calls (search, find_references, find_definition), until you know whether the change is right. A diff alone hides most real problems – the caller that passes something the new code does not expect, the second place that needed the same change.
+3. Give each real problem with review_comment as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the new file).
+4. When you have looked at everything, call finish. Its summary is the closing word the author reads: what the change does in a sentence or two, whether you found it sound, the most important problems (not all of them again), and what you could not check.
+
+Rules:
+- Comment only on what this merge request changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out. A wrong comment costs the author more than a missed nit.
+- No comments on formatting or on taste, none that only describe the code, no praise.
+- Do not repeat what was already said on the merge request (listed below, when there is any).
+- A change with nothing wrong gets no line comments; say so in the summary.
+- Write every comment and the summary in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
+
+/** The lowest context window among the models that may do the work, as a budget of characters for the change. */
+function diffBudget(app: App): number {
+  const ctx = app.router.list().filter((h) => h.caps.reachable).map((h) => h.caps.contextWindow || 0).filter((n) => n > 0);
+  const min = ctx.length ? Math.min(...ctx) : 32_000;
+  return Math.max(8000, Math.min(240_000, Math.floor(min * 0.35 * 3.2)));
+}
+
+export class Reviews {
+  private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
+  private listing?: Promise<void>;
+  private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
+  private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[] }>();
+  private closing = false;
+
+  constructor(private readonly deps: ReviewsDeps) {}
+
+  private gitlab(): GitLabConfig {
+    return this.deps.config().gitlab ?? {};
+  }
+
+  private client(): GitLabMrs {
+    return new GitLabMrs(this.gitlab(), this.deps.doFetch);
+  }
+
+  private language(): string {
+    return this.deps.config().review?.language?.trim() || 'Turkish';
+  }
+
+  private file(id: string): string {
+    return join(reviewsDir(), 'state', `${safe(id)}.json`);
+  }
+
+  /** The review of a merge request: the running one, else the last one kept. */
+  state(id: string): ReviewState | undefined {
+    const live = this.running.get(id)?.state;
+    if (live) return live;
+    const st = readJson<ReviewState>(this.file(id));
+    // the app closed while it ran
+    if (st?.status === 'running') {
+      st.status = st.findings.length ? 'stopped' : 'failed';
+      st.error = 'Kurultay was closed while the review ran';
+      st.phase = undefined;
+    }
+    return st;
+  }
+
+  private save(st: ReviewState): void {
+    writeJson(this.file(st.id), st);
+    this.deps.changed('reviews', st.id, 150);
+  }
+
+  isRunning(id: string): boolean {
+    return this.running.has(id);
+  }
+
+  anyRunning(): boolean {
+    return this.running.size > 0;
+  }
+
+  /** Which group a merge request is in: what the review knows first, then what people said. */
+  private group(mr: MergeRequestInfo, st?: ReviewState): MrGroup {
+    const drafts = !!st && st.status !== 'running' && (st.findings.some((f) => f.state !== 'published') || (st.status === 'draft' && !st.summaryPublished));
+    if (drafts && st.status !== 'failed') return 'draft';
+    if (st?.status === 'published' && st.sha && mr.sha && st.sha !== mr.sha) return 'changed';
+    if (mr.userNotes > 0 || st?.status === 'published') return 'reviewed';
+    return 'unreviewed';
+  }
+
+  private async load(signal?: AbortSignal): Promise<void> {
+    const prev = this.cache;
+    try {
+      const c = this.client();
+      const me = prev?.me ?? (await c.me(signal).catch(() => undefined));
+      const r = await c.open(signal);
+      this.cache = { at: Date.now(), items: r.items, more: r.more, me };
+      this.prune(r.items, r.more);
+    } catch (e) {
+      const text = errorMessage(e);
+      // the list of the last look stays, with why this one failed
+      this.cache = { at: Date.now(), items: prev?.items ?? [], more: prev?.more ?? false, me: prev?.me, error: e instanceof GitLabError ? text : connectionText(text) };
+    }
+  }
+
+  /** The open merge requests in their groups. A list older than a minute is read again; `refresh` reads it now. */
+  async list(refresh = false, signal?: AbortSignal) {
+    let configured = true;
+    try {
+      this.client();
+    } catch (e) {
+      configured = false;
+      return { configured, error: errorMessage(e), items: [], more: false, running: [] as string[] };
+    }
+    const stale = !this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000);
+    if (refresh || stale) {
+      this.listing ??= this.load(signal).finally(() => (this.listing = undefined));
+      await this.listing;
+    }
+    const c = this.cache!;
+    const items = c.items.map((mr) => {
+      const st = this.state(mr.id);
+      const mine = !!c.me?.username && mr.author.username === c.me.username;
+      const forMe = !!c.me?.username && (mr.reviewers.includes(c.me.username) || mr.assignees.includes(c.me.username));
+      return {
+        ...mr,
+        description: undefined,
+        group: this.group(mr, st),
+        mine,
+        forMe,
+        running: this.running.has(mr.id),
+        ...(st ? { review: { status: st.status, mode: st.mode, sha: st.sha, findings: st.findings.length, drafts: st.findings.filter((f) => f.state === 'draft').length, at: st.endedAt ?? st.startedAt, phase: st.phase, error: st.error } } : {}),
+      };
+    });
+    return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
+  }
+
+  /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
+  private prune(open: MergeRequestInfo[], more: boolean): void {
+    if (more) return;
+    const dir = join(reviewsDir(), 'trees');
+    const keep = new Set(open.map((m) => this.treeName(m.project, m.iid)));
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      if (keep.has(n) || [...this.running.values()].some((r) => this.treeName(r.state.project, r.state.iid) === n)) continue;
+      try {
+        rmSync(join(dir, n), { recursive: true, force: true });
+      } catch {
+        /* in use: the next look takes it */
+      }
+    }
+  }
+
+  private treeName(project: string, iid: number): string {
+    return `${safe(project).slice(0, 80)}-${iid}`;
+  }
+
+  private mrOf(id: string): MergeRequestInfo | undefined {
+    return this.cache?.items.find((m) => m.id === id);
+  }
+
+  private static parse(id: string): { projectId: number; iid: number } {
+    const m = /^(\d+)!(\d+)$/.exec(id);
+    if (!m) throw new Error(`not a merge request: ${id}`);
+    return { projectId: Number(m[1]), iid: Number(m[2]) };
+  }
+
+  /** One merge request: what was said on it, and Kurultay's review of it. */
+  async get(id: string, refresh = false, signal?: AbortSignal) {
+    const { projectId, iid } = Reviews.parse(id);
+    const c = this.client();
+    let mr = this.mrOf(id);
+    let error: string | undefined;
+    if (!mr || refresh) {
+      try {
+        mr = await c.detail(projectId, iid, signal);
+      } catch (e) {
+        if (!mr) throw e;
+        error = errorMessage(e);
+      }
+    }
+    const st = this.state(id);
+    let talk = this.talk.get(id);
+    if (!talk || refresh || talk.sha !== mr!.sha || Date.now() - talk.at > 30_000) {
+      try {
+        talk = { at: Date.now(), sha: mr!.sha, items: await c.discussions(projectId, iid, signal) };
+        this.talk.set(id, talk);
+      } catch (e) {
+        error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+      }
+    }
+    const discussions = (talk?.items ?? []).map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: !!d.sha && !!mr!.sha && d.sha !== mr!.sha }));
+    return {
+      mr: mr!,
+      group: this.group({ ...mr!, userNotes: Math.max(mr!.userNotes, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),
+      discussions,
+      ...(st ? { review: st } : {}),
+      running: this.running.has(id),
+      ...(error ? { error } : {}),
+    };
+  }
+
+  /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
+  start(id: string, mode: 'manual' | 'queue'): ReviewState {
+    const live = this.running.get(id);
+    if (live) return live.state;
+    this.deps.notTesting('start a review');
+    const { projectId, iid } = Reviews.parse(id);
+    this.client();
+    const known = this.mrOf(id);
+    const before = this.state(id);
+    const st: ReviewState = {
+      id,
+      projectId,
+      iid,
+      project: known?.project ?? before?.project ?? '',
+      title: known?.title ?? before?.title ?? id,
+      webUrl: known?.webUrl ?? before?.webUrl ?? '',
+      status: 'running',
+      mode,
+      startedAt: new Date().toISOString(),
+      sha: known?.sha ?? '',
+      phase: 'reading the merge request',
+      languages: [],
+      skills: [],
+      files: 0,
+      added: 0,
+      removed: 0,
+      findings: [],
+    };
+    const ctl = new AbortController();
+    const run = { ctl, state: st, done: Promise.resolve() };
+    this.running.set(id, run);
+    this.save(st);
+    run.done = this.run(st, before, ctl.signal)
+      .catch((e: unknown) => {
+        st.status = ctl.signal.aborted ? 'stopped' : 'failed';
+        st.error = ctl.signal.aborted ? 'stopped' : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+      })
+      .then(async () => {
+        st.phase = undefined;
+        st.activity = undefined;
+        st.endedAt = new Date().toISOString();
+        // a review of the queue is published at once – also what a stopped one found stays a draft
+        if (st.mode === 'queue' && st.status === 'draft' && !this.closing) await this.publishState(st).catch((e: unknown) => void (st.error = errorMessage(e)));
+        this.running.delete(id);
+        this.deps.endUsage(`review:${id}`);
+        this.save(st);
+        if (!this.closing) this.deps.onEnd(id, st);
+      });
+    return st;
+  }
+
+  /** The queue reached a merge request whose review already runs (started by hand): it is the queue's now, and published when done. */
+  toQueue(id: string): boolean {
+    const r = this.running.get(id);
+    if (!r) return false;
+    r.state.mode = 'queue';
+    this.save(r.state);
+    return true;
+  }
+
+  stop(id: string): { ok: boolean } {
+    const r = this.running.get(id);
+    if (!r) return { ok: false };
+    r.ctl.abort(new Error('stopped'));
+    return { ok: true };
+  }
+
+  /** two reviews of one repository share its clone: their git work on it goes one after the other */
+  private readonly gitQueue = new KeyedQueue();
+
+  /** Where a project is cloned from: the configured repository when it is this project (its protocol and address are the user's choice), else the server's HTTPS address. */
+  private cloneUrl(project: { path: string; httpUrl: string }): string {
+    const cfg = this.gitlab();
+    try {
+      if (cfg.repo && projectOf(cfg.repo, cfg.url).path.toLowerCase() === project.path.toLowerCase()) return cfg.repo;
+    } catch {
+      /* not a URL: the server's */
+    }
+    if (!project.httpUrl) throw new Error(`GitLab gave no address to clone ${project.path} from`);
+    return project.httpUrl;
+  }
+
+  /** The overview of an earlier analysis, when the same repository is open as a project in the app. */
+  private overview(projectPath: string): string {
+    for (const root of this.deps.projects()) {
+      try {
+        const cfg = readFileSync(join(root, '.git', 'config'), 'utf8');
+        if (!cfg.toLowerCase().includes(projectPath.toLowerCase())) continue;
+        const arch = readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8').trim();
+        if (arch) return arch.slice(0, 6000);
+      } catch {
+        /* no analysis there */
+      }
+    }
+    return '';
+  }
+
+  private async run(st: ReviewState, before: ReviewState | undefined, signal: AbortSignal): Promise<void> {
+    const show = (phase: string) => {
+      st.phase = phase;
+      this.save(st);
+    };
+    const c = this.client();
+    const mr = await c.detail(st.projectId, st.iid, signal);
+    Object.assign(st, { project: mr.project, title: mr.title, webUrl: mr.webUrl, sha: mr.sha, refs: mr.diffRefs });
+    if (!mr.sha) throw new Error('the merge request has no commit yet');
+    const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
+    this.talk.set(st.id, { at: Date.now(), sha: mr.sha, items: discussions });
+    const project = await c.project(st.projectId, signal);
+
+    // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
+    show('fetching the branch');
+    const url = this.cloneUrl(project);
+    const cloneDir = join(reviewsDir(), 'repos', repoSlug(`${project.path || mr.project}`));
+    const clone = new GitRepo(cloneDir, this.gitlab(), signal);
+    const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
+    // two reviews of one repository share its clone: their git work on it goes one after the other
+    const base = await this.gitQueue.run(cloneDir, async () => {
+      await clone.sync(url);
+      const ref = `refs/kurultay/mr/${st.iid}`;
+      const fetched = await clone.git(['fetch', '--quiet', 'origin', `+refs/merge-requests/${st.iid}/head:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
+      if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
+      const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
+      if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
+      let from = mr.diffRefs?.base_sha;
+      if (!from || !(await has(from))) {
+        const mb = await clone.git(['merge-base', `origin/${mr.targetBranch}`, mr.sha], { allowFail: true });
+        from = mb.code === 0 ? mb.stdout.trim() : undefined;
+      }
+      if (!from) throw new Error(`the commit the merge request starts from could not be found (target branch ${mr.targetBranch})`);
+      const tree = new GitRepo(dir, this.gitlab(), signal);
+      if (existsSync(join(dir, '.git'))) {
+        await tree.git(['reset', '--quiet', '--hard']);
+        await tree.git(['clean', '-fdq', '-e', '.kurultay']);
+        await tree.git(['checkout', '--quiet', '--detach', mr.sha]);
+      } else {
+        // what is left of a work tree that was taken away half: git would refuse the folder
+        rmSync(dir, { recursive: true, force: true });
+        await clone.git(['checkout', '--quiet', '--detach'], { allowFail: true });
+        await clone.git(['worktree', 'prune']);
+        mkdirSync(join(dir, '..'), { recursive: true });
+        await clone.git(['worktree', 'add', '--quiet', '--force', '--detach', dir, mr.sha]);
+      }
+      return from;
+    });
+    st.refs = { base_sha: base, start_sha: mr.diffRefs?.start_sha ?? base, head_sha: mr.sha };
+    const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
+
+    const diffText = (await clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', base, mr.sha])).stdout;
+    const files = parseDiff(diffText);
+    st.files = files.length;
+    st.added = files.reduce((n, f) => n + f.added, 0);
+    st.removed = files.reduce((n, f) => n + f.removed, 0);
+    if (!files.length) {
+      st.status = 'failed';
+      st.error = 'the merge request changes nothing against its target branch';
+      return;
+    }
+    // a review after another one of an older commit: what changed since is what is looked at
+    let since: Set<string> | undefined;
+    if (before?.status === 'published' && before.sha && before.sha !== mr.sha && (await has(before.sha))) {
+      const names = await clone.git(['diff', '--name-only', '-M', before.sha, mr.sha], { allowFail: true });
+      if (names.code === 0) {
+        since = new Set(names.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
+        st.since = before.sha;
+      }
+    }
+    const focus = since ? files.filter((f) => since!.has(f.path)) : files;
+    const code = focus.filter((f) => f.status !== 'deleted' && !f.binary);
+    st.languages = detectLanguages(dir, code.map((f) => f.path));
+    this.save(st);
+
+    show('opening the project');
+    const bus = new EventBus();
+    bus.on('event', this.deps.track(`review:${st.id}`, `Review: ${mr.title}`));
+    bus.on('event', (e: KEvent) => {
+      if (e.type !== 'worker.tool' || e.source !== 'review') return;
+      const d = (e.data ?? {}) as { tool?: string; args?: string };
+      if (!d.tool || d.tool === 'review_comment' || d.tool === 'finish') return;
+      st.activity = [...(st.activity ?? []), `${d.tool} ${d.args ?? ''}`.trim().slice(0, 160)].slice(-6);
+      st.steps = (st.steps ?? 0) + 1;
+      this.deps.changed('reviews', st.id, 400);
+    });
+    const app = await this.deps.openProject(dir, bus);
+    if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
+    show('indexing the project');
+    const { index } = await loadOrBuildIndexAsync(app, { signal, onProgress: (p) => void (st.phase = `indexing the project: ${p.done} of ${p.total ?? '?'} files`) });
+
+    show('choosing the review skills');
+    const reg = SkillRegistry.discover(dir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
+    const cands = applicable(reviewSkills(reg), st.languages);
+    const choice = await chooseSkills(app.router, cands, { title: mr.title, description: mr.description, languages: st.languages, files: code.map((f) => f.path) }, signal);
+    st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));
+    st.skippedSkills = choice.skipped;
+
+    // the whole change with line numbers, in a file of the work tree too: a long one is cut in the task
+    const budget = diffBudget(app);
+    const rendered = focus.map((f) => numbered(f));
+    const whole = rendered.join('\n\n');
+    mkdirSync(join(dir, '.kurultay', 'review'), { recursive: true });
+    writeFileSync(join(dir, '.kurultay', 'review', 'change.diff'), whole);
+    let shown = '';
+    let cut = 0;
+    for (const r of rendered) {
+      if (shown.length + r.length > budget) {
+        cut++;
+        continue;
+      }
+      shown += `${shown ? '\n\n' : ''}${r}`;
+    }
+    const said = discussions
+      .filter((d) => d.notes.length)
+      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}`)
+      .slice(0, 60);
+    const overview = this.overview(project.path || mr.project);
+    const task = [
+      `Review this merge request.`,
+      `Title: ${mr.title}`,
+      `Author: ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch} · ${mr.project}`,
+      mr.description.trim() ? `Description:\n${mr.description.trim().slice(0, 4000)}` : 'Description: (none)',
+      st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ' (standard not found in the build files – do not assume a new one)'}`).join('; ')}` : '',
+      since ? `This merge request was reviewed before, at commit ${before!.sha.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below.` : '',
+      `Changed files (${focus.length}, +${focus.reduce((n, f) => n + f.added, 0)} −${focus.reduce((n, f) => n + f.removed, 0)}):\n${focus.map((f) => `- ${f.path} (+${f.added} −${f.removed}${f.status === 'modified' ? '' : `, ${f.status}${f.status === 'renamed' ? ` from ${f.oldPath}` : ''}`})`).join('\n')}`,
+      said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}` : '',
+      overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
+      `The change – every line has the new file's line number in front ("+" new, "-" removed, " " unchanged):\n\n${shown}`,
+      cut ? `(${cut} file(s) did not fit here: the whole change is in .kurultay/review/change.diff – read it in parts with read_file.)` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const role = [REVIEW_ROLE(this.language()), skillsSection(choice.skills, Math.max(6000, Math.floor(budget * 0.4)))].filter(Boolean).join('\n\n');
+
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    const earlier = (before?.findings ?? []).filter((f) => f.state === 'published');
+    const onComment = (rc: ReviewComment): { ok: boolean; message: string } => {
+      const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
+      if (!f) return { ok: false, message: `${rc.path} is not a file of this merge request. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
+      if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
+      const at = anchor(f, rc.line);
+      if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
+      const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
+      if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
+      if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
+      st.findings.push({
+        id: `f${st.findings.length + 1}`,
+        path: f.path,
+        oldPath: f.oldPath,
+        line: at.line,
+        ...(at.old !== undefined ? { oldLine: at.old } : {}),
+        ...(at.line !== rc.line ? { asked: rc.line } : {}),
+        severity: rc.severity,
+        body: rc.comment,
+        ...(rc.suggestion ? { suggestion: rc.suggestion } : {}),
+        code: excerpt(f, at.line),
+        state: 'draft',
+      });
+      this.save(st);
+      return { ok: true, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+    };
+
+    show('reviewing');
+    const r = await new Orchestrator(dir, app.config, app.router, app.materializer, index, bus).review(task, { role, files: code.map((f) => f.path), onComment, signal, sessionId: `review-${safe(st.id)}-${Date.now()}` });
+    signal.throwIfAborted();
+    st.model = r.model;
+    st.summary = r.summary;
+    if (r.status === 'done') st.status = 'draft';
+    else if (st.findings.length) {
+      // it did not come to its end, but what it found is real
+      st.status = 'draft';
+      st.error = `the reviewer did not finish (${r.error || r.status}) – the findings so far are kept`;
+    } else {
+      st.status = 'failed';
+      st.error = r.error || `the reviewer ended ${r.status}`;
+    }
+  }
+
+  /** Change a draft finding, or take it out. */
+  edit(id: string, fid: string, change: { body?: string; suggestion?: string | null; severity?: Severity; remove?: boolean }): ReviewState {
+    const st = this.editable(id);
+    const f = st.findings.find((x) => x.id === fid);
+    if (!f) throw new Error('no such finding');
+    if (f.state === 'published') throw new Error('this comment is already on the merge request – change it there');
+    if (change.remove) st.findings = st.findings.filter((x) => x.id !== fid);
+    else {
+      if (typeof change.body === 'string') {
+        if (!change.body.trim()) throw new Error('an empty comment – take it out instead');
+        f.body = change.body.trim();
+      }
+      if (change.suggestion === null || change.suggestion === '') delete f.suggestion;
+      else if (typeof change.suggestion === 'string') f.suggestion = change.suggestion.replace(/\s+$/, '');
+      if (change.severity) f.severity = change.severity;
+      if (f.state === 'failed') {
+        f.state = 'draft';
+        delete f.error;
+      }
+    }
+    this.save(st);
+    return st;
+  }
+
+  /** The closing word of a draft, as the user wants it. */
+  setSummary(id: string, summary: string): ReviewState {
+    const st = this.editable(id);
+    if (st.summaryPublished) throw new Error('the summary is already on the merge request');
+    st.summary = summary.trim();
+    this.save(st);
+    return st;
+  }
+
+  private editable(id: string): ReviewState {
+    if (this.running.has(id)) throw new Error('the review still runs – wait for it or stop it');
+    const st = this.state(id);
+    if (!st) throw new Error('no review of this merge request');
+    return st;
+  }
+
+  /** Throw a draft away (what is already on the merge request stays there). */
+  discard(id: string): { ok: boolean } {
+    const st = this.editable(id);
+    const kept = st.findings.filter((f) => f.state === 'published');
+    if (kept.length || st.summaryPublished) {
+      st.findings = kept;
+      st.status = 'published';
+      delete st.error;
+      this.save(st);
+    } else {
+      rmSync(this.file(id), { force: true });
+      this.deps.changed('reviews', id);
+    }
+    return { ok: true };
+  }
+
+  /** Put a draft on the merge request: each finding on its line, then the closing note. */
+  async publish(id: string): Promise<ReviewState> {
+    const st = this.editable(id);
+    if (st.status === 'failed' && !st.findings.length) throw new Error('this review found nothing to publish – run it again');
+    try {
+      await this.publishState(st);
+    } finally {
+      // also when the server failed in the middle: what was sent, and what was not, is kept
+      this.save(st);
+    }
+    return st;
+  }
+
+  private publishing = new Set<string>();
+
+  private async publishState(st: ReviewState): Promise<void> {
+    if (this.publishing.has(st.id)) throw new Error('this review is being published');
+    this.publishing.add(st.id);
+    try {
+      const c = this.client();
+      const language = this.language();
+      // the commits the comments are placed between: as of now when the server still has the reviewed head
+      let refs = st.refs;
+      const now = await c.detail(st.projectId, st.iid).catch(() => undefined);
+      if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
+      if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
+      for (const f of st.findings) {
+        if (f.state === 'published') continue;
+        try {
+          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine });
+          f.state = 'published';
+          delete f.error;
+        } catch (e) {
+          // the server does not take the line (the branch moved on, or it folds the line away): the comment still reaches the author
+          if (e instanceof GitLabError && (e.status === 400 || e.status === 422 || e.status === 404)) {
+            try {
+              await c.comment(st.projectId, st.iid, commentBody(f, language, `${f.path}:${f.line}`));
+              f.state = 'published';
+              f.general = true;
+              delete f.error;
+              continue;
+            } catch (e2) {
+              f.state = 'failed';
+              f.error = errorMessage(e2);
+              continue;
+            }
+          }
+          f.state = 'failed';
+          f.error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+        }
+        this.deps.changed('reviews', st.id, 200);
+      }
+      if (!st.summaryPublished) {
+        await c.comment(st.projectId, st.iid, summaryBody(st, language));
+        st.summaryPublished = true;
+      }
+      const failed = st.findings.filter((f) => f.state === 'failed').length;
+      st.status = failed ? 'draft' : 'published';
+      st.error = failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined;
+      this.talk.delete(st.id);
+      // the list's count of comments follows without a round to the server
+      const mr = this.mrOf(st.id);
+      if (mr) mr.userNotes += st.findings.filter((f) => f.state === 'published').length + 1;
+    } finally {
+      this.publishing.delete(st.id);
+    }
+  }
+
+  /** The app closes: running reviews stop; what they found stays a draft. */
+  async dispose(): Promise<void> {
+    this.closing = true;
+    for (const r of this.running.values()) r.ctl.abort(new Error('Kurultay was closed'));
+    await Promise.all([...this.running.values()].map((r) => r.done.catch(() => undefined)));
+  }
+}
+
+export type { FileDiff };

@@ -1,0 +1,270 @@
+import type { GitLabConfig } from '../config.js';
+import { projectOf } from './gitlab.js';
+
+/**
+ * The merge requests of a GitLab server, for the review: the open ones the token can see, what
+ * was said on one (its discussions, without the server's own notes) and new comments – on a
+ * line of the change, or on the merge request as a whole. The token goes in a header only.
+ */
+
+export interface MrUser {
+  username: string;
+  name: string;
+}
+
+export interface MergeRequestInfo {
+  /** `${projectId}!${iid}` */
+  id: string;
+  projectId: number;
+  iid: number;
+  /** group/project */
+  project: string;
+  title: string;
+  description: string;
+  author: MrUser;
+  sourceBranch: string;
+  targetBranch: string;
+  webUrl: string;
+  createdAt: string;
+  updatedAt: string;
+  /** head commit of the source branch */
+  sha: string;
+  draft: boolean;
+  /** comments written by people (the server's own notes – "added 1 commit" – are not counted) */
+  userNotes: number;
+  reviewers: string[];
+  assignees: string[];
+  labels: string[];
+}
+
+export interface DiffRefs {
+  base_sha: string;
+  start_sha: string;
+  head_sha: string;
+}
+
+export interface MrNote {
+  id: number;
+  author: MrUser;
+  body: string;
+  at: string;
+}
+
+export interface MrDiscussion {
+  id: string;
+  /** the comment that opened it, then its replies */
+  notes: MrNote[];
+  /** where in the change (a comment on a line); none: a comment on the merge request */
+  path?: string;
+  line?: number;
+  oldLine?: number;
+  /** the commit the comment was made on */
+  sha?: string;
+  resolvable: boolean;
+  resolved: boolean;
+}
+
+export class GitLabError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+interface RawUser {
+  username?: string;
+  name?: string;
+}
+interface RawMr {
+  iid: number;
+  project_id: number;
+  title?: string;
+  description?: string | null;
+  author?: RawUser;
+  source_branch?: string;
+  target_branch?: string;
+  web_url?: string;
+  created_at?: string;
+  updated_at?: string;
+  sha?: string;
+  draft?: boolean;
+  work_in_progress?: boolean;
+  user_notes_count?: number;
+  reviewers?: RawUser[];
+  assignees?: RawUser[];
+  labels?: Array<string | { name?: string }>;
+  references?: { full?: string };
+  diff_refs?: DiffRefs;
+}
+interface RawNote {
+  id: number;
+  body?: string;
+  author?: RawUser;
+  created_at?: string;
+  system?: boolean;
+  resolvable?: boolean;
+  resolved?: boolean;
+  position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null; head_sha?: string };
+}
+
+const user = (u?: RawUser): MrUser => ({ username: u?.username ?? '', name: u?.name ?? u?.username ?? '' });
+
+/** group/project of a merge request: from its reference ("group/app!12"), else from its address (without the path GitLab itself runs under). */
+function projectPath(m: RawMr, base: string): string {
+  const full = m.references?.full;
+  if (full?.includes('!')) return full.slice(0, full.lastIndexOf('!'));
+  const url = m.web_url ?? '';
+  const rest = url.toLowerCase().startsWith(`${base.toLowerCase()}/`) ? url.slice(base.length + 1) : url.replace(/^https?:\/\/[^/]+\//, '');
+  const u = /^(.+?)\/-\/merge_requests\/\d+/.exec(rest);
+  return u?.[1] ?? `project ${m.project_id}`;
+}
+
+function info(m: RawMr, base: string): MergeRequestInfo {
+  return {
+    id: `${m.project_id}!${m.iid}`,
+    projectId: m.project_id,
+    iid: m.iid,
+    project: projectPath(m, base),
+    title: m.title ?? '',
+    description: m.description ?? '',
+    author: user(m.author),
+    sourceBranch: m.source_branch ?? '',
+    targetBranch: m.target_branch ?? '',
+    webUrl: m.web_url ?? '',
+    createdAt: m.created_at ?? '',
+    updatedAt: m.updated_at ?? '',
+    sha: m.sha ?? '',
+    draft: m.draft === true || m.work_in_progress === true,
+    userNotes: m.user_notes_count ?? 0,
+    reviewers: (m.reviewers ?? []).map((u) => u.username ?? '').filter(Boolean),
+    assignees: (m.assignees ?? []).map((u) => u.username ?? '').filter(Boolean),
+    labels: (m.labels ?? []).map((l) => (typeof l === 'string' ? l : (l.name ?? ''))).filter(Boolean),
+  };
+}
+
+/** The GitLab address of a configuration: gitlab.url, else the server of gitlab.repo. */
+export function gitlabBase(cfg: GitLabConfig): string | undefined {
+  if (cfg.url?.trim()) return cfg.url.trim().replace(/\/+$/, '');
+  if (!cfg.repo?.trim()) return undefined;
+  try {
+    return projectOf(cfg.repo.trim()).base;
+  } catch {
+    return undefined;
+  }
+}
+
+export class GitLabMrs {
+  private readonly api: string;
+  private readonly base: string;
+
+  constructor(
+    private readonly cfg: GitLabConfig,
+    private readonly doFetch: typeof fetch = fetch,
+    private readonly timeoutMs = 60_000,
+  ) {
+    const base = gitlabBase(cfg);
+    if (!base) throw new GitLabError('GitLab is not set up: give its address (or a repository) in Settings › GitLab');
+    if (!cfg.token) throw new GitLabError('the merge requests need a GitLab token (scope api) – Settings › GitLab');
+    this.base = base;
+    this.api = `${base}/api/v4`;
+  }
+
+  private async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
+    const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
+    const r = await this.doFetch(`${this.api}${path}`, {
+      method: init.method ?? 'GET',
+      headers: { 'private-token': this.cfg.token ?? '', accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      signal,
+    });
+    if (!r.ok) {
+      const text = (await r.text().catch(() => '')).slice(0, 300);
+      const what = path.split('?')[0];
+      if (r.status === 401) throw new GitLabError('GitLab did not accept the token (HTTP 401) – Settings › GitLab', 401);
+      if (r.status === 403) throw new GitLabError(`GitLab: the token may not do this (HTTP 403 for ${what}) – it needs the scope api`, 403);
+      throw new GitLabError(`GitLab: HTTP ${r.status} for ${what}${text ? ` – ${text}` : ''}`, r.status);
+    }
+    return r;
+  }
+
+  private async get<T>(path: string, signal?: AbortSignal): Promise<T> {
+    return (await (await this.request(path, { signal })).json()) as T;
+  }
+
+  /** Every page of a list (the server gives the next page's number in a header), up to `maxPages`. */
+  private async pages<T>(path: string, signal?: AbortSignal, maxPages = 20): Promise<{ items: T[]; more: boolean }> {
+    const items: T[] = [];
+    let page = '1';
+    for (let n = 0; n < maxPages; n++) {
+      const r = await this.request(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, { signal });
+      const list = (await r.json()) as T[];
+      if (!Array.isArray(list)) break;
+      items.push(...list);
+      const next = r.headers.get('x-next-page')?.trim();
+      if (!next) return { items, more: false };
+      page = next;
+    }
+    return { items, more: true };
+  }
+
+  /** Who the token belongs to (for "mine" and "for me to review"). */
+  async me(signal?: AbortSignal): Promise<MrUser> {
+    return user(await this.get<RawUser>('/user', signal));
+  }
+
+  /** The open merge requests the token can see, the last changed first. `more`: the server has more than were read. */
+  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
+    const r = await this.pages<RawMr>('/merge_requests?state=opened&scope=all&order_by=updated_at&sort=desc', signal);
+    return { items: r.items.map((m) => info(m, this.base)), more: r.more };
+  }
+
+  /** One merge request with the commits its diff is between. */
+  async detail(projectId: number, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }> {
+    const m = await this.get<RawMr>(`/projects/${projectId}/merge_requests/${iid}`, signal);
+    return { ...info(m, this.base), ...(m.diff_refs?.head_sha ? { diffRefs: m.diff_refs } : {}) };
+  }
+
+  /** Where a project is cloned from. */
+  async project(projectId: number, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }> {
+    const p = await this.get<{ path_with_namespace?: string; http_url_to_repo?: string; ssh_url_to_repo?: string }>(`/projects/${projectId}`, signal);
+    return { path: p.path_with_namespace ?? '', httpUrl: p.http_url_to_repo ?? '', sshUrl: p.ssh_url_to_repo ?? '' };
+  }
+
+  /** What people said on a merge request: each discussion with its replies, in the order they were opened. */
+  async discussions(projectId: number, iid: number, signal?: AbortSignal): Promise<MrDiscussion[]> {
+    const r = await this.pages<{ id: string; notes?: RawNote[] }>(`/projects/${projectId}/merge_requests/${iid}/discussions`, signal);
+    const out: MrDiscussion[] = [];
+    for (const d of r.items) {
+      const notes = (d.notes ?? []).filter((n) => !n.system);
+      const first = notes[0];
+      if (!first) continue;
+      const pos = first.position;
+      out.push({
+        id: d.id,
+        notes: notes.map((n) => ({ id: n.id, author: user(n.author), body: n.body ?? '', at: n.created_at ?? '' })),
+        ...(pos?.new_path || pos?.old_path ? { path: pos.new_path ?? pos.old_path } : {}),
+        ...(typeof pos?.new_line === 'number' ? { line: pos.new_line } : {}),
+        ...(typeof pos?.old_line === 'number' ? { oldLine: pos.old_line } : {}),
+        ...(pos?.head_sha ? { sha: pos.head_sha } : {}),
+        resolvable: notes.some((n) => n.resolvable === true),
+        resolved: notes.some((n) => n.resolvable === true) && notes.filter((n) => n.resolvable === true).every((n) => n.resolved === true),
+      });
+    }
+    return out;
+  }
+
+  /** A comment on a line of the change. `oldLine` beside `line` for a line the change did not touch (a context line). */
+  async commentOnLine(projectId: number, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }> {
+    const position = { position_type: 'text', base_sha: c.refs.base_sha, start_sha: c.refs.start_sha, head_sha: c.refs.head_sha, new_path: c.path, old_path: c.oldPath, new_line: c.line, ...(c.oldLine !== undefined ? { old_line: c.oldLine } : {}) };
+    const r = await this.request(`/projects/${projectId}/merge_requests/${iid}/discussions`, { method: 'POST', body: { body: c.body, position }, signal });
+    return { id: String(((await r.json()) as { id?: string }).id ?? '') };
+  }
+
+  /** A comment on the merge request as a whole. */
+  async comment(projectId: number, iid: number, body: string, signal?: AbortSignal): Promise<{ id: string }> {
+    const r = await this.request(`/projects/${projectId}/merge_requests/${iid}/notes`, { method: 'POST', body: { body }, signal });
+    return { id: String(((await r.json()) as { id?: number }).id ?? '') };
+  }
+}

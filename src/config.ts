@@ -417,6 +417,11 @@ export interface GitLabConfig {
   pipelineWaitMinutes?: number;
 }
 
+export interface ReviewConfig {
+  /** the language the review's comments and summary are written in (default Turkish) */
+  language?: string;
+}
+
 export interface KurultayConfig {
   endpoints: EndpointConfig[];
   models: Record<string, ModelOverride>;
@@ -435,6 +440,8 @@ export interface KurultayConfig {
   jira?: JiraConfig;
   /** GitLab access for the Jira work: clone, push, merge request */
   gitlab?: GitLabConfig;
+  /** merge request reviews (desktop: Review) */
+  review?: ReviewConfig;
   /** where per-project state lives (relative to project root) */
   stateDir: string;
 }

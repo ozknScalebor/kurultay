@@ -31,6 +31,7 @@ import { requestKind } from '../orchestrator/request-kind.js';
 import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
+import { Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agent/tools.js';
@@ -144,6 +145,8 @@ export interface DesktopOptions {
   heartbeatMs?: number;
   /** a quick test of the models is stopped after this long (default 5 min) */
   quickLimitMs?: number;
+  /** how long a list of merge requests is good for before it is read again (default 60 s) */
+  reviewListTtlMs?: number;
   /** how long one answer of the quick test may take (default 30 s) */
   quickAnswerMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
@@ -175,10 +178,11 @@ const jiraQueueFile = () => join(kurultayHome(), 'jira-queue.json');
 
 /** Issues handed to Kurultay to do one after another, and what the done ones came to. */
 interface JiraQueue {
-  items: Array<{ key: string; title?: string; added: string }>;
+  /** Jira issues and merge request reviews, in the order they are worked on; a review has `review`: the merge request's id */
+  items: Array<{ key: string; title?: string; added: string; review?: string }>;
   /** stopped by you (or a run you stopped): nothing starts until you go on */
   paused?: boolean;
-  history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string }>;
+  history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string; review?: string }>;
 }
 const QUEUE_HISTORY = 30;
 const goalsFile = () => join(kurultayHome(), 'jira-goals.json');
@@ -360,6 +364,10 @@ export class DesktopService extends EventEmitter {
    * start-up test ends.
    */
   private readonly tested = new Map<string, number>();
+  /** merge request reviews (the rail's Review) */
+  private readonly reviews: Reviews;
+  /** the review of the queue that runs: the queue waits for it */
+  private queuedReview?: string;
   /** tests that wait for the running one to end (a full probe asked during the start-up test): the work waits for them too */
   private testQueued = 0;
   /** the app is closing: nothing new starts */
@@ -387,6 +395,17 @@ export class DesktopService extends EventEmitter {
       this.meterBusy = busy;
     }, 1000);
     this.meter.unref?.();
+    this.reviews = new Reviews({
+      config: () => this.userConfig(),
+      openProject: (root, bus) => this.openProject(root, bus),
+      changed: (topic, id, delay) => this.changed(topic, id, delay),
+      track: (owner, label) => this.track(owner, label, 'session'),
+      endUsage: (owner) => this.endUsage(owner),
+      notTesting: (what) => this.notTesting(what),
+      projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
+      onEnd: (id, st) => this.reviewEnded(id, st),
+      listTtlMs: opts.reviewListTtlMs,
+    });
     this.updater = new Updater({
       current: this.version(),
       exe: this.opts.updateExe === null ? undefined : (this.opts.updateExe ?? (process.env.PORTABLE_EXECUTABLE_FILE || undefined)),
@@ -511,7 +530,7 @@ export class DesktopService extends EventEmitter {
           const at = q.items.findIndex((i) => i.key === s('key'));
           const to = at + (Number(p.by) < 0 ? -1 : 1);
           // the issue being worked on stays first
-          const fixed = this.jira?.queued && this.jira.key === q.items[0]?.key ? 1 : 0;
+          const fixed = (this.jira?.queued && this.jira.key === q.items[0]?.key) || (!!this.queuedReview && q.items[0]?.review === this.queuedReview) ? 1 : 0;
           if (at >= fixed && to >= fixed && to < q.items.length) q.items.splice(to, 0, ...q.items.splice(at, 1));
         });
       case 'jira.queue.pause':
@@ -520,6 +539,25 @@ export class DesktopService extends EventEmitter {
         return this.queueEdit((q) => void (q.history = []));
       case 'jira.clean':
         return this.jiraClean(s('key'));
+      case 'reviews.list':
+        return this.reviews.list(p.refresh === true);
+      case 'reviews.get':
+        return this.reviews.get(s('id'), p.refresh === true);
+      case 'reviews.start':
+        if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
+        return this.reviews.start(s('id'), 'manual');
+      case 'reviews.stop':
+        return this.reviews.stop(s('id'));
+      case 'reviews.publish':
+        return this.reviews.publish(s('id'));
+      case 'reviews.edit':
+        return this.reviews.edit(s('id'), s('finding'), { ...(typeof p.body === 'string' ? { body: p.body } : {}), ...(typeof p.suggestion === 'string' || p.suggestion === null ? { suggestion: p.suggestion as string | null } : {}), ...(typeof p.severity === 'string' ? { severity: p.severity as Severity } : {}), remove: p.remove === true });
+      case 'reviews.summary':
+        return this.reviews.setSummary(s('id'), s('summary'));
+      case 'reviews.discard':
+        return this.reviews.discard(s('id'));
+      case 'reviews.queue':
+        return this.queueReview(s('id'), s('label') || undefined, s('title') || undefined);
       case 'skills.list':
         return this.skills(s('scope') === 'global' ? 'global' : 'project', s('project'));
       case 'skills.all':
@@ -579,6 +617,7 @@ export class DesktopService extends EventEmitter {
     for (const c of this.asking.values()) c.abort();
     this.startupCtl.abort();
     await this.jira?.done.catch(() => undefined);
+    await this.reviews.dispose();
     for (const t of this.pendingChange.values()) clearTimeout(t);
     this.disposed = true;
     this.removeAllListeners();
@@ -606,7 +645,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private updateStatus(): UpdateStatus & { busy: boolean } {
-    return { ...this.updater.status(), busy: this.running.size > 0 || !!this.jira };
+    return { ...this.updater.status(), busy: this.running.size > 0 || !!this.jira || this.reviews.anyRunning() };
   }
 
   /** look for an update now and then: the portable exe only, unless "update.check" is off */
@@ -2142,11 +2181,11 @@ export class DesktopService extends EventEmitter {
 
   private queueView() {
     const q = this.queue();
-    const running = this.jira?.queued ? this.jira.key : undefined;
+    const running = this.jira?.queued ? this.jira.key : q.items.find((i) => i.review && i.review === this.queuedReview)?.key;
     return {
       paused: q.paused,
       running,
-      items: q.items.map((i, n) => ({ ...i, state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: this.liveDetail() } : {}) })),
+      items: q.items.map((i, n) => ({ ...i, state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: i.review ? this.reviews.state(i.review)?.phase : this.liveDetail() } : {}) })),
       history: q.history,
     };
   }
@@ -2154,22 +2193,64 @@ export class DesktopService extends EventEmitter {
   /** Start the first issue of the queue when nothing else is worked on. */
   private pumpQueue(): void {
     // a model test: the queue goes on when it ends
-    if (this.jira || this.modelTest || this.testQueued || this.closing) return;
+    if (this.jira || this.queuedReview || this.modelTest || this.testQueued || this.closing) return;
     const q = this.queue();
     const next = q.items[0];
     if (q.paused || !next) return;
     try {
-      this.jiraRun(next.key);
-      this.jira!.queued = true;
+      if (next.review) {
+        // a review of the queue is published when it is done; one that runs by hand already is taken over as it is
+        this.queuedReview = next.review;
+        if (!this.reviews.toQueue(next.review)) this.reviews.start(next.review, 'queue');
+      } else {
+        this.jiraRun(next.key);
+        this.jira!.queued = true;
+      }
       this.changed('queue');
     } catch (e) {
+      this.queuedReview = undefined;
       // not set up: the queue waits, and says why
       q.paused = true;
-      q.history.unshift({ key: next.key, title: next.title, status: 'not started', at: new Date().toISOString(), error: errorMessage(e) });
+      q.history.unshift({ key: next.key, title: next.title, status: 'not started', at: new Date().toISOString(), error: errorMessage(e), ...(next.review ? { review: next.review } : {}) });
       q.history = q.history.slice(0, QUEUE_HISTORY);
       writeJson(jiraQueueFile(), q);
       this.changed('queue');
     }
+  }
+
+  /** A merge request into the queue: reviewed when its turn comes, and published at once. */
+  private queueReview(id: string, label?: string, title?: string) {
+    if (!/^\d+!\d+$/.test(id)) throw new Error(`not a merge request: ${id}`);
+    return this.queueEdit((q) => {
+      if (q.items.some((i) => i.review === id)) return;
+      const st = this.reviews.state(id);
+      // shown as group/app!12; two projects' merge requests with the same number stay apart
+      let key = label?.trim() || (st?.project ? `${st.project}!${st.iid}` : `MR ${id}`);
+      if (q.items.some((i) => i.key === key)) key = `${key} (${id})`;
+      q.items.push({ key, title: title ?? st?.title, added: new Date().toISOString(), review: id });
+    });
+  }
+
+  /** A review ended. One of the queue: off the queue, into its history, and the next one starts; stopped by you: the queue waits. */
+  private reviewEnded(id: string, st: ReviewState): void {
+    this.changed('reviews', id);
+    if (this.closing || this.queuedReview !== id) return;
+    this.queuedReview = undefined;
+    const q = this.queue();
+    const item = q.items.find((i) => i.review === id);
+    if (item) {
+      if (st.status === 'stopped') q.paused = true;
+      else {
+        q.items = q.items.filter((i) => i.review !== id);
+        const n = st.findings.filter((f) => f.state === 'published').length;
+        const status = st.status === 'published' ? `reviewed – ${plural(n, 'comment')}` : st.status === 'draft' ? 'reviewed – not all comments sent' : 'failed';
+        q.history.unshift({ key: item.key, title: item.title, status, at: new Date().toISOString(), review: id, ...(st.webUrl ? { mr: st.webUrl } : {}), ...(st.error ? { error: st.error.slice(0, 300) } : {}) });
+        q.history = q.history.slice(0, QUEUE_HISTORY);
+      }
+      writeJson(jiraQueueFile(), q);
+      this.changed('queue');
+    }
+    this.pumpQueue();
   }
 
   /** A queued issue is done: off the queue, into its history; the next one starts. Stopped by you: the queue waits. */

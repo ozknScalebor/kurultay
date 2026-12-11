@@ -62,6 +62,18 @@ export interface Skill {
   /** build / test commands the skill gives (frontmatter build: / test:) – used when the configuration has none */
   build?: string;
   test?: string;
+  /**
+   * The languages a skill is for (frontmatter languages: [cpp, c] – lowercase names as in
+   * src/review/language.ts: c, cpp, java, python, typescript, javascript, go, rust, csharp, …).
+   * None: for every language. A review picks its skills by the languages of the merge request.
+   */
+  languages: string[];
+  /**
+   * The language standard or version it is for (frontmatter standard: ">=17", "<=14", "11-17",
+   * "17"): C++17, Java 17, … Compared with what the project builds with; when that is not known
+   * the skill stays a candidate.
+   */
+  standard?: string;
 }
 
 export interface SkillDiagnostic {
@@ -167,6 +179,8 @@ function loadSkillFile(file: string, source: string, scope: Skill['scope'], diag
     argumentHint: fmString(d['argument-hint']),
     allowedTools: fmList(d['allowed-tools']).flatMap((t) => t.split(/\s+/)).filter(Boolean),
     files: isFolder ? listFiles(dir) : [],
+    languages: fmList(d.languages ?? d.language).map((l) => l.toLowerCase()),
+    ...(fmString(d.standard ?? d.version)?.trim() ? { standard: fmString(d.standard ?? d.version)!.trim() } : {}),
     ...(fmString(d.build)?.trim() ? { build: fmString(d.build)!.trim() } : {}),
     ...(fmString(d.test)?.trim() ? { test: fmString(d.test)!.trim() } : {}),
   };
@@ -432,6 +446,8 @@ description: ${description}
 # paths: ["src/drivers/**"]          # suggested only when working on these files
 # always: false                      # preload for every worker
 # disable-model-invocation: false    # true → only with --skill or $${name}
+# languages: [cpp]                   # a review skill: the languages it is for (none = every language)
+# standard: ">=17"                   # … and the language standard or version (C++17, Java 17: ">=17", "<=14", "11-17")
 # build: make                        # the build command Kurultay checks every change with
 # test: make test                    # the test command (both win over the CI pipeline)
 ---
