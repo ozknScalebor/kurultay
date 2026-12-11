@@ -1,0 +1,158 @@
+{
+  "summary": "3 scenarios: 2 pass, 1 warn, 0 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "platform": "linux",
+      "seconds": 2445.3,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent heard the build cannot run here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "task – expected task"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked to go on",
+          "detail": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "missing code known",
+          "detail": "the work went on knowing the submodules are not here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "broken build told",
+          "detail": "the agent was told early"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "task",
+          "autoMode": false,
+          "status": "dry-run",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 2444.474
+        }
+      ]
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail? (sent as a task)",
+      "platform": "linux",
+      "seconds": 2024.3,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "after the budget note",
+          "detail": "21 read/search call(s) after \"7 steps left\" – it went on exploring"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated calls",
+          "detail": "read_file {\"path\":\"include/nanogui/python.h\"} ×2; read_file {\"path\":\"include/nanogui/opengl.h\"} ×2; read_file {\"path\":\"README.rst\",\"start_line\":165,\"end_line\":205} ×2; read_file {\"path\":\".gitignore\"} ×2; grep {\"pattern\":\"PythonLibsNew|FindPython\"} ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "plan (switched from task) – expected plan"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode switched",
+          "detail": "the task was recognised as a question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "plan",
+          "autoMode": true,
+          "status": "planned",
+          "files": [],
+          "model": "z-ai/glm-5.3-flash",
+          "seconds": 2024.297
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work (Ask)",
+      "platform": "linux",
+      "seconds": 142.551,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "mode",
+          "detail": "question – expected question"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "mode": "question",
+          "autoMode": false,
+          "status": "answered",
+          "files": [],
+          "seconds": 142.491
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{"ts":1796957064225,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","attempt":1,"prompt":1613,"window":131072,"maxTokens":32768}}
+{"ts":1796957086165,"type":"llm.response","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"ask.terms","ms":21940,"in":1552,"out":2262,"finish":"stop","window":131072}}
+{"ts":1796957086647,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","attempt":1,"prompt":10288,"window":200000,"maxTokens":32768}}
+{"ts":1796957205141,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"ask","ms":118494,"in":9549,"out":5591,"finish":"stop","window":200000}}
