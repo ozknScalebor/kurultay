@@ -189,11 +189,11 @@ export function buildCommands(con: KurultayConsole): Command[] {
         description: 'list skills; with a name, preload/unload it for the next tasks',
         complete: (a) => {
           if (!con.app) return [];
-          const reg = SkillRegistry.discover(con.app.root, { includeUser: con.app.config.skills.includeUser, extraPaths: con.app.config.skills.paths });
+          const reg = SkillRegistry.discover(con.app.root, { stateDir: con.app.stateDir, includeUser: con.app.config.skills.includeUser, extraPaths: con.app.config.skills.paths });
           return reg.skills.filter((s) => s.name.startsWith(a)).map((s) => ({ value: s.name, label: s.name, description: s.description }));
         },
         run: (a) => {
-          const reg = SkillRegistry.discover(con.app!.root, { includeUser: con.app!.config.skills.includeUser, extraPaths: con.app!.config.skills.paths, disabled: con.app!.config.skills.disabled });
+          const reg = SkillRegistry.discover(con.app!.root, { stateDir: con.app!.stateDir, includeUser: con.app!.config.skills.includeUser, extraPaths: con.app!.config.skills.paths, disabled: con.app!.config.skills.disabled });
           if (a) {
             if (!reg.get(a)) return con.out(color.yellow(`Skill not found: ${a}`));
             const name = reg.get(a)!.name;

@@ -98,7 +98,7 @@ describe('plan approval', () => {
     assert.ok(!existsSync(join(root, 'src')));
     assert.match(readFileSync(report.reportPath, 'utf8'), /Cancelled:\*\* the plan was not approved/);
     assert.ok(bus.ofType('log.info').some((e) => /plan rejected/.test(e.message ?? '')));
-    assert.deepEqual(Orchestrator.resumable(root), [], 'a cancelled run is not resumable');
+    assert.deepEqual(Orchestrator.resumable(root, '.kurultay'), [], 'a cancelled run is not resumable');
   });
 });
 
@@ -114,7 +114,7 @@ describe('budgets and resume', () => {
     assert.match(readFileSync(first.reportPath, 'utf8'), /Stopped:\*\* token budget[\s\S]*kurultay run --resume/);
     assert.ok(first.usage!.tokensOut >= 5_000_000);
     assert.ok(bus.ofType('log.warn').some((e) => /stopping the run/.test(e.message ?? '')));
-    const list = Orchestrator.resumable(root);
+    const list = Orchestrator.resumable(root, '.kurultay');
     assert.equal(list.length, 1);
     assert.equal(list[0].id, first.sessionId);
     assert.equal(list[0].left, 1, 'T1 finished, T2 left');
@@ -130,7 +130,7 @@ describe('budgets and resume', () => {
     assert.deepEqual(second.subtasks.map((s) => `${s.subtask.id}:${s.status}`), ['T1:done', 'T2:done']);
     assert.ok(second.usage!.requests > first.usage!.requests, 'usage accumulates across resumes');
     assert.equal(second.stopReason, undefined);
-    assert.deepEqual(Orchestrator.resumable(root), []);
+    assert.deepEqual(Orchestrator.resumable(root, '.kurultay'), []);
     await assert.rejects(resume(first.sessionId), /already finished/);
     await assert.rejects(resume(), /No unfinished task/);
     await assert.rejects(resume('nope'), /Session not found/);
@@ -148,7 +148,7 @@ describe('budgets and resume', () => {
       },
     });
     await assert.rejects(run('Create modules a and b', { signal: ctrl.signal }), /cancelled/);
-    const list = Orchestrator.resumable(root);
+    const list = Orchestrator.resumable(root, '.kurultay');
     assert.equal(list.length, 1);
     assert.match(list[0].stopReason ?? '', /cancelled/);
     const r = await resume(list[0].id);
@@ -167,7 +167,7 @@ describe('budgets and resume', () => {
     assert.equal(p.status, 'incomplete');
     assert.match(p.stopReason!, /token budget/);
     assert.ok(!existsSync(join(tiny.root, 'src')));
-    const left = Orchestrator.resumable(tiny.root);
+    const left = Orchestrator.resumable(tiny.root, '.kurultay');
     assert.equal(left[0]?.left, p.plan.subtasks.length, 'the plan is kept; no subtask ran');
   });
 

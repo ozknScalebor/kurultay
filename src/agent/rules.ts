@@ -69,10 +69,12 @@ export function loadProjectRules(root: string, stateDir: string, nestedRuleFiles
       else add(rules, p, p.slice(root.length + 1));
     }
   }
-  for (const f of ['review_rules.md', 'REVIEW_RULES.md', join('.kurultay', 'review_rules.md')]) {
+  for (const f of ['review_rules.md', 'REVIEW_RULES.md']) {
     const p = join(root, f);
     if (existsSync(p)) add(review, p, f);
   }
+  // the project's review rules kept in Kurultay's folder for it
+  if (existsSync(join(stateDir, 'review_rules.md'))) add(review, join(stateDir, 'review_rules.md'), 'review_rules.md');
   // directory-scoped AGENTS.md / CLAUDE.md (Pi ancestors, OMO directory injector):
   // a sub-folder's file applies to the files inside that folder
   for (const rel of nestedRuleFiles ?? []) {

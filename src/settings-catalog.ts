@@ -245,7 +245,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'Reading the same lines of an unchanged file again returns a short note instead of the whole text.',
     values: 'On / Off.' },
   { path: 'tools.maxToolOutputChars', tab: 'general', section: 'Editing', label: 'Long output to a file from', type: 'number', default: 8000, unit: 'characters', min: 1000, step: 500,
-    help: 'Tool output longer than this is saved to .kurultay/tool-output/; the model sees its start and end and can read the rest.',
+    help: 'Tool output longer than this is saved to a file (shown to the model as .kurultay/tool-output/…); the model sees its start and end and can read the rest.',
     values: 'A number of characters.' },
   { path: 'tools.toolOutputPreviewChars', tab: 'general', section: 'Editing', label: 'Shown of a long output', type: 'number', default: 4000, unit: 'characters', min: 500, step: 500,
     help: 'How much of a long output the model sees (split between its start and its end).',
@@ -380,8 +380,8 @@ export const SETTINGS_CATALOG: SettingDef[] = [
 
   // ---------------------------------------------------------------- general: other
   { path: 'stateDir', tab: 'general', section: 'Other', label: 'Project state folder', type: 'text', default: '.kurultay', example: '.kurultay',
-    help: 'The folder in every project where Kurultay keeps its index, sessions and sandboxes (never committed – it is added to .git/info/exclude). Changing it leaves the old folder behind.',
-    values: 'A folder name relative to the project root.' },
+    help: 'Where Kurultay keeps what it knows about a project – index, analysis, sessions, the project\'s skills and rules. By default nothing is written into your project: the folder is ~/.kurultay/projects/<project>. A folder Kurultay kept in a project before (.kurultay) is moved there once.',
+    values: '.kurultay (the default): ~/.kurultay/projects/<project>. Another folder name: inside each project, under that name. A whole path: the place the project folders are kept in.' },
 ];
 
 /** Values in settings.json that mean "not set": the built-in default (or Kurultay's choice) applies. */

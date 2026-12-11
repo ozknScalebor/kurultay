@@ -2,10 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { parseConfig, type KurultayConfig } from '../src/config.js';
+import { parseConfig, projectStateDir, type KurultayConfig } from '../src/config.js';
 import { defaultCapabilities, type ModelCapabilities } from '../src/llm/models.js';
 import { Router } from '../src/llm/router.js';
 import { EventBus } from '../src/util/events.js';
+
+// a test run by itself (not through scripts/run-tests.mjs) must not write into the user's own ~/.kurultay either
+process.env.KURULTAY_HOME ||= mkdtempSync(join(tmpdir(), 'k-test-home-'));
 
 /** Create a throw-away project directory with the given files. */
 export function tmpProject(files: Record<string, string>, opts: { git?: boolean; prefix?: string } = {}): string {
@@ -24,6 +27,9 @@ export function tmpProject(files: Record<string, string>, opts: { git?: boolean;
   }
   return root;
 }
+
+/** Where Kurultay keeps the state of a project of a test: under the test's home (KURULTAY_HOME), not in the project. */
+export const stateOf = (root: string): string => projectStateDir(root);
 
 export function config(raw: Record<string, unknown>): KurultayConfig {
   // tests must not pick up skills from the developer's home directory

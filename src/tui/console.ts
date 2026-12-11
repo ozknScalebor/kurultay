@@ -7,7 +7,7 @@ import { runShell } from '../agent/tools.js';
 import { createApp, loadOrBuildIndex, prepareRetrieval, startMcp, type App } from '../app.js';
 import { closeLspServers } from '../lsp/client.js';
 import type { McpManager } from '../mcp/manager.js';
-import { ConfigError, kurultayHome, loadConfig, parseConfig, SETTINGS_TEMPLATE, settingsPath, type KurultayConfig } from '../config.js';
+import { ConfigError, kurultayHome, loadConfig, parseConfig, SETTINGS_TEMPLATE, settingsPath, type KurultayConfig, stateDirFor } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import { OpenAICompatClient } from '../llm/client.js';
 import { Router } from '../llm/router.js';
@@ -146,7 +146,7 @@ export class KurultayConsole {
   /** Where conversations live: the main repository even while inside a worktree. */
   get convStateDir(): string {
     const root = this.mainRoot ?? this.app!.root;
-    return join(root, this.app!.config.stateDir);
+    return root === this.app!.root ? this.app!.stateDir : stateDirFor(root);
   }
 
   snapshotSettings(): Conversation['settings'] {
@@ -457,7 +457,7 @@ export class KurultayConsole {
     if (!o.keepConversation) {
       this.askHistory = [];
       this.conversation = undefined;
-      const prev = listConversations(join(path, this.app.config.stateDir))[0];
+      const prev = listConversations(this.app.stateDir)[0];
       if (prev && !this.opts.resume) this.out(color.dim(`  last session: "${prev.title}" (${plural(prev.turns.length, 'turn')}, ${relativeTime(prev.updatedAt)}) – /resume to continue`));
     }
 
@@ -481,7 +481,7 @@ export class KurultayConsole {
     if (this.opts.autoAnalyze !== false && this.index) await this.semantic(false);
     await this.startMcp();
     if (!this.app.router.size) this.out(color.yellow('  No usable model: /models shows the status, /model add adds one.'));
-    const skills = SkillRegistry.discover(path, { extraPaths: this.app.config.skills.paths, disabled: this.app.config.skills.disabled, includeUser: this.app.config.skills.includeUser });
+    const skills = SkillRegistry.discover(path, { stateDir: this.app.stateDir, extraPaths: this.app.config.skills.paths, disabled: this.app.config.skills.disabled, includeUser: this.app.config.skills.includeUser });
     if (skills.size) this.out(color.dim(`  ${plural(skills.size, 'skill')}: ${skills.visible().map((s) => s.name).slice(0, 8).join(', ')}${skills.size > 8 ? '…' : ''}`));
   }
 
@@ -849,7 +849,7 @@ export class KurultayConsole {
     // $skill mentions
     const sk = before.match(/(?:^|\s)\$([a-z0-9-]*)$/);
     if (sk && this.app) {
-      const reg = SkillRegistry.discover(this.app.root, { includeUser: this.app.config.skills.includeUser, extraPaths: this.app.config.skills.paths });
+      const reg = SkillRegistry.discover(this.app.root, { stateDir: this.app.stateDir, includeUser: this.app.config.skills.includeUser, extraPaths: this.app.config.skills.paths });
       const items = reg
         .visible()
         .filter((s) => s.name.startsWith(sk[1]))

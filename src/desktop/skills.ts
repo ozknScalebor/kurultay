@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { kurultayHome } from '../config.js';
+import { kurultayHome, PROJECT_MARK, stateDirFor } from '../config.js';
 import { PROJECT_SKILL_ROOTS, skillTag, type SkillTag } from '../skills/skills.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
 import { copyTree } from '../util/fs-copy.js';
@@ -45,13 +45,15 @@ const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const globalSkillsDir = (home = kurultayHome()) => join(home, 'skills');
 
 export function skillProjects(localRoots: string[], home = kurultayHome()): SkillProject[] {
-  const out: SkillProject[] = localRoots.map((p) => ({ name: basename(p), path: p, kind: 'local' as const, skillsDir: join(p, '.kurultay', 'skills') }));
+  const out: SkillProject[] = localRoots.map((p) => ({ name: basename(p), path: p, kind: 'local' as const, skillsDir: join(stateDirFor(p), 'skills') }));
+  // the state folders of those projects are under ~/.kurultay/projects too: not projects of their own
+  const local = new Set(out.map((o) => resolve(o.skillsDir, '..')));
   const dir = join(home, 'projects');
   if (existsSync(dir)) {
     for (const n of readdirSync(dir).sort()) {
       const p = join(dir, n);
       try {
-        if (statSync(p).isDirectory()) out.push({ name: n, path: p, kind: 'jira', skillsDir: join(p, 'skills') });
+        if (statSync(p).isDirectory() && !local.has(resolve(p)) && !existsSync(join(p, PROJECT_MARK))) out.push({ name: n, path: p, kind: 'jira', skillsDir: join(p, 'skills') });
       } catch {
         /* gone meanwhile */
       }
@@ -103,7 +105,7 @@ export function listSkills(scope: 'global' | 'project', project?: SkillProject, 
   const own = readSkillDir(project.skillsDir, 'written by you', true);
   const repoRoot = project.kind === 'local' ? project.path : undefined;
   const fromRepo = repoRoot
-    ? PROJECT_SKILL_ROOTS.filter((r) => r !== '.kurultay/skills' && r !== 'skills').flatMap((r) => readSkillDir(join(repoRoot, ...r.split('/')), `from the repository · ${r}`, false))
+    ? PROJECT_SKILL_ROOTS.filter((r) => r !== 'skills').flatMap((r) => readSkillDir(join(repoRoot, ...r.split('/')), `from the repository · ${r}`, false))
     : jiraCloneSkills(project, home);
   const names = new Set(own.map((s) => s.name));
   return [...own, ...fromRepo.filter((s) => !names.has(s.name))];

@@ -44,22 +44,24 @@ export function analysisName(p, key) {
   return p?.repo && p.commit ? safe(`${key}-${p.commit}`) : undefined;
 }
 
+/** Where Kurultay keeps a project's state: set by main() from the build (~/.kurultay/projects/<project>); a folder in the project otherwise. */
+let stateDirFor;
+const stateOf = (project) => (stateDirFor ? stateDirFor(project) : join(project, '.kurultay'));
+
 /** A kept analysis into a project that has none yet; true when one was put there. */
-export function restoreAnalysis(cache, project, name) {
+export function restoreAnalysis(cache, project, name, state = stateOf(project)) {
   const src = join(cache, name);
-  const state = join(project, '.kurultay');
   if (!existsSync(join(src, 'ARCHITECTURE.md')) || existsSync(join(state, 'ARCHITECTURE.md'))) return false;
   copyTree(src, state);
   return true;
 }
 
 /** The project's analysis kept for the next run; true when there was one to keep. */
-export function keepAnalysis(cache, project, name) {
-  const state = join(project, '.kurultay');
+export function keepAnalysis(cache, project, name, state = stateOf(project)) {
   if (!existsSync(join(state, 'ARCHITECTURE.md'))) return false;
   const dst = join(cache, name);
   rmSync(dst, { recursive: true, force: true });
-  copyTree(state, dst, ['sessions', 'worktrees']);
+  copyTree(state, dst, ['sessions', 'worktrees', 'project.json']);
   return true;
 }
 
@@ -203,6 +205,7 @@ async function main() {
   const home = process.env.KURULTAY_HOME;
   if (!home) throw new Error('KURULTAY_HOME is not set');
   const { DesktopService } = await import(pathToFileURL(join(root, 'dist', 'src', 'desktop', 'service.js')).href);
+  ({ stateDirFor } = await import(pathToFileURL(join(root, 'dist', 'src', 'config.js')).href));
   const { startFaultProxy } = await import(pathToFileURL(join(root, 'scripts', 'fault-proxy.mjs')).href);
   const { SETTINGS_CATALOG } = await import(pathToFileURL(join(root, 'dist', 'src', 'settings-catalog.js')).href);
   const defaults = (keys) => Object.fromEntries(keys.map((k) => [k, SETTINGS_CATALOG.find((d) => d.path === k)?.default]));
@@ -418,7 +421,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     const { text } = await svc.call('log.text', { log: t.log });
     writeFileSync(join(dirOut, `turn-${n}.log.txt`), text);
     if (t.answer) writeFileSync(join(dirOut, `turn-${n}.answer.md`), t.answer);
-    const sdir = join(project, '.kurultay', 'sessions', `desktop-${safe(t.id)}`);
+    const sdir = join(stateOf(project), 'sessions', `desktop-${safe(t.id)}`);
     let events = 0;
     if (existsSync(join(sdir, 'events.jsonl'))) {
       copyFileSync(join(sdir, 'events.jsonl'), join(dirOut, `turn-${n}.events.jsonl`));
@@ -429,7 +432,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
   }
   const last = rec.turns[rec.turns.length - 1];
   if (last && stopLatency !== undefined) last.stopLatency = stopLatency;
-  rec.architecture = existsSync(join(project, '.kurultay', 'ARCHITECTURE.md'));
+  rec.architecture = existsSync(join(stateOf(project), 'ARCHITECTURE.md'));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

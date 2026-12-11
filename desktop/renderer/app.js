@@ -417,8 +417,8 @@ async function removeSession(btn, x) {
 async function removeProject(btn, p) {
   const ours = p.managed;
   const body = h('div', {}, h('b', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px;word-break:break-all' }, p.path),
-    h('p', {}, `Deleted from the disk: ${p.sessions.length ? `its ${p.sessions.length === 1 ? 'session' : `${p.sessions.length} sessions`} and ` : ''}${ours ? 'this folder – Kurultay made it' : 'Kurultay\'s folder in it (.kurultay: index, analysis, runs, the project\'s skills)'}.`),
-    ours ? null : h('p', {}, 'Your own files in the folder stay.'));
+    h('p', {}, `Deleted from the disk: ${p.sessions.length ? `its ${p.sessions.length === 1 ? 'session' : `${p.sessions.length} sessions`} and ` : ''}${ours ? 'this folder – Kurultay made it' : 'what Kurultay keeps about it (index, analysis, runs, the project\'s skills – in Kurultay\'s own folder, not in the project)'}.`),
+    ours ? null : h('p', {}, 'The project folder itself is not touched.'));
   if (!(await ask('Delete the project?', body, { ok: 'Delete', danger: true }))) return;
   await act(btn, async () => {
     const r = await call('projects.remove', { path: p.path });

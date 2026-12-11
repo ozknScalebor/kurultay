@@ -216,7 +216,7 @@ export async function runAll(o: RunOptions): Promise<{ out: string; done: number
     let status = 'error';
     let error: string | undefined;
     try {
-      const app = await createApp({ root: work, config: o.config, bus, requireModels: true, discoverTimeoutMs: 10_000 });
+      const app = await createApp({ root: work, config: o.config, bus, ownFolder: true, requireModels: true, discoverTimeoutMs: 10_000 });
       app.config.orchestrator.confirmMerge = false;
       const { index } = loadOrBuildIndex(app);
       const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(sweprompt(i), { signal: ctrl.signal });

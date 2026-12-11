@@ -1,3 +1,4 @@
+import { stateDirFor } from '../config.js';
 import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
@@ -91,10 +92,11 @@ export interface DiscoverOptions {
   includeUser?: boolean;
   /** override home directory (tests) */
   home?: string;
+  /** the project's state folder (its own skills are in <state>/skills); default: the one of its configuration */
+  stateDir?: string;
 }
 
 export const PROJECT_SKILL_ROOTS = [
-  '.kurultay/skills',
   '.agents/skills',
   '.claude/skills',
   '.codex/skills',
@@ -242,6 +244,9 @@ export class SkillRegistry {
     const diagnostics: SkillDiagnostic[] = [];
     const found: Skill[] = [];
     const home = opts.home ?? homedir();
+    // the project's own skills, kept in Kurultay's folder for it; then what the repository carries
+    const own = join(opts.stateDir ?? stateDirFor(projectRoot), 'skills');
+    if (existsSync(own)) found.push(...scanRoot(own, 'project skills', 'project', diagnostics));
     for (const r of PROJECT_SKILL_ROOTS) {
       const abs = join(projectRoot, r);
       if (existsSync(abs)) found.push(...scanRoot(abs, r, 'project', diagnostics));

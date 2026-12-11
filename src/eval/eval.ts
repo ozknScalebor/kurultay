@@ -364,7 +364,7 @@ async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, m
   const onAbort = () => ctrl.abort(opts.signal?.reason);
   opts.signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    const app = await createApp({ root: work, config: opts.config, bus, requireModels: true, discoverTimeoutMs: 10_000 });
+    const app = await createApp({ root: work, config: opts.config, bus, ownFolder: true, requireModels: true, discoverTimeoutMs: 10_000 });
     if (!app.router.size) throw new Error('no usable model');
     app.config.orchestrator.confirmMerge = false;
     const { index } = loadOrBuildIndex(app);

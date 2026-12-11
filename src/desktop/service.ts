@@ -2,7 +2,7 @@ import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleSt
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
+import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
 import { ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
@@ -10,7 +10,7 @@ import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint 
 import { unifiedDiff } from '../agent/diff.js';
 import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
 import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
-import { ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig } from '../config.js';
+import { ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
@@ -318,17 +318,6 @@ const relTime = (iso: string | undefined, now = Date.now()) => {
 function isInside(p: string, dir: string): boolean {
   const r = relative(resolve(dir), resolve(p));
   return r === '' || (!!r && !r.startsWith('..') && !isAbsolute(r));
-}
-
-/** the project's Kurultay folder (stateDir of its configuration; .kurultay) */
-function stateDirOf(root: string): string {
-  try {
-    const d = loadConfig(root).config.stateDir;
-    if (d && !isAbsolute(d) && !d.split(/[\\/]/).includes('..') && resolve(root, d) !== resolve(root)) return d;
-  } catch {
-    /* a broken configuration: the default */
-  }
-  return '.kurultay';
 }
 
 /** GitLab's credentials from the settings, for a remote on its host over HTTPS. */
@@ -921,7 +910,7 @@ export class DesktopService extends EventEmitter {
     for (const x of sessions) this.dropSession(x);
     const failed: string[] = [];
     if (existsSync(p)) {
-      const target = ours ? p : join(p, stateDirOf(p));
+      const target = ours ? p : stateDirFor(p);
       try {
         if (existsSync(target)) rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch (e) {
@@ -942,6 +931,17 @@ export class DesktopService extends EventEmitter {
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
       const s = readJson<SessionData>(join(dir, f));
       if (!s?.id) continue;
+      // a session of an earlier version names files in the project's .kurultay folder: they are in the state folder now
+      const old = join(s.project ?? '', LEGACY_STATE_DIR) + sep;
+      const now = (p?: string): string | undefined => {
+        if (!p || !s.project || !p.startsWith(old)) return p;
+        const state = stateDirFor(s.project);
+        return state + sep === old ? p : join(state, p.slice(old.length));
+      };
+      for (const t of s.turns ?? []) {
+        t.work = now(t.work);
+        if (t.result?.diffPath) t.result.diffPath = now(t.result.diffPath);
+      }
       // a run that was going when the app closed did not finish
       if (s.status === 'running' || s.status === 'waiting') {
         s.status = 'stopped';
@@ -1264,7 +1264,7 @@ export class DesktopService extends EventEmitter {
   private dropSession(s: SessionData): void {
     this.sessions.delete(s.id);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
-    const state = join(s.project, stateDirOf(s.project));
+    const state = stateDirFor(s.project);
     for (const t of s.turns) {
       for (const dir of [join(state, 'sessions', `desktop-${safe(t.id)}`), t.result?.diffPath ? dirname(t.result.diffPath) : '']) {
         // only a folder inside the project's .kurultay – never anything else a path might point at
@@ -1415,7 +1415,7 @@ export class DesktopService extends EventEmitter {
         log.step(vars.missing.length ? 'warn' : 'analysis', vars.missing.length ? `pipeline variables without a value: ${vars.missing.map((n) => `$${n}`).join(', ')}` : `pipeline variables found in the code: ${plural(Object.keys(vars.vars).length, 'variable')}`, varLines.length ? varLines : shown, { stage: 'project' });
         app.verifyFrom = applyPipelineVerify(root, app.config, app.stateDir, bus) ?? app.verifyFrom;
       } else if (varLines.length) log.step('warn', varLines[0].replace(/^! /, ''), [], { stage: 'project' });
-      const reg = SkillRegistry.discover(root, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
+      const reg = SkillRegistry.discover(root, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
       const vis = reg.visible();
       log.step('skill', vis.length ? `${plural(vis.length, 'skill')} available` : 'no skills', vis.map((x) => `${x.name}${x.always ? ' (always)' : x.keywords.length ? ` (keywords: ${x.keywords.join(', ')})` : ''} – ${x.source}`), { stage: 'project' });
       if ((!app.verifyFrom || app.verifyFrom.startsWith('skill ')) && (app.config.verify.build || app.config.verify.test)) log.step('run', `build/test commands from ${app.verifyFrom ? `the ${app.verifyFrom}` : 'the configuration'}`, [app.config.verify.build ? `build: ${app.config.verify.build}` : '', app.config.verify.test ? `test: ${app.config.verify.test}` : ''].filter(Boolean), { stage: 'project' });

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import type { ReviewComment } from '../agent/tools.js';
 import { loadOrBuildIndexAsync, type App } from '../app.js';
-import { kurultayHome, type GitLabConfig, type KurultayConfig } from '../config.js';
+import { kurultayHome, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
 import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
@@ -497,7 +497,7 @@ export class Reviews {
       try {
         const cfg = readFileSync(join(root, '.git', 'config'), 'utf8');
         if (!cfg.toLowerCase().includes(projectPath.toLowerCase())) continue;
-        const arch = readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8').trim();
+        const arch = readFileSync(join(stateDirFor(root), 'ARCHITECTURE.md'), 'utf8').trim();
         if (arch) return arch.slice(0, 6000);
       } catch {
         /* no analysis there */
@@ -598,7 +598,7 @@ export class Reviews {
     const { index } = await loadOrBuildIndexAsync(app, { signal, onProgress: (p) => void (st.phase = `indexing the project: ${p.done} of ${p.total ?? '?'} files`) });
 
     show('choosing the review skills');
-    const reg = SkillRegistry.discover(dir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
+    const reg = SkillRegistry.discover(dir, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
     const cands = applicable(reviewSkills(reg), st.languages);
     const choice = await chooseSkills(app.router, cands, { title: mr.title, description: mr.description, languages: st.languages, files: code.map((f) => f.path) }, signal);
     st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));

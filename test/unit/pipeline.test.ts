@@ -8,7 +8,7 @@ import { detectVerifyCommands } from '../../src/orchestrator/verify.js';
 import { parseYaml } from '../../src/orchestrator/yaml.js';
 import { createApp } from '../../src/app.js';
 import { EventBus } from '../../src/util/events.js';
-import { tmpProject } from '../helpers.js';
+import { tmpProject, stateOf } from '../helpers.js';
 
 const GITLAB = `
 variables:
@@ -347,7 +347,7 @@ jobs:
     const asked: string[] = [];
     const router = { size: 1, chat: async (req: { messages: Array<{ content: string }> }) => (asked.push(req.messages[0].content), { content: 'JOBS=-j4\nLABEL=invented', model: 'm' }) } as unknown as Parameters<typeof resolvePipelineVars>[0]['router'];
     const lines: string[] = [];
-    const state = join(root, '.kurultay');
+    const state = stateOf(root);
     const r = await resolvePipelineVars({ root, stateDir: state, config: app.config, router, platform: 'linux', log: (l) => lines.push(l) });
     assert.deepEqual(Object.fromEntries(Object.entries(r!.vars).map(([k, v]) => [k, [v.value, v.how]])), { BUILD_TYPE: ['Debug', 'code'], BOARD: ['ON', 'code'], LABEL: ['unit', 'code'], JOBS: ['-j4', 'model'] });
     assert.deepEqual(r!.missing, []);
@@ -366,11 +366,11 @@ jobs:
     // nothing usable from the model or the code: reported, with how to set it
     const bare = tmpProject({ '.gitlab-ci.yml': 'b:\n  script:\n    - make $TARGET_X\n', 'notes.txt': 'TARGET_X comes from the release team\n' });
     const warn: string[] = [];
-    const none = await resolvePipelineVars({ root: bare, stateDir: join(bare, '.kurultay'), config: (await createApp({ root: bare, config: cfgFile, requireModels: false, learn: false })).config, router: { size: 1, chat: async () => ({ content: 'TARGET_X=?', model: 'm' }) } as never, platform: 'linux', log: (l, k) => k === 'warn' && warn.push(l) });
+    const none = await resolvePipelineVars({ root: bare, stateDir: stateOf(bare), config: (await createApp({ root: bare, config: cfgFile, requireModels: false, learn: false })).config, router: { size: 1, chat: async () => ({ content: 'TARGET_X=?', model: 'm' }) } as never, platform: 'linux', log: (l, k) => k === 'warn' && warn.push(l) });
     assert.deepEqual(none!.missing, ['TARGET_X']);
     assert.match(warn.join('\n'), /no value for \$TARGET_X in the code.*"verify": \{ "variables": \{ "TARGET_X": "…" \} \}/);
     // the configuration's own commands: nothing to look for
-    assert.equal(await resolvePipelineVars({ root: bare, stateDir: join(bare, '.kurultay'), config: { verify: { build: 'make' } } as never }), undefined);
+    assert.equal(await resolvePipelineVars({ root: bare, stateDir: stateOf(bare), config: { verify: { build: 'make' } } as never }), undefined);
   });
 
   it('a skill can give the build/test commands: it wins over the pipeline, the configuration wins over it', async () => {
@@ -384,7 +384,7 @@ jobs:
     assert.deepEqual([app.config.verify.build, app.config.verify.test, app.verifyFrom], ['cmake -S . -B out && cmake --build out', 'ctest --test-dir out', 'skill build']);
     assert.ok(bus.history.some((e) => /build\/test commands from the skill build/.test(e.message ?? '')));
     // the pipeline is still examined: its open variables are looked for (its commands are the fallback)
-    assert.deepEqual((await resolvePipelineVars({ root, stateDir: join(root, '.kurultay'), config: app.config }))?.missing, ['T']);
+    assert.deepEqual((await resolvePipelineVars({ root, stateDir: stateOf(root), config: app.config }))?.missing, ['T']);
     assert.equal(app.config.verify.alternatives, undefined, 'no pipeline command can run yet');
     // a pipeline with commands: they are tried when the skill's build fails
     writeFileSync(join(root, '.gitlab-ci.yml'), 'b:\n  script:\n    - make all\n    - make check\n');
@@ -403,30 +403,30 @@ jobs:
     const cfg = async (root: string) => (await createApp({ root, config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false } }) }), 'c.json'), requireModels: false, learn: false })).config;
     // by the OS activation, and the property from the pom
     const a = tmpProject({ [yml]: ci, 'pom.xml': pom(prof('lnx', '<os><family>unix</family></os>') + prof('w64', '<os><family>windows</family></os>'), '<rev>1.2.0</rev>') });
-    const ra = await resolvePipelineVars({ root: a, stateDir: join(a, '.kurultay'), config: await cfg(a), platform: 'win32' });
+    const ra = await resolvePipelineVars({ root: a, stateDir: stateOf(a), config: await cfg(a), platform: 'win32' });
     assert.deepEqual([ra!.vars.PLATFORM.value, ra!.vars.PLATFORM.how, ra!.vars.REV.value, ra!.vars.REV.how, ra!.missing], ['w64', 'build', '1.2.0', 'build', []]);
     assert.deepEqual(mavenProfiles(a).map((x) => x.id), ['lnx', 'w64']);
     // by its name, in a module's pom
     const b = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': '<project/>', 'app/pom.xml': pom(prof('linux64') + prof('win64')) });
-    assert.equal((await resolvePipelineVars({ root: b, stateDir: join(b, '.kurultay'), config: await cfg(b), platform: 'linux' }))!.vars.PLATFORM.value, 'linux64');
+    assert.equal((await resolvePipelineVars({ root: b, stateDir: stateOf(b), config: await cfg(b), platform: 'linux' }))!.vars.PLATFORM.value, 'linux64');
     // several fit: a model chooses among the profiles (an id the pom does not have is not taken)
     const c = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': pom(prof('alpha') + prof('beta')) });
     const pick = (answer: string) => ({ size: 1, chat: async () => ({ content: answer, model: 'm' }) }) as never;
-    assert.equal((await resolvePipelineVars({ root: c, stateDir: join(c, '.kurultay'), config: await cfg(c), platform: 'linux', router: pick('PLATFORM=beta') }))!.vars.PLATFORM.value, 'beta');
+    assert.equal((await resolvePipelineVars({ root: c, stateDir: stateOf(c), config: await cfg(c), platform: 'linux', router: pick('PLATFORM=beta') }))!.vars.PLATFORM.value, 'beta');
     const c2 = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n', 'pom.xml': pom(prof('alpha') + prof('beta')) });
-    assert.deepEqual((await resolvePipelineVars({ root: c2, stateDir: join(c2, '.kurultay'), config: await cfg(c2), platform: 'linux', router: pick('PLATFORM=gamma') }))!.missing, ['PLATFORM']);
+    assert.deepEqual((await resolvePipelineVars({ root: c2, stateDir: stateOf(c2), config: await cfg(c2), platform: 'linux', router: pick('PLATFORM=gamma') }))!.missing, ['PLATFORM']);
     // not found anywhere: the build is not run (no command)
     const d = tmpProject({ [yml]: 'b:\n  script:\n    - mvn package -P$PLATFORM\n' });
     const appD = await createApp({ root: d, config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false } }) }), 'c.json'), requireModels: false, learn: false });
     assert.deepEqual([appD.config.verify.build, appD.config.verify.test], ['', '']);
     // a failed build: a model reads the error and names another profile, once
-    const st = join(c, '.kurultay');
+    const st = stateOf(c);
     const logs: string[] = [];
     assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('PLATFORM=alpha'), failure: '[WARNING] The requested profile "beta" could not be activated', command: 'mvn package -Pbeta', log: (l) => logs.push(l) }), true);
     assert.equal(loadPipelineVars(st)!.vars.PLATFORM.value, 'alpha');
     assert.match(logs.join('\n'), /changed \$PLATFORM to alpha; built once more/);
     assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('NONE'), failure: 'x', command: 'mvn' }), false);
     assert.equal(await repairPipelineVars({ root: c, stateDir: st, config: await cfg(c), router: pick('PLATFORM=zeta'), failure: 'x', command: 'mvn' }), false, 'only a profile of the pom');
-    assert.equal(await repairPipelineVars({ root: d, stateDir: join(d, '.kurultay'), config: await cfg(d), router: pick('PLATFORM=x'), failure: 'x', command: 'mvn' }), false, 'nothing guessed');
+    assert.equal(await repairPipelineVars({ root: d, stateDir: stateOf(d), config: await cfg(d), router: pick('PLATFORM=x'), failure: 'x', command: 'mvn' }), false, 'nothing guessed');
   });
 });

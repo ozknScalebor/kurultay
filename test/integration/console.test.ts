@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { DEFAULT_MOCK_MODELS, startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { KurultayConsole, type ConsoleOptions } from '../../src/tui/console.js';
 import { stripAnsi } from '../../src/tui/keys.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 import { FAKE_MCP, script } from '../fixtures.js';
 
 let mock: MockServerHandle;
@@ -107,7 +107,7 @@ describe('Kurultay console', () => {
     assert.match(out, /capability probe for 2 new models/);
     assert.match(out, /✓ capability probe: 2\/2 models reachable/);
     assert.match(out, /architecture analysis: \d+ files to summarise/);
-    assert.ok(existsSync(join(proj, '.kurultay', 'ARCHITECTURE.md')));
+    assert.ok(existsSync(join(stateOf(proj), 'ARCHITECTURE.md')));
     assert.ok(existsSync(join(h, 'capabilities.json')), 'probe results are cached for every workspace');
     assert.match(out, /1 skill: log-format/);
     // question → council, follow-up keeps history
@@ -333,7 +333,7 @@ describe('Kurultay console', () => {
     assert.match(main(), /Math\.min\(Math\.max/, 'merged into the main branch');
     assert.match(r.out, /✓ ozellik-1 removed/);
     assert.match(r.out, /Usage: \/worktree new <name>/);
-    assert.ok(!existsSync(join(proj, '.kurultay', 'worktrees', 'ozellik-1')));
+    assert.ok(!existsSync(join(stateOf(proj), 'worktrees', 'ozellik-1')));
     assert.doesNotMatch(g('log', '--name-only', '--format=%s'), /\.kurultay\//, 'Kurultay state never gets committed');
   });
 
@@ -341,7 +341,7 @@ describe('Kurultay console', () => {
     const slow = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, latencyMs: 400 })));
     home(true, slow.url);
     const proj = tmpProject({ ...CLAMP_PROJECT });
-    mkdirSync(join(proj, '.kurultay'), { recursive: true });
+    mkdirSync(stateOf(proj), { recursive: true });
     const input = new PassThrough() as PassThrough & { isTTY?: boolean; setRawMode?: (b: boolean) => void };
     const output = new PassThrough() as PassThrough & { isTTY?: boolean; columns?: number };
     input.isTTY = true;

@@ -1,5 +1,6 @@
-import { join, resolve } from 'node:path';
-import { kurultayHome, loadConfig, type KurultayConfig } from './config.js';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { kurultayHome, loadConfig, PROJECT_MARK, type KurultayConfig } from './config.js';
 import { Materializer } from './agent/workspace.js';
 import { ProjectIndex, type BuildStats, type IndexProgress } from './index/project-index.js';
 import { resolveEmbedder } from './index/embeddings.js';
@@ -49,7 +50,7 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
     if (said === key) quiet = true;
     Object.defineProperty(config.verify, 'announced', { value: key, enumerable: false, configurable: true });
   };
-  const skill = buildSkill(root, config);
+  const skill = buildSkill(root, config, stateDir);
   const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
   // last: the project's build system itself (CMakeLists.txt, pom.xml, build.gradle…), when the
   // pipeline gives nothing runnable
@@ -93,9 +94,9 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
 }
 
 /** The skill that gives the build/test commands: the project's own before the user's, then by name. */
-function buildSkill(root: string, config: KurultayConfig): { name: string; build?: string; test?: string } | undefined {
+function buildSkill(root: string, config: KurultayConfig, stateDir: string): { name: string; build?: string; test?: string } | undefined {
   try {
-    const reg = SkillRegistry.discover(root, { extraPaths: config.skills.paths, disabled: config.skills.disabled, includeUser: config.skills.includeUser });
+    const reg = SkillRegistry.discover(root, { stateDir, extraPaths: config.skills.paths, disabled: config.skills.disabled, includeUser: config.skills.includeUser });
     const order = { project: 0, config: 1, user: 2 } as const;
     return reg
       .visible()
@@ -106,10 +107,19 @@ function buildSkill(root: string, config: KurultayConfig): { name: string; build
   }
 }
 
-export async function createApp(opts: { root?: string; config?: string; bus?: EventBus; requireModels?: boolean; discoverTimeoutMs?: number; learn?: boolean } = {}): Promise<App> {
+export async function createApp(opts: { root?: string; config?: string; bus?: EventBus; requireModels?: boolean; discoverTimeoutMs?: number; learn?: boolean; /** a folder made for this work and thrown away with it: its state stays inside it */ ownFolder?: boolean } = {}): Promise<App> {
   const root = resolve(opts.root ?? process.cwd());
-  const { config, path } = loadConfig(root, opts.config);
-  const stateDir = join(root, config.stateDir);
+  const { config, path } = loadConfig(root, opts.config, { ownFolder: opts.ownFolder });
+  const stateDir = resolve(root, config.stateDir);
+  // a state folder outside the project says which project it belongs to
+  if (relative(root, stateDir).startsWith('..') || isAbsolute(relative(root, stateDir))) {
+    try {
+      mkdirSync(stateDir, { recursive: true });
+      if (!existsSync(join(stateDir, PROJECT_MARK))) writeFileSync(join(stateDir, PROJECT_MARK), `${JSON.stringify({ root }, null, 2)}\n`);
+    } catch {
+      /* the mark is a convenience */
+    }
+  }
   const bus = opts.bus ?? new EventBus();
   // no build/test commands configured: the project's CI pipeline says how it is built and tested
   const verifyFrom = applyPipelineVerify(root, config, stateDir, bus);

@@ -128,7 +128,7 @@ describe('SkillRegistry discovery', () => {
     assert.deepEqual(names, ['Bad_Name', 'always-on', 'body-only', 'driver', 'extra-one', 'extra-two', 'legacy', 'nested-one', 'other-name', 'secret', 'shared']);
     const driver = reg.get('driver')!;
     assert.equal(driver.format, 'folder');
-    assert.equal(driver.source, '.kurultay/skills');
+    assert.equal(driver.source, 'project skills');
     assert.deepEqual(driver.files, ['references/api.md', 'scripts/gen.sh']);
     assert.deepEqual(driver.keywords, ['sürücü', 'driver']);
     assert.deepEqual(driver.paths, ['src/drivers/**']);
@@ -224,7 +224,7 @@ describe('skill selection and rendering', () => {
     assert.match(reg.catalogue(), /<arguments>&lt;name&gt;<\/arguments>/);
     assert.equal(SkillRegistry.empty().catalogue(), '');
     const body = reg.render(reg.get('driver')!, 'uart');
-    assert.match(body, /^<skill name="driver" source=".kurultay\/skills">/);
+    assert.match(body, /^<skill name="driver" source="project skills">/);
     assert.match(body, /Driver uart: uart steps/);
     assert.match(body, /- references\/api\.md/);
     assert.ok(!body.includes('keywords:'), 'front matter stripped');

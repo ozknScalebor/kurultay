@@ -1,4 +1,5 @@
 /** Conversation sessions, rewind and git worktrees of the console (/resume, /branch, /history, /rewind, /worktree). */
+import { stateDirFor } from '../config.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
@@ -136,8 +137,8 @@ export async function worktreeCommand(con: KurultayConsole, arg: string): Promis
         if (!name) return con.out(color.yellow('Usage: /worktree new <name>'));
         const wt = createWorktree(main, name);
         // reuse the main workspace's index, analysis and capability profile instead of recomputing
-        const src = join(main, con.app!.config.stateDir);
-        const dst = join(wt.path, con.app!.config.stateDir);
+        const src = stateDirFor(main);
+        const dst = stateDirFor(wt.path);
         copySharedState(src, dst);
         con.mainConfig = existsSync(join(main, 'kurultay.config.json')) ? join(main, 'kurultay.config.json') : con.mainConfig;
         con.mainRoot = main;

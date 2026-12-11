@@ -7,7 +7,7 @@ import { ProjectAnalyzer } from './analyze/summarizer.js';
 import { createApp, loadOrBuildIndex, prepareRetrieval, startMcp, type App } from './app.js';
 import { closeLspServers } from './lsp/client.js';
 import { VectorStore } from './index/embeddings.js';
-import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig } from './config.js';
+import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, projectStateDir, stateDirFor } from './config.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from './agent/checkpoint.js';
 import { ProjectIndex } from './index/project-index.js';
@@ -144,7 +144,7 @@ async function cmdInit(root: string, flags: Args['flags']) {
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
     out(`${color.green('✓')} created ${cfgPath} – edit the server address, API key and model names.`);
   }
-  const state = join(root, '.kurultay');
+  const state = stateDirFor(root);
   for (const d of ['rules', 'skills']) mkdirSync(join(state, d), { recursive: true });
   const tpl = (p: string, content: string) => {
     if (!existsSync(p)) writeFileSync(p, content);
@@ -164,8 +164,7 @@ async function cmdInit(root: string, flags: Args['flags']) {
   );
   tpl(join(state, 'skills', 'add-new-driver', 'references', 'interface-rules.md'), `# Interface rules\n\n- Every function returns an error code (int); 0 = success.\n- Hardware register addresses are defined in a single header.\n`);
   tpl(join(state, 'review_rules.md'), `# Review rules\n\n- No memory leaks, buffer overflows or race conditions.\n- Every error path releases its resources.\n- Public API changes are documented.\n`);
-  out(`${color.green('✓')} templates ready: .kurultay/rules, .kurultay/skills, .kurultay/review_rules.md`);
-  out(`Tip: add ".kurultay/" to your .gitignore (or keep the rule folders under version control).`);
+  out(`${color.green('✓')} templates ready in ${state}: rules, skills, review_rules.md (nothing is written into the project but kurultay.config.json)`);
   out(`\nNext steps:\n  kurultay probe\n  kurultay analyze\n  kurultay run "describe the task"`);
 }
 
@@ -367,7 +366,7 @@ async function cmdSkills(root: string, args: Args, cfgSkills?: { paths: string[]
   if (sub === 'new') {
     const name = (args.positional[1] ?? '').trim();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) throw new ConfigError('A skill name uses lowercase letters, digits and hyphens (e.g. "code-review"), at most 64 characters.');
-    const dir = join(root, '.kurultay', 'skills', name);
+    const dir = join(stateDirFor(root), 'skills', name);
     if (existsSync(join(dir, 'SKILL.md'))) throw new ConfigError(`${join(dir, 'SKILL.md')} already exists.`);
     mkdirSync(dir, { recursive: true });
     const desc = typeof args.flags.description === 'string' ? args.flags.description : 'What this skill does and when to use it – the models choose skills by this sentence.';
@@ -376,7 +375,7 @@ async function cmdSkills(root: string, args: Args, cfgSkills?: { paths: string[]
     return;
   }
   const reg = SkillRegistry.discover(root, { extraPaths: cfgSkills?.paths, disabled: cfgSkills?.disabled, includeUser: cfgSkills?.includeUser ?? true });
-  if (!reg.size) out("No skills found. Create one with: kurultay skills new <name>  (searched: .kurultay/skills, .agents/skills, .claude/skills, .codex/skills, .qwen/skills, .goose/skills, .opencode/skills, .github/skills, skills/, ~/.agents/skills, ~/.claude/skills)");
+  if (!reg.size) out("No skills found. Create one with: kurultay skills new <name>  (searched: the project's skills in Kurultay's folder, .agents/skills, .claude/skills, .codex/skills, .qwen/skills, .goose/skills, .opencode/skills, .github/skills, skills/, ~/.agents/skills, ~/.claude/skills)");
   for (const s of reg.skills) {
     const flags = [s.hidden ? 'explicit selection only' : '', s.always ? 'always' : '', s.paths.length ? `paths: ${s.paths.join(' ')}` : '', s.keywords.length ? `keywords: ${s.keywords.join(', ')}` : '', s.files.length ? `${s.files.length} support files` : '']
       .filter(Boolean)
@@ -499,7 +498,7 @@ async function cmdSwebench(args: Args) {
 
 /** Undo what a run applied to the project, using its checkpoint (last applied run by default). */
 async function cmdRewind(root: string, args: Args) {
-  const sessions = join(root, '.kurultay', 'sessions');
+  const sessions = join(stateDirFor(root), 'sessions');
   const ref = args.positional[0];
   const candidates = existsSync(sessions)
     ? readdirSync(sessions)
@@ -622,13 +621,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         return await cmdRewind(root, args);
       case 'stats':
       case 'trajectories': {
-        let stateDir = '.kurultay';
+        let stateDir = projectStateDir(root);
         try {
           stateDir = loadConfig(root, configPath).config.stateDir;
         } catch {
           /* statistics need no endpoints */
         }
-        return args.cmd === 'stats' ? cmdStats(join(root, stateDir), args.flags) : cmdTrajectories(join(root, stateDir), args.flags);
+        return args.cmd === 'stats' ? cmdStats(resolve(root, stateDir), args.flags) : cmdTrajectories(resolve(root, stateDir), args.flags);
       }
       case 'eval':
         return await cmdEval(args);

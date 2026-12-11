@@ -1,3 +1,4 @@
+import { stateDirFor } from '../config.js';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -96,7 +97,7 @@ export function copySharedState(src: string, dst: string): number {
 }
 
 export function worktreeDir(root: string, slug: string): string {
-  return join(root, '.kurultay', 'worktrees', slug);
+  return join(stateDirFor(root), 'worktrees', slug);
 }
 
 export function listWorktrees(root: string): WorktreeInfo[] {
@@ -116,7 +117,7 @@ export function listWorktrees(root: string): WorktreeInfo[] {
   return out;
 }
 
-/** Create <root>/.kurultay/worktrees/<slug> on a new branch kurultay/<slug> from HEAD. */
+/** Create <state folder>/worktrees/<slug> on a new branch kurultay/<slug> from HEAD. */
 export function createWorktree(root: string, name: string): WorktreeInfo {
   const slug = slugify(name);
   const path = worktreeDir(root, slug);

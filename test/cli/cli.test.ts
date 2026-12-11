@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { parseArgs } from '../../src/cli.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 
 const BIN = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..', 'bin', 'kurultay.js');
 
@@ -79,7 +79,10 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.equal(r.code, 0, r.stderr);
     const cfgPath = join(root, 'kurultay.config.json');
     assert.ok(existsSync(cfgPath));
-    for (const p of ['.kurultay/rules/general.md', '.kurultay/rules/java.md', '.kurultay/skills/add-new-driver/SKILL.md', '.kurultay/skills/add-new-driver/references/interface-rules.md', '.kurultay/review_rules.md']) assert.ok(existsSync(join(root, p)), p);
+    // the templates are in Kurultay's folder for the project; the project itself gets its configuration file and nothing else
+    for (const p of ['rules/general.md', 'rules/java.md', 'skills/add-new-driver/SKILL.md', 'skills/add-new-driver/references/interface-rules.md', 'review_rules.md']) assert.ok(existsSync(join(stateOf(root), p)), p);
+    assert.ok(!existsSync(join(root, '.kurultay')), 'nothing of Kurultay in the project');
+    assert.doesNotMatch(r.stdout, /gitignore/);
     const again = await cli(['init'], root);
     assert.match(again.stdout, /already exists/);
     // point the config at the mock server
@@ -107,19 +110,19 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const r = await cli(['probe', '--quick'], root);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /cli-strong@mock/);
-    assert.ok(existsSync(join(root, '.kurultay', 'capabilities.json')));
-    assert.ok(existsSync(join(root, '.kurultay', 'CAPABILITIES.md')));
+    assert.ok(existsSync(join(stateOf(root), 'capabilities.json')));
+    assert.ok(existsSync(join(stateOf(root), 'CAPABILITIES.md')));
   });
 
   it('analyze produces the architecture document', async () => {
     const r = await cli(['analyze', '--drafts', '2'], root);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /files summarised/);
-    assert.ok(existsSync(join(root, '.kurultay', 'ARCHITECTURE.md')));
-    assert.ok(existsSync(join(root, '.kurultay', 'PROJECT_NOTES.md')));
+    assert.ok(existsSync(join(stateOf(root), 'ARCHITECTURE.md')));
+    assert.ok(existsSync(join(stateOf(root), 'PROJECT_NOTES.md')));
     assert.match(r.stdout, /1 flow document\b/);
-    assert.ok(existsSync(join(root, '.kurultay', 'flows', '01-main-flow.md')));
-    assert.match(readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8'), /## Flow Documents/);
+    assert.ok(existsSync(join(stateOf(root), 'flows', '01-main-flow.md')));
+    assert.match(readFileSync(join(stateOf(root), 'ARCHITECTURE.md'), 'utf8'), /## Flow Documents/);
   });
 
   it('skills lists, validates and scaffolds skills', async () => {
@@ -128,16 +131,16 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.match(list.stdout, /add-new-driver/);
     const made = await cli(['skills', 'new', 'log-format', '--description', 'Rules for the log line format'], root);
     assert.equal(made.code, 0, made.stderr);
-    assert.ok(existsSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md')));
+    assert.ok(existsSync(join(stateOf(root), 'skills', 'log-format', 'SKILL.md')));
     const dup = await cli(['skills', 'new', 'log-format'], root);
     assert.equal(dup.code, 1);
     const bad = await cli(['skills', 'new', 'Bad Name'], root);
     assert.equal(bad.code, 1);
-    writeFileSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\n---\nno description');
+    writeFileSync(join(stateOf(root), 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\n---\nno description');
     const broken = await cli(['skills'], root);
     assert.equal(broken.code, 1);
     assert.match(broken.stdout + broken.stderr, /description/);
-    writeFileSync(join(root, '.kurultay', 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\ndescription: Log line format\n---\nKULLAN-LOG-777');
+    writeFileSync(join(stateOf(root), 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\ndescription: Log line format\n---\nKULLAN-LOG-777');
   });
 
   it('status shows models, index and sessions', async () => {

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { LspConfig } from './lsp/client.js';
 import type { McpConfig } from './mcp/manager.js';
 import { getPath, SETTINGS_CATALOG, setPath } from './settings-catalog.js';
@@ -451,7 +452,117 @@ export function kurultayHome(): string {
   return process.env.KURULTAY_HOME || join(homedir(), '.kurultay');
 }
 
-export const CONFIG_FILE_NAMES = ['kurultay.config.json', '.kurultay/config.json'];
+/** A project's own configuration: kurultay.config.json in its folder, or config.json in its state folder. */
+export const CONFIG_FILE_NAMES = ['kurultay.config.json'];
+
+/** In a project's state folder under ~/.kurultay/projects: which folder it belongs to. */
+export const PROJECT_MARK = 'project.json';
+
+/** The folder Kurultay kept in a project up to 0.3.17 (and still keeps in folders it makes itself). */
+export const LEGACY_STATE_DIR = '.kurultay';
+
+const inside = (child: string, parent: string): boolean => {
+  const rel = relative(resolve(parent), resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+};
+
+/** The name of a project's folder under ~/.kurultay/projects: its folder name and a mark of its whole path. */
+export function projectSlug(root: string): string {
+  const abs = resolve(root);
+  const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  const name = (basename(abs) || 'project').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60);
+  return `${name}-${createHash('sha256').update(key).digest('hex').slice(0, 10)}`;
+}
+
+/**
+ * Where Kurultay keeps what it knows about a project – index, analysis, sessions, skills, rules.
+ * Nothing is written into the user's project: the folder is ~/.kurultay/projects/<name>-<mark>.
+ * A folder Kurultay made itself (under ~/.kurultay, or the clone folder of the Jira work) keeps
+ * its state inside, so that it goes with the folder. `stateDir` of the configuration: a relative
+ * name other than ".kurultay" keeps the state in the project under that name (the user's choice);
+ * an absolute path is the place the project folders are kept in.
+ */
+export function projectStateDir(root: string, stateDir?: string, ownFolders: Array<string | undefined> = []): string {
+  const abs = resolve(root);
+  const d = stateDir?.trim();
+  if (d && isAbsolute(d)) return join(d, projectSlug(abs));
+  if (d && d !== LEGACY_STATE_DIR) return resolve(abs, d);
+  if ([kurultayHome(), ...ownFolders].some((f) => f?.trim() && inside(abs, f.trim().replace(/^~(?=$|[\\/])/, homedir())))) return join(abs, LEGACY_STATE_DIR);
+  return join(kurultayHome(), 'projects', projectSlug(abs));
+}
+
+/**
+ * The state folder of a project for a caller that has no configuration at hand: the one its
+ * configuration names, else the default place.
+ */
+export function stateDirFor(root: string): string {
+  try {
+    return loadConfig(root).config.stateDir;
+  } catch {
+    // no configuration that can be read: the default place (what an earlier version kept in the project moves there as well)
+    const dir = projectStateDir(root);
+    if (!inside(dir, root)) adoptLegacyState(root, dir);
+    return dir;
+  }
+}
+
+/**
+ * A project of an earlier version has its state in <project>/.kurultay: moved to the state
+ * folder once, and the folder in the project removed. What the state folder already has stays
+ * (it is the newer one). Worktrees stay where git knows them. Returns what was moved.
+ */
+export function adoptLegacyState(root: string, target: string): string[] {
+  const legacy = join(resolve(root), LEGACY_STATE_DIR);
+  const moved: string[] = [];
+  try {
+    if (resolve(target) === legacy || inside(target, legacy) || !statSync(legacy).isDirectory()) return moved;
+  } catch {
+    return moved;
+  }
+  const move = (from: string, to: string, name: string): boolean => {
+    try {
+      if (!existsSync(to)) {
+        mkdirSync(dirname(to), { recursive: true });
+        try {
+          renameSync(from, to);
+        } catch {
+          // another disk: copied, then removed
+          cpSync(from, to, { recursive: true });
+          rmSync(from, { recursive: true, force: true });
+        }
+        moved.push(name);
+        return true;
+      }
+      if (statSync(from).isDirectory() && statSync(to).isDirectory()) {
+        let all = true;
+        for (const e of readdirSync(from)) all = move(join(from, e), join(to, e), `${name}/${e}`) && all;
+        if (all) rmdirSync(from);
+        return all;
+      }
+      // the state folder has it already: the newer one stays
+      rmSync(from, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    let all = true;
+    for (const e of readdirSync(legacy)) {
+      // git keeps the path of a worktree: one that exists stays where it is
+      if (e === 'worktrees' && readdirSync(join(legacy, e)).length) {
+        all = false;
+        continue;
+      }
+      all = move(join(legacy, e), join(target, e), e) && all;
+    }
+    if (all) rmdirSync(legacy);
+  } catch {
+    /* what could not be moved stays in the project */
+  }
+  return moved;
+}
+
 
 /** ~/.kurultay/settings.json: every setting with a default (timeouts, Jira timings, limits). */
 export function settingsPath(): string {
@@ -593,18 +704,26 @@ export function validateConfig(cfg: KurultayConfig): void {
   }
 }
 
+/** A project's own configuration file: in its folder, in its state folder, or (not moved yet) in the folder of an earlier version. */
+function projectConfigFile(projectRoot: string): string | undefined {
+  const root = resolve(projectRoot);
+  return [...CONFIG_FILE_NAMES.map((n) => join(root, n)), join(projectStateDir(root), 'config.json'), join(root, LEGACY_STATE_DIR, 'config.json')].find((p) => existsSync(p) && resolve(p) !== resolve(kurultayHome(), 'config.json'));
+}
+
 export function findConfigFile(projectRoot: string, explicit?: string): string | undefined {
   if (explicit) return resolve(explicit);
-  for (const n of CONFIG_FILE_NAMES) {
-    const p = join(projectRoot, n);
-    if (existsSync(p)) return p;
-  }
+  const own = projectConfigFile(projectRoot);
+  if (own) return own;
   const home = join(kurultayHome(), 'config.json');
   if (existsSync(home)) return home;
   return undefined;
 }
 
-export function loadConfig(projectRoot: string, explicit?: string): { config: KurultayConfig; path: string } {
+/**
+ * `ownFolder`: the folder is one Kurultay (or its caller) made for this work and throws away with
+ * it – an evaluation's copy of a project: its state stays inside it.
+ */
+export function loadConfig(projectRoot: string, explicit?: string, opts: { ownFolder?: boolean } = {}): { config: KurultayConfig; path: string } {
   const path = findConfigFile(projectRoot, explicit);
   if (!path || !existsSync(path)) {
     throw new ConfigError(
@@ -627,7 +746,7 @@ export function loadConfig(projectRoot: string, explicit?: string): { config: Ku
   }
   // An explicit or user-level config with the models still gets the project's own settings
   // (build/test commands, rules): without them nothing is verified and no race runs.
-  const project = CONFIG_FILE_NAMES.map((n) => join(projectRoot, n)).find((p) => existsSync(p));
+  const project = projectConfigFile(projectRoot);
   if (project && resolve(project) !== resolve(path)) {
     const own = normalizeRawConfig(readJson(project)) as Record<string, unknown> | null;
     const ownEps = (own as { endpoints?: unknown[] } | null)?.endpoints;
@@ -641,7 +760,10 @@ export function loadConfig(projectRoot: string, explicit?: string): { config: Ku
   const settings = readSettings();
   if (settings) raw = deepMerge(settings, raw as Record<string, unknown>);
   const config = parseConfig(raw);
-  return { config, path };
+  // the state folder as a whole path; what an earlier version kept in the project moves there once
+  config.stateDir = projectStateDir(projectRoot, config.stateDir, [config.gitlab?.workDir, opts.ownFolder ? projectRoot : undefined]);
+  if (!inside(config.stateDir, projectRoot)) adoptLegacyState(projectRoot, config.stateDir);
+  return { config, path: existsSync(path) ? path : (findConfigFile(projectRoot, explicit) ?? path) };
 }
 
 /** Values of the template still written as <...> (the user has not filled them in), as paths like jira.url or models[1]. */

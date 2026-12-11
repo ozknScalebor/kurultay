@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import type { ProjectIndex } from '../index/project-index.js';
 import type { SkillRegistry } from '../skills/skills.js';
@@ -97,11 +97,14 @@ export interface AskQuestion {
 
 /** Where spilled tool outputs live, relative to the project root. */
 export const TOOL_OUTPUT_DIR = 'tool-output';
+/** the name a saved output has for the model – the same wherever the state folder is (it is not a folder of the project) */
+export const SPILL_NAME = `.kurultay/${TOOL_OUTPUT_DIR}`;
+const spillDir = (ctx: Pick<ToolContext, 'root' | 'config'>): string => join(resolve(ctx.root, ctx.config.stateDir), TOOL_OUTPUT_DIR);
 
-/** "<stateDir>/tool-output/<name>" (only a plain file name, no traversal) → that relative path. */
-function spilledFile(raw: string, ctx: Pick<ToolContext, 'config'>): string | undefined {
+/** ".kurultay/tool-output/<name>" (only a plain file name, no traversal) → that name. */
+function spilledFile(raw: string): string | undefined {
   const p = raw.trim().replace(/^["'`]|["'`]$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
-  const prefix = `${ctx.config.stateDir.replace(/\\/g, '/')}/${TOOL_OUTPUT_DIR}/`;
+  const prefix = `${SPILL_NAME}/`;
   if (!p.startsWith(prefix)) return undefined;
   const name = p.slice(prefix.length);
   return /^[\w.-]+$/.test(name) && !name.startsWith('.') ? `${prefix}${name}` : undefined;
@@ -118,11 +121,11 @@ export function spillOutput(output: string, ctx: Pick<ToolContext, 'root' | 'con
   const max = ctx.config.tools.maxToolOutputChars ?? 8000;
   if (max <= 0 || output.length <= max) return { text: output };
   const preview = Math.max(400, Math.min(ctx.config.tools.toolOutputPreviewChars ?? 4000, max));
-  const rel = `${ctx.config.stateDir}/${TOOL_OUTPUT_DIR}/${ctx.workerId.replace(/[^\w.-]/g, '_')}-${(ctx.spills ?? 0) + 1}-${tool}.txt`.replace(/\\/g, '/');
+  const rel = `${SPILL_NAME}/${ctx.workerId.replace(/[^\w.-]/g, '_')}-${(ctx.spills ?? 0) + 1}-${tool}.txt`;
   let saved: string | undefined = rel;
   try {
-    mkdirSync(join(ctx.root, ctx.config.stateDir, TOOL_OUTPUT_DIR), { recursive: true });
-    writeFileSync(join(ctx.root, rel), output);
+    mkdirSync(spillDir(ctx), { recursive: true });
+    writeFileSync(join(spillDir(ctx), rel.slice(SPILL_NAME.length + 1)), output);
   } catch {
     saved = undefined;
   }
@@ -353,8 +356,9 @@ const TOOLS: Record<string, ToolDef> = {
     async run(a, ctx) {
       const raw = str(a.path, 'path');
       // spilled tool outputs live in the state folder (never part of the change)
-      const spill = spilledFile(raw, ctx);
-      const spilled = spill && existsSync(join(ctx.root, spill)) ? readFileSync(join(ctx.root, spill), 'utf8') : undefined;
+      const spill = spilledFile(raw);
+      const spillAt = spill ? join(spillDir(ctx), spill.slice(SPILL_NAME.length + 1)) : undefined;
+      const spilled = spillAt && existsSync(spillAt) ? readFileSync(spillAt, 'utf8') : undefined;
       const r = spilled !== undefined ? { path: spill!, note: '' } : resolveExisting(ctx, safeRelPath(ctx.root, raw));
       const path = r.path;
       const content = spilled ?? ctx.overlay.read(path);

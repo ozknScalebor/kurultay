@@ -1,6 +1,7 @@
+import { stateDirFor } from '../config.js';
 import { missingCodeNote, stripArchitectureNote } from '../analyze/submodules.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { KurultayConfig } from '../config.js';
 import { diffStat, unifiedDiff } from '../agent/diff.js';
 import { inScratchDir, SCRATCH_DIR } from '../agent/scratch.js';
@@ -239,7 +240,7 @@ export class Orchestrator {
   ) {}
 
   private get stateDir(): string {
-    return join(this.root, this.cfg.stateDir);
+    return resolve(this.root, this.cfg.stateDir);
   }
 
   /**
@@ -309,7 +310,7 @@ export class Orchestrator {
     this.rules = loadProjectRules(this.root, this.stateDir, nested);
     this.skills =
       opts.skillRegistry ??
-      SkillRegistry.discover(this.root, { extraPaths: this.cfg.skills.paths, disabled: this.cfg.skills.disabled, includeUser: this.cfg.skills.includeUser });
+      SkillRegistry.discover(this.root, { stateDir: this.stateDir, extraPaths: this.cfg.skills.paths, disabled: this.cfg.skills.disabled, includeUser: this.cfg.skills.includeUser });
     this.explicitSkills = [...(opts.skills ?? []), ...this.skills.mentioned(task).map((s) => s.name)];
     for (const n of opts.skills ?? []) if (!this.skills.get(n)) this.bus.warn('skills', `requested skill not found: ${n}`);
     if (this.skills.size) this.bus.info('skills', `${this.skills.size} skills found${this.explicitSkills.length ? `; selected: ${this.explicitSkills.join(', ')}` : ''}`);
@@ -459,8 +460,8 @@ export class Orchestrator {
   }
 
   /** Sessions that can be resumed, newest first. */
-  static resumable(root: string, stateDir = '.kurultay'): Array<{ id: string; task: string; iteration: number; left: number; stopReason?: string; savedAt?: string }> {
-    const dir = join(root, stateDir, 'sessions');
+  static resumable(root: string, stateDir = stateDirFor(root)): Array<{ id: string; task: string; iteration: number; left: number; stopReason?: string; savedAt?: string }> {
+    const dir = join(resolve(root, stateDir), 'sessions');
     if (!existsSync(dir)) return [];
     const out: ReturnType<typeof Orchestrator.resumable> = [];
     for (const id of readdirSync(dir).sort().reverse()) {

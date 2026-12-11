@@ -442,16 +442,18 @@ ${mine[0].excerpt.slice(-1500)}
       // the project folder of the repository: index, analysis, skills and rules – made from the
       // shared clone at the target branch, used by every issue of the repository
       mkdirSync(join(project, 'skills'), { recursive: true });
-      copySharedState(project, join(treeDir, '.kurultay'));
+      // the same folder the agent of this tree will use (createApp reads the configuration the same way)
+      const treeState = loadConfig(treeDir, this.opts.config).config.stateDir;
+      copySharedState(project, treeState);
       // submodules that could not be fetched: the analysis (the project folder's ARCHITECTURE.md) and
       // the agent (the work tree's state) know their code is not here – a fact, not a warning
-      const subs = await prepareSubmodules(treeDir, join(treeDir, '.kurultay'), { error: submodules.error });
+      const subs = await prepareSubmodules(treeDir, treeState, { error: submodules.error });
       writeSubmoduleState(project, subs);
       if (subs?.missing.length) this.log(`submods\t${plural(subs.all.length, 'submodule')}; not here: ${subs.missing.map((m) => m.path).join(', ')}${subs.error ? ` (${subs.error})` : ''} – the analysis and the agent know`, 'info');
       else if (subs) this.log(`submods\t${subs.all.join(', ')}`, 'info');
       this.log(`project\t${project}`, 'info');
       // the skills of this repository (its own folders and the project folder); user-wide ones apply too but are not listed
-      const skills = SkillRegistry.discover(treeDir, { includeUser: false }).visible();
+      const skills = SkillRegistry.discover(treeDir, { stateDir: treeState, includeUser: false }).visible();
       if (skills.length) this.log(`skills\t${skills.map((x) => x.name).join(', ')}`, 'info');
 
       // what to do: the issue, plus what came since Kurultay last worked on it
@@ -711,7 +713,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (!app.router.size) return undefined;
       const text = taskOf(issue, this.client.mention).slice(0, 2500);
       // the skills tagged deliver say how commits and merge requests are named here
-      const deliver = stageGuidance(SkillRegistry.discover(this.home, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser }), ['deliver'], 2000);
+      const deliver = stageGuidance(SkillRegistry.discover(this.home, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser }), ['deliver'], 2000);
       const r = await app.router.chat(
         {
           messages: [{ role: 'user', content: `Name this piece of work for a git branch and a Conventional Commits message: its type (one of ${COMMIT_TYPES.join(', ')}), a slash, then 2 to 5 simple lowercase English words joined by hyphens that say what changes. Examples: feat/show-threat-id-column, fix/login-timeout. Answer with that one line only.${deliver ? `\n\n${deliver}` : ''}\n\n# BRANCH NAME\n${text}` }],
@@ -793,9 +795,9 @@ ${mine[0].excerpt.slice(-1500)}
     if (ctx.project) {
       await this.analyseProject(ctx.project, app, bus, ctx.signal);
       // the issue's work tree starts from the project's index and analysis (its own changes are indexed on top)
-      copySharedState(ctx.project.dir, join(root, app.config.stateDir));
+      copySharedState(ctx.project.dir, app.stateDir);
       // values the analysis found for the pipeline's variables: the build/test commands again
-      applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
+      applyPipelineVerify(root, app.config, app.stateDir, bus);
     }
     // the desktop's UI runs in the same process: the scan of a large project lets it update
     const { index } = await loadOrBuildIndexAsync(app, { signal: ctx.signal });
@@ -803,12 +805,12 @@ ${mine[0].excerpt.slice(-1500)}
     // the issue runs counts at once), then the build/test commands again
     const project = ctx.project;
     const beforeVerify = () => {
-      if (project) syncSkills(join(project.dir, 'skills'), join(root, app.config.stateDir, 'skills'));
-      applyPipelineVerify(root, app.config, join(root, app.config.stateDir), bus);
+      if (project) syncSkills(join(project.dir, 'skills'), join(app.stateDir, 'skills'));
+      applyPipelineVerify(root, app.config, app.stateDir, bus);
     };
     // a failed build with guessed values: a model reads the error and pom.xml once
     const onBuildFailure = async (f: { command: string; output: string }) => {
-      const stateDir = join(root, app.config.stateDir);
+      const stateDir = app.stateDir;
       const changed = await repairPipelineVars({ root, stateDir, config: app.config, router: app.router, bus, signal: ctx.signal, failure: f.output, command: f.command, log: (line, kind) => this.log(kind === 'warn' ? line : `verify\t${line}`, kind) });
       if (changed) {
         applyPipelineVerify(root, app.config, stateDir, bus);

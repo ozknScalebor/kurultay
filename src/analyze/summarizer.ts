@@ -97,7 +97,7 @@ export class ProjectAnalyzer {
   /** The skills tagged analysis: how to read this project (empty when there are none). */
   private analysisSkills(): string {
     try {
-      const reg = SkillRegistry.discover(this.index.root, { extraPaths: this.cfg.skills.paths, disabled: this.cfg.skills.disabled, includeUser: this.cfg.skills.includeUser });
+      const reg = SkillRegistry.discover(this.index.root, { stateDir: this.index.stateDir, extraPaths: this.cfg.skills.paths, disabled: this.cfg.skills.disabled, includeUser: this.cfg.skills.includeUser });
       const g = stageGuidance(reg, ['analysis'], 4000);
       return g ? `\n\n${g}` : '';
     } catch {

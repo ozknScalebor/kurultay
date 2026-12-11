@@ -11,7 +11,7 @@ import { applicable, chooseSkills, reviewSkills, skillsSection, type ReviewSkill
 import { SkillRegistry } from '../../src/skills/skills.js';
 import { startMockServer } from '../../src/mock/server.js';
 import { KeyedQueue } from '../../src/util/async.js';
-import { caps, config, routerFor, tmpProject } from '../helpers.js';
+import { caps, config, routerFor, stateOf, tmpProject } from '../helpers.js';
 
 const DIFF = `diff --git a/src/a.cpp b/src/a.cpp
 index 1111111..2222222 100644
@@ -616,7 +616,7 @@ describe('review: the less common build files and paths', () => {
     const root = tmpProject({ '.kurultay/skills/review-team/SKILL.md': '---\nname: review-team\ndescription: Team rules\ntag: review\n---\nNo magic numbers.\n', '.kurultay/skills/review-gone/SKILL.md': '---\nname: review-gone\ndescription: Gone\ntag: review\n---\nGone.\n' }, { prefix: 'k-review-gone-' });
     const reg = SkillRegistry.discover(root, { includeUser: false });
     assert.ok(reviewSkills(reg).some((s) => s.name === 'review-gone'));
-    rmSync(join(root, '.kurultay', 'skills', 'review-gone', 'SKILL.md'));
+    rmSync(join(stateOf(root), 'skills', 'review-gone', 'SKILL.md'));
     const names = reviewSkills(reg).map((s) => s.name);
     assert.ok(names.includes('review-team') && !names.includes('review-gone'), names.join(','));
     assert.ok(names.includes('review-general'));

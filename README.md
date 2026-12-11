@@ -92,7 +92,7 @@ Several models are still used in parallel where it costs the user no waiting tim
 | **Work in the project folder** | The agent's edits and commands happen in the folder itself – `git diff`, the build cache and your editor all see them. What a command of the agent changes, makes or deletes counts as the task's change too; one task at a time works in a folder | – |
 | **Read-ahead** | Models with a 64K+ window get up to 800 lines per `read_file` (a whole file instead of 100-line pieces), and every read names where the functions and types the code uses are defined elsewhere | `tools.readWindow`, `tools.readAhead` |
 | **Few round-trips** | The agent is told to call independent tools in one step; the context lists the files of projects up to 300 files | – |
-| **Long tool output to a file** | Output over 8000 characters is saved under `.kurultay/tool-output/`; the model sees the start, the end, the path and a sha256 and reads the part it needs | `tools.maxToolOutputChars` |
+| **Long tool output to a file** | Output over 8000 characters is saved to a file; the model sees the start, the end, the path and a sha256 and reads the part it needs | `tools.maxToolOutputChars` |
 | **Read cache** | Re-reading the same lines of an unchanged file returns a one-line note instead of the content | `tools.readCache` |
 | **Context ladder** | 60%: old tool outputs cleared (no model call); 85%: hand-off summary; above 100%: fewer recent turns kept | `llm.microcompactAt`, `llm.compactAt` |
 | **Real context windows** | Without a window reported by the server, well-known families get their published window (Kimi, Qwen3: 256K; GLM: 200K; DeepSeek, gpt-oss, Mistral Large, Gemma, Llama: 128K) once the probe's 32K test passed; a context-length error lowers it | `"contextWindow"` per model |
@@ -243,16 +243,16 @@ Changed in the project: 3 files written
 
 | Command | What it does |
 |---|---|
-| (automatic) | Every question and task turn is saved under `.kurultay/conversations/` |
+| (automatic) | Every question and task turn is saved (`conversations/` in the project's folder under `~/.kurultay/projects/`) |
 | `/sessions` | Saved sessions (with branches and where they came from) |
 | `/resume [n]`, `kurultay --continue`, `kurultay --resume <id>` | Continue a session: question history, mode, skills and other settings come back, with a recap of the last turns |
 | `/history` | Turns of this session; those that changed the project are marked |
 | `/rewind [turn]` | Go back to before that turn: changes that this and later tasks applied to the project are undone and the turns are removed from the conversation. Files edited by hand since then get a warning and a confirmation. From the command line: `kurultay rewind [session]` |
 | `/branch [title]` | Branch the conversation here; the previous branch comes back with `/resume` |
-| `/worktree new <name>` | Opens a git worktree of the project under `.kurultay/worktrees/<name>` on branch `kurultay/<name>` and switches to it. Index, analysis and capability profile are copied, not recomputed. Also `kurultay --worktree <name>` |
+| `/worktree new <name>` | Opens a git worktree of the project (kept under `~/.kurultay/projects/<project>/worktrees/<name>`) on branch `kurultay/<name>` and switches to it. Index, analysis and capability profile are copied, not recomputed. Also `kurultay --worktree <name>` |
 | `/worktree diff · merge · commit · exit · remove · list` | See the diff, merge into the main branch (with confirmation, rolled back on conflicts), return to the main repository, delete |
 
-What every changed file was before the task is written to the session folder (`checkpoint.json`); rewinding – and the desktop's Discard – use that checkpoint. The `.kurultay/` folder is never committed (`.git/info/exclude`).
+What every changed file was before the task is written to the session folder (`checkpoint.json`); rewinding – and the desktop's Discard – use that checkpoint. **Nothing of Kurultay is written into your project**: its index, analysis, sessions and the project's skills and rules are kept in `~/.kurultay/projects/<project>` (the folder's name and a mark of its path), so there is nothing to add to `.gitignore`. A `.kurultay` folder a version up to 0.3.17 left in a project is moved there the first time the project is used, and removed from the project.
 
 LLM settings and capability profiles are kept per user (`~/.kurultay/`; change with `KURULTAY_HOME`), so projects do not need to be re-measured. A project's `kurultay.config.json` is used when present; **if it has no endpoints** it extends the user configuration (the project only carries its build/test commands and rules).
 
@@ -260,10 +260,10 @@ LLM settings and capability profiles are kept per user (`~/.kurultay/`; change w
 
 ```bash
 cd /my/project
-kurultay init        # kurultay.config.json + .kurultay/rules, skills, review_rules.md templates
+kurultay init        # kurultay.config.json; templates for rules, skills, review_rules.md in ~/.kurultay/projects/<project>
 # edit baseUrl, apiKey and the model names in kurultay.config.json
-kurultay probe       # once: capability profile → ~/.kurultay/capabilities.json (+ .kurultay/CAPABILITIES.md)
-kurultay analyze     # index + summaries with all models → .kurultay/ARCHITECTURE.md
+kurultay probe       # once: capability profile → ~/.kurultay/capabilities.json
+kurultay analyze     # index + summaries with all models → ARCHITECTURE.md in ~/.kurultay/projects/<project>
 kurultay run "Add DMA support to the UART driver; existing tests must pass" --ui
 ```
 
@@ -300,7 +300,7 @@ No GPU yet, or want to try it first? Use the mock LLM server: `kurultay mock --p
 |---|---|
 | `~/.kurultay/settings.json` | Every setting with its default – timeouts, Jira timings, limits, the agent, editing, commands, build and tests, index, skills, language servers – written on the first start and completed with the settings a newer version adds (the values in it are never changed), so they can be found and changed; the desktop app's Settings screen edits it and explains each one. An empty text means "not set", `auto` and `0` mean "Kurultay decides" where the setting says so. `/llm set …` writes here. Lowest priority: the files below win |
 | `~/.kurultay/config.json` | What has to be entered: the models and keys, Jira and GitLab access – for every project. The console writes it on the first start (it asks for the endpoint URL, the API key and the model names), or copy [`config_template.json`](config_template.json) there and fill it in. `KURULTAY_HOME` moves the folder |
-| `<project>/kurultay.config.json` (or `<project>/.kurultay/config.json`) | Project settings: build/test commands, rules, tool options. **Without endpoints it extends the user file** – the project only carries what is its own. With endpoints it replaces the user file |
+| `<project>/kurultay.config.json` (or `config.json` in the project's folder under `~/.kurultay/projects/`) | Project settings: build/test commands, rules, tool options. **Without endpoints it extends the user file** – the project only carries what is its own. With endpoints it replaces the user file |
 | `--config <file>` | An explicit file (CI, the bench); the project's own file is still merged on top of it |
 | `~/.kurultay/` (the rest) | One layout for the desktop app, the console and the command line: `console.json` (recent projects), `sessions/` (the app's sessions), `jira-state.json` (the issues, and whether Jira is watched), `jira.log`, `jira-logs/` (each issue's work log), `jira-progress/`, `jira-work/` (the clones and work trees), `projects/` (each repository's skills, rules and analysis), `checks.json` (the last connection tests). Files of versions up to 0.2.4 in `~/.kurultay/desktop/` are moved there once |
 
@@ -500,7 +500,7 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `requireReadBeforeEdit` | `true` | An existing file must be read before it is edited, overwritten or deleted |
 | `editFormat` | measured per model | Force `tool`, `search_replace`, `whole` or `lines` (`replace_lines` from the start) |
 | `readWindow`, `readAhead` | `100` (`800` for 64K+ windows), `true` | Lines per `read_file`; name the definitions the shown code uses |
-| `maxToolOutputChars`, `toolOutputPreviewChars` | `8000`, `4000` | Longer output goes to `.kurultay/tool-output/`; the model sees this much of it |
+| `maxToolOutputChars`, `toolOutputPreviewChars` | `8000`, `4000` | Longer output goes to a file; the model sees this much of it |
 | `readCache` | `true` | Re-reads of unchanged lines return a short note |
 | `mcpToolBudgetTokens` | `1500` | Above this, MCP tools are offered through `mcp_describe` / `mcp_call` |
 
@@ -516,7 +516,7 @@ The console shows what it took when the workspace opens (`build/test from .gitla
 | `skills.paths`, `disabled`, `includeUser`, `maxPreload` | –, –, `true`, `3` | Extra skill folders, skills to ignore, read `~/.agents/skills` etc., most skills preloaded per agent |
 | `mcp.servers` | – | stdio MCP servers: `{"jira": {"command": "node", "args": ["jira-mcp.js"], "readOnlyTools": ["search"]}}`; their tools appear as `mcp__<server>__<tool>` |
 | `lsp.servers` | – | `{"clangd": {"command": "clangd", "extensions": [".c", ".cpp", ".h", ".hpp"]}}`; diagnostics after every edit (the compiler check takes over when it cannot start) and the `find_definition` / `find_references` / `rename_symbol` tools. clangd with `--background-index` writes `.cache/clangd` into the project – add it to `.gitignore` |
-| `stateDir` | `.kurultay` | Per-project state folder (never committed: it is added to `.git/info/exclude`) |
+| `stateDir` | `.kurultay` | Where the state of a project is kept. The default: `~/.kurultay/projects/<project>` – nothing is written into the project. Another folder name: inside each project under that name. A whole path: the place the project folders are kept in |
 
 `jira` and `gitlab` are described in [Jira → merge request](#jira--merge-request).
 

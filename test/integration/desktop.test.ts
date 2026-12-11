@@ -8,7 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { DesktopService, type SessionData } from '../../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import { DEFAULT_MOCK_MODELS, startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 
 /**
  * The desktop app's service end to end: settings and their tests, a project session against the
@@ -219,7 +219,7 @@ describe('desktop service', () => {
     assert.equal(t.result?.applied, true);
     assert.equal(t.result?.discarded, undefined);
     // no copy of the project was made for the commands
-    assert.ok(!existsSync(join(project, '.kurultay', 'sandboxes')), 'no sandbox copies');
+    assert.ok(!existsSync(join(stateOf(project), 'sandboxes')), 'no sandbox copies');
     assert.equal(t.result?.verify, 'passed');
     assert.ok((t.result?.tokens ?? 0) > 0);
     const log = t.log;
@@ -366,7 +366,7 @@ describe('desktop service', () => {
     assert.equal(done.error, undefined, done.error);
     assert.equal(done.pct, 100);
     assert.match(done.phase, /^analysed: \d+ files? summarised, \d+ modules?/);
-    assert.ok(existsSync(join(proj, '.kurultay', 'ARCHITECTURE.md')));
+    assert.ok(existsSync(join(stateOf(proj), 'ARCHITECTURE.md')));
     assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'the bar only goes forward');
     // the task after it finds the analysis up to date; its index shows on the same bar, without a Stop of its own
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?', mode: 'question' })) as { id: string };
@@ -650,13 +650,13 @@ describe('desktop service', () => {
     assert.ok(!existsSync(file), 'a deleted session is not written back');
     await assert.rejects(() => again.call('sessions.get', { id: 'crash' }), /no such session/);
     await again.dispose();
-    assert.ok(existsSync(join(slowProject, '.kurultay')));
+    assert.ok(existsSync(stateOf(slowProject)));
     const removed = (await svc.call('projects.remove', { path: slowProject })) as { ok: boolean; sessions: number };
     assert.ok(removed.ok && removed.sessions >= 1);
     assert.ok(!((await svc.call('projects.list')) as Array<{ path: string }>).some((p) => p.path === slowProject));
     // its data leaves the disk – the session and Kurultay's folder; the project's own files stay
     await assert.rejects(() => svc.call('sessions.get', { id }), /no such session/);
-    assert.ok(!existsSync(join(slowProject, '.kurultay')));
+    assert.ok(!existsSync(stateOf(slowProject)));
     assert.ok(existsSync(join(slowProject, 'src', 'mathutil.js')));
     // a folder Kurultay made itself goes whole
     const ours = join(home, 'projects', 'old_repo');
@@ -711,7 +711,7 @@ describe('desktop service', () => {
     await end(second.id);
     const prompts = mock.log.slice(before).map((r) => JSON.stringify(r.body));
     assert.ok(prompts.some((b) => b.includes('# CODE NOT PRESENT HERE') && b.includes('ext/gone')), 'the agent knows');
-    assert.deepEqual(JSON.parse(readFileSync(join(sub, '.kurultay', 'submodules.json'), 'utf8')).accepted, ['ext/gone']);
+    assert.deepEqual(JSON.parse(readFileSync(join(stateOf(sub), 'submodules.json'), 'utf8')).accepted, ['ext/gone']);
     await svc.call('sessions.discard', { id: second.id });
     // the next run does not ask again
     const third = (await svc.call('sessions.start', { project: sub, text: 'Implement clamp in src/mathutil.js', mode: 'task' })) as { id: string };
@@ -868,7 +868,7 @@ describe('desktop service', () => {
     assert.equal(p.project.path, project);
     assert.ok(p.projects.some((x) => x.kind === 'jira'), 'the Jira repository has a project folder');
     await svc.call('skills.save', { scope: 'project', project, name: 'math-rules', body: '---\ndescription: How math helpers are written\n---\n1. pure functions\n', keywords: [], enabled: true, always: true });
-    assert.ok(existsSync(join(project, '.kurultay', 'skills', 'math-rules', 'SKILL.md')));
+    assert.ok(existsSync(join(stateOf(project), 'skills', 'math-rules', 'SKILL.md')));
     const src = tmpProject({ 'one/SKILL.md': '---\nname: one\ndescription: One\n---\n' });
     assert.deepEqual(await svc.call('skills.import', { scope: 'project', project, folder: src }), { imported: ['one'] });
     const names = ((await svc.call('skills.list', { scope: 'project', project })) as { skills: Array<{ name: string }> }).skills.map((s) => s.name);
@@ -896,9 +896,9 @@ describe('desktop service', () => {
     all = (await svc.call('skills.all')) as All;
     assert.deepEqual(all.skills.filter((x) => x.name === 'mvn-offline').map((x) => [x.target, x.tag]), [[project, 'general']]);
     assert.ok(!existsSync(join(home, 'skills', 'mvn-offline')));
-    assert.doesNotMatch(readFileSync(join(project, '.kurultay', 'skills', 'mvn-offline', 'SKILL.md'), 'utf8'), /^tag:/m);
+    assert.doesNotMatch(readFileSync(join(stateOf(project), 'skills', 'mvn-offline', 'SKILL.md'), 'utf8'), /^tag:/m);
     await svc.call('skills.delete', { scope: project, name: 'mvn-offline' });
-    assert.ok(!existsSync(join(project, '.kurultay', 'skills', 'mvn-offline')));
+    assert.ok(!existsSync(join(stateOf(project), 'skills', 'mvn-offline')));
   });
 
   it('a question with no project: the model answers, it is kept, and deleted', async () => {

@@ -17,6 +17,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..');
 const repo = join(appDir, '..');
 const { startMockServer, DEFAULT_MOCK_MODELS } = await import(pathToFileURL(join(repo, 'dist', 'src', 'mock', 'server.js')).href);
+const { projectStateDir } = await import(pathToFileURL(join(repo, 'dist', 'src', 'config.js')).href);
+/** where Kurultay keeps what it knows about a project: under the test's home, not in the project */
+const stateOf = (root) => { process.env.KURULTAY_HOME = home; return projectStateDir(root); };
 const shots = process.env.KURULTAY_UI_SHOTS ? join(appDir, 'test-output') : undefined;
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -960,11 +963,11 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   await toast(/Saved/);
   await w.waitForFunction(() => location.hash.includes(encodeURIComponent('::commit-style')) && !location.hash.includes('global'));
   assert.ok(!existsSync(file));
-  assert.ok(existsSync(join(project, '.kurultay', 'skills', 'commit-style', 'SKILL.md')));
+  assert.ok(existsSync(join(stateOf(project), 'skills', 'commit-style', 'SKILL.md')));
   await w.getByRole('button', { name: 'Delete' }).click();
   await w.getByRole('alertdialog', { name: 'Delete the skill "commit-style"?' }).getByRole('button', { name: 'Delete' }).click();
   await toast(/Deleted commit-style/);
-  assert.ok(!existsSync(join(project, '.kurultay', 'skills', 'commit-style')));
+  assert.ok(!existsSync(join(stateOf(project), 'skills', 'commit-style')));
   // a repository's own skill: read-only
   await w.locator('.side a.q', { hasText: 'repo-rules' }).click();
   await w.getByText(/This skill comes with the repository/).waitFor();
@@ -1138,13 +1141,14 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   await w.waitForFunction((n) => document.querySelectorAll('.side .sess').length < n, await w.locator('.side .sess').count() + 1);
   assert.equal(files().length, before - 1, 'the session file is gone');
 
-  assert.ok(existsSync(join(project, '.kurultay')));
+  assert.ok(existsSync(stateOf(project)));
+  assert.ok(!existsSync(join(project, '.kurultay')), 'nothing of Kurultay is in the project');
   await hoverClick(w.locator('.side .proj', { hasText: name }), w.getByRole('button', { name: `Delete project ${name}` }));
   const dialog = w.getByRole('alertdialog', { name: 'Delete the project?' });
-  assert.match(await dialog.textContent(), /Your own files in the folder stay/);
+  assert.match(await dialog.textContent(), /The project folder itself is not touched/);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await w.locator('.side .proj', { hasText: name }).waitFor({ state: 'detached' });
-  assert.ok(!existsSync(join(project, '.kurultay')), "Kurultay's folder in the project is gone");
+  assert.ok(!existsSync(stateOf(project)), "Kurultay's folder for the project is gone");
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
   assert.deepEqual(errors, []);
