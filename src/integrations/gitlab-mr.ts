@@ -165,8 +165,9 @@ export class GitLabMrs {
     private readonly timeoutMs = 60_000,
   ) {
     const base = gitlabBase(cfg);
-    if (!base) throw new GitLabError('GitLab is not set up: give its address (or a repository) in Settings › GitLab');
-    if (!cfg.token) throw new GitLabError('the merge requests need a GitLab token (scope api) – Settings › GitLab');
+    if (!base) throw new GitLabError('GitLab is not set up: its address is missing – enter the GitLab address in Settings › GitLab');
+    // the merge requests are read through GitLab's API: a user name and password (git over HTTPS) do not open it
+    if (!cfg.token) throw new GitLabError(`GitLab is not set up: the address is known (${base}) but the access token is missing – the merge requests are read through GitLab's API, which takes a personal access token with the scope api${cfg.username || cfg.password ? ' (the user name and password are for git only)' : ''}. Enter it in Settings › GitLab`);
     this.base = base;
     this.api = `${base}/api/v4`;
   }

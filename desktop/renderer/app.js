@@ -1408,7 +1408,8 @@ function reviewsShown() {
 function reviewPanel(r) {
   const data = S.reviews;
   if (!data) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the merge requests …'));
-  if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'GitLab is not set up – ', h('a', { href: '#/settings/gitlab' }, 'Settings › GitLab'), ' (its address or a repository, and a token with the scope api).'));
+  // what is missing is said (the address, the token, or settings that cannot be read) – not one text for all of them
+  if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note', 'data-review-setup': '' }, data.error || 'GitLab is not set up: its address and an access token with the scope api are needed', ' – ', h('a', { href: '#/settings/gitlab' }, 'open Settings › GitLab')));
   const f = reviewFilter.get();
   const scope = h('select', { class: 'rvscope', 'aria-label': 'Which merge requests' }, REVIEW_SCOPES.map(([v, l]) => h('option', { value: v, selected: f.scope === v }, l)));
   scope.addEventListener('change', () => {

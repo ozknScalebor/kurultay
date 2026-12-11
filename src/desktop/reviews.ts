@@ -4,7 +4,7 @@ import type { ReviewComment } from '../agent/tools.js';
 import { loadOrBuildIndexAsync, type App } from '../app.js';
 import { kurultayHome, type GitLabConfig, type KurultayConfig } from '../config.js';
 import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
-import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrUser } from '../integrations/gitlab-mr.js';
+import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
@@ -203,8 +203,16 @@ export class Reviews {
 
   constructor(private readonly deps: ReviewsDeps) {}
 
+  /** The GitLab access. Without an address of its own, the server of a repository the Jira work is set up for (jira.repos) is the GitLab meant. */
   private gitlab(): GitLabConfig {
-    return this.deps.config().gitlab ?? {};
+    const cfg = this.deps.config();
+    const g = cfg.gitlab ?? {};
+    if (gitlabBase(g)) return g;
+    for (const repo of Object.values(cfg.jira?.repos ?? {})) {
+      const url = typeof repo === 'string' ? gitlabBase({ repo }) : undefined;
+      if (url) return { ...g, url };
+    }
+    return g;
   }
 
   private client(): GitLabMrs {

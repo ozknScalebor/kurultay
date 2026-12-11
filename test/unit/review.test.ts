@@ -402,8 +402,10 @@ describe('review: the GitLab client', () => {
     assert.equal(gitlabBase({ repo: 'https://git.example/team/app.git' }), 'https://git.example');
     assert.equal(gitlabBase({ repo: 'git@git.example:team/app.git' }), 'https://git.example');
     assert.equal(gitlabBase({}), undefined);
-    assert.throws(() => new GitLabMrs({ token: 't' }), /GitLab is not set up/);
-    assert.throws(() => new GitLabMrs({ url: 'https://git.example' }), /need a GitLab token/);
+    // what is missing is named: the address, or – with the address known – the token
+    assert.throws(() => new GitLabMrs({ token: 't' }), /GitLab is not set up: its address is missing/);
+    assert.throws(() => new GitLabMrs({ url: 'https://git.example/' }), (e: Error) => /the address is known \(https:\/\/git\.example\) but the access token is missing/.test(e.message) && !/user name and password/.test(e.message));
+    assert.throws(() => new GitLabMrs({ repo: 'https://git.example/team/app.git', username: 'oz', password: 'p' }), /known \(https:\/\/git\.example\) but the access token is missing.*the user name and password are for git only/);
   });
 
   it('lists every page of the open merge requests, with what a review needs of each', async () => {

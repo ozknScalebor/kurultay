@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Review says what is missing.** "GitLab is not set up" named neither the address nor the token. Now the screen says which one is missing – e.g. "the address is known (https://gitlab…) but the access token is missing" – and that a user name and password are for git only: the merge requests are read through GitLab's API, which takes a personal access token with the scope api.
+- **The GitLab address is also taken from the repositories of the Jira work** (`jira.repos`) when neither the address nor a test repository is set.
+
 ## v0.3.17
 
 - **Settings › GitLab works with the address alone.** "Test GitLab" and the test at the start of the app no longer ask for a repository: with the GitLab address and a token they check the server, the token and that the open merge requests of your projects can be read (what the Review screen shows). A test repository is only needed to test cloning and pushing.

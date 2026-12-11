@@ -135,13 +135,28 @@ describe('desktop service: merge request reviews', () => {
     await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } });
     const none = await list(svc);
     assert.deepEqual([none.configured, none.items.length], [false, 0]);
-    assert.match(none.error ?? '', /GitLab is not set up|need a GitLab token/);
-    await assert.rejects(svc.call('reviews.start', { id: id(1) }), /GitLab is not set up|need a GitLab token/);
+    assert.match(none.error ?? '', /GitLab is not set up: its address is missing/);
+    await assert.rejects(svc.call('reviews.start', { id: id(1) }), /GitLab is not set up: its address is missing/);
     await setup(svc, 'wrong-token');
     const bad = await list(svc);
     assert.equal(bad.configured, true);
     assert.match(bad.error ?? '', /did not accept the token \(HTTP 401\)/);
     assert.equal(bad.items.length, 0);
+    // the address alone: the list says the token is what is missing, with the address it knows
+    await setup(svc, '');
+    const noToken = await list(svc);
+    assert.equal(noToken.configured, false);
+    assert.ok((noToken.error ?? '').includes(`the address is known (${gl.url}) but the access token is missing`), noToken.error);
+    // no address and no test repository, but a repository for the Jira work (jira.repos): its server is the GitLab meant
+    const file = join(home, 'settings.json');
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
+    const { url: _url, ...gitlabRest } = kept.gitlab ?? {};
+    writeFileSync(file, JSON.stringify({ ...kept, gitlab: gitlabRest, jira: { ...(kept.jira ?? {}), repos: { ABC: 'not a repository', '*': `${gl.url}/team/app.git` } } }));
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: gl.token, targetBranch: '' } } });
+    const viaJira = await list(svc);
+    assert.deepEqual([viaJira.configured, viaJira.error], [true, undefined]);
+    assert.ok(viaJira.items.length > 0, 'the merge requests are read from the server of the Jira repository');
+    writeFileSync(file, JSON.stringify(kept));
   });
 
   it('lists the open merge requests in their groups: nobody commented – unreviewed; somebody did – reviewed', async () => {

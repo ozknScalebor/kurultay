@@ -321,7 +321,13 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.match(rows.join('\n'), /2 issues assigned to you/);
   assert.match(rows.join('\n'), /Transition after the merge request.*not set/);
   await shot('03-jira-test');
-  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
+  // before GitLab is set up, the Review screen says what is missing (here: the address), with the way to the settings
+  await go('#/review');
+  const setupNote = w.locator('.side [data-review-setup]');
+  await setupNote.waitFor();
+  assert.match(await setupNote.textContent(), /GitLab is not set up: its address is missing.*open Settings › GitLab/);
+  await setupNote.locator('a').click();
+  await w.getByText('Test repository', { exact: true }).waitFor();
   // the repository and target branch here are for the test only; no branch prefix any more
   assert.match(await w.locator('[data-gitlab-note]').textContent(), /Only for testing.*@kurultay\{repo:<url>,target_branch:<branch>\}/);
   assert.equal(await w.getByText('Branch prefix').count(), 0);
