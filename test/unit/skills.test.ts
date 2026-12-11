@@ -68,6 +68,16 @@ describe('front-matter parser', () => {
     assert.deepEqual(parseFrontmatter('no front matter'), { data: {}, body: 'no front matter', present: false });
   });
 
+  it('a file with Windows line ends reads as the same text: the body goes on without them', () => {
+    const unix = '---\nname: a\ndescription: >\n  two\n  lines\nlanguages: [cpp]\n---\n# Title\n\nRule one.\n```\ncode\n```\n';
+    const win = '\uFEFF' + unix.replace(/\n/g, '\r\n');
+    assert.deepEqual(parseFrontmatter(win), parseFrontmatter(unix));
+    assert.equal(parseFrontmatter(win).body, '# Title\n\nRule one.\n```\ncode\n```\n');
+    assert.deepEqual(parseFrontmatter('no front matter\r\nsecond line\r\n'), { data: {}, body: 'no front matter\nsecond line\n', present: false });
+    // a lone carriage return inside a line is the text's own
+    assert.equal(parseFrontmatter('a\rb').body, 'a\rb');
+  });
+
   it('coerces values with fmString / fmList / fmBool', () => {
     assert.equal(fmString(undefined), undefined);
     assert.equal(fmString(null), undefined);

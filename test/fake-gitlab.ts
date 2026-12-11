@@ -54,6 +54,10 @@ export interface FakeGitLab {
   refuseLines: Set<number>;
   /** every POST is refused with this status while set */
   failPosts?: number;
+  /** a request the server fails: the status to answer with (after the token was checked) */
+  fail?: (method: string, path: string) => number | undefined;
+  /** the server gives no diff_refs with a merge request (as an old one, or while it prepares them) */
+  noDiffRefs?: boolean;
   /** answers are held while this is set (a slow server) */
   hold?: Promise<void>;
   git(args: string[], cwd?: string): string;
@@ -63,6 +67,8 @@ export interface FakeGitLab {
   open(mr: Omit<FakeMr, 'sha' | 'base' | 'target'> & { target?: string }): FakeMr;
   /** the branch of a merge request moved on: its head follows */
   sync(iid: number): FakeMr;
+  /** a merge request is merged or closed: no longer among the open ones */
+  shut(iid: number): void;
   /** a person's comment on a merge request */
   say(iid: number, author: string, body: string, position?: Record<string, unknown>, replies?: Array<[string, string]>): void;
   close(): Promise<void>;
@@ -143,6 +149,9 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       git(['update-ref', `refs/merge-requests/${iid}/head`, mr.sha], bare);
       return mr;
     },
+    shut(iid) {
+      g.mrs = g.mrs.filter((m) => m.iid !== iid);
+    },
     say(iid, author, text, position, replies = []) {
       const list = g.discussions.get(iid) ?? [];
       const at = () => new Date(Date.UTC(2026, 11, 1, 10, noteId % 60)).toISOString();
@@ -171,7 +180,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     assignees: (m.assignees ?? []).map(user),
     labels: [],
     references: { full: `${project}!${m.iid}` },
-    diff_refs: { base_sha: m.base, start_sha: m.base, head_sha: m.sha },
+    ...(g.noDiffRefs ? {} : { diff_refs: { base_sha: m.base, start_sha: m.base, head_sha: m.sha } }),
   });
 
   const server = createServer((req, res) => {
@@ -184,6 +193,8 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       if (!path.startsWith('/api/v4/')) return send(404, { message: '404 Not Found' });
       if (req.headers['private-token'] !== g.token) return send(401, { message: '401 Unauthorized' });
       const p = path.slice('/api/v4'.length);
+      const failed = g.fail?.(req.method ?? 'GET', p);
+      if (failed) return send(failed, { message: `${failed} failed` });
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
       if (p === '/merge_requests') return send(200, g.mrs.map(view), { 'x-next-page': '' });
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });

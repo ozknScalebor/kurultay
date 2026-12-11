@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commentBody, REVIEW_MARK, summaryBody } from '../../src/desktop/reviews.js';
@@ -509,5 +509,96 @@ describe('review: git work on a shared clone', () => {
     assert.deepEqual(log, ['a1 starts', 'b1 starts', 'a2 starts', 'a3 starts']);
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(q.size, 0, 'nothing is kept when the work is over');
+  });
+});
+
+describe('review: the less common build files and paths', () => {
+  const project = (files: Record<string, string>) => {
+    const root = tmpProject({}, { prefix: 'k-review-more-' });
+    for (const [p, c] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, p)), { recursive: true });
+      writeFileSync(join(root, p), c);
+    }
+    return root;
+  };
+  const java = (files: Record<string, string>, changed = 'src/x/A.java') => versionOf(project({ [changed]: '', ...files }), 'java', [changed]);
+
+  it('Java: the version of Eclipse projects, old execution environments and a version file', () => {
+    assert.deepEqual(java({ '.java-version': '17.0.2\n' }), { version: '17', from: '.java-version' });
+    assert.deepEqual(java({ '.classpath': '<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-1.8"/>' }), { version: '8', from: '.classpath' });
+    assert.deepEqual(java({ '.settings/org.eclipse.jdt.core.prefs': 'org.eclipse.jdt.core.compiler.compliance=11\norg.eclipse.jdt.core.compiler.source=1.7\n' }), { version: '7', from: '.settings/org.eclipse.jdt.core.prefs' });
+    assert.equal(java({ '.settings/org.eclipse.jdt.core.prefs': 'org.eclipse.jdt.core.compiler.compliance=1.6\n' })?.version, '6');
+    assert.deepEqual(java({ 'META-INF/MANIFEST.MF': 'Bundle-RequiredExecutionEnvironment: J2SE-1.5\n' }), { version: '5', from: 'META-INF/MANIFEST.MF' });
+    // files that say nothing about the version: the next one is asked, and none is no version
+    assert.deepEqual(java({ 'src/x/pom.xml': '<project/>', 'META-INF/MANIFEST.MF': 'Bundle-Name: x\n', '.classpath': '<classpath/>', '.java-version': 'system\n', 'build.gradle': 'sourceCompatibility = \'21\'' }), { version: '21', from: 'build.gradle' });
+    assert.equal(java({ 'pom.xml': '<project/>', '.java-version': 'latest' }), undefined);
+    // Kotlin is built by the same files
+    assert.equal(versionOf(project({ 'build.gradle.kts': 'kotlin { jvmToolchain(17) }', 'A.kt': '' }), 'kotlin', ['A.kt'])?.version, '17');
+    // an old one decides the skills: the legacy rules, not the modern ones
+    const names = applicable(reviewSkills(), detectLanguages(project({ 'META-INF/MANIFEST.MF': 'Bundle-RequiredExecutionEnvironment: J2SE-1.5\n', 'src/A.java': '' }), ['src/A.java'])).map((s) => s.name);
+    assert.deepEqual(names, ['review-general', 'review-java', 'review-java-legacy']);
+  });
+
+  it('Python: the version the project asks for; a language without build files has none', () => {
+    const py = (files: Record<string, string>) => versionOf(project({ 'pkg/a.py': '', ...files }), 'python', ['pkg/a.py']);
+    assert.deepEqual(py({ 'pyproject.toml': '[project]\nrequires-python = ">=3.9"\n' }), { version: '3.9', from: 'pyproject.toml' });
+    assert.deepEqual(py({ 'setup.cfg': '[options]\npython_requires = >=3.8.1\n' }), { version: '3.8', from: 'setup.cfg' });
+    assert.deepEqual(py({ '.python-version': '3.11.4\n' }), { version: '3.11', from: '.python-version' });
+    // the one beside the changed file before the one at the top
+    assert.deepEqual(py({ 'pkg/pyproject.toml': 'requires-python = "~=3.12"', 'pyproject.toml': 'requires-python = ">=3.7"' }), { version: '3.12', from: 'pkg/pyproject.toml' });
+    assert.equal(py({ 'pyproject.toml': '[tool.black]\nline-length = 100\n' }), undefined);
+    assert.equal(py({}), undefined);
+    assert.equal(versionOf(project({ 'a.go': '' }), 'go', ['a.go']), undefined);
+    assert.deepEqual(detectLanguages(project({ 'pkg/a.py': '', 'pyproject.toml': 'requires-python = ">=3.10"' }), ['pkg/a.py']), [{ lang: 'python', label: 'Python', files: 1, version: '3.10', from: 'pyproject.toml' }]);
+  });
+
+  it('a changed file in a folder the branch no longer has: its build files are looked for above it', () => {
+    const root = project({ 'CMakeLists.txt': 'set(CMAKE_CXX_STANDARD 14)\n' });
+    assert.deepEqual(versionOf(root, 'cpp', ['gone/dir/a.cpp']), { version: '14', from: 'CMakeLists.txt' });
+    assert.deepEqual(detectLanguages(root, ['gone/dir/a.cpp', 'gone/dir/a.h', 'notes.txt']).map((l) => [l.lang, l.files, l.version]), [['cpp', 2, '14']], 'the header beside a C++ file of the change is a C++ header');
+  });
+
+  it('a path git wrote in quotes: escapes, a tab, bytes of other alphabets, a space', () => {
+    const one = (a: string, b = a) => `diff --git ${a} ${b}\nnew file mode 100644\n--- /dev/null\n+++ ${b}\n@@ -0,0 +1 @@\n+x\n`;
+    const paths = parseDiff([one('"a/tab\\there.txt"', '"b/tab\\there.txt"'), one('"a/quote\\"d.txt"', '"b/quote\\"d.txt"'), one('"a/back\\\\slash.txt"', '"b/back\\\\slash.txt"'), one('"a/\\303\\247ay \\304\\261.txt"', '"b/\\303\\247ay \\304\\261.txt"')].join('')).map((f) => [f.path, f.status, f.added]);
+    assert.deepEqual(paths, [['tab\there.txt', 'added', 1], ['quote"d.txt', 'added', 1], ['back\\slash.txt', 'added', 1], ['çay ı.txt', 'added', 1]]);
+  });
+
+  it('a skill whose file is gone since the skills were listed is left out, the others stay', () => {
+    const root = tmpProject({ '.kurultay/skills/review-team/SKILL.md': '---\nname: review-team\ndescription: Team rules\ntag: review\n---\nNo magic numbers.\n', '.kurultay/skills/review-gone/SKILL.md': '---\nname: review-gone\ndescription: Gone\ntag: review\n---\nGone.\n' }, { prefix: 'k-review-gone-' });
+    const reg = SkillRegistry.discover(root, { includeUser: false });
+    assert.ok(reviewSkills(reg).some((s) => s.name === 'review-gone'));
+    rmSync(join(root, '.kurultay', 'skills', 'review-gone', 'SKILL.md'));
+    const names = reviewSkills(reg).map((s) => s.name);
+    assert.ok(names.includes('review-team') && !names.includes('review-gone'), names.join(','));
+    assert.ok(names.includes('review-general'));
+  });
+
+  it('GitLab: a server with more pages than are read says so; an address that is none is no address', async () => {
+    let asked = 0;
+    const doFetch = (async (input: string | URL | Request) => {
+      asked++;
+      const page = Number(new URL(String(input)).searchParams.get('page'));
+      return new Response(JSON.stringify([{ iid: page, project_id: 7, title: `MR ${page}`, references: { full: `team/app!${page}` } }]), { status: 200, headers: { 'content-type': 'application/json', 'x-next-page': String(page + 1) } });
+    }) as typeof fetch;
+    const r = await new GitLabMrs({ url: 'https://git.example', token: 't' }, doFetch).open();
+    assert.deepEqual([r.more, r.items.length, asked, r.items[0].id, r.items.at(-1)!.title], [true, 20, 20, '7!1', 'MR 20']);
+    assert.equal(gitlabBase({ repo: 'not a url' }), undefined);
+    assert.equal(gitlabBase({ repo: 'git@git.example:team/app.git' }), 'https://git.example');
+    assert.equal(gitlabBase({}), undefined);
+  });
+
+  it('comments and the closing note in English when the setting says so; a finding without a place', () => {
+    assert.equal(commentBody({ severity: 'blocker', body: ' Division by zero. ' }, 'English'), `**Blocker:** Division by zero.\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(commentBody({ severity: 'nit', body: 'x' }, 'türkçe'), `**Öneri:** x\n\n<sub>${REVIEW_MARK}</sub>`);
+    // a language Kurultay has no words for: the fixed words are English, the reviewer writes the rest
+    assert.match(commentBody({ severity: 'minor', body: 'x' }, 'Deutsch'), /^\*\*Minor:\*\* x/);
+    // not on its line: the place in front, the suggestion as plain code (GitLab applies a suggestion only on a line)
+    assert.equal(commentBody({ severity: 'major', body: 'x', suggestion: 'return 0;' }, 'English', 'a.cpp:3'), `\`a.cpp:3\` – **Major:** x\n\n\`\`\`\nreturn 0;\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
+    // a suggestion that has a code fence itself
+    assert.match(commentBody({ severity: 'major', body: 'x', suggestion: '```\ncode\n```' }, 'English'), /~~~suggestion:-0\+0\n```\ncode\n```\n~~~/);
+    const note = summaryBody({ summary: 'Fine.', findings: [], languages: [], skills: [], sha: 'abcdef0123456789', model: 'm@main' }, 'English');
+    assert.match(note, /^## Kurultay review\n\nFine\.\n\n\*\*No line comments\.\*\*\n/);
+    assert.match(note, /Reviewed commit: abcdef0123/);
   });
 });

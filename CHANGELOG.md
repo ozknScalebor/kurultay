@@ -6,6 +6,7 @@
 - Review skills: skills with `tag: review` are the rules of a review; the new front matter `languages:` and `standard:` keep one to a language and the standard the project builds with (C++17, Java 17 – read from CMake, Makefiles, Meson, Visual Studio projects, Maven, Gradle and OSGi bundles; a `.h` file is told to be C or C++ by its text and its folder). Skills that cannot fit are left out by rule, and of the rest the model picks. Kurultay brings general, C, C++ (all, C++11 and later, before C++11) and Java (all, 8 and later, before 8) review skills; a skill of yours with the same name takes its place.
 - The queue takes merge request reviews beside Jira issues, in one order.
 - Desktop: in a large window (full screen) the groups of the settings fill it – beside each other, as many as fit – instead of one narrow column at the left with the rest of the window empty; the version card and a review's panes use the width too.
+- Skills and rule files written on Windows: their line ends (CR LF) no longer go on to the model with the text – a skill reads the same wherever its file was saved or checked out.
 - New setting `review.language` (*Settings › GitLab › Language of the comments*, default Turkish).
 - Releases: the scenarios with real models no longer run for every release – only for one whose commit message has `[scenarios]` (a change in how the agent works), or by hand. A release without them is the latest release at once; *Run workflow › latest* makes an existing pre-release the latest one.
 

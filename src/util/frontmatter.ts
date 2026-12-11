@@ -51,7 +51,8 @@ function scalar(raw: string): FmValue {
 }
 
 export function parseFrontmatter(text: string): Frontmatter {
-  const src = text.replace(/^\uFEFF/, '');
+  // a file written on Windows reads as the same text as one written elsewhere: its line ends do not go on to the model
+  const src = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const m = src.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!m) return { data: {}, body: src, present: false };
   const lines = m[1].split(/\r?\n/);

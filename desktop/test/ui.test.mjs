@@ -34,8 +34,20 @@ const MRS = {};
 const mrTalk = { 2: [{ id: 'd1', notes: [{ id: 1, body: 'Bir cümle daha iyi olur.', author: 'ayse', position: { new_path: 'README.md', old_path: 'README.md', new_line: 3 } }, { id: 2, body: 'Ekledim.', author: 'oz' }] }, { id: 'd2', notes: [{ id: 3, body: 'Genel olarak **tamam**.', author: 'ali' }] }] };
 const mrPosts = [];
 /** what the reviewer of the mock does, step by step: one finding on the file the merge request changes, then its closing word */
+/** the review of "Slow one": 'hold' – one finding, then it waits until reviewHeld lets go; 'fail' – it says nothing at all */
+let slowReview = 'hold';
+let reviewHeld;
+/** the GitLab of the test refuses its lists while this is set */
+let gitlabDown = false;
+/** set by remote(): open a merge request of a new branch, and put a commit on one that is open */
+let openMr;
+let moveMr;
 const reviewScript = (task, step) =>
-  [
+  /Title: Slow one/.test(task)
+    ? slowReview === 'fail'
+      ? { content: '' }
+      : [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not.' } }, after: reviewHeld }][step]
+    : [
     /One more test/.test(task)
       ? { content: '', toolCall: { name: 'review_comment', args: { path: 'test.js', line: 6, severity: 'nit', comment: 'Bu durum zaten kapsanıyor.' } } }
       : { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış: `clamp(42, 0, 10)` 0 döner.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
@@ -75,6 +87,17 @@ function remote() {
     git(bare, 'update-ref', `refs/merge-requests/${iid}/head`, sha);
     git(seed, 'checkout', '-q', 'main');
     MRS[iid] = { iid, sha, base, branch: name, title: message };
+  };
+  openMr = branch;
+  moveMr = (iid, files, message) => {
+    git(seed, 'checkout', '-q', MRS[iid].branch);
+    write(seed, files);
+    git(seed, 'add', '.');
+    git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', message);
+    git(seed, 'push', '-q', bare, MRS[iid].branch);
+    MRS[iid].sha = git(seed, 'rev-parse', 'HEAD').trim();
+    git(bare, 'update-ref', `refs/merge-requests/${iid}/head`, MRS[iid].sha);
+    git(seed, 'checkout', '-q', 'main');
   };
   branch(1, 'feat/clamp', { 'src/mathutil.js': '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), min);\n}\n' }, 'Implement clamp');
   branch(2, 'docs/readme', { 'README.md': '# app\n\nMath utilities.\n' }, 'Add a readme');
@@ -116,7 +139,7 @@ async function fakeServers() {
     const person = (u) => ({ username: u, name: { oz: 'Test User', ayse: 'Ayşe', ali: 'Ali' }[u] ?? u });
     const mrView = (m) => ({ iid: m.iid, project_id: 7, title: m.title, description: `About: ${m.title}`, author: person(m.iid === 2 ? 'oz' : 'ali'), source_branch: m.branch, target_branch: 'main', web_url: `https://gitlab.local/team/app/-/merge_requests/${m.iid}`, updated_at: '2026-12-01T10:00:00Z', sha: m.sha, draft: false, user_notes_count: (mrTalk[m.iid] ?? []).reduce((n, d) => n + d.notes.length, 0), reviewers: m.iid === 1 ? [person('oz')] : [], assignees: [], labels: [], references: { full: `team/app!${m.iid}` }, diff_refs: { base_sha: m.base, start_sha: m.base, head_sha: m.sha } });
     if (url === '/api/v4/user') return json(200, person('oz'));
-    if (url.startsWith('/api/v4/merge_requests?')) return json(200, Object.values(MRS).map(mrView));
+    if (url.startsWith('/api/v4/merge_requests?')) return gitlabDown ? json(503, { message: '503 Service Unavailable' }) : json(200, Object.values(MRS).map(mrView));
     if (url === '/api/v4/projects/7') return json(200, { path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href });
     const rv = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)(\/discussions|\/notes)?(?:\?.*)?$/.exec(url);
     if (rv) {
@@ -124,7 +147,7 @@ async function fakeServers() {
       if (!mr) return json(404, { message: '404 Not found' });
       if (!rv[2]) return json(200, mrView(mr));
       const talk = (mrTalk[mr.iid] ??= []);
-      if (req.method === 'GET') return json(200, talk.map((d) => ({ id: d.id, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: person(n.author), created_at: '2026-12-01T10:00:00Z', system: false, resolvable: !!n.position, resolved: false, ...(n.position ? { position: { ...n.position, head_sha: mr.sha } } : {}) })) })));
+      if (req.method === 'GET') return json(200, talk.map((d) => ({ id: d.id, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: person(n.author), created_at: '2026-12-01T10:00:00Z', system: false, resolvable: !!n.position, resolved: false, ...(n.position ? { position: { head_sha: mr.sha, ...n.position } } : {}) })) })));
       const sent = JSON.parse(raw);
       mrPosts.push({ iid: mr.iid, kind: rv[2] === '/notes' ? 'note' : 'line', ...sent });
       talk.push({ id: `p${mrPosts.length}`, notes: [{ id: 100 + mrPosts.length, body: sent.body, author: 'oz', ...(sent.position ? { position: sent.position } : {}) }] });
@@ -1153,6 +1176,126 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await done.locator('a.qmain').click();
   await w.locator('.issuehead h1', { hasText: 'One more test' }).waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor();
+});
+
+test('review: while it runs – its progress and Stop; the draft of a stopped one is thrown away; a review that fails says why; new commits after a review; a server that does not answer; a review in the queue', async () => {
+  openMr(4, 'docs/notes', { 'NOTES.md': '# Notes\n\nOne note.\n' }, 'Slow one');
+  await go('#/review');
+  const side = w.locator('.side');
+  // a merge request opened since the list was read: Refresh shows it
+  await side.getByRole('button', { name: 'Refresh merge requests' }).click();
+  await side.getByText('4 merge requests').waitFor({ timeout: 30_000 });
+  await side.locator('a.item', { hasText: 'Slow one' }).click();
+  await w.locator('.issuehead h1', { hasText: 'Slow one' }).waitFor({ timeout: 30_000 });
+
+  // running: the phase, the findings so far (not to be changed yet), Stop in place of Review
+  let letGo = () => {};
+  reviewHeld = new Promise((r) => (letGo = r));
+  slowReview = 'hold';
+  await w.getByRole('button', { name: 'Review', exact: true }).click();
+  const run = w.locator('[aria-label="Review progress"]');
+  await run.getByText('1 finding so far').waitFor({ timeout: 120_000 });
+  assert.match(await run.locator('.rvphase b').textContent(), /^Reviewing/);
+  await w.locator('.issuehead .pill', { hasText: 'Reviewing' }).waitFor();
+  const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
+  await draft.getByRole('heading', { name: 'Findings so far' }).waitFor();
+  const f = draft.locator('.rvf');
+  assert.equal(await f.locator('.rvloc').textContent(), 'NOTES.md:2');
+  assert.equal(await f.getByRole('button', { name: 'Edit' }).count(), 0, 'a finding of a running review is not edited');
+  assert.equal(await f.getByLabel('Severity').isDisabled(), true);
+  assert.equal(await draft.getByRole('button', { name: /^Publish/ }).count(), 0);
+  assert.equal(await w.getByRole('button', { name: 'Review', exact: true }).count(), 0);
+  await side.locator('a.item', { hasText: 'Slow one' }).locator('[title^="being reviewed"]').waitFor();
+  await shot('53-review-running');
+  await w.getByRole('button', { name: 'Stop', exact: true }).click();
+  letGo();
+  // stopped: what it found is a draft, with what happened; nothing was sent
+  await draft.getByRole('heading', { name: 'Draft – not on the merge request yet' }).waitFor({ timeout: 60_000 });
+  assert.match(await draft.locator('.rverr').textContent(), /stopped/);
+  await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
+  assert.equal(await run.count(), 0);
+  const posts = mrPosts.length;
+  // a finding is taken out; the draft is thrown away after a question
+  await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
+  await f.waitFor({ state: 'detached' });
+  await draft.getByText('No line comments: the reviewer found nothing to put on a line.').waitFor();
+  await draft.getByRole('button', { name: 'Discard' }).click();
+  const dialog = w.getByRole('alertdialog');
+  await dialog.getByText('Throw this draft away?').waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await draft.waitFor();
+  await draft.getByRole('button', { name: 'Discard' }).click();
+  await w.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+  await w.getByText('Nobody has commented on this merge request yet.').waitFor();
+  await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
+  assert.equal(mrPosts.length, posts);
+
+  // a reviewer that says nothing: the review failed, with the reason; nothing to publish, Review tries again
+  slowReview = 'fail';
+  await w.getByRole('button', { name: 'Review', exact: true }).click();
+  await draft.getByRole('heading', { name: 'The review failed' }).waitFor({ timeout: 120_000 });
+  assert.ok((await draft.locator('.rverr').textContent()).trim().length > 10);
+  assert.equal(await draft.getByRole('button', { name: /^Publish/ }).count(), 0);
+  assert.equal(await draft.getByLabel('Summary').count(), 0);
+  await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
+  await w.getByRole('button', { name: 'Review again' }).waitFor();
+  await shot('54-review-failed');
+
+  // in the queue: its place on the button, no review by hand beside it; stopped from the queue's screen, the queue waits
+  slowReview = 'hold';
+  reviewHeld = new Promise((r) => (letGo = r));
+  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+  await w.getByRole('button', { name: 'Add to queue' }).click();
+  await toast(/In the queue/);
+  const queued = w.getByRole('button', { name: /Queued #1/ });
+  await queued.waitFor();
+  assert.equal(await w.getByRole('button', { name: 'Review again' }).isDisabled(), true);
+  await queued.click();
+  await toast(/The review is off the queue/);
+  await w.getByRole('button', { name: 'Add to queue' }).click();
+  await w.getByRole('button', { name: /Queued #1/ }).waitFor();
+  await go('#/queue');
+  const row = w.locator('.qlist .qrow', { hasText: 'team/app!4' }).first();
+  await row.waitFor();
+  assert.match(await row.locator('.qt').textContent(), /^Review: Slow one$/);
+  assert.match(await w.locator('.toolbar b').first().textContent(), /1 in the queue – 0 issues, 1 review · paused/);
+  await w.getByRole('button', { name: 'Go on' }).click();
+  await row.locator('.pill', { hasText: 'Running' }).waitFor({ timeout: 60_000 });
+  await w.waitForFunction(async () => ((await window.kurultay.call('reviews.get', { id: '7!4' })).review?.findings.length ?? 0) === 1, null, { timeout: 120_000 });
+  await row.getByRole('button', { name: 'Stop' }).click();
+  letGo();
+  await w.getByRole('button', { name: 'Go on' }).waitFor({ timeout: 60_000 });
+  assert.equal(mrPosts.length, posts, 'a stopped review of the queue sends nothing');
+  await row.getByRole('button', { name: 'Remove team/app!4 from the queue' }).click();
+  await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
+  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+  await w.evaluate(() => window.kurultay.call('reviews.discard', { id: '7!4' }));
+
+  // new commits on a merge request Kurultay reviewed: its own group, and its comments are of an earlier commit
+  moveMr(1, { 'src/mathutil.js': '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n' }, 'Fix the upper bound');
+  await go('#/review/7!1');
+  await side.getByRole('button', { name: 'Refresh merge requests' }).click();
+  await side.locator('.day[data-group="changed"]').waitFor({ timeout: 30_000 });
+  await w.locator('.issuehead h1', { hasText: 'Implement clamp' }).waitFor();
+  await w.locator('.issuehead .pill', { hasText: 'Changed since review' }).waitFor({ timeout: 30_000 });
+  await w.getByText(/Reviewed by Kurultay .* at commit [0-9a-f]{10} – the merge request has new commits since\./).waitFor();
+  assert.deepEqual(await w.locator('.rvd').evaluateAll((els) => els.map((e) => [e.querySelector('.rvloc').textContent, [...e.querySelectorAll('.chip')].map((c) => c.textContent)])), [['src/mathutil.js:3', ['Kurultay', 'earlier commit']], ['General', ['Kurultay']]]);
+  await w.getByRole('button', { name: 'Review the changes' }).waitFor();
+  await shot('55-review-changed');
+
+  // the server does not answer: the list stays as it was read, with the reason
+  gitlabDown = true;
+  await go('#/review');
+  await side.getByRole('button', { name: 'Refresh merge requests' }).click();
+  const note = side.locator('.note', { hasText: 'HTTP 503' });
+  await note.waitFor({ timeout: 30_000 });
+  assert.equal(await side.locator('a.item').count(), 4);
+  gitlabDown = false;
+  await side.getByRole('button', { name: 'Refresh merge requests' }).click();
+  await note.waitFor({ state: 'detached', timeout: 30_000 });
+  // the screen without a merge request: how many there are of each kind
+  assert.deepEqual(await w.locator('.page .chip[data-count]').allTextContents(), ['Draft – not published: 0', 'Unreviewed: 1', 'Changed since review: 1', 'Reviewed: 2']);
+  assert.deepEqual(errors, []);
 });
 
 test('a large window: the groups of the settings and the panes of a review fill it; a small one keeps one column', async () => {

@@ -1,0 +1,514 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { DesktopService } from '../../src/desktop/service.js';
+import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { fakeGitLab, type FakeGitLab } from '../fake-gitlab.js';
+import { tmpProject } from '../helpers.js';
+
+/**
+ * Merge request reviews, the less common ways: a change in two languages with a skill of the
+ * repository's own, files that were renamed, deleted or are binary, a change too long for the
+ * task, one that changes nothing, a server without diff_refs, a commit that cannot be fetched,
+ * a reviewer that does not finish, comments the server does not take at all, the app closed in
+ * the middle, merge requests that were closed, a server that fails after the list was read,
+ * and the queue with reviews that fail, are sent in part or are stopped.
+ */
+
+const home = tmpProject({}, { prefix: 'k-desktop-review-edges-home-' });
+process.env.KURULTAY_HOME = home;
+
+type Item = { id: string; iid: number; group: string; running: boolean; userNotes: number; review?: { status: string; findings: number; drafts: number; error?: string } };
+type List = { error?: string; items: Item[]; more: boolean };
+type Detail = { mr: { id: string; title: string; sha: string }; group: string; running: boolean; error?: string; review?: ReviewState; discussions: Array<{ path?: string; line?: number; kurultay: boolean; notes: Array<{ body: string }> }> };
+type Queue = { running?: string; paused: boolean; items: Array<{ key: string; state: string; review?: string }>; history: Array<{ key: string; status: string; review?: string; error?: string }> };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(25);
+  }
+}
+
+const A_CPP = '#include <vector>\n\nint sum(const std::vector<int>& v) {\n  int s = 0;\n  for (auto x : v) s += x;\n  return s;\n}\n';
+const A_CPP_CHANGED = A_CPP.replace('for (auto x : v)', 'for (int x : v)') + 'int twice(int x) { return x + x; }\n';
+const KEEP_MD = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the guide.`).join('\n') + '\n';
+const java = (name: string, body = '') => `package x;\n\npublic class ${name} {\n${body}}\n`;
+const FILES = {
+  'CMakeLists.txt': 'cmake_minimum_required(VERSION 3.10)\nproject(app CXX)\nset(CMAKE_CXX_STANDARD 11)\nadd_library(a src/a.cpp)\n',
+  'src/a.cpp': A_CPP,
+  'bundle/META-INF/MANIFEST.MF': 'Bundle-SymbolicName: x\nBundle-RequiredExecutionEnvironment: JavaSE-1.6\n',
+  'bundle/src/x/A.java': java('A'),
+  'bundle/src/x/B.java': java('B'),
+  'docs/keep.md': KEEP_MD,
+  'docs/old.md': 'Old.\nNotes.\n',
+  'README.md': '# app\n',
+  // the repository's own review rules for its old Java
+  '.kurultay/skills/team-java/SKILL.md': '---\nname: team-java\ndescription: The team\'s rules for the OSGi bundles\ntag: review\nlanguages: [java]\nstandard: "<8"\n---\n# Team Java\nNo lambdas: the bundles build with Java 6.\n',
+  '.kurultay/skills/team-python/SKILL.md': '---\nname: team-python\ndescription: The team\'s Python rules\ntag: review\nlanguages: [python]\n---\n# Team Python\nType hints.\n',
+};
+
+describe('desktop service: merge request reviews, the less common ways', () => {
+  let gl: FakeGitLab;
+  let mock: MockServerHandle;
+  let script: (step: number, req: MockRequest) => MockReply | undefined;
+  /** what the model answers when it is asked to choose the skills (undefined: nothing useful) */
+  let chooses: string[] | undefined;
+  const choices: string[] = [];
+  const briefs: Array<{ system: string; task: string }> = [];
+  const svcs: DesktopService[] = [];
+  const service = () => {
+    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0 });
+    svcs.push(s);
+    return s;
+  };
+  const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+  const comment = (path: string, line: number, severity: string, text: string, extra: Record<string, unknown> = {}) => call('review_comment', { path, line, severity, comment: text, ...extra });
+  const finish = (summary: string) => call('finish', { summary });
+  const id = (iid: number) => `${gl.projectId}!${iid}`;
+  const mrOf = (iid: number) => gl.mrs.find((m) => m.iid === iid)!;
+  const stateFile = (iid: number) => join(home, 'reviews', 'state', `${gl.projectId}_${iid}.json`);
+  const tree = (iid: number) => join(home, 'reviews', 'trees', `team_app-${iid}`);
+  const emptyQueue = () => writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+
+  before(async () => {
+    gl = await fakeGitLab({ files: FILES, me: 'ozkan' });
+    // !1: Java of a bundle and C++
+    gl.commit('feat/two-languages', { 'bundle/src/x/A.java': java('A', '  int one() { return 1; }\n'), 'bundle/src/x/B.java': java('B', '  int two() { return 2; }\n'), 'src/a.cpp': A_CPP_CHANGED }, 'Two languages');
+    gl.open({ iid: 1, title: 'Two languages', author: 'ali', branch: 'feat/two-languages' });
+    // !2: a renamed file with a change, a deleted one, a new one, a binary one
+    gl.git(['mv', 'docs/keep.md', 'docs/guide.md']);
+    gl.git(['checkout', '-q', '-b', 'chore/moves']);
+    gl.git(['commit', '-q', '-m', 'Rename the guide']);
+    gl.git(['push', '-q', 'origin', 'chore/moves']);
+    gl.git(['checkout', '-q', 'main']);
+    gl.commit('chore/moves', { 'docs/guide.md': KEEP_MD.replace('Line 6 of the guide.', 'Line six of the guide.'), 'docs/old.md': null, 'src/b.cpp': 'int one() {\n  return 1;\n}\n', 'img.bin': 'PNG\u0000\u0001\u0002binary\u0000' }, 'Move things');
+    gl.open({ iid: 2, title: 'Move things', author: 'ali', branch: 'chore/moves' });
+    // !3: more than fits the reviewer's task
+    gl.commit('feat/big', { 'big.cpp': Array.from({ length: 1600 }, (_, i) => `int value_number_${i}() { return ${i}; } // one of very many functions`).join('\n') + '\n', 'src/a.cpp': A_CPP_CHANGED }, 'A big one');
+    gl.open({ iid: 3, title: 'A big one', author: 'ali', branch: 'feat/big' });
+    // !4: a change and its opposite: nothing against the target branch
+    gl.commit('fix/nothing', { 'README.md': '# app!\n' }, 'Change');
+    gl.commit('fix/nothing', { 'README.md': '# app\n' }, 'And back');
+    gl.open({ iid: 4, title: 'Nothing left', author: 'ali', branch: 'fix/nothing' });
+    // !5, !6, !7, !8: small changes of C++
+    for (const [iid, branch] of [[5, 'fix/five'], [6, 'fix/six'], [7, 'fix/seven'], [8, 'fix/eight']] as const) {
+      gl.commit(branch, { 'src/a.cpp': A_CPP_CHANGED }, `Change ${iid}`);
+      gl.open({ iid, title: `Change ${iid}`, author: 'ali', branch });
+    }
+
+    mock = await startMockServer([
+      {
+        id: 'reviewer',
+        quality: 'good',
+        tools: true,
+        ctx: 65_536,
+        handler: (r) => {
+          const system = r.messages[0]?.content ?? '';
+          const text = r.messages.map((m) => m.content ?? '').join('\n');
+          if (/Choose the review skills/.test(text)) {
+            choices.push(text);
+            return { content: chooses ? JSON.stringify({ skills: chooses }) : 'I cannot say.' };
+          }
+          if (!/You review a merge request/.test(system)) return undefined;
+          const step = r.messages.filter((m) => m.role === 'tool').length;
+          if (step === 0) briefs.push({ system, task: r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n') });
+          return script(step, r);
+        },
+      },
+    ]);
+  });
+  after(async () => {
+    for (const s of svcs) await s.dispose();
+    await mock?.close();
+    await gl?.close();
+  });
+
+  const setup = async (svc: DesktopService, more: Record<string, unknown> = {}) => {
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: gl.token, targetBranch: '' } } });
+    const file = join(home, 'settings.json');
+    const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
+    writeFileSync(file, JSON.stringify({ ...settings, gitlab: { ...(settings.gitlab ?? {}), url: gl.url }, review: {}, ...more }));
+  };
+  const list = (svc: DesktopService) => svc.call('reviews.list', { refresh: true }) as Promise<List>;
+  const get = (svc: DesktopService, mr: string) => svc.call('reviews.get', { id: mr, refresh: true }) as Promise<Detail>;
+  const item = async (svc: DesktopService, iid: number) => (await list(svc)).items.find((m) => m.iid === iid)!;
+  const ended = (svc: DesktopService, mr: string) =>
+    until(async () => {
+      const d = await get(svc, mr);
+      return d.running ? undefined : d;
+    }, 120_000, `the end of the review of ${mr}`);
+  const review = async (svc: DesktopService, iid: number) => {
+    await svc.call('reviews.start', { id: id(iid) });
+    return (await ended(svc, id(iid))).review!;
+  };
+
+  it('a change in two languages: each with its standard, the skills of both – the repository\'s own among them – and the model chooses; comments in English when the setting says so', async () => {
+    const svc = service();
+    await setup(svc, { review: { language: 'English' } });
+    chooses = ['review-general', 'review-java', 'review-java-legacy', 'team-java', 'review-of-nothing'];
+    const answers: string[] = [];
+    script = (step, r) => {
+      if (step > 0) answers.push(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
+      return [comment('bundle/src/x/A.java', 4, 'minor', 'Name says nothing.'), finish('Two small methods.')][step];
+    };
+    // started without the list having been read: the merge request is asked for by its id
+    const st = await review(svc, 1);
+    assert.equal(st.error, undefined);
+    assert.deepEqual([st.status, st.title, st.project, st.files], ['draft', 'Two languages', 'team/app', 3]);
+    assert.deepEqual(st.languages, [
+      { lang: 'java', label: 'Java', files: 2, version: '6', from: 'bundle/META-INF/MANIFEST.MF' },
+      { lang: 'cpp', label: 'C++', files: 1, version: '11', from: 'CMakeLists.txt' },
+    ]);
+    // the candidates: no skill of Python, of modern Java or of C++ before 11
+    const asked = choices.at(-1)!;
+    assert.match(asked, /Languages: Java 6 – 2 file\(s\); C\+\+ 11 – 1 file\(s\)/);
+    assert.match(asked, /- team-java \[java <8\]: The team's rules for the OSGi bundles/);
+    for (const n of ['review-general [every language]', 'review-cpp [', 'review-cpp-modern [', 'review-java [', 'review-java-legacy [']) assert.ok(asked.includes(`- ${n}`), n);
+    for (const n of ['team-python', 'review-java-modern', 'review-cpp-legacy', 'review-c [']) assert.ok(!asked.includes(`- ${n}`), n);
+    // what the model chose is used, what it left out is named, a name that is no skill is nothing
+    assert.deepEqual(st.skills.map((s) => [s.name, s.builtin]).sort(), [['review-general', true], ['review-java', true], ['review-java-legacy', true], ['team-java', false]]);
+    assert.deepEqual([...(st.skippedSkills ?? [])].sort(), ['review-cpp', 'review-cpp-modern']);
+    const b = briefs.at(-1)!;
+    assert.match(b.system, /## team-java\n# Team Java\nNo lambdas: the bundles build with Java 6\./);
+    assert.ok(!b.system.includes('## review-cpp'), 'a skill the model left out is not in the instructions');
+    assert.match(b.system, /Write every comment and the summary in English/);
+    assert.match(b.task, /Languages: Java 6 \(from bundle\/META-INF\/MANIFEST\.MF\); C\+\+ 11 \(from CMakeLists\.txt\)/);
+    assert.match(answers[0], /^Taken: bundle\/src\/x\/A\.java:4\.$/);
+    const posts = gl.posts.length;
+    await svc.call('reviews.publish', { id: id(1) });
+    const sent = gl.posts.slice(posts);
+    assert.equal(sent[0].body, `**Minor:** Name says nothing.\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(sent[1].body, `## Kurultay review\n\nTwo small methods.\n\n**1 line comment:** 1 minor\nLanguages: Java 6, C++ 11\nRules: ${st.skills.map((s) => s.name).join(', ')}\nReviewed commit: ${mrOf(1).sha.slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
+
+    // a model that cannot choose: every candidate is used
+    chooses = undefined;
+    gl.commit('feat/two-languages', { 'bundle/src/x/B.java': java('B', '  int two() { return 2; }\n  int three() { return 3; }\n') }, 'Three');
+    gl.sync(1);
+    script = (step) => [finish('Fine.')][step];
+    const again = await review(svc, 1);
+    // the second review looked at the one file that changed since: its language only, and the skills of that
+    assert.deepEqual(again.languages.map((l) => [l.lang, l.files]), [['java', 1]]);
+    assert.deepEqual(again.skills.map((s) => s.name).sort(), ['review-general', 'review-java', 'review-java-legacy', 'team-java']);
+    assert.deepEqual(again.skippedSkills ?? [], []);
+    assert.ok(!choices.at(-1)!.includes('- review-cpp'), 'no C++ skill is offered for a change of Java');
+    await svc.call('reviews.discard', { id: id(1) });
+  });
+
+  it('renamed, deleted, new and binary files: the reviewer is told which is which; a comment needs a line that exists; an unchanged line of a renamed file carries both names', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    const answers: string[] = [];
+    script = (step, r) => {
+      if (step > 0) answers.push(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
+      return [
+        comment('docs/old.md', 1, 'minor', 'Bu dosya gerekli.'),
+        comment('img.bin', 1, 'minor', 'İkili dosya.'),
+        // a path as the reviewer may shorten it
+        comment('b.cpp', 2, 'nit', 'Sabit olabilir.'),
+        // an unchanged line beside the changed one
+        comment('docs/guide.md', 5, 'nit', 'Bu satır da güncellenmeli.'),
+        finish('Taşıma doğru.'),
+      ][step];
+    };
+    const st = await review(svc, 2);
+    assert.equal(st.error, undefined);
+    const b = briefs.at(-1)!;
+    assert.match(b.task, /Changed files \(4, \+4 −3\):/);
+    assert.match(b.task, /\n- docs\/guide\.md \(\+1 −1, renamed from docs\/keep\.md\)/);
+    assert.match(b.task, /\n- docs\/old\.md \(\+0 −2, deleted\)/);
+    assert.match(b.task, /\n- src\/b\.cpp \(\+3 −0, added\)/);
+    assert.match(b.task, /\n- img\.bin \(\+0 −0, added\)/);
+    assert.match(answers[0], /docs\/old\.md is deleted by this merge request: there is no line to comment on\. Say it in the summary\./);
+    assert.match(answers[1], /img\.bin is a binary file: there is no line to comment on/);
+    assert.match(answers[2], /^Taken: src\/b\.cpp:2\.$/);
+    assert.match(answers[3], /^Taken: docs\/guide\.md:5\.$/);
+    // the language is that of the code that is there: not of the deleted or the binary file
+    assert.deepEqual(st.languages.map((l) => [l.lang, l.files, l.version]), [['cpp', 1, '11']]);
+    assert.deepEqual(st.findings.map((f) => [f.path, f.oldPath, f.line, f.oldLine]), [['src/b.cpp', 'src/b.cpp', 2, undefined], ['docs/guide.md', 'docs/keep.md', 5, 5]]);
+    const posts = gl.posts.length;
+    await svc.call('reviews.publish', { id: id(2) });
+    const mr = mrOf(2);
+    assert.deepEqual(gl.posts.slice(posts, posts + 2).map((p) => p.position), [
+      { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/b.cpp', old_path: 'src/b.cpp', new_line: 2 },
+      { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'docs/guide.md', old_path: 'docs/keep.md', new_line: 5, old_line: 5 },
+    ]);
+  });
+
+  it('a change longer than the reviewer\'s room: what fits is in the task, the whole change in a file of the work tree – and a comment on the part that did not fit is taken', async () => {
+    const svc = service();
+    await setup(svc);
+    script = (step) => [comment('big.cpp', 1500, 'minor', 'Çok fazla işlev.'), finish('Büyük.')][step];
+    const st = await review(svc, 3);
+    assert.equal(st.error, undefined);
+    assert.deepEqual([st.files, st.added, st.findings.map((f) => [f.path, f.line])], [2, 1602, [['big.cpp', 1500]]]);
+    const b = briefs.at(-1)!;
+    assert.match(b.task, /Changed files \(2, \+1602 −1\):\n- big\.cpp \(\+1600 −0, added\)\n- src\/a\.cpp \(\+2 −1\)/);
+    assert.ok(!b.task.includes('### big.cpp'), 'the file that does not fit is not in the task');
+    assert.match(b.task, /### src\/a\.cpp\n@@ line 2/);
+    assert.match(b.task, /\(1 file\(s\) did not fit here: the whole change is in \.kurultay\/review\/change\.diff – read it in parts with read_file\.\)/);
+    assert.ok(b.task.length < 80_000, `the task stays within the model's room (${b.task.length})`);
+    const whole = readFileSync(join(tree(3), '.kurultay', 'review', 'change.diff'), 'utf8');
+    assert.match(whole, /^### big\.cpp \(new file\)\n@@ line 1\n/);
+    assert.match(whole, /\+ +1600 +int value_number_1599\(\)/);
+    assert.match(whole, /### src\/a\.cpp\n/);
+    await svc.call('reviews.discard', { id: id(3) });
+  });
+
+  it('a merge request that changes nothing, and one whose commit the server does not have: failed with the reason, no draft, nothing to publish', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    let asked = 0;
+    script = () => {
+      asked++;
+      return finish('x');
+    };
+    const none = await review(svc, 4);
+    assert.deepEqual([none.status, none.error, none.findings.length, none.phase], ['failed', 'the merge request changes nothing against its target branch', 0, undefined]);
+    assert.deepEqual([(await item(svc, 4)).group, (await item(svc, 4)).review?.error], ['unreviewed', 'the merge request changes nothing against its target branch']);
+    await assert.rejects(svc.call('reviews.publish', { id: id(4) }), /found nothing to publish – run it again/);
+    // a merge request whose head never reached the repository
+    gl.mrs.push({ iid: 9, title: 'Lost', author: 'ali', branch: 'lost', target: 'main', sha: 'd'.repeat(40), base: mrOf(4).base });
+    const lost = await review(svc, 9);
+    assert.equal(lost.status, 'failed');
+    assert.match(lost.error ?? '', /the merge request's commit dddddddddd could not be fetched from team\/app/);
+    assert.ok(!(lost.error ?? '').includes(gl.token), 'no token in what is shown');
+    gl.shut(9);
+    assert.equal(asked, 0, 'no model was asked about either');
+    assert.ok(!existsSync(tree(9)));
+  });
+
+  it('a server that gives no diff_refs: the change is taken from where the branch left its target, also when the target went on since', async () => {
+    const svc = service();
+    await setup(svc);
+    const mr = mrOf(7);
+    gl.commit('main', { 'README.md': '# app\n\nMain went on.\n' }, 'Main goes on');
+    assert.notEqual(gl.git(['rev-parse', 'main']), mr.base);
+    gl.noDiffRefs = true;
+    try {
+      script = (step) => [comment('src/a.cpp', 8, 'minor', 'Çarpma daha açık.'), finish('Tamam.')][step];
+      const st = await review(svc, 7);
+      assert.equal(st.error, undefined);
+      assert.deepEqual(st.refs, { base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha });
+      // only the branch's own change, not what the target got meanwhile
+      assert.deepEqual([st.files, st.added, st.removed], [1, 2, 1]);
+      assert.match(briefs.at(-1)!.task, /Changed files \(1, \+2 −1\):\n- src\/a\.cpp \(\+2 −1\)\n/);
+      assert.ok(!briefs.at(-1)!.task.includes('### README.md'));
+      const posts = gl.posts.length;
+      await svc.call('reviews.publish', { id: id(7) });
+      assert.deepEqual(gl.posts[posts].position, { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/a.cpp', old_path: 'src/a.cpp', new_line: 8 });
+    } finally {
+      gl.noDiffRefs = false;
+    }
+  });
+
+  it('a reviewer that stops answering after its findings: they are a draft, with what happened; comments the server takes in no way stay to be tried again, edited or thrown away', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    script = (step) => [comment('src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.'), comment('src/a.cpp', 8, 'nit', 'Çarpma daha açık.')][step] ?? { content: '' };
+    const st = await review(svc, 5);
+    assert.equal(st.status, 'draft');
+    assert.match(st.error ?? '', /^the reviewer did not finish \(.+\) – the findings so far are kept$/);
+    assert.deepEqual(st.findings.map((f) => [f.line, f.state]), [[5, 'draft'], [8, 'draft']]);
+    assert.equal((await item(svc, 5)).group, 'draft');
+
+    // line 8 is refused as a line, and the server fails the plain note too (so also the closing note)
+    const posts = gl.posts.length;
+    gl.refuseLines.add(8);
+    gl.fail = (m, p) => (m === 'POST' && p.endsWith('/notes') ? 500 : undefined);
+    try {
+      await assert.rejects(svc.call('reviews.publish', { id: id(5) }), /HTTP 500/);
+    } finally {
+      gl.fail = undefined;
+      gl.refuseLines.clear();
+    }
+    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.kind, p.position?.new_line]), [['line', 5]]);
+    const half = (await get(svc, id(5))).review!;
+    assert.deepEqual(half.findings.map((f) => [f.state, f.general ?? false, /HTTP 500/.test(f.error ?? '')]), [['published', false, false], ['failed', false, true]]);
+    assert.deepEqual([half.status, half.summaryPublished ?? false], ['draft', false]);
+    assert.deepEqual([(await item(svc, 5)).group, (await item(svc, 5)).review?.drafts], ['draft', 0]);
+    // changing a comment that failed makes it a draft again
+    const edited = (await svc.call('reviews.edit', { id: id(5), finding: 'f2', body: 'Çarpma (`2 * x`) daha açık.', severity: 'minor' })) as ReviewState;
+    assert.deepEqual(edited.findings.map((f) => [f.state, f.error, f.severity]), [['published', undefined, 'major'], ['draft', undefined, 'minor']]);
+    // thrown away: what is on the merge request stays known, the rest is gone, nothing is sent
+    await svc.call('reviews.discard', { id: id(5) });
+    const kept = (await get(svc, id(5))).review!;
+    assert.deepEqual([kept.status, kept.error, kept.findings.map((f) => [f.id, f.state])], ['published', undefined, [['f1', 'published']]]);
+    assert.equal(gl.posts.length, posts + 1);
+    assert.equal((await item(svc, 5)).group, 'reviewed');
+    assert.deepEqual((await get(svc, id(5))).discussions.map((d) => [d.line, d.kurultay]), [[5, true]]);
+  });
+
+  it('Kurultay ended without closing while a review ran: at the next start it is shown as stopped with its findings, or as failed without any', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    script = (step) => [comment('src/a.cpp', 8, 'nit', 'Bir not.'), finish('Tamam.')][step];
+    await review(svc, 6);
+    const saved = JSON.parse(readFileSync(stateFile(6), 'utf8')) as ReviewState;
+    writeFileSync(stateFile(6), JSON.stringify({ ...saved, status: 'running', phase: 'reviewing' }));
+    writeFileSync(stateFile(8), JSON.stringify({ ...saved, id: id(8), iid: 8, status: 'running', phase: 'fetching the branch', findings: [] }));
+    const next = service();
+    const l = await list(next);
+    const of = (iid: number) => l.items.find((m) => m.iid === iid)!;
+    assert.deepEqual([of(6).running, of(6).group, of(6).review?.status, of(6).review?.error], [false, 'draft', 'stopped', 'Kurultay was closed while the review ran']);
+    assert.deepEqual([of(8).running, of(8).group, of(8).review?.status, of(8).review?.error], [false, 'unreviewed', 'failed', 'Kurultay was closed while the review ran']);
+    const d = (await get(next, id(6))).review!;
+    assert.deepEqual([d.status, d.phase, d.findings.map((f) => f.state)], ['stopped', undefined, ['draft']]);
+    // what it found can still be sent; the one without findings is run again
+    const posts = gl.posts.length;
+    const sent = (await next.call('reviews.publish', { id: id(6) })) as ReviewState;
+    assert.deepEqual([sent.status, sent.error, gl.posts.slice(posts).map((p) => p.kind)], ['published', undefined, ['line', 'note']]);
+    await assert.rejects(next.call('reviews.publish', { id: id(8) }), /found nothing to publish/);
+    const rerun = await review(next, 8);
+    assert.deepEqual([rerun.status, rerun.error, rerun.findings.length], ['draft', undefined, 1]);
+    await next.call('reviews.discard', { id: id(8) });
+  });
+
+  it('the server fails after the list was read: the merge request is shown as it was known, with the reason; what was said stays on the screen', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    const good = await get(svc, id(6));
+    assert.equal(good.error, undefined);
+    assert.equal(good.discussions.length, 2);
+    try {
+      gl.fail = (m, p) => (m === 'GET' && /\/merge_requests\/6$/.test(p) ? 500 : undefined);
+      const one = await get(svc, id(6));
+      assert.match(one.error ?? '', /HTTP 500/);
+      assert.deepEqual([one.mr.title, one.group, one.discussions.length], ['Change 6', 'reviewed', 2]);
+      gl.fail = (m, p) => (m === 'GET' && p.endsWith('/discussions') ? 503 : undefined);
+      const two = await get(svc, id(6));
+      assert.match(two.error ?? '', /HTTP 503/);
+      assert.deepEqual([two.mr.title, two.discussions.length, two.review?.status], ['Change 6', 2, 'published']);
+      // a merge request that was never seen cannot be shown from nothing
+      gl.fail = () => 500;
+      await assert.rejects(service().call('reviews.get', { id: id(6) }), /GitLab is not set up|need a GitLab token|HTTP 500/);
+    } finally {
+      gl.fail = undefined;
+    }
+    assert.equal((await get(svc, id(6))).error, undefined);
+  });
+
+  it('the repository is open as a project in Kurultay: the reviewer gets the overview of its analysis', async () => {
+    const project = tmpProject({ '.kurultay/ARCHITECTURE.md': '# Architecture of app\n\nA library of sums; `bundle/` holds the OSGi side.\n' }, { prefix: 'k-review-open-project-' });
+    mkdirSync(join(project, '.git'), { recursive: true });
+    writeFileSync(join(project, '.git', 'config'), '[remote "origin"]\n\turl = https://git.example/Team/App.git\n');
+    const other = tmpProject({ '.kurultay/ARCHITECTURE.md': '# Another project\n' }, { prefix: 'k-review-other-project-' });
+    mkdirSync(join(other, '.git'), { recursive: true });
+    writeFileSync(join(other, '.git', 'config'), '[remote "origin"]\n\turl = https://git.example/team/other.git\n');
+    writeFileSync(join(home, 'console.json'), JSON.stringify({ recent: [{ path: join(home, 'gone') }, { path: other }, { path: project }], history: [] }));
+    const svc = service();
+    await setup(svc);
+    script = (step) => [finish('Tamam.')][step];
+    await review(svc, 8);
+    assert.match(briefs.at(-1)!.task, /Project overview \(from an analysis of this repository\):\n# Architecture of app\n\nA library of sums; `bundle\/` holds the OSGi side\./);
+    assert.ok(!briefs.at(-1)!.task.includes('Another project'));
+    await svc.call('reviews.discard', { id: id(8) });
+    // without it: no such part
+    writeFileSync(join(home, 'console.json'), JSON.stringify({ recent: [{ path: other }], history: [] }));
+    await review(svc, 8);
+    assert.ok(!briefs.at(-1)!.task.includes('Project overview'));
+    await svc.call('reviews.discard', { id: id(8) });
+  });
+
+  it('the queue: a review that fails goes to the history with its reason and the next one starts; one whose comments are sent in part says so; a stopped one makes the queue wait', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    emptyQueue();
+    gl.commit('fix/eight', { 'README.md': '# app\n\nEight.\n' }, 'Eight more');
+    gl.sync(8);
+    gl.mrs.push({ iid: 9, title: 'Lost', author: 'ali', branch: 'lost', target: 'main', sha: 'e'.repeat(40), base: mrOf(4).base });
+    await list(svc);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    script = (step, r) => {
+      const task = r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n');
+      if (/Title: Change 8/.test(task)) return [comment('src/a.cpp', 5, 'major', 'Bir.'), comment('src/a.cpp', 8, 'nit', 'İki.'), finish('İki not.')][step];
+      // the last one of the queue waits to be stopped
+      return [comment('big.cpp', 3, 'nit', 'Bekleyen.'), { content: '', after: held } as MockReply][step];
+    };
+    await svc.call('reviews.queue', { id: id(9), label: 'team/app!9' });
+    await svc.call('reviews.queue', { id: id(8), label: 'team/app!8' });
+    await svc.call('reviews.queue', { id: id(3), label: 'team/app!3' });
+    const posts = gl.posts.length;
+    // !8: its second comment is taken neither on the line nor as a note; the closing note is
+    gl.refuseLines.add(8);
+    let notes = 0;
+    gl.fail = (m, p) => (m === 'POST' && p.endsWith('/merge_requests/8/notes') && notes++ === 0 ? 500 : undefined);
+    try {
+      await svc.call('jira.queue.pause', { paused: false });
+      const q = await until(async () => {
+        const v = (await svc.call('jira.queue')) as Queue;
+        return v.history.length === 2 && v.running === 'team/app!3' ? v : undefined;
+      }, 120_000, 'the first two reviews of the queue');
+      assert.deepEqual(q.history.map((h) => [h.key, h.status, h.review]), [['team/app!8', 'reviewed – not all comments sent', id(8)], ['team/app!9', 'failed', id(9)]]);
+      assert.match(q.history[1].error ?? '', /could not be fetched from team\/app/);
+      assert.match(q.history[0].error ?? '', /1 comment\(s\) could not be sent – Publish tries them again/);
+      assert.deepEqual(q.items.map((i) => [i.key, i.state]), [['team/app!3', 'running']]);
+    } finally {
+      gl.fail = undefined;
+      gl.refuseLines.clear();
+    }
+    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.iid, p.kind]), [[8, 'line'], [8, 'note']]);
+    const eight = (await get(svc, id(8))).review!;
+    assert.deepEqual([eight.status, eight.summaryPublished, eight.findings.map((f) => f.state)], ['draft', true, ['published', 'failed']]);
+    // by hand afterwards: only what is missing is sent, the closing note not a second time
+    const done = (await svc.call('reviews.publish', { id: id(8) })) as ReviewState;
+    assert.deepEqual([done.status, done.error, gl.posts.slice(posts + 2).map((p) => [p.iid, p.kind])], ['published', undefined, [[8, 'line']]]);
+
+    // the running one is stopped: its finding stays a draft, the queue waits with it on top
+    await until(async () => ((await get(svc, id(3))).review?.findings.length ?? 0) === 1, 60_000, 'the finding of the last review');
+    await svc.call('reviews.stop', { id: id(3) });
+    const stopped = await until(async () => {
+      const v = (await svc.call('jira.queue')) as Queue;
+      return v.paused ? v : undefined;
+    }, 60_000, 'the queue to wait');
+    release();
+    assert.deepEqual([stopped.running, stopped.items.map((i) => i.key), stopped.history.length], [undefined, ['team/app!3'], 2]);
+    const three = (await ended(svc, id(3))).review!;
+    assert.deepEqual([three.status, three.mode, three.findings.map((f) => f.state)], ['stopped', 'queue', ['draft']]);
+    assert.equal(gl.posts.length, posts + 3, 'a stopped review of the queue sends nothing');
+    await svc.call('reviews.discard', { id: id(3) });
+    gl.shut(9);
+    emptyQueue();
+  });
+
+  it('merge requests that were merged or closed: their work trees are taken away, the others stay; while one is being reviewed its tree is not touched', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    for (const iid of [2, 5, 6, 7]) assert.ok(existsSync(tree(iid)), `the tree of !${iid}`);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    script = (step) => [comment('src/a.cpp', 8, 'nit', 'Bir not.'), { content: '', toolCall: { name: 'finish', args: { summary: 'Tamam.' } }, after: held } as MockReply][step];
+    await svc.call('reviews.start', { id: id(7) });
+    await until(async () => ((await get(svc, id(7))).review?.findings.length ?? 0) === 1, 60_000, 'the finding');
+    gl.shut(5);
+    gl.shut(6);
+    gl.shut(7);
+    const l = await list(svc);
+    assert.deepEqual(l.items.map((m) => m.iid).sort(), [1, 2, 3, 4, 8]);
+    assert.deepEqual([5, 6, 7, 2].map((iid) => existsSync(tree(iid))), [false, false, true, true]);
+    // the record of a review stays (the history of the queue links to it)
+    assert.ok(existsSync(stateFile(5)) && existsSync(stateFile(6)));
+    release();
+    await until(async () => !((await svc.call('reviews.list', {})) as { running: string[] }).running.length, 60_000, 'the review of the closed merge request to end');
+    await list(svc);
+    assert.equal(existsSync(tree(7)), false, 'taken away at the next look');
+    // the clone itself still works for the next review
+    script = (step) => [finish('Tamam.')][step];
+    const st = await review(svc, 2);
+    assert.deepEqual([st.status, st.error], ['draft', undefined]);
+  });
+});
