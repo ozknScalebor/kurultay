@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Puts what the app needs next to it: core/ – a copy of the built Kurultay package (dist/src and
- * package.json; run "npm run build" in the repository first) – and the fonts of the window
+ * Puts what the app needs next to it: core/ – a copy of the built Kurultay package (dist/src,
+ * package.json and what the bundled agents need besides their programs: agents.lock.json, the
+ * schemas of their settings, their licences; run "npm run build" in the repository first) – and the fonts of the window
  * (Inter, JetBrains Mono; offline, no font service).
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -19,6 +20,11 @@ rmSync(core, { recursive: true, force: true });
 mkdirSync(core, { recursive: true });
 cpSync(join(repo, 'dist', 'src'), join(core, 'dist', 'src'), { recursive: true, filter: (p) => !p.endsWith('.map') && !p.includes(`${join('dist', 'src', 'mock')}`) });
 copyFileSync(join(repo, 'package.json'), join(core, 'package.json'));
+// the bundled agents: their pins, the schemas of their settings, their licences
+copyFileSync(join(repo, 'agents.lock.json'), join(core, 'agents.lock.json'));
+copyFileSync(join(repo, 'THIRD-PARTY-AGENTS.md'), join(core, 'THIRD-PARTY-AGENTS.md'));
+cpSync(join(repo, 'agents', 'schemas'), join(core, 'agents', 'schemas'), { recursive: true });
+cpSync(join(repo, 'licenses'), join(core, 'licenses'), { recursive: true });
 
 const fonts = join(here, 'renderer', 'fonts');
 mkdirSync(fonts, { recursive: true });

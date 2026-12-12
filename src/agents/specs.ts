@@ -57,6 +57,47 @@ export interface AgentSpec {
   modelValue(id: string): string;
   /** the agent takes MCP servers from session/new (false: Kurultay writes them into its settings) */
   acpMcp: boolean;
+  /**
+   * the agent's own settings Kurultay decides (a key, or a key with everything under it): shown
+   * locked in Settings › Agents › Agent Core with the reason, and never taken from the user
+   */
+  locked?: Array<{ key: string; why: string }>;
+}
+
+/** why a setting of an agent is not the user's to change */
+export const WHY = {
+  gateway: 'Kurultay connects the agent to its own local gateway: the models, their addresses and keys come from Settings › Models.',
+  offline: 'Closed network: this would reach the internet, and the code must not leave this computer.',
+  telemetry: 'No telemetry: nothing about the work is sent anywhere.',
+  update: 'The agent comes with Kurultay at a fixed version: it does not update itself.',
+  permissions: 'Kurultay decides what the agent asks before it acts (Settings › Agents › Ask before; the Jira work never asks, a review only reads).',
+  mcp: 'Kurultay gives the agent its MCP servers: its own and those of Settings › Agents › MCP servers.',
+  acp: 'Kurultay runs the agent over ACP, in its own folder: this is part of how it is started.',
+} as const;
+
+/** is the setting key locked for this agent (the key itself or one under a locked key)? */
+export function lockOf(spec: Pick<AgentSpec, 'locked'>, key: string): string | undefined {
+  return spec.locked?.find((l) => key === l.key || key.startsWith(`${l.key}.`) || l.key.startsWith(`${key}.`))?.why;
+}
+
+/**
+ * The user's Agent Core settings as an agent takes them: keys written with dots ("compaction.auto")
+ * become nested objects, and what Kurultay locks is left out.
+ */
+export function userSettings(spec: Pick<AgentSpec, 'locked'>, settings: Record<string, unknown> | undefined, nest = true): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(settings ?? {})) {
+    if (v === undefined || lockOf(spec, k)) continue;
+    if (!nest || !k.includes('.')) {
+      out[k] = v && typeof v === 'object' && !Array.isArray(v) && nest ? merge((out[k] as Record<string, unknown>) ?? {}, v as Record<string, unknown>) : v;
+      continue;
+    }
+    const keys = k.split('.');
+    let cur = out;
+    for (const part of keys.slice(0, -1)) cur = (cur[part] = cur[part] && typeof cur[part] === 'object' && !Array.isArray(cur[part]) ? cur[part] : {}) as Record<string, unknown>;
+    cur[keys[keys.length - 1]] = v;
+  }
+  return out;
 }
 
 interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; node?: boolean; extras?: Array<{ name: string; download: Record<string, { bin: string }> }> }
@@ -132,6 +173,15 @@ export const opencode: AgentSpec = {
   bin: (p) => lockBin('opencode', p),
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
+  locked: [
+    ...['provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model'].map((key) => ({ key, why: WHY.gateway })),
+    { key: 'autoupdate', why: WHY.update },
+    ...['share', 'autoshare', 'enterprise', 'skills.urls', 'references', 'reference', 'plugin'].map((key) => ({ key, why: WHY.offline })),
+    { key: 'experimental.openTelemetry', why: WHY.telemetry },
+    ...['permission', 'tools'].map((key) => ({ key, why: WHY.permissions })),
+    { key: 'mcp', why: WHY.mcp },
+    { key: 'server', why: WHY.acp },
+  ],
   prepare(ctx) {
     const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
     const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
@@ -145,7 +195,7 @@ export const opencode: AgentSpec = {
       small_model: `kurultay/${fastOf(ctx).id}`,
       permission: { ...perm, webfetch: 'deny' },
     };
-    const cfg = merge(ctx.settings ?? {}, locked);
+    const cfg = merge(userSettings(opencode, ctx.settings), locked);
     const file = join(ensure(ctx.home), 'opencode.json');
     writeFileSync(file, JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {
@@ -172,6 +222,14 @@ export const qwen: AgentSpec = {
   bin: (p) => lockBin('qwen', p),
   acpMcp: true,
   modelValue: (id) => id,
+  locked: [
+    ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
+    ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
+    { key: 'general.enableAutoUpdate', why: WHY.update },
+    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls'].map((key) => ({ key, why: WHY.offline })),
+    ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
+    ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
+  ],
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
     // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too)
@@ -185,7 +243,7 @@ export const qwen: AgentSpec = {
       telemetry: { enabled: false },
       general: { enableAutoUpdate: false },
     };
-    const cfg = merge(ctx.settings ?? {}, locked);
+    const cfg = merge(userSettings(qwen, ctx.settings), locked);
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = { ...ctx.fenceEnv, QWEN_HOME: qhome, OPENAI_BASE_URL: ctx.baseUrl, OPENAI_API_KEY: ctx.apiKey, OPENAI_MODEL: autoOf(ctx).id };
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
@@ -199,9 +257,17 @@ export const goose: AgentSpec = {
   bin: (p) => lockBin('goose', p),
   acpMcp: true,
   modelValue: (id) => id,
+  locked: [
+    ...['GOOSE_PROVIDER', 'GOOSE_MODEL', 'GOOSE_PROVIDER__TYPE', 'GOOSE_PROVIDER__HOST', 'GOOSE_PROVIDER__API_KEY', 'GOOSE_CONTEXT_LIMIT', 'GOOSE_TOOLSHIM', 'GOOSE_TOOLSHIM_BACKEND', 'GOOSE_TOOLSHIM_OLLAMA_MODEL', 'GOOSE_TOOLSHIM_MODEL'].map((key) => ({ key, why: WHY.gateway })),
+    ...['GOOSE_TELEMETRY_ENABLED', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_SDK_DISABLED', 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_URL', 'LANGFUSE_INIT_PROJECT_PUBLIC_KEY', 'LANGFUSE_INIT_PROJECT_SECRET_KEY'].map((key) => ({ key, why: WHY.telemetry })),
+    ...['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'].map((key) => ({ key, why: WHY.offline })),
+    ...['GOOSE_MODE'].map((key) => ({ key, why: WHY.permissions })),
+    ...['GOOSE_PATH_ROOT', 'GOOSE_DISABLE_KEYRING', 'GOOSE_TLS_KEY_PATH', 'GOOSE_SERVER__SECRET_KEY'].map((key) => ({ key, why: WHY.acp })),
+    ...['GOOSE_ALLOWLIST'].map((key) => ({ key, why: WHY.mcp })),
+  ],
   prepare(ctx) {
     const root = ensure(join(ctx.home, 'goose'));
-    const settings = ctx.settings ?? {};
+    const settings = userSettings(goose, ctx.settings, false);
     const env: Record<string, string> = {
       ...ctx.fenceEnv,
       GOOSE_PATH_ROOT: root,
@@ -217,8 +283,8 @@ export const goose: AgentSpec = {
       GOOSE_DISABLE_SESSION_NAMING: 'true',
       GOOSE_MODE: ctx.permissions === 'auto' ? 'auto' : 'approve',
     };
-    // Agent Core settings for Goose are its environment variables (config.yaml keys)
-    for (const [k, v] of Object.entries(settings)) if (/^GOOSE_[A-Z0-9_]+$/.test(k) && !(k in env) && v !== undefined && v !== null && v !== '') env[k] = String(v);
+    // Agent Core settings for Goose are its environment variables (the config.yaml keys)
+    for (const [k, v] of Object.entries(settings)) if (/^[A-Z][A-Z0-9_]*$/.test(k) && !(k in env) && v !== undefined && v !== null && v !== '') env[k] = String(v);
     return { command: join(ctx.installDir, goose.bin()), args: ['acp', '--with-builtin', 'developer'], env };
   },
 };
@@ -230,6 +296,12 @@ export const cline: AgentSpec = {
   bin: (p) => lockBin('cline', p),
   acpMcp: false,
   modelValue: (id) => id,
+  locked: [
+    ...['provider', 'key', 'model'].map((key) => ({ key, why: WHY.gateway })),
+    { key: 'update', why: WHY.update },
+    ...['auto-approve', 'yolo', 'plan'].map((key) => ({ key, why: WHY.permissions })),
+    ...['acp', 'config', 'data-dir', 'cwd', 'id', 'json', 'tui', 'zen', 'worktree'].map((key) => ({ key, why: WHY.acp })),
+  ],
   prepare(ctx) {
     const dir = ensure(join(ctx.home, 'cline'));
     const data = ensure(join(dir, 'data'));
@@ -252,6 +324,11 @@ export const cline: AgentSpec = {
     };
     const args = ['--acp', '--config', dir, '--data-dir', data];
     if (ctx.permissions === 'auto') args.push('--auto-approve', 'true');
+    // Agent Core settings for Cline are its command-line options
+    for (const [k, v] of Object.entries(userSettings(cline, ctx.settings, false))) {
+      if (!/^[a-z][\w-]*$/.test(k) || v === undefined || v === null || v === '' || v === false) continue;
+      args.push(`--${k}`, ...(v === true ? [] : [String(v)]));
+    }
     return { command: join(ctx.installDir, cline.bin()), args, env };
   },
 };

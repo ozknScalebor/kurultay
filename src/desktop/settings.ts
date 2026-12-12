@@ -394,3 +394,29 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
   dropObsolete();
   return { view: readSettingsView(), problems };
 }
+
+/** the user's Agent Core values of one agent (settings.json: agentCore.<id>) */
+export function readAgentCore(id: string): Record<string, unknown> {
+  try {
+    return { ...obj(obj(readJson(settingsPath()).agentCore)[id]) };
+  } catch {
+    return {};
+  }
+}
+
+/** the user's Agent Core values of one agent, written (none: the entry goes) */
+export function writeAgentCore(id: string, values: Record<string, unknown>): void {
+  ensureSettingsFile();
+  let s: Record<string, unknown> = {};
+  try {
+    s = readJson(settingsPath());
+  } catch {
+    /* replaced */
+  }
+  const core = { ...obj(s.agentCore) };
+  if (Object.keys(values).length) core[id] = values;
+  else delete core[id];
+  if (Object.keys(core).length) s.agentCore = core;
+  else delete s.agentCore;
+  writeJson(settingsPath(), s);
+}

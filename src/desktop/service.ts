@@ -26,7 +26,7 @@ import { plural } from '../util/text.js';
 import { withHistory } from '../orchestrator/planner.js';
 import { sessionHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
-import { readSettingsView, saveSettings, userConfigPath, type AccessForm, type GeneralForm, type Theme } from './settings.js';
+import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { LocalReviews, type LocalScope } from './local-review.js';
 import { Reviews, type ReviewState, type Severity } from './reviews.js';
@@ -39,6 +39,7 @@ import { agentGuidance, type Guidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from './agent-host.js';
+import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
@@ -560,6 +561,23 @@ export class DesktopService extends EventEmitter {
         return this.agentsList();
       case 'agents.check':
         return this.agentCheck(s('id'));
+      case 'agents.core':
+        return this.agentCore(this.agentId(s('id')));
+      case 'agents.core.save': {
+        const id = this.agentId(s('id'));
+        const r = applyCore(id, readAgentCore(id), (p.values && typeof p.values === 'object' ? p.values : {}) as Record<string, unknown>);
+        writeAgentCore(id, r.values);
+        return { ...this.agentCore(id), problems: r.problems };
+      }
+      case 'agents.core.reset': {
+        const id = this.agentId(s('id'));
+        writeAgentCore(id, {});
+        return this.agentCore(id);
+      }
+      case 'agents.core.launch': {
+        const id = this.agentId(s('id'));
+        return coreLaunch(id, readAgentCore(id));
+      }
       case 'test.models':
         return this.testModels(s('kind') === 'full' ? 'full' : 'quick');
       case 'test.stop':
@@ -1989,6 +2007,19 @@ export class DesktopService extends EventEmitter {
     }
   }
 
+  /** an agent the window names */
+  private agentId(v: string): AgentId {
+    if (!isAgentId(v)) throw new Error(`no such agent: ${v}`);
+    return v;
+  }
+
+  /** Settings › Agents › Agent Core of one agent: every setting with its value, what Kurultay locks and why */
+  private agentCore(id: AgentId) {
+    const schema = coreSchema(id);
+    const values = readAgentCore(id);
+    return { id, title: AGENTS[id].title, version: schema.version, pinned: AGENTS[id].version, source: schema.source, file: `settings.json: agentCore.${id}`, fields: coreFields(id, values), changed: Object.keys(values).length };
+  }
+
   /** an agent named by the window for one run; empty: the one of the settings */
   private agentArg(v: string): AgentId | undefined {
     if (!v) return undefined;
@@ -2023,13 +2054,13 @@ export class DesktopService extends EventEmitter {
     return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify });
   }
 
-  /** an agent's own settings (Settings › Agent Core) */
+  /** an agent's own settings (Settings › Agents › Agent Core): the setting keys with their values */
   private agentSettings(agent: AgentId): Record<string, unknown> | undefined {
     try {
       const a = (this.userConfig() as KurultayConfig & { agentCore?: Record<string, Record<string, unknown>> }).agentCore;
       return a?.[agent];
     } catch {
-      return undefined;
+      return readAgentCore(agent);
     }
   }
 

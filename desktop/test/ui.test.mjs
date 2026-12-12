@@ -362,7 +362,7 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.equal(await w.getByLabel('Model name').count(), 3);
   await w.getByRole('button', { name: 'Remove model' }).nth(2).click();
   assert.equal(await w.getByLabel('Model name').count(), 2);
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/^Saved\.$/);
   const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   assert.deepEqual(cfg.models, ['mock-coder-strong', 'mock-coder-weak']);
@@ -405,7 +405,7 @@ test('settings: Jira and GitLab with their tests', async () => {
   await w.getByText('Test repository', { exact: true }).waitFor();
   await w.getByPlaceholder('https://gitlab.company.local/team/app.git').fill(pathToFileURL(bare).href);
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   // the GitLab section is in the file once the save is done (a "Saved" of an earlier screen may still show)
   const saved = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
@@ -486,6 +486,44 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   for (const label of ['Project sessions', 'Jira issues', 'Reviews', 'Model of the Jira work', 'Ask before']) assert.equal(await w.locator(`button.info[data-about="${label}"]`).count(), 1, label);
   await w.locator('button.info[data-about="Jira issues"]').hover();
   assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*goose – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
+  // Agent Core: each agent's own settings, from its pinned version, in its own groups
+  const coreCard = w.getByRole('region', { name: 'Agent Core' });
+  const coreTabs = coreCard.getByRole('tablist', { name: 'Agent Core' });
+  await coreTabs.getByRole('tab').nth(3).waitFor();
+  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
+  assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6 · read from opencode serve/);
+  await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
+  await coreCard.locator('button.info[data-about="compaction.auto"]').hover();
+  assert.match(await tip.innerText(), /Enable automatic compaction when context is full[\s\S]*Default: true[\s\S]*agentCore\.opencode › "compaction\.auto"/);
+  await coreCard.getByLabel('compaction.auto', { exact: true }).selectOption('false');
+  // what Kurultay decides is locked, with the reason
+  const provider = coreCard.locator('.corerow[data-key="provider"]');
+  assert.equal(await provider.locator('textarea').isDisabled(), true);
+  assert.match(await provider.locator('.corelock').textContent(), /local gateway/);
+  await coreCard.getByRole('button', { name: 'Save OpenCode settings' }).click();
+  await toast(/OpenCode: saved – used the next time it starts/);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, { opencode: { 'compaction.auto': false } });
+  await coreCard.locator('details.coregroup[data-group="compaction"] .muted', { hasText: '1 changed' }).waitFor();
+  // what it starts with: the file Kurultay writes for it, with the setting in it
+  await coreCard.getByRole('button', { name: 'What it starts with' }).click();
+  const launch = w.getByRole('alertdialog', { name: 'What OpenCode starts with' });
+  assert.match(await launch.textContent(), /opencode\.json[\s\S]*"compaction": \{\s*"auto": false\s*\}[\s\S]*OPENCODE_CONFIG=<agent folder>/);
+  await launch.getByRole('button', { name: 'Close' }).first().click();
+  await coreCard.getByRole('button', { name: 'Reset to defaults' }).click();
+  await w.getByRole('alertdialog', { name: 'Reset OpenCode?' }).getByRole('button', { name: 'Reset' }).click();
+  await toast(/OpenCode: back to its defaults/);
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, undefined);
+  // another agent: its own settings and its own search
+  await coreTabs.getByRole('tab', { name: 'Qwen Code' }).click();
+  await coreCard.getByLabel('Find a setting of Qwen Code', { exact: true }).fill('vim keybindings');
+  await coreCard.locator('.corerow[data-key="general.vimMode"]').waitFor();
+  assert.equal(await coreCard.locator('.corerow:not([hidden])').count(), 1);
+  for (const id of ['Goose', 'Cline']) {
+    await coreTabs.getByRole('tab', { name: id }).click();
+    await coreCard.getByLabel(`Find a setting of ${id}`, { exact: true }).waitFor();
+  }
+  await coreCard.locator('.corerow[data-key="thinking"]').waitFor({ state: 'attached' });
   await w.getByLabel('Jira issues', { exact: true }).selectOption('goose');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-all');
   await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
@@ -504,7 +542,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'light');
   // an earlier "Saved." may still be on screen: wait for the file itself
   await w.locator('.toast').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   const settingsFile = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
   for (let i = 0; i < 100 && settingsFile().jira.intervalMinutes !== 7; i++) await w.waitForTimeout(100);
@@ -526,14 +564,14 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await shot('05-general-light');
   // a wrong value is named and not written
   await w.getByLabel('MCP servers', { exact: true }).fill('{ not json');
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await w.locator('.banner.warn', { hasText: 'MCP servers: not valid JSON' }).waitFor();
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   await w.getByLabel('MCP servers', { exact: true }).fill('{}');
   await w.getByLabel('Jira issues', { exact: true }).selectOption('opencode');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-commands');
   await w.getByLabel('Build command (every project)', { exact: true }).fill('');
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved\.$/);
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: /Dark/ }).click();
@@ -985,7 +1023,7 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   await w.getByRole('radio', { name: 'Deliver' }).click();
   assert.match(await w.locator('.tagnote').textContent(), /commit and merge request/);
   assert.equal(await w.getByLabel('Keywords', { exact: true }).isVisible(), false);
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   const file = join(home, 'skills', 'commit-style', 'SKILL.md');
   await w.locator('.side .day', { hasText: 'Deliver' }).waitFor();
@@ -993,12 +1031,12 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   assert.match(readFileSync(file, 'utf8'), /^tag: deliver$/m);
   assert.match(readFileSync(file, 'utf8'), /keywords: \[commit, message\]/);
   await w.getByLabel('Enabled', { exact: true }).uncheck();
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await w.locator('.side a.q', { hasText: 'commit-style' }).locator('.off').waitFor();
   // it applies to one project now: the folder moves there
   const name = project.split(/[\\/]/).pop();
   await w.getByLabel('Applies to').selectOption({ label: `${name} (this project only)` });
-  await w.getByRole('button', { name: 'Save' }).click();
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   await w.waitForFunction(() => location.hash.includes(encodeURIComponent('::commit-style')) && !location.hash.includes('global'));
   assert.ok(!existsSync(file));

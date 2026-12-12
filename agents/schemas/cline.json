@@ -1,0 +1,171 @@
+{
+  "agent": "cline",
+  "version": "3.0.76",
+  "source": "cline --help",
+  "settings": [
+    {
+      "key": "plan",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Run in plan mode"
+    },
+    {
+      "key": "yolo",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Auto-approve a limited tool set for unsupervised runs (benchmarks, CI). DANGEROUS: use only in sandboxed environments."
+    },
+    {
+      "key": "json",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Output messages as JSON instead of styled text"
+    },
+    {
+      "key": "auto-approve",
+      "group": "Options",
+      "type": "text",
+      "description": "Set tool auto-approval for all tools (default: true). With a prompt, false runs in act mode instead of yolo.",
+      "default": "true"
+    },
+    {
+      "key": "cwd",
+      "group": "Options",
+      "type": "text",
+      "description": "Working directory"
+    },
+    {
+      "key": "thinking",
+      "group": "Options",
+      "type": "enum",
+      "description": "Set reasoning effort: none|low|medium|high|xhigh. Bare --thinking uses medium; omitted uses the level last chosen with /model, or the provider default.",
+      "options": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    {
+      "key": "compaction",
+      "group": "Options",
+      "type": "enum",
+      "description": "Context compaction mode: agentic|basic|off (default: agentic)",
+      "default": "agentic",
+      "options": [
+        "agentic",
+        "basic",
+        "off"
+      ]
+    },
+    {
+      "key": "tui",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Open the terminal user interface (TUI) for interactive sessions"
+    },
+    {
+      "key": "id",
+      "group": "Options",
+      "type": "text",
+      "description": "Resume an existing session by ID"
+    },
+    {
+      "key": "provider",
+      "group": "Options",
+      "type": "text",
+      "description": "Provider id (default: cline)",
+      "default": "cline"
+    },
+    {
+      "key": "key",
+      "group": "Options",
+      "type": "text",
+      "description": "API key for this run, also saved as the provider's key"
+    },
+    {
+      "key": "model",
+      "group": "Options",
+      "type": "text",
+      "description": "Model to use for the session with the selected provider"
+    },
+    {
+      "key": "system",
+      "group": "Options",
+      "type": "text",
+      "description": "Override the default system prompt"
+    },
+    {
+      "key": "zen",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Start a session that runs in the background hub"
+    },
+    {
+      "key": "retries",
+      "group": "Options",
+      "type": "number",
+      "description": "Number of maximum consecutive mistakes (retries) before exiting (default: 3)",
+      "default": "3"
+    },
+    {
+      "key": "timeout",
+      "group": "Options",
+      "type": "number",
+      "description": "Optional timeout in seconds (default: 0 for no timeout)",
+      "default": "0 for no timeout"
+    },
+    {
+      "key": "acp",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Run in Agent Client Protocol (ACP) mode for editor integration"
+    },
+    {
+      "key": "config",
+      "group": "Options",
+      "type": "text",
+      "description": "Configuration directory (default: ~/.cline)",
+      "default": "~/.cline"
+    },
+    {
+      "key": "data-dir",
+      "group": "Options",
+      "type": "text",
+      "description": "Use isolated local state at this directory path (default: ~/.cline/data)",
+      "default": "~/.cline/data"
+    },
+    {
+      "key": "hooks-dir",
+      "group": "Options",
+      "type": "text",
+      "description": "Directory path to additional hooks for runtime hook injection (default: ~/.cline/hooks)",
+      "default": "~/.cline/hooks"
+    },
+    {
+      "key": "worktree",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Auto-create a detached git worktree under ~/.cline/worktrees/ and run the task there"
+    },
+    {
+      "key": "update",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Check for updates and install if available"
+    },
+    {
+      "key": "kanban",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Run the kanban app"
+    },
+    {
+      "key": "verbose",
+      "group": "Options",
+      "type": "boolean",
+      "description": "Show verbose output"
+    }
+  ]
+}

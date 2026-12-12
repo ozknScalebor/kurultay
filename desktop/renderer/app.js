@@ -76,6 +76,7 @@ const ICON = {
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
   folderPlus: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h6l2 2h8v9H4z"/><path d="M12 11.5v4M10 13.5h4"/></svg>',
   dots: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>',
+  lock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   clock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>',
   attach: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>',
 };
@@ -2559,6 +2560,109 @@ function settingControl(d) {
   return { row, input, get, put, saved, changed, d };
 }
 
+/**
+ * Settings › Agents › Agent Core: every setting of each bundled agent, from the schema of its
+ * pinned version – a tab per agent, the settings in the agent's own groups, each with its ⓘ;
+ * what Kurultay decides is locked with the reason. Saved in settings.json (agentCore.<agent>).
+ */
+function agentCore() {
+  const tabs = h('div', { class: 'tags coretabs', role: 'tablist', 'aria-label': 'Agent Core' });
+  const panel = h('div', { class: 'corepanel', role: 'tabpanel' });
+  let current = 'opencode';
+  let rows = [];
+  const el = h('section', { class: 'card', 'aria-label': 'Agent Core', style: 'display:flex;flex-direction:column;gap:12px' },
+    h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Agent Core'), h('span', { class: 'muted', style: 'font-size:12px' }, "Each agent's own settings, read from its pinned version. They take effect the next time the agent starts.")),
+    tabs, panel);
+  const control = (d) => {
+    const id = `core-${current}-${d.key.replace(/\W/g, '-')}`;
+    const disabled = !!d.locked;
+    let input;
+    let get;
+    if (d.type === 'boolean') {
+      input = h('select', { id, class: 'inp', disabled }, h('option', { value: '' }, `default${d.default !== undefined ? ` (${d.default})` : ''}`), h('option', { value: 'true' }, 'On'), h('option', { value: 'false' }, 'Off'));
+      get = () => (input.value === '' ? null : input.value === 'true');
+    } else if (d.type === 'enum') {
+      input = h('select', { id, class: 'inp', disabled }, h('option', { value: '' }, `default${d.default !== undefined ? ` (${d.default})` : ''}`), (d.options ?? []).map((o) => h('option', { value: o }, o)));
+      get = () => (input.value === '' ? null : input.value);
+    } else if (d.type === 'list' || d.type === 'json') {
+      input = h('textarea', { id, class: 'inp area mono', rows: '2', spellcheck: 'false', disabled, placeholder: d.type === 'list' ? 'one per line – empty: the default' : 'JSON – empty: the default' });
+      get = () => (input.value.trim() === '' ? null : d.type === 'list' ? input.value.split('\n') : input.value);
+    } else {
+      input = h('input', { id, class: `inp${d.type === 'number' ? ' num' : ''}`, type: d.type === 'number' ? 'number' : 'text', spellcheck: 'false', disabled, placeholder: d.default !== undefined ? `default: ${d.default}` : 'empty: the default' });
+      get = () => (input.value.trim() === '' ? null : d.type === 'number' ? Number(input.value) : input.value);
+    }
+    const put = (v) => {
+      if (v === undefined || v === null) input.value = '';
+      else if (d.type === 'list') input.value = (Array.isArray(v) ? v : [v]).join('\n');
+      else if (d.type === 'json') input.value = JSON.stringify(v, null, 2);
+      else input.value = String(v);
+    };
+    put(d.value);
+    const initial = JSON.stringify(get());
+    const label = d.label ?? d.key;
+    const row = h('div', { class: `setrow corerow${d.locked ? ' locked' : ''}`, 'data-key': d.key },
+      h('label', { for: id }, label, d.label ? h('span', { class: 'mono muted corekey' }, d.key) : null),
+      info(label, { help: d.description || `${core.title} ${core.version} gives no description for this setting.`, values: d.options?.length ? `${d.values ? `${d.values} – ` : ''}one of ${d.options.join(', ')}` : d.values ?? { boolean: 'On or off.', number: 'A number.', text: 'A text.', list: 'One per line.', json: 'JSON, as the agent\'s own settings file has it.' }[d.type], def: d.default !== undefined ? String(d.default) : undefined, file: `settings.json: agentCore.${current} › "${d.key}"` }),
+      h('span', { class: 'ctl' }, input),
+      d.locked ? h('div', { class: 'corelock' }, icon('lock'), h('span', {}, d.locked)) : null);
+    return { row, d, changed: () => JSON.stringify(get()) !== initial, get };
+  };
+  let core = {};
+  async function show(id) {
+    current = id;
+    for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.agent === id));
+    core = await call('agents.core', { id });
+    rows = core.fields.map(control);
+    const groups = new Map();
+    for (const r of rows) (groups.get(r.d.group) ?? groups.set(r.d.group, []).get(r.d.group)).push(r);
+    const search = h('input', { class: 'inp', type: 'search', 'aria-label': `Find a setting of ${core.title}`, placeholder: `Find a setting of ${core.title} – ${core.fields.length} settings`, style: 'flex:1;min-width:220px' });
+    const boxes = [...groups].map(([g, list]) => h('details', { class: 'coregroup', 'data-group': g }, h('summary', {}, h('b', {}, g), h('span', { class: 'muted' }, ` · ${list.length}${list.some((r) => r.d.value !== undefined) ? ` · ${list.filter((r) => r.d.value !== undefined).length} changed` : ''}`)), list.map((r) => r.row)));
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      for (const r of rows) r.row.hidden = !!q && !`${r.d.key} ${r.d.label ?? ''} ${r.d.description ?? ''}`.toLowerCase().includes(q);
+      for (const b of boxes) {
+        const any = [...b.querySelectorAll('.corerow')].some((x) => !x.hidden);
+        b.hidden = !any;
+        b.open = !!q && any;
+      }
+    });
+    const status = h('span', { class: 'muted', style: 'font-size:12px;flex:1;min-width:200px' }, `${core.title} ${core.version}${core.changed ? ` · ${plural(core.changed, 'setting')} changed` : ''} · read from ${core.source || 'its package'}`);
+    set(panel,
+      h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, status,
+        h('button', { class: 'btn small', onclick: () => showLaunch(id) }, 'What it starts with'),
+        core.changed ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed go back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
+          await call('agents.core.reset', { id });
+          toast(`${core.title}: back to its defaults.`);
+          await show(id);
+        }) }, 'Reset to defaults') : null,
+        h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
+          const values = Object.fromEntries(rows.filter((r) => !r.d.locked && r.changed()).map((r) => [r.d.key, r.get()]));
+          if (!Object.keys(values).length) return toast('Nothing changed.');
+          const r = await call('agents.core.save', { id, values });
+          if (r.problems.length) toast(`Not saved: ${r.problems.join('; ')}`, true);
+          else toast(`${core.title}: saved – used the next time it starts.`);
+          await show(id);
+        }) }, `Save ${core.title} settings`)),
+      h('div', { style: 'display:flex;gap:10px' }, search),
+      h('div', { class: 'coregroups' }, boxes));
+  }
+  async function showLaunch(id) {
+    const l = await call('agents.core.launch', { id });
+    const body = h('div', { class: 'corelaunch' },
+      h('p', { class: 'muted' }, `What Kurultay starts ${core.title} with, with your settings – the gateway's address and the key of a run are filled in when it starts.`),
+      h('h3', {}, 'Options'), h('pre', { class: 'mono' }, l.args.join(' ') || '(none)'),
+      ...l.files.flatMap((f) => [h('h3', {}, f.name), h('pre', { class: 'mono' }, f.text)]),
+      h('h3', {}, 'Environment'), h('pre', { class: 'mono' }, l.env.map(([k, v]) => `${k}=${v}`).join('\n')));
+    await ask(`What ${core.title} starts with`, body, { ok: 'Close', cancel: 'Close' });
+  }
+  void agentsList().then((list) => {
+    set(tabs, ...list.map((a) => h('button', { type: 'button', role: 'tab', 'data-agent': a.id, 'aria-selected': String(a.id === current), onclick: () => act(null, () => show(a.id)) }, a.title)));
+    return show(current);
+  }).catch((e) => toast(e.message, true));
+  return { el };
+}
+
 function settingsScreen(tabArg) {
   let tab = ['models', 'agents', 'jira', 'gitlab', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
   let view;
@@ -2672,11 +2776,13 @@ function settingsScreen(tabArg) {
         }) }, 'Check'));
     }));
   }
+  const core = agentCore();
   panes.agents = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
       h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Bundled agents'), h('span', { class: 'muted', style: 'font-size:12px' }, 'In the package at fixed versions – nothing to install. They reach the models only through Kurultay, and nothing else on the network.')),
       agentRows),
     tabFields.agents,
+    core.el,
   );
   showAgents().catch((e) => toast(e.message, true));
   // --- jira

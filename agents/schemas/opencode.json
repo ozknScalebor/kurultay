@@ -1,0 +1,337 @@
+{
+  "agent": "opencode",
+  "version": "1.19.6",
+  "source": "opencode serve: GET /doc (components.schemas.Config) and the config annotations of the binary",
+  "settings": [
+    {
+      "key": "shell",
+      "group": "general",
+      "type": "text",
+      "description": "Default shell to use for terminal and bash tool"
+    },
+    {
+      "key": "logLevel",
+      "group": "general",
+      "type": "enum",
+      "options": [
+        "DEBUG",
+        "INFO",
+        "WARN",
+        "ERROR"
+      ],
+      "description": "Log level"
+    },
+    {
+      "key": "server.port",
+      "group": "server",
+      "type": "number",
+      "description": "Port to listen on"
+    },
+    {
+      "key": "server.hostname",
+      "group": "server",
+      "type": "text",
+      "description": "Hostname to listen on"
+    },
+    {
+      "key": "server.mdns",
+      "group": "server",
+      "type": "boolean",
+      "description": "Enable mDNS service discovery"
+    },
+    {
+      "key": "server.mdnsDomain",
+      "group": "server",
+      "type": "text",
+      "description": "Custom domain name for mDNS service (default: opencode.local)",
+      "default": "opencode.local"
+    },
+    {
+      "key": "server.cors",
+      "group": "server",
+      "type": "list",
+      "description": "Additional domains to allow for CORS"
+    },
+    {
+      "key": "command",
+      "group": "general",
+      "type": "json",
+      "description": "Command configuration, see https://opencode.ai/docs/commands"
+    },
+    {
+      "key": "skills.paths",
+      "group": "skills",
+      "type": "list",
+      "description": "Additional paths to skill folders"
+    },
+    {
+      "key": "skills.urls",
+      "group": "skills",
+      "type": "list",
+      "description": "URLs to fetch skills from (e.g., https://example.com/.well-known/skills/)"
+    },
+    {
+      "key": "references",
+      "group": "general",
+      "type": "json",
+      "description": "Named git or local directory references"
+    },
+    {
+      "key": "reference",
+      "group": "general",
+      "type": "json",
+      "description": "Deprecated. Use 'references' field instead. Named git or local directory references"
+    },
+    {
+      "key": "watcher.ignore",
+      "group": "watcher",
+      "type": "list"
+    },
+    {
+      "key": "snapshot",
+      "group": "general",
+      "type": "boolean",
+      "description": "Enable or disable snapshot tracking. When false, filesystem snapshots are not recorded and undoing or reverting will not undo/redo file changes. Defaults to true."
+    },
+    {
+      "key": "plugin",
+      "group": "general",
+      "type": "json"
+    },
+    {
+      "key": "share",
+      "group": "general",
+      "type": "enum",
+      "options": [
+        "manual",
+        "auto",
+        "disabled"
+      ],
+      "description": "Control sharing behavior:'manual' allows manual sharing via commands, 'auto' enables automatic sharing, 'disabled' disables all sharing"
+    },
+    {
+      "key": "autoshare",
+      "group": "general",
+      "type": "boolean",
+      "description": "Deprecated. Use 'share' field instead. Share newly created sessions automatically"
+    },
+    {
+      "key": "autoupdate",
+      "group": "general",
+      "type": "enum",
+      "options": [
+        "true",
+        "false",
+        "notify"
+      ],
+      "description": "Check for new versions and show an update notice. Updates are never installed automatically; run /update or `opencode upgrade`. Set to false to disable update checks. true and 'notify' behave the same"
+    },
+    {
+      "key": "disabled_providers",
+      "group": "general",
+      "type": "list",
+      "description": "Disable providers that are loaded automatically"
+    },
+    {
+      "key": "enabled_providers",
+      "group": "general",
+      "type": "list",
+      "description": "When set, ONLY these providers will be enabled. All other providers will be ignored"
+    },
+    {
+      "key": "model",
+      "group": "general",
+      "type": "text",
+      "description": "Model to use in the format of provider/model, eg anthropic/claude-2"
+    },
+    {
+      "key": "small_model",
+      "group": "general",
+      "type": "text",
+      "description": "Small model to use for tasks like title generation in the format of provider/model"
+    },
+    {
+      "key": "default_agent",
+      "group": "general",
+      "type": "text",
+      "description": "Default agent to use when none is specified. Must be a primary agent. Falls back to 'build' if not set or if the specified agent is invalid."
+    },
+    {
+      "key": "subagent_depth",
+      "group": "general",
+      "type": "number",
+      "min": 0,
+      "description": "Maximum subagent nesting depth. Defaults to 1, which prevents subagents from launching subagents."
+    },
+    {
+      "key": "username",
+      "group": "general",
+      "type": "text",
+      "description": "Custom username to display in conversations instead of system username"
+    },
+    {
+      "key": "mode",
+      "group": "general",
+      "type": "json",
+      "description": "Deprecated. Use `agent` field instead."
+    },
+    {
+      "key": "agent",
+      "group": "general",
+      "type": "json",
+      "description": "Agent configuration, see https://opencode.ai/docs/agents"
+    },
+    {
+      "key": "provider",
+      "group": "general",
+      "type": "json",
+      "description": "Custom provider configurations and model overrides"
+    },
+    {
+      "key": "mcp",
+      "group": "general",
+      "type": "json",
+      "description": "MCP (Model Context Protocol) server configurations"
+    },
+    {
+      "key": "formatter",
+      "group": "general",
+      "type": "json",
+      "description": "Enable or configure formatters. Omit or set to false to disable, true to enable built-ins, or an object to enable built-ins with overrides."
+    },
+    {
+      "key": "lsp",
+      "group": "general",
+      "type": "json",
+      "description": "Enable or configure LSP servers. Omit or set to false to disable, true to enable built-ins, or an object to enable built-ins with overrides."
+    },
+    {
+      "key": "instructions",
+      "group": "general",
+      "type": "list",
+      "description": "Additional instruction files or patterns to include"
+    },
+    {
+      "key": "layout",
+      "group": "general",
+      "type": "enum",
+      "options": [
+        "auto",
+        "stretch"
+      ],
+      "description": "Deprecated. Always uses stretch layout."
+    },
+    {
+      "key": "permission",
+      "group": "general",
+      "type": "json"
+    },
+    {
+      "key": "tools",
+      "group": "general",
+      "type": "json"
+    },
+    {
+      "key": "attachment.image",
+      "group": "attachment",
+      "type": "json",
+      "description": "Image attachment configuration"
+    },
+    {
+      "key": "enterprise.url",
+      "group": "enterprise",
+      "type": "text",
+      "description": "Enterprise URL"
+    },
+    {
+      "key": "tool_output.max_lines",
+      "group": "tool_output",
+      "type": "number",
+      "description": "Maximum lines of tool output before it is truncated and saved to disk (default: 2000)",
+      "default": "2000"
+    },
+    {
+      "key": "tool_output.max_bytes",
+      "group": "tool_output",
+      "type": "number",
+      "description": "Maximum bytes of tool output before it is truncated and saved to disk (default: 51200)",
+      "default": "51200"
+    },
+    {
+      "key": "compaction.auto",
+      "group": "compaction",
+      "type": "boolean",
+      "description": "Enable automatic compaction when context is full (default: true)",
+      "default": "true"
+    },
+    {
+      "key": "compaction.prune",
+      "group": "compaction",
+      "type": "boolean",
+      "description": "Enable pruning of old tool outputs (default: false)",
+      "default": "false"
+    },
+    {
+      "key": "compaction.tail_turns",
+      "group": "compaction",
+      "type": "number",
+      "min": 0,
+      "description": "Maximum number of recent user turns, including their following assistant/tool responses, to keep verbatim during compaction. By default retention is limited only by the preserved token budget."
+    },
+    {
+      "key": "compaction.preserve_recent_tokens",
+      "group": "compaction",
+      "type": "number",
+      "min": 0,
+      "description": "Maximum number of tokens from recent turns to preserve verbatim after compaction"
+    },
+    {
+      "key": "compaction.reserved",
+      "group": "compaction",
+      "type": "number",
+      "min": 0,
+      "description": "Token buffer for compaction. Leaves enough window to avoid overflow during compaction."
+    },
+    {
+      "key": "experimental.disable_paste_summary",
+      "group": "experimental",
+      "type": "boolean"
+    },
+    {
+      "key": "experimental.batch_tool",
+      "group": "experimental",
+      "type": "boolean",
+      "description": "Enable the batch tool"
+    },
+    {
+      "key": "experimental.openTelemetry",
+      "group": "experimental",
+      "type": "boolean",
+      "description": "Enable OpenTelemetry spans for AI SDK calls (using the 'experimental_telemetry' flag)"
+    },
+    {
+      "key": "experimental.primary_tools",
+      "group": "experimental",
+      "type": "list",
+      "description": "Tools that should only be available to primary agents."
+    },
+    {
+      "key": "experimental.continue_loop_on_deny",
+      "group": "experimental",
+      "type": "boolean",
+      "description": "Continue the agent loop when a tool call is denied"
+    },
+    {
+      "key": "experimental.mcp_timeout",
+      "group": "experimental",
+      "type": "number",
+      "description": "Timeout in milliseconds for model context protocol (MCP) requests"
+    },
+    {
+      "key": "experimental.policies",
+      "group": "experimental",
+      "type": "json",
+      "description": "Policy statements applied to supported resources, such as provider access"
+    }
+  ]
+}
