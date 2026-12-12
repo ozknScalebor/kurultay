@@ -144,6 +144,7 @@ describe('desktop service: a local review', () => {
     assert.equal(st.status, 'running');
     const r = await ended();
     assert.equal(r.status, 'done', r.error);
+    assert.match(r.agent ?? '', /^Test agent \(OpenCode\) /, 'the agent of the settings');
     assert.equal(r.summary, 'clamp has the wrong upper bound; twice is wrong.');
     assert.deepEqual(r.scope, { kind: 'uncommitted' });
     assert.equal(r.branch, 'feature/avg');
@@ -184,8 +185,11 @@ describe('desktop service: a local review', () => {
     const was = readFileSync(join(proj, 'src/math.js'), 'utf8');
     // a fix of two lines for the line above the others: they move down by one
     script = (step) => [comment('src/math.js', 2, 'minor', 'Swap the bounds.', { suggestion: '  if (min > max) [min, max] = [max, min];\n  // swapped' }), comment('src/math.js', 3, 'major', 'Upper bound.', { suggestion: '  return Math.min(Math.max(value, min), max);' }), call('finish', { summary: 'two' })][step];
-    await svc.call('local.start', { root: proj });
+    // another agent for this one review
+    await assert.rejects(svc.call('local.start', { root: proj, agent: 'openhands' }), /no such agent: openhands/);
+    await svc.call('local.start', { root: proj, agent: 'goose' });
     const r = await ended();
+    assert.match(r.agent ?? '', /^Test agent \(Goose\) /);
     const a = (await svc.call('local.apply', { root: proj, finding: 'f1' })) as LocalReviewState;
     assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), was.replace('  if (min > max) return value;', '  if (min > max) [min, max] = [max, min];\n  // swapped'));
     assert.deepEqual(a.findings.map((f) => [f.id, f.state, f.line, f.reviewedLine]), [['f1', 'applied', 2, 2], ['f2', 'open', 4, 3]]);

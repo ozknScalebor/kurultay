@@ -11,6 +11,7 @@ import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review
 import { SkillRegistry } from '../skills/skills.js';
 import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
+import type { AgentId } from '../agents/specs.js';
 import type { ReviewRunner } from './review-agent.js';
 
 /**
@@ -68,6 +69,8 @@ export interface ReviewState {
   model?: string;
   /** the agent that reviewed (its name and version) */
   agent?: string;
+  /** the agent chosen for this one review (none: the one of Settings › Agents) */
+  use?: AgentId;
   steps?: number;
   languages: ChangeLanguage[];
   skills: Array<{ name: string; builtin: boolean; source: string }>;
@@ -413,7 +416,8 @@ export class Reviews {
   }
 
   /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
-  start(id: string, mode: 'manual' | 'queue'): ReviewState {
+  /** a review starts (`agent`: the agent of this one review; none: Settings › Agents › Reviews) */
+  start(id: string, mode: 'manual' | 'queue', agent?: AgentId): ReviewState {
     const live = this.running.get(id);
     if (live) return live.state;
     this.deps.notTesting('start a review');
@@ -439,6 +443,7 @@ export class Reviews {
       added: 0,
       removed: 0,
       findings: [],
+      ...(agent ? { use: agent } : {}),
     };
     const ctl = new AbortController();
     const run = { ctl, state: st, done: Promise.resolve() };
@@ -669,6 +674,7 @@ export class Reviews {
       role,
       task,
       label: `review:${st.id}`,
+      ...(st.use ? { agent: st.use } : {}),
       onComment,
       signal,
       onEvent: track,

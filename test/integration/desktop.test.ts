@@ -719,11 +719,14 @@ describe('desktop service', () => {
     jiraScript = (step) => [{ content: '', toolCall: { name: 'run_command', args: { command: 'git checkout -q -b agent-own-branch' } } } as MockReply][step] ?? { content: 'done' };
     const mrsBefore = fake.mrs.length;
     try {
-      await svc.call('jira.run', { key: 'ABC-7' });
+      // this run on another agent than the settings' one
+      await assert.rejects(svc.call('jira.run', { key: 'ABC-7', agent: 'openhands' }), /no such agent: openhands/);
+      await svc.call('jira.run', { key: 'ABC-7', agent: 'cline' });
       const done = await until(async () => {
         const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string }> };
         return !l.busy ? l : undefined;
       }, 180_000, 'the Jira work');
+      assert.match(JSON.stringify(((await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown }).log), /Test agent \(Cline\) 1\.0\.0 works on it/);
       assert.deepEqual(done.issues.map((i) => [i.key, i.state]), [['ABC-7', 'failed']]);
       assert.equal(fake.mrs.length, mrsBefore, 'no merge request');
       assert.ok(fake.comments.some((c) => /the agent left the branch kurultay\/ABC-7[\w-]* for agent-own-branch/.test(c)), fake.comments.at(-1));

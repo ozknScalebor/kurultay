@@ -1525,9 +1525,29 @@ function sessionScreen(id, projectArg, opts = {}) {
   };
 }
 
+// ---------- the agent of one run ----------
+
+let agentsCache;
+/** the bundled agents and what each one does (Settings › Agents); read again after the settings are saved */
+function agentsList() {
+  agentsCache ??= call('agents.list').then((r) => r.agents).catch(() => {
+    agentsCache = undefined;
+    return [];
+  });
+  return agentsCache;
+}
+
+/** the agent of one Jira run or review: the one of the settings, unless another is picked here (kept in `state.value`) */
+function agentPicker(kind, state) {
+  const sel = h('select', { class: 'inp agentpick', 'aria-label': kind === 'jira' ? 'Agent for this issue' : 'Agent for this review', title: 'The agent of this one run – Settings › Agents sets the usual one' });
+  void agentsList().then((list) => set(sel, ...list.filter((a) => a.installed).map((a) => h('option', { value: a.id, selected: state.value ? state.value === a.id : a.uses.includes(kind) }, a.title))));
+  sel.addEventListener('change', () => (state.value = sel.value));
+  return sel;
+}
+
 // ---------- Jira ----------
 
-function jiraAction(row, after) {
+function jiraAction(row, after, agentOf) {
   const label = { running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
   return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
@@ -1535,7 +1555,7 @@ function jiraAction(row, after) {
     void act(e.currentTarget, async () => {
       if (row.state === 'running') await call('jira.stop');
       else if (row.state === 'mr') await api.openExternal(row.mr);
-      else await call('jira.run', { key: row.key });
+      else await call('jira.run', { key: row.key, ...(agentOf?.() ? { agent: agentOf() } : {}) });
       await after?.();
     });
   } }, label);
@@ -1811,6 +1831,8 @@ function reviewScreen(id) {
     return { el, refresh: (topic) => (topic === 'reviews' ? fill() : topic === 'review-source' && reviewFilter.get().source === 'local' ? show() : undefined), status: fill };
   }
 
+  // the agent picked for the next review of this merge request (none: the one of the settings)
+  const pick = {};
   const title = h('h1', {}, '');
   const sub = h('span', { class: 'rvsub' });
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
@@ -1847,7 +1869,8 @@ function reviewScreen(id) {
             queued
               ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
               : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue'),
-            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The models read the change and write their findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
+            queued ? null : agentPicker('review', pick),
+            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id, ...(pick.value ? { agent: pick.value } : {}) })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
           ]);
   }
 
@@ -1861,6 +1884,7 @@ function reviewScreen(id) {
     const chips = [
       ...review.languages.map((l) => h('span', { class: 'chip', title: l.from ? `from ${l.from}` : 'the build files do not say which standard' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
       ...review.skills.map((k) => h('span', { class: 'chip', title: k.builtin ? 'one of Kurultay\'s own review skills' : `your skill, from ${k.source}` }, icon('skills'), k.name)),
+      review.agent ? h('span', { class: 'chip', 'data-agent': '' }, review.agent) : null,
       review.model ? h('span', { class: 'chip' }, review.model.split('@')[0]) : null,
       review.files ? h('span', { class: 'chip' }, `${plural(review.files, 'file')} · +${review.added} −${review.removed}`) : null,
       review.since ? h('span', { class: 'chip', title: `what changed since commit ${review.since.slice(0, 10)}` }, 'the changes since the last review') : null,
@@ -1979,6 +2003,8 @@ function reviewScreen(id) {
 
 /** A local review: one project's change – what is not committed, or the branch against another – its findings under its lines, Apply and Discard. */
 function localReviewScreen(root) {
+  // the agent picked for the next review here (none: the one of the settings)
+  const pick = {};
   const title = h('h1', {}, root.split(/[\\/]/).pop());
   const sub = h('span', { class: 'rvsub' });
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
@@ -2033,12 +2059,12 @@ function localReviewScreen(root) {
       chosen = true;
     });
     const testing = testingNow();
-    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The models read the change and write their findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target })) }, rv ? 'Review again' : 'Review');
+    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}) })) }, rv ? 'Review again' : 'Review');
     return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
         h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
-      h('span', { class: 'grow' }), start,
+      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, start,
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
@@ -2098,6 +2124,7 @@ function localReviewScreen(root) {
       h('div', { class: 'rvfacts' },
         rv.languages.map((l) => h('span', { class: 'chip' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
         rv.skills.map((k) => h('span', { class: 'chip' }, icon('skills'), k.name)),
+        rv.agent ? h('span', { class: 'chip', 'data-agent': '' }, rv.agent) : null,
         rv.model ? h('span', { class: 'chip' }, rv.model.split('@')[0]) : null,
         rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
       rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
@@ -2201,6 +2228,8 @@ function mentionRe(mention) {
 }
 
 function issueScreen(key) {
+  // the agent picked for the next run of this issue (none: the one of the settings)
+  const pick = {};
   const wl = workLog(Math.max(400, window.innerHeight - 220));
   const pill = h('span', { class: 'pill' }, h('i'), h('span'));
   const title = h('h1', {}, '');
@@ -2257,7 +2286,7 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), jiraAction(d.row, refresh));
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {
@@ -2757,6 +2786,7 @@ function settingsScreen(tabArg) {
       c.row.dataset.from = field.from;
     }
     showBanner(r.problems);
+    agentsCache = undefined;
     showAgents().catch(() => undefined);
     if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
     await loadSide();

@@ -599,7 +599,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.list':
         return this.jiraList(p.refresh === true);
       case 'jira.run':
-        return this.jiraRun(s('key') || undefined, s('agent') || undefined);
+        return this.jiraRun(s('key') || undefined, this.agentArg(s('agent')));
       case 'jira.stop':
         return this.jiraStop();
       case 'jira.watch':
@@ -646,7 +646,7 @@ export class DesktopService extends EventEmitter {
         return this.reviews.get(s('id'), p.refresh === true);
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
-        return this.reviews.start(s('id'), 'manual');
+        return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')));
       case 'reviews.stop':
         return this.reviews.stop(s('id'));
       case 'reviews.publish':
@@ -662,7 +662,7 @@ export class DesktopService extends EventEmitter {
       case 'local.get':
         return { project: await this.local.project(s('root')), review: this.local.state(s('root')) ?? null };
       case 'local.start':
-        return this.local.start(s('root'), localScope(p));
+        return this.local.start(s('root'), localScope(p), this.agentArg(s('agent')));
       case 'local.stop':
         return this.local.stop(s('root'));
       case 'local.apply':
@@ -1987,6 +1987,13 @@ export class DesktopService extends EventEmitter {
     } finally {
       await host.end(id, label).catch(() => undefined);
     }
+  }
+
+  /** an agent named by the window for one run; empty: the one of the settings */
+  private agentArg(v: string): AgentId | undefined {
+    if (!v) return undefined;
+    if (!isAgentId(v)) throw new Error(`no such agent: ${v}`);
+    return v;
   }
 
   /** what the agent of a project session asks before (Settings › Agents › Ask before) */

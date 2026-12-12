@@ -908,6 +908,10 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
+  // beside Run: the agent of this run, the one of the settings by default
+  const jiraPick = w.getByLabel('Agent for this issue', { exact: true });
+  await jiraPick.locator('option').nth(3).waitFor({ state: 'attached' });
+  assert.equal(await jiraPick.inputValue(), 'opencode');
   await w.getByRole('link', { name: '← Jira' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
   await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
@@ -1312,10 +1316,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
   await w.getByText('Nobody has commented on this merge request yet.').waitFor();
   assert.equal(await w.locator('.rvd').count(), 0);
+  // the agent of the review: the one of the settings unless another is picked
+  const mrPick = w.getByLabel('Agent for this review', { exact: true });
+  await mrPick.locator('option').nth(3).waitFor({ state: 'attached' });
+  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  assert.equal(await mrPick.inputValue(), 'opencode');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion
   const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
   await draft.getByText('Draft – not on the merge request yet').waitFor({ timeout: 120_000 });
+  await w.locator('[data-agent]', { hasText: /^Test agent \(OpenCode\) 1\.0\.0$/ }).waitFor();
   const f = draft.locator('.rvf');
   await f.waitFor();
   assert.equal(await f.locator('.rvloc').textContent(), 'src/mathutil.js:3');
@@ -1523,11 +1533,17 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.equal(await w.getByLabel('Compare with').isDisabled(), false);
   assert.equal(await w.getByLabel('Compare with').inputValue(), 'dev');
   await scope.getByLabel('What is not committed').check();
+  // the agent of this review: the one of the settings, or another for this one
+  const agentPick = w.getByLabel('Agent for this review', { exact: true });
+  await agentPick.locator('option').nth(3).waitFor({ state: 'attached' });
+  assert.equal(await agentPick.inputValue(), 'opencode');
+  await agentPick.selectOption('cline');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the findings under their lines, the files of the change with both line numbers
   const f1 = w.locator('.lrf[data-finding="f1"]');
   await f1.waitFor({ timeout: 60_000 });
   await w.locator('.issuehead .pill', { hasText: 'Findings open' }).waitFor({ timeout: 60_000 });
+  await w.locator('[data-agent]', { hasText: /^Test agent \(Cline\) 1\.0\.0$/ }).waitFor();
   const math = w.locator('details.lrfilebox[data-file="src/mathutil.js"]');
   assert.equal(await math.evaluate((e) => e.open), true);
   assert.equal(await math.locator('.lrdiff .dl.add + .lrnotes .lrf[data-finding="f1"]').count(), 1, 'the finding stands under its line');
