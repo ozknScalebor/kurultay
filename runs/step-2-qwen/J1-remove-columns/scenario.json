@@ -1,0 +1,67 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-12T22:23:02.374Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-12T22-23-03-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "model": "glm-4.7",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-12T22-23-03-1\\changes.diff",
+        "tokens": 317117,
+        "requests": 12
+      },
+      "hasAnswer": true,
+      "events": 26,
+      "seconds": 62.175
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 27442,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 39492,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 43499,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 51519,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 63.559
+}
