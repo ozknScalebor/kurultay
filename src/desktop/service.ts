@@ -2,7 +2,7 @@ import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleSt
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
@@ -388,6 +388,27 @@ function conversationFile(s: SessionData): string {
 
 /** what a Jira run's agent is told on top of the issue: nobody watches, it decides by itself */
 const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message.';
+
+/**
+ * A folder of Kurultay's, deleted. Git keeps its objects read-only, and on Windows a read-only file
+ * may refuse to go: when the first try fails, every file is made writable and it is tried again.
+ */
+export function removeTree(target: string): void {
+  try {
+    rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return;
+  } catch {
+    // made writable below, then once more
+  }
+  for (const f of readdirSync(target, { recursive: true }).map(String)) {
+    try {
+      if (statSync(join(target, f)).isFile()) chmodSync(join(target, f), 0o666);
+    } catch {
+      // gone meanwhile
+    }
+  }
+  rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
 
 /** files changed in a work tree (not committed yet), as git status lists them */
 async function changedIn(root: string): Promise<string[]> {
@@ -1011,7 +1032,7 @@ export class DesktopService extends EventEmitter {
     if (existsSync(p)) {
       const target = ours ? p : stateDirFor(p);
       try {
-        if (existsSync(target)) rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        if (existsSync(target)) removeTree(target);
       } catch (e) {
         failed.push(`${target} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
       }

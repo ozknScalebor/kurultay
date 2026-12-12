@@ -1161,7 +1161,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.match(await dialog.textContent(), /The project folder itself is not touched/);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await w.locator('.side .proj', { hasText: name }).waitFor({ state: 'detached' });
-  assert.ok(!existsSync(stateOf(project)), `Kurultay's folder for the project is gone – left: ${existsSync(stateOf(project)) ? readdirSync(stateOf(project), { recursive: true }).slice(0, 20).join(', ') : ''}`);
+  assert.ok(!existsSync(stateOf(project)), `Kurultay's folder for the project is gone – left: ${existsSync(stateOf(project)) ? readdirSync(stateOf(project), { recursive: true }).slice(0, 8).join(', ') : ''} – said: ${(await w.locator('.toast').allTextContents()).join(' | ')}`);
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
   assert.deepEqual(errors, []);
