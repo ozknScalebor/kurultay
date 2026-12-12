@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { findingsInText, reviewTool, toComment } from '../../src/desktop/review-agent.js';
+
+/** How a review by a bundled agent gives its findings: the tool's arguments, or JSON at the end of its message. */
+
+describe('review by an agent: its findings', () => {
+  it('a finding from the tool\'s arguments: the path made relative, an unknown severity is minor, what is missing is said', () => {
+    assert.deepEqual(toComment({ path: './src/a.cpp', line: 4, severity: 'MAJOR', comment: ' Sıfıra bölme. ', suggestion: 'x;  \n' }), { path: 'src/a.cpp', line: 4, severity: 'major', comment: 'Sıfıra bölme.', suggestion: 'x;' });
+    assert.deepEqual(toComment({ file: 'src\\b.cpp', line: '7', severity: 'whatever', body: 'b' }), { path: 'src/b.cpp', line: 7, severity: 'minor', comment: 'b' });
+    assert.match(String(toComment({ line: 1, comment: 'x' })), /^path:/);
+    assert.match(String(toComment({ path: 'a', line: 0, comment: 'x' })), /^line: give the line number/);
+    assert.match(String(toComment({ path: 'a', line: 2.5, comment: 'x' })), /^line:/);
+    assert.match(String(toComment({ path: 'a', line: 2 })), /^comment:/);
+  });
+
+  it('the tool counts what was taken and says why a finding was not', () => {
+    const counted = { n: 0 };
+    const t = reviewTool((c) => (c.line === 3 ? { ok: true, message: 'Taken: a:3.' } : { ok: false, message: 'not in the change' }), counted);
+    assert.deepEqual(t.call({ path: 'a', line: 3, severity: 'nit', comment: 'x' }), { ok: true, text: 'Taken: a:3.' });
+    assert.deepEqual(t.call({ path: 'a', line: 9, severity: 'nit', comment: 'x' }), { ok: false, text: 'not in the change' });
+    assert.deepEqual(t.call({ path: 'a', comment: 'x' }), { ok: false, text: 'line: give the line number in the new version of the file (a whole number from 1)' });
+    assert.equal(counted.n, 1);
+    assert.deepEqual((t.inputSchema as { required: string[] }).required, ['path', 'line', 'severity', 'comment']);
+  });
+
+  it('JSON at the end of the last message: the last block that is a list of findings, and the closing word without it', () => {
+    const text = 'Örnek: ```json\n{"not": "findings"}\n```\nDeğişiklik doğru, bir sorun var.\n\n```json\n[{"path": "src/a.cpp", "line": 5, "severity": "major", "comment": "Taşma."}]\n```';
+    const r = findingsInText(text);
+    assert.deepEqual(r.findings, [{ path: 'src/a.cpp', line: 5, severity: 'major', comment: 'Taşma.' }]);
+    assert.equal(r.rest, 'Örnek: ```json\n{"not": "findings"}\n```\nDeğişiklik doğru, bir sorun var.');
+    assert.deepEqual(findingsInText('Sorun yok.\n```json\n{"findings": []}\n```').findings, []);
+    assert.equal(findingsInText('Sorun yok.\n```json\n{"findings": []}\n```').rest, 'Sorun yok.');
+    assert.deepEqual(findingsInText('Just words, ```json\nnot json\n```'), { findings: [], rest: 'Just words, ```json\nnot json\n```' });
+  });
+});

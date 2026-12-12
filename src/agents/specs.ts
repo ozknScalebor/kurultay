@@ -11,8 +11,11 @@ export type AgentId = 'opencode' | 'qwen' | 'goose' | 'cline';
 export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'goose', 'cline'];
 export const DEFAULT_AGENT: AgentId = 'opencode';
 
-/** who decides on agent actions: ask before commands (edits in the folder are fine), ask before everything, or never ask */
-export type PermissionPolicy = 'ask-commands' | 'ask-all' | 'auto';
+/**
+ * who decides on agent actions: ask before commands (edits in the folder are fine), ask before
+ * everything, never ask, or read only (a review: no edits and no commands, nothing asked)
+ */
+export type PermissionPolicy = 'ask-commands' | 'ask-all' | 'auto' | 'read-only';
 
 /** a model the gateway serves to agents (`auto` = the router's pick, `fast` = the fastest model, or a pinned model id) */
 export interface GatewayModel { id: string; name?: string; context: number; output: number; tools: boolean }
@@ -130,7 +133,7 @@ export const opencode: AgentSpec = {
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
   prepare(ctx) {
-    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
+    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
     const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
     const locked = {
       $schema: 'https://opencode.ai/config.json',
@@ -171,7 +174,8 @@ export const qwen: AgentSpec = {
   modelValue: (id) => id,
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
-    const approval = ctx.permissions === 'auto' ? 'yolo' : ctx.permissions === 'ask-all' ? 'default' : 'auto-edit';
+    // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too)
+    const approval = ctx.permissions === 'auto' ? 'yolo' : ctx.permissions === 'ask-all' || ctx.permissions === 'read-only' ? 'default' : 'auto-edit';
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },

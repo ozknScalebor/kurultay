@@ -28,7 +28,24 @@ export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
 /** models below this window cannot hold a ready-made agent's own prompt and tools: never given agent work */
 export const MIN_AGENT_WINDOW = 16_384;
 
-export interface GatewayKey { purpose: GatewayPurpose; label?: string; /** the model the user pinned for this run (a router key) */ pinned?: string; /** the run the reserved models are kept for (the Jira work): it may use them */ ownsReserved?: boolean }
+/** a tool of Kurultay's own MCP server for one run: it only records something in Kurultay (a review finding, …) */
+export interface KurultayTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  call: (args: Record<string, unknown>) => { ok: boolean; text: string } | Promise<{ ok: boolean; text: string }>;
+}
+
+export interface GatewayKey {
+  purpose: GatewayPurpose;
+  label?: string;
+  /** the model the user pinned for this run (a router key) */
+  pinned?: string;
+  /** the run the reserved models are kept for (the Jira work): it may use them */
+  ownsReserved?: boolean;
+  /** the tools Kurultay's MCP server gives this run (served at /kurultay/tools) */
+  tools?: KurultayTool[];
+}
 
 export interface GatewayRequestInfo { key: GatewayKey; asked: string; model: string; promptTokens: number; tools: boolean }
 
@@ -68,6 +85,17 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   revokeKey(key: string): void {
     this.keys.delete(key);
+  }
+
+  /** where Kurultay's MCP server finds the tools of a run */
+  get toolsUrl(): string {
+    return `http://127.0.0.1:${this.port}/kurultay/tools`;
+  }
+
+  /** the tools of a run (Kurultay's MCP server lists and calls them with the run's key) */
+  setTools(key: string, tools: KurultayTool[]): void {
+    const k = this.keys.get(key);
+    if (k) k.tools = tools;
   }
 
   /** change the pinned model of a run (the Model button) */
@@ -153,6 +181,23 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     };
     const key = this.auth(req);
     if (!key) { req.resume(); return json(401, { error: { message: 'Unknown key: this endpoint only serves agents started by Kurultay', type: 'invalid_api_key' } }); }
+    if (url === '/kurultay/tools' && req.method === 'GET') {
+      req.resume();
+      return json(200, { tools: (key.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
+    }
+    if (url === '/kurultay/tools/call' && req.method === 'POST') {
+      let raw = '';
+      for await (const c of req) raw += c;
+      let b: { name?: string; arguments?: Record<string, unknown> };
+      try { b = JSON.parse(raw) as typeof b; } catch { return json(400, { ok: false, text: 'The request body is not JSON' }); }
+      const tool = (key.tools ?? []).find((t) => t.name === b.name);
+      if (!tool) return json(404, { ok: false, text: `No such Kurultay tool: ${String(b.name)}` });
+      try {
+        return json(200, await tool.call(b.arguments && typeof b.arguments === 'object' ? b.arguments : {}));
+      } catch (e) {
+        return json(200, { ok: false, text: e instanceof Error ? e.message : String(e) });
+      }
+    }
     if (req.method === 'GET' && /\/models\/?$/.test(url)) {
       return json(200, { object: 'list', data: this.models().map((m) => ({ id: m.id, object: 'model', owned_by: 'kurultay', name: m.name, context_length: m.context, max_model_len: m.context, max_output_tokens: m.output })) });
     }

@@ -2,15 +2,15 @@ import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import type { ReviewComment } from '../agent/tools.js';
-import { loadOrBuildIndexAsync, type App } from '../app.js';
+import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
+import type { ReviewRunner } from './review-agent.js';
 import type { Severity } from './reviews.js';
 
 /**
@@ -107,6 +107,8 @@ export interface LocalProject {
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
   openProject(root: string, bus: EventBus): Promise<App>;
+  /** the review itself: a bundled agent reads the project and gives its findings */
+  review: ReviewRunner;
   changed(topic: string, id?: string, delay?: number): void;
   track(owner: string, label: string): (e: KEvent) => void;
   endUsage(owner: string): void;
@@ -183,15 +185,14 @@ const ROLE = (language: string, what: string) => `You review a change in a proje
 
 How to work:
 1. Read the whole change below.
-2. For every changed function, type or configuration: open the file around it (read_file), then what calls it and what it calls (search, find_references, find_definition), until you know whether the change is right.
-3. Give each real problem with review_comment as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the file as it is now). Give a suggestion – the corrected text of that one line, or the lines that replace it – only when the fix is short and certain: the user can apply it with one click.
-4. When you have looked at everything, call finish. Its summary: what the change does in a sentence or two, whether you found it sound, the most important problems, and what you could not check.
+2. For every changed function, type or configuration: open the file around it, then what calls it and what it calls, until you know whether the change is right.
+3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the file as it is now). Give a suggestion – the corrected text of that one line, or the lines that replace it – only when the fix is short and certain: the user can apply it with one click.
 
 Rules:
 - Comment only on what this change changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out.
 - No comments on formatting or on taste, none that only describe the code, no praise.
-- A change with nothing wrong gets no comments; say so in the summary.
-- Write every comment and the summary in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
+- A change with nothing wrong gets no comments; say so in the closing word.
+- Write every comment and the closing word in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
 
 const inside = (root: string, p: string) => {
   const r = relative(root, p);
@@ -372,20 +373,11 @@ export class LocalReviews {
     const code = files.filter((f) => f.status !== 'deleted' && !f.binary);
     st.languages = detectLanguages(st.root, code.map((f) => f.path));
     show('opening the project');
+    const track = this.deps.track(`local-review:${st.root}`, `Review: ${basename(st.root)}`);
     const bus = new EventBus();
-    bus.on('event', this.deps.track(`local-review:${st.root}`, `Review: ${basename(st.root)}`));
-    bus.on('event', (e: KEvent) => {
-      if (e.type !== 'worker.tool' || e.source !== 'review') return;
-      const d = (e.data ?? {}) as { tool?: string; args?: string };
-      if (!d.tool || d.tool === 'review_comment' || d.tool === 'finish') return;
-      st.activity = [...(st.activity ?? []), `${d.tool} ${d.args ?? ''}`.trim().slice(0, 160)].slice(-6);
-      st.steps = (st.steps ?? 0) + 1;
-      this.deps.changed('local-review', st.root, 400);
-    });
+    bus.on('event', track);
     const app = await this.deps.openProject(st.root, bus);
     if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-    show('indexing the project');
-    const { index } = await loadOrBuildIndexAsync(app, { signal });
     show('choosing the review skills');
     const reg = SkillRegistry.discover(st.root, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
     const what = st.scope.kind === 'uncommitted' ? 'what is not committed yet' : `the branch ${st.branch || '(detached)'} against ${st.scope.target}, with what is not committed yet`;
@@ -405,7 +397,7 @@ export class LocalReviews {
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ''}`).join('; ')}` : '',
       `Changed files (${files.length}, +${st.added} −${st.removed}):\n${files.map((f) => `- ${f.path} (+${f.added} −${f.removed}${f.status === 'modified' ? '' : `, ${f.status}`})`).join('\n')}`,
       `The change – every line has the file's line number in front ("+" new, "-" removed, " " unchanged):\n\n${shown}`,
-      left.length ? `These files did not fit here – read the lines of their change with read_file:\n${left.join('\n')}` : '',
+      left.length ? `These files did not fit here – read the lines of their change in the files:\n${left.join('\n')}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -435,7 +427,20 @@ export class LocalReviews {
       return { ok: true, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
     };
     show('reviewing');
-    const r = await new Orchestrator(st.root, app.config, app.router, app.materializer, index, bus).review(task, { role, files: code.map((f) => f.path), onComment, signal, sessionId: `local-review-${Date.now()}` });
+    const r = await this.deps.review({
+      root: st.root,
+      role,
+      task,
+      label: `local-review:${st.root}`,
+      onComment,
+      signal,
+      onEvent: track,
+      onStep: (text) => {
+        st.activity = [...(st.activity ?? []), text].slice(-6);
+        st.steps = (st.steps ?? 0) + 1;
+        this.deps.changed('local-review', st.root, 400);
+      },
+    });
     signal.throwIfAborted();
     st.model = r.model;
     st.summary = r.summary;

@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { LocalProject, LocalReviewState } from '../../src/desktop/local-review.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -18,6 +19,7 @@ import { tmpProject } from '../helpers.js';
 
 const home = tmpProject({}, { prefix: 'k-desktop-local-review-home-' });
 process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -78,11 +80,8 @@ describe('desktop service: a local review', () => {
         ctx: 65_536,
         handler: (r) => {
           const system = r.messages[0]?.content ?? '';
-          if (/You review a change in a project/.test(system)) {
-            const step = r.messages.filter((m) => m.role === 'tool').length;
-            if (step === 0) briefs.push({ system, task: r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n') });
-            return script(step, r);
-          }
+          const review = reviewerTurn(r, /You review a change in a project/, script, (brief) => briefs.push({ system: brief, task: brief }));
+          if (review) return review;
           if (agentHeld && /You are working with the user in a conversation/.test(system)) return { content: 'thinking', after: agentHeld };
           return undefined;
         },

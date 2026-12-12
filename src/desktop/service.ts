@@ -33,12 +33,13 @@ import { Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agent/tools.js';
-import type { AgentEvent, PermissionAnswer, PermissionAsk } from '../agents/driver.js';
+import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { agentGuidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { isAgentId, type AgentId } from '../agents/specs.js';
 import { AgentHost, agentFor, type RunHandle } from './agent-host.js';
+import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
 /**
@@ -460,6 +461,7 @@ export class DesktopService extends EventEmitter {
     this.reviews = new Reviews({
       config: () => this.userConfig(),
       openProject: (root, bus) => this.openProject(root, bus),
+      review: (r) => this.reviewAgentRun(r),
       changed: (topic, id, delay) => this.changed(topic, id, delay),
       track: (owner, label) => this.track(owner, label, 'session'),
       endUsage: (owner) => this.endUsage(owner),
@@ -471,6 +473,7 @@ export class DesktopService extends EventEmitter {
     this.local = new LocalReviews({
       config: () => this.userConfig(),
       openProject: (root, bus) => this.openProject(root, bus),
+      review: (r) => this.reviewAgentRun(r),
       changed: (topic, id, delay) => this.changed(topic, id, delay),
       track: (owner, label) => this.track(owner, label, 'session'),
       endUsage: (owner) => this.endUsage(owner),
@@ -1359,9 +1362,9 @@ export class DesktopService extends EventEmitter {
 
   /** a session, its agent process and what its turns left on disk (each turn's run folder in the project's state folder) */
   private async dropSession(s: SessionData): Promise<void> {
-    this.sessions.delete(s.id);
     // its agent ends first: on Windows a process that still runs keeps what it has open
     if (s.agent && isAgentId(s.agent.id)) await this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
+    this.sessions.delete(s.id);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
     const state = stateDirFor(s.project);
     rmSync(conversationFile(s), { force: true });
@@ -2185,6 +2188,72 @@ export class DesktopService extends EventEmitter {
       return typeof a?.jiraModel === 'string' && a.jiraModel ? a.jiraModel : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * A review by the bundled agent (Settings › Agents › Review, or the one chosen for this run): it
+   * reads the folder and changes nothing – no edits, no commands, nothing asked – and gives its
+   * findings with Kurultay's review_comment tool (or as JSON at the end). Models are the gateway's
+   * choice; a model kept for the Jira work is not used.
+   */
+  private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
+    const agent = agentFor(r.agent ?? this.agentChoice('review'));
+    const host = await this.agentHost();
+    let model: string | undefined;
+    this.runEvents.set(r.label, (e) => {
+      r.onEvent?.(e);
+      if (e.type === 'llm.request' && e.source) model = short(e.source);
+    });
+    const counted = { n: 0 };
+    let h: RunHandle | undefined;
+    let sid: string | undefined;
+    let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
+    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
+    r.signal.addEventListener('abort', cancel, { once: true });
+    let steps = 0;
+    try {
+      h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)] });
+      r.signal.throwIfAborted();
+      sid = (await h.rt.newSession(r.root, h.mcp)).sessionId;
+      // the closing word: what the agent wrote after its last step
+      let answer = '';
+      const seen = new Set<string>();
+      const mine = sid;
+      onEvent = (id, e) => {
+        if (id !== mine) return;
+        if (e.type === 'text') answer += e.text;
+        if (e.type !== 'tool') return;
+        answer = '';
+        if (seen.has(e.step.id) || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
+        seen.add(e.step.id);
+        steps++;
+        r.onStep?.(e.step.title.slice(0, 160));
+      };
+      h.rt.on('event', onEvent);
+      const stop = await h.rt.prompt(sid, [r.role, r.task, REVIEW_PROTOCOL].join('\n\n'));
+      const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
+      if (stop === 'cancelled' || r.signal.aborted) return { summary: answer.trim(), status: 'stopped', model, steps, agent: title };
+      // an agent without the tool wrote them at the end (and one with it may have too: the same finding is not taken twice)
+      const { findings, rest } = findingsInText(answer);
+      for (const f of findings) {
+        const c = toComment(f);
+        if (typeof c !== 'string' && r.onComment(c).ok) counted.n++;
+      }
+      // not a word and not a finding: no review was done
+      if (stop === 'end_turn' && !rest && !counted.n) return { summary: '', status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} ended without a word and without a finding` };
+      return stop === 'end_turn'
+        ? { summary: rest, status: 'done', model, steps, agent: title }
+        : { summary: rest, status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} stopped: ${stop}` };
+    } catch (e) {
+      if (r.signal.aborted) return { summary: '', status: 'stopped', model, steps };
+      return { summary: '', status: 'failed', model, steps, error: errorMessage(e) };
+    } finally {
+      r.signal.removeEventListener('abort', cancel);
+      if (h && onEvent) h.rt.off('event', onEvent);
+      this.runEvents.delete(r.label);
+      // one process per review: it ends with it
+      await host.end(agent, r.label).catch(() => undefined);
     }
   }
 

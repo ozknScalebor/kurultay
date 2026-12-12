@@ -223,7 +223,12 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (isKurultayTool(step.title)) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => (this.opts.readRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
-    // unattended runs (Jira, review): edits inside the work folder and its commands are allowed, nothing else
+    // read only (a review): reading in the session's folder, nothing else – and nobody is asked
+    if (this.opts.permissions === 'read-only') {
+      const inside = step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd));
+      return pick((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside ? 'allow_once' : 'reject_once');
+    }
+    // unattended runs (Jira): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
       const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');

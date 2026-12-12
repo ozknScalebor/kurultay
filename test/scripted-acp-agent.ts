@@ -6,16 +6,20 @@
  *   run_command {command}        – asks permission (kind execute), then runs it in the session folder
  *   todo {items:[{content,status}]} – a plan update
  *   ask_user {question}          – asks permission with the question as the step's title (the "question" of an agent)
+ *   read_file {path}             – asks permission (kind read), then reads it
+ *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
  */
-import { exec } from 'node:child_process';
+import { exec, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 interface Msg { role: string; content: string | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
 interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[] }
+interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
 
 const BASE = process.env.TEST_AGENT_BASE_URL ?? '';
 const KEY = process.env.TEST_AGENT_KEY ?? '';
@@ -31,7 +35,42 @@ const TOOLS = [
   { type: 'function', function: { name: 'run_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
   { type: 'function', function: { name: 'todo', description: 'Set the plan', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string' }, status: { type: 'string' } } } } } } } },
   { type: 'function', function: { name: 'ask_user', description: 'Ask the user', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
+  { type: 'function', function: { name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
 ];
+
+/** a stdio MCP server of a session (one JSON-RPC message per line) */
+class McpClient {
+  private p: ChildProcessWithoutNullStreams;
+  private n = 1;
+  private pending = new Map<number, (m: { result?: unknown; error?: { message?: string } }) => void>();
+  constructor(spec: McpServerSpec) {
+    this.p = spawn(spec.command, spec.args, { env: { ...process.env, ...Object.fromEntries(spec.env.map((e) => [e.name, e.value])) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    createInterface({ input: this.p.stdout }).on('line', (l) => {
+      const m = JSON.parse(l) as { id?: number; result?: unknown; error?: { message?: string } };
+      if (m.id !== undefined) { this.pending.get(m.id)?.(m); this.pending.delete(m.id); }
+    });
+  }
+  request(method: string, params: unknown): Promise<unknown> {
+    const id = this.n++;
+    this.p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    return new Promise((res, rej) => this.pending.set(id, (m) => (m.error ? rej(new Error(m.error.message ?? 'mcp error')) : res(m.result))));
+  }
+  close(): void { this.p.kill(); }
+}
+const mcpTools = new Map<string, McpTool[]>();
+
+async function connectMcp(sessionId: string, specs: unknown): Promise<void> {
+  for (const t of mcpTools.get(sessionId) ?? []) t.server.close();
+  const list: McpTool[] = [];
+  for (const spec of Array.isArray(specs) ? (specs as McpServerSpec[]) : []) {
+    const c = new McpClient(spec);
+    await c.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-agent', version: '1' } });
+    const r = (await c.request('tools/list', {})) as { tools?: Array<{ name: string; description?: string; inputSchema?: unknown }> };
+    for (const t of r.tools ?? []) list.push({ full: `${spec.name}_${t.name}`, server: c, name: t.name, description: t.description, inputSchema: t.inputSchema });
+  }
+  mcpTools.set(sessionId, list);
+}
+const toolsOf = (s: Session) => [...TOOLS, ...(mcpTools.get(s.id) ?? []).map((t) => ({ type: 'function', function: { name: t.full, description: t.description ?? '', parameters: t.inputSchema ?? { type: 'object' } } }))];
 
 const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
 const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
@@ -54,6 +93,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       const s: Session = { id: `ts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, cwd: String(p.cwd), model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent.' }] };
       sessions.set(s.id, s);
       save(s);
+      await connectMcp(s.id, p.mcpServers);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -61,6 +101,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       s.cwd = String(p.cwd ?? s.cwd);
       sessions.set(s.id, s);
+      await connectMcp(s.id, p.mcpServers);
       for (const x of s.messages) {
         if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: x.content ?? '' } });
         else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: x.content } });
@@ -100,7 +141,7 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
     if (signal.aborted) return 'cancelled';
     let res: Response;
     try {
-      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, tools: TOOLS, stream: true }), signal });
+      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, tools: toolsOf(s), stream: true }), signal });
     } catch {
       if (signal.aborted) return 'cancelled';
       throw new Error('the model server did not answer');
@@ -167,6 +208,23 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   if (c.name === 'todo') {
     update(s.id, { sessionUpdate: 'plan', entries: ((a.items as Array<{ content: string; status: string }>) ?? []).map((x) => ({ content: x.content, status: x.status, priority: 'medium' })) });
     return 'ok';
+  }
+  if (c.name === 'read_file') {
+    const path = abs(String(a.path));
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `read ${String(a.path)}`, kind: 'read', status: 'pending', locations: [{ path }], rawInput: a });
+    if (!(await permission(s, c.id, `read ${String(a.path)}`, 'read', [path]))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
+    const text = existsSync(path) ? readFileSync(path, 'utf8') : 'no such file';
+    update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: text.slice(0, 2000) } }] });
+    return text;
+  }
+  const mcp = (mcpTools.get(s.id) ?? []).find((t) => t.full === c.name);
+  if (mcp) {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: c.name, kind: 'other', status: 'pending', rawInput: a });
+    if (!(await permission(s, c.id, c.name, 'other', []))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
+    const r = (await mcp.server.request('tools/call', { name: mcp.name, arguments: a })) as { content?: Array<{ text?: string }> };
+    const text = (r.content ?? []).map((x) => x.text ?? '').join('');
+    update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text } }] });
+    return text;
   }
   if (c.name === 'ask_user') {
     const ok = await permission(s, c.id, String(a.question ?? 'a question'), 'other', []);

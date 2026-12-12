@@ -3,7 +3,7 @@
  * with scripted updates. The prompt text picks the script:
  *   "hello"       → one text chunk, end_turn
  *   "tool"        → a tool call (edit, with a location) + update + text
- *   "ask <kind>"  → asks permission for a step of that kind (edit|execute), reports the chosen option
+ *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp), reports the chosen option
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "crash"       → writes to stderr and exits with code 3
  *   "callme"      → sends the client an unknown request and reports the error code it got
@@ -56,7 +56,14 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       }
       if (t.startsWith('ask ')) {
         const kind = t.slice(4);
-        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'p1', title: kind === 'edit' ? 'write · /w/b.txt' : 'shell · rm -rf x', kind: kind === 'edit' ? 'other' : 'execute', locations: kind === 'edit' ? [{ path: '/w/b.txt' }] : [] }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
+        const steps: Record<string, { title: string; kind: string; locations: Array<{ path: string }> }> = {
+          edit: { title: 'write · /w/b.txt', kind: 'other', locations: [{ path: '/w/b.txt' }] },
+          execute: { title: 'shell · rm -rf x', kind: 'execute', locations: [] },
+          read: { title: 'read /w/a.txt', kind: 'read', locations: [{ path: '/w/a.txt' }] },
+          'read-outside': { title: 'read /etc/passwd', kind: 'read', locations: [{ path: '/etc/passwd' }] },
+          mcp: { title: 'kurultay_review_comment', kind: 'other', locations: [] },
+        };
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'p1', ...(steps[kind] ?? steps.execute) }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
         const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
         text(sid, `chose:${o.optionId ?? o.outcome}`);
         return reply({ stopReason: 'end_turn' });

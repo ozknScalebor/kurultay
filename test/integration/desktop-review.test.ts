@@ -7,6 +7,7 @@ import { DesktopService } from '../../src/desktop/service.js';
 import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { fakeGitLab, type FakeGitLab } from '../fake-gitlab.js';
+import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -18,6 +19,7 @@ import { tmpProject } from '../helpers.js';
 
 const home = tmpProject({}, { prefix: 'k-desktop-review-home-' });
 process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 type Item = { id: string; iid: number; title: string; group: string; mine: boolean; forMe: boolean; running: boolean; userNotes: number; review?: { status: string; findings: number; drafts: number; error?: string } };
 type List = { configured: boolean; error?: string; me?: string; items: Item[]; running: string[] };
@@ -98,12 +100,8 @@ describe('desktop service: merge request reviews', () => {
         tools: true,
         ctx: 65_536,
         handler: (r) => {
-          const system = r.messages[0]?.content ?? '';
           if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
-          if (!/You review a merge request/.test(system)) return undefined;
-          const step = r.messages.filter((m) => m.role === 'tool').length;
-          if (step === 0) briefs.push({ system, task: r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n') });
-          return script(step, r);
+          return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
         },
       },
     ]);
@@ -228,7 +226,7 @@ describe('desktop service: merge request reviews', () => {
     assert.equal(st.summary, 'Değişiklik ortalamayı eleman sayısına bölüyor; boş vektör durumu eksik.');
     assert.deepEqual(st.languages, [{ lang: 'cpp', label: 'C++', files: 1, version: '17', from: 'CMakeLists.txt' }]);
     assert.deepEqual(st.skills.map((s) => [s.name, s.builtin]), [['review-general', true], ['review-cpp', true], ['review-cpp-modern', true]]);
-    assert.deepEqual([st.files, st.added, st.removed, st.model, st.sha], [1, 2, 1, 'reviewer@main', gl.mrs[0]!.sha]);
+    assert.deepEqual([st.files, st.added, st.removed, st.model, st.sha], [1, 2, 1, 'reviewer', gl.mrs[0]!.sha]);
     assert.deepEqual(st.refs, { base_sha: gl.mrs[0]!.base, start_sha: gl.mrs[0]!.base, head_sha: gl.mrs[0]!.sha });
     assert.deepEqual(st.findings.map((f) => [f.id, f.path, f.line, f.oldLine, f.asked, f.severity, f.state, f.suggestion?.trim()]), [
       ['f1', 'src/total.cpp', 12, undefined, undefined, 'major', 'draft', 'return v.empty() ? 0 : total(v) / static_cast<int>(v.size());'],
@@ -249,7 +247,7 @@ describe('desktop service: merge request reviews', () => {
     // what the reviewer was given: its rules, the skills, the language, the change with line numbers
     const b = briefs.at(-1)!;
     assert.match(b.system, /You review a merge request; you do not change it/);
-    assert.match(b.system, /Write every comment and the summary in Turkish/);
+    assert.match(b.system, /Write every comment and the closing word in Turkish/);
     assert.match(b.system, /# REVIEW SKILLS[^\n]*\n## review-general\n# Reviewing a change/);
     assert.match(b.system, /## review-cpp-modern\n# Modern C\+\+/);
     assert.ok(!b.system.includes('review-java') && !b.system.includes('review-cpp-legacy'), 'no skill of another language or standard');
@@ -447,7 +445,7 @@ describe('desktop service: merge request reviews', () => {
     await svc.call('reviews.start', { id: id(1) });
     const failed = (await ended(svc, id(1))).review!;
     assert.equal(failed.status, 'failed');
-    assert.match(failed.error ?? '', /without calling a tool|ended failed/);
+    assert.match(failed.error ?? '', /ended without a word and without a finding/);
     assert.notEqual((await list(svc)).items[0].group, 'draft');
     await assert.rejects(svc.call('reviews.publish', { id: id(1) }), /found nothing to publish/);
     assert.equal(gl.posts.length, posts);

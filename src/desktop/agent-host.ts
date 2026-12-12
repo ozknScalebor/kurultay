@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { NetworkFence } from '../agents/fence.js';
-import { LlmGateway, type GatewayPurpose } from '../agents/gateway.js';
+import type { AcpMcpServerStdio } from '../agents/acp.js';
+import { LlmGateway, type GatewayPurpose, type KurultayTool } from '../agents/gateway.js';
 import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from '../agents/specs.js';
 import { kurultayHome } from '../config.js';
 import type { Router } from '../llm/router.js';
@@ -37,15 +38,31 @@ export interface RunOptions {
   permissions?: PermissionPolicy;
   /** the run the reserved models are kept for (the Jira work) */
   ownsReserved?: boolean;
+  /** tools of Kurultay's own MCP server for this run (a review's findings): never asked about */
+  tools?: KurultayTool[];
 }
 
 export interface RunHandle {
   rt: AgentRuntime;
   key: string;
   agent: AgentId;
+  /** Kurultay's MCP server for this run, to give each new session (empty without tools) */
+  mcp: AcpMcpServerStdio[];
 }
 
 const PKG_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+/** Kurultay's MCP server (compiled next to this file's folder: dist/src/agents/kurultay-mcp.js) */
+export const KURULTAY_MCP = fileURLToPath(new URL('../agents/kurultay-mcp.js', import.meta.url));
+
+/** how an agent starts Kurultay's MCP server for a run: the app's own Node, the gateway's address and the run's key */
+export function kurultayMcpServer(toolsUrl: string, key: string): { name: string; command: string; args: string[]; env: Record<string, string> } {
+  return {
+    name: 'kurultay',
+    command: process.execPath,
+    args: [KURULTAY_MCP],
+    env: { KURULTAY_TOOLS_URL: toolsUrl, KURULTAY_TOOLS_KEY: key, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+  };
+}
 
 /**
  * Tests run the app with KURULTAY_TEST_AGENT=<script>: every agent id is then that scripted ACP
@@ -115,7 +132,8 @@ export class AgentHost {
   private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
     const g = await this.gw();
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label, ownsReserved: o.ownsReserved });
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, ownsReserved: o.ownsReserved, ...(o.tools?.length ? { tools: o.tools } : {}) });
+    const mcp = o.tools?.length ? [kurultayMcpServer(g.toolsUrl, key)] : [];
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
@@ -125,6 +143,8 @@ export class AgentHost {
       unattendedRoot: o.unattendedRoot,
       askPermission: o.askPermission,
       settings: this.opts.settings?.(agent),
+      // agents that take MCP servers only from their settings file find Kurultay's there
+      ...(mcp.length ? { mcpServers: mcp } : {}),
       ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
     });
     rt.on('exit', () => g.revokeKey(key));
@@ -135,7 +155,7 @@ export class AgentHost {
       await rt.close().catch(() => {});
       throw e;
     }
-    return { rt, key, agent };
+    return { rt, key, agent, mcp: mcp.map((m) => ({ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) })) };
   }
 
   /** the label of a run's key changes (a session renamed, the issue of a run) */

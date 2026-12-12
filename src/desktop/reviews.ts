@@ -1,17 +1,17 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReviewComment } from '../agent/tools.js';
-import { loadOrBuildIndexAsync, type App } from '../app.js';
+import type { App } from '../app.js';
 import { kurultayHome, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
 import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
+import type { ReviewRunner } from './review-agent.js';
 
 /**
  * Merge request reviews of the desktop app: the open merge requests of the GitLab server, what
@@ -66,6 +66,8 @@ export interface ReviewState {
   /** what the reviewer did last (while it runs) */
   activity?: string[];
   model?: string;
+  /** the agent that reviewed (its name and version) */
+  agent?: string;
   steps?: number;
   languages: ChangeLanguage[];
   skills: Array<{ name: string; builtin: boolean; source: string }>;
@@ -84,6 +86,8 @@ export type MrGroup = 'draft' | 'unreviewed' | 'changed' | 'reviewed';
 export interface ReviewsDeps {
   config(): KurultayConfig;
   openProject(root: string, bus: EventBus): Promise<App>;
+  /** the review itself: a bundled agent reads the work tree and gives its findings */
+  review: ReviewRunner;
   changed(topic: string, id?: string, delay?: number): void;
   track(owner: string, label: string): (e: KEvent) => void;
   endUsage(owner: string): void;
@@ -176,16 +180,15 @@ const REVIEW_ROLE = (language: string) => `You review a merge request; you do no
 
 How to work:
 1. Read the whole change below. When it was cut, the rest is in the file named there.
-2. For every changed function, type or configuration: open the file around it (read_file), then what calls it and what it calls (search, find_references, find_definition), until you know whether the change is right. A diff alone hides most real problems – the caller that passes something the new code does not expect, the second place that needed the same change.
-3. Give each real problem with review_comment as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the new file).
-4. When you have looked at everything, call finish. Its summary is the closing word the author reads: what the change does in a sentence or two, whether you found it sound, the most important problems (not all of them again), and what you could not check.
+2. For every changed function, type or configuration: open the file around it, then what calls it and what it calls, until you know whether the change is right. A diff alone hides most real problems – the caller that passes something the new code does not expect, the second place that needed the same change.
+3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the new file).
 
 Rules:
 - Comment only on what this merge request changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out. A wrong comment costs the author more than a missed nit.
 - No comments on formatting or on taste, none that only describe the code, no praise.
 - Do not repeat what was already said on the merge request (listed below, when there is any).
-- A change with nothing wrong gets no line comments; say so in the summary.
-- Write every comment and the summary in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
+- A change with nothing wrong gets no line comments; say so in the closing word.
+- Write every comment and the closing word in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
 
 /** The lowest context window among the models that may do the work, as a budget of characters for the change. */
 function diffBudget(app: App): number {
@@ -582,20 +585,11 @@ export class Reviews {
     this.save(st);
 
     show('opening the project');
+    const track = this.deps.track(`review:${st.id}`, `Review: ${mr.title}`);
     const bus = new EventBus();
-    bus.on('event', this.deps.track(`review:${st.id}`, `Review: ${mr.title}`));
-    bus.on('event', (e: KEvent) => {
-      if (e.type !== 'worker.tool' || e.source !== 'review') return;
-      const d = (e.data ?? {}) as { tool?: string; args?: string };
-      if (!d.tool || d.tool === 'review_comment' || d.tool === 'finish') return;
-      st.activity = [...(st.activity ?? []), `${d.tool} ${d.args ?? ''}`.trim().slice(0, 160)].slice(-6);
-      st.steps = (st.steps ?? 0) + 1;
-      this.deps.changed('reviews', st.id, 400);
-    });
+    bus.on('event', track);
     const app = await this.deps.openProject(dir, bus);
     if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-    show('indexing the project');
-    const { index } = await loadOrBuildIndexAsync(app, { signal, onProgress: (p) => void (st.phase = `indexing the project: ${p.done} of ${p.total ?? '?'} files`) });
 
     show('choosing the review skills');
     const reg = SkillRegistry.discover(dir, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
@@ -635,7 +629,7 @@ export class Reviews {
       said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}` : '',
       overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
       `The change – every line has the new file's line number in front ("+" new, "-" removed, " " unchanged):\n\n${shown}`,
-      cut ? `(${cut} file(s) did not fit here: the whole change is in .kurultay/review/change.diff – read it in parts with read_file.)` : '',
+      cut ? `(${cut} file(s) did not fit here: the whole change is in .kurultay/review/change.diff – read it in parts.)` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -670,9 +664,23 @@ export class Reviews {
     };
 
     show('reviewing');
-    const r = await new Orchestrator(dir, app.config, app.router, app.materializer, index, bus).review(task, { role, files: code.map((f) => f.path), onComment, signal, sessionId: `review-${safe(st.id)}-${Date.now()}` });
+    const r = await this.deps.review({
+      root: dir,
+      role,
+      task,
+      label: `review:${st.id}`,
+      onComment,
+      signal,
+      onEvent: track,
+      onStep: (text) => {
+        st.activity = [...(st.activity ?? []), text].slice(-6);
+        st.steps = (st.steps ?? 0) + 1;
+        this.deps.changed('reviews', st.id, 400);
+      },
+    });
     signal.throwIfAborted();
     st.model = r.model;
+    if (r.agent) st.agent = r.agent;
     st.summary = r.summary;
     if (r.status === 'done') st.status = 'draft';
     else if (st.findings.length) {

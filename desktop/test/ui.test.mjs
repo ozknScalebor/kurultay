@@ -47,6 +47,15 @@ let gitlabDown = false;
 /** set by remote(): open a merge request of a new branch, and put a commit on one that is open */
 let openMr;
 let moveMr;
+/** the reviewer's words in the scripts (review_comment, finish) as the test agent does them: Kurultay's MCP tool, the last message */
+const asAgent = (reply) => {
+  const tc = reply?.toolCall;
+  if (!reply || !tc) return reply ?? { content: '' };
+  const rest = { ...reply };
+  delete rest.toolCall;
+  if (tc.name === 'finish') return { ...rest, content: tc.args.summary };
+  return { ...rest, content: '', toolCall: { ...tc, name: `kurultay_${tc.name}` } };
+};
 const reviewScript = (task, step) =>
   /Title: Slow one/.test(task)
     ? slowReview === 'fail'
@@ -272,11 +281,15 @@ before(async () => {
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
     if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
-    if (r.messages[0]?.content === 'You are the test agent.') return agentScript(r);
-    // the agent of "… then stop" waits until the test lets it go on: it is stopped while it works
-    if (stopHeld && /You are working with the user in a conversation/.test(r.messages[0]?.content ?? '') && /Implement clamp, then stop/.test(JSON.stringify(r.messages))) return { content: '', after: stopHeld };
-    if (/You review a change in a project/.test(r.messages[0]?.content ?? '')) return localScript(r.messages.filter((x) => x.role === 'tool').length);
-    if (/You review a merge request/.test(r.messages[0]?.content ?? '')) return reviewScript(r.messages.filter((x) => x.role === 'user').map((x) => x.content ?? '').join('\n'), r.messages.filter((x) => x.role === 'tool').length);
+    if (r.messages[0]?.content === 'You are the test agent.') {
+      // a review: the bundled agent reads, gives its findings with Kurultay's tool and ends with the closing word
+      const at = r.messages.map((m) => m.role).lastIndexOf('user');
+      const brief = String(r.messages[at]?.content ?? '');
+      const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+      if (/You review a change in a project/.test(brief)) return asAgent(localScript(step));
+      if (/You review a merge request/.test(brief)) return asAgent(reviewScript(brief, step));
+      return agentScript(r);
+    }
     return undefined;
   } })));
   fake = await fakeServers();
@@ -1137,7 +1150,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   // the side panel is drawn again when the models' usage changes: its row loses the hover – hover again, as a user does
   await hoverClick(row, row.getByRole('button', { name: `Delete session ${title}` }));
   await w.getByRole('alertdialog', { name: 'Delete the session?' }).getByRole('button', { name: 'Delete' }).click();
-  await w.waitForFunction((n) => document.querySelectorAll('.side .sess').length < n, await w.locator('.side .sess').count() + 1);
+  await row.waitFor({ state: 'detached' });
   assert.equal(files().length, before - 1, 'the session file is gone');
 
   assert.ok(existsSync(stateOf(project)));

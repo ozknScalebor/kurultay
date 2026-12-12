@@ -53,6 +53,7 @@ describe('bundled agents', () => {
     assert.ok(l.env.XDG_DATA_HOME.startsWith(c.home), 'sessions stay in the agent folder');
     assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny' });
     assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny' });
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'read-only' })).env.OPENCODE_CONFIG).permission, { edit: 'deny', bash: 'deny', webfetch: 'deny' }, 'a review cannot edit or run');
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
   });
 
@@ -67,6 +68,8 @@ describe('bundled agents', () => {
     assert.deepEqual(s.modelProviders.openai.map((m: { id: string }) => m.id), ['auto', 'fast']);
     assert.equal(s.modelProviders.openai[1].generationConfig.contextWindowSize, 16384);
     assert.equal(s.tools.approvalMode, 'auto-edit');
+    // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
   });
@@ -81,6 +84,7 @@ describe('bundled agents', () => {
     assert.equal(l.env.not_a_goose_key, undefined);
     assert.equal(l.env.GOOSE_MODE, 'approve');
     assert.equal(AGENTS.goose.prepare(ctx({ permissions: 'auto' })).env.GOOSE_MODE, 'auto');
+    assert.equal(AGENTS.goose.prepare(ctx({ permissions: 'read-only' })).env.GOOSE_MODE, 'approve');
     assert.ok(l.env.GOOSE_PATH_ROOT.includes('goose'));
   });
 

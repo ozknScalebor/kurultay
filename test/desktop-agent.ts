@@ -104,3 +104,27 @@ export async function desktopAgentKit(prefix: string, models: string[] = ['m1'])
   writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'REAL', models }], skills: { includeUser: false } }, null, 2));
   return kit;
 }
+
+/**
+ * A review by the test agent: the scripts of the review tests speak the reviewer's words –
+ * review_comment {…} for a finding, finish {summary} for the closing word – and this turns them
+ * into what the test agent does: the review_comment tool of Kurultay's MCP server (the agent names
+ * it kurultay_review_comment), and a last message. Returns undefined for a request that is not a
+ * review's (`marker` is a phrase of the review's instructions).
+ */
+export function reviewerTurn(r: MockRequest, marker: RegExp, script: (step: number, r: MockRequest) => MockReply | undefined, onBrief?: (brief: string) => void): MockReply | undefined {
+  if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+  const at = r.messages.map((m) => m.role).lastIndexOf('user');
+  const brief = String(r.messages[at]?.content ?? '');
+  if (!marker.test(brief)) return undefined;
+  const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+  if (step === 0) onBrief?.(brief);
+  const reply = script(step, r);
+  const tc = reply && 'toolCall' in reply ? reply.toolCall : undefined;
+  if (!reply || !tc) return reply ?? { content: '' };
+  // what else the reply says (when to answer: after, delayMs) stays
+  const { toolCall: _drop, ...rest } = reply as MockReply & { toolCall?: unknown };
+  if (tc.name === 'finish') return { ...rest, content: String(tc.args.summary ?? '') } as MockReply;
+  if (tc.name === 'review_comment') return { ...rest, content: '', toolCall: { ...tc, name: 'kurultay_review_comment' } } as MockReply;
+  return reply;
+}

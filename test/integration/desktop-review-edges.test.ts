@@ -6,6 +6,7 @@ import { DesktopService } from '../../src/desktop/service.js';
 import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { fakeGitLab, type FakeGitLab } from '../fake-gitlab.js';
+import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -19,6 +20,7 @@ import { tmpProject } from '../helpers.js';
 
 const home = tmpProject({}, { prefix: 'k-desktop-review-edges-home-' });
 process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 type Item = { id: string; iid: number; group: string; running: boolean; userNotes: number; review?: { status: string; findings: number; drafts: number; error?: string } };
 type List = { error?: string; items: Item[]; more: boolean };
@@ -110,16 +112,12 @@ describe('desktop service: merge request reviews, the less common ways', () => {
         tools: true,
         ctx: 65_536,
         handler: (r) => {
-          const system = r.messages[0]?.content ?? '';
           const text = r.messages.map((m) => m.content ?? '').join('\n');
           if (/Choose the review skills/.test(text)) {
             choices.push(text);
             return { content: chooses ? JSON.stringify({ skills: chooses }) : 'I cannot say.' };
           }
-          if (!/You review a merge request/.test(system)) return undefined;
-          const step = r.messages.filter((m) => m.role === 'tool').length;
-          if (step === 0) briefs.push({ system, task: r.messages.filter((m) => m.role === 'user').map((m) => m.content ?? '').join('\n') });
-          return script(step, r);
+          return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
         },
       },
     ]);
@@ -178,7 +176,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     const b = briefs.at(-1)!;
     assert.match(b.system, /## team-java\n# Team Java\nNo lambdas: the bundles build with Java 6\./);
     assert.ok(!b.system.includes('## review-cpp'), 'a skill the model left out is not in the instructions');
-    assert.match(b.system, /Write every comment and the summary in English/);
+    assert.match(b.system, /Write every comment and the closing word in English/);
     assert.match(b.task, /Languages: Java 6 \(from bundle\/META-INF\/MANIFEST\.MF\); C\+\+ 11 \(from CMakeLists\.txt\)/);
     assert.match(answers[0], /^Taken: bundle\/src\/x\/A\.java:4\.$/);
     const posts = gl.posts.length;
@@ -253,7 +251,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.match(b.task, /Changed files \(2, \+1602 −1\):\n- big\.cpp \(\+1600 −0, added\)\n- src\/a\.cpp \(\+2 −1\)/);
     assert.ok(!b.task.includes('### big.cpp'), 'the file that does not fit is not in the task');
     assert.match(b.task, /### src\/a\.cpp\n@@ line 2/);
-    assert.match(b.task, /\(1 file\(s\) did not fit here: the whole change is in \.kurultay\/review\/change\.diff – read it in parts with read_file\.\)/);
+    assert.match(b.task, /\(1 file\(s\) did not fit here: the whole change is in \.kurultay\/review\/change\.diff – read it in parts\.\)/);
     assert.ok(b.task.length < 80_000, `the task stays within the model's room (${b.task.length})`);
     const whole = readFileSync(join(tree(3), '.kurultay', 'review', 'change.diff'), 'utf8');
     assert.match(whole, /^### big\.cpp \(new file\)\n@@ line 1\n/);
@@ -310,11 +308,38 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     }
   });
 
+  it('the reviewing agent only reads: an edit and a command are refused without asking; an agent without Kurultay\'s tool gives its findings as JSON at the end', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    const told: string[] = [];
+    script = (step, r) => {
+      if (step > 0) told.push(String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? ''));
+      return [
+        call('write_file', { path: 'src/a.cpp', content: 'broken' }),
+        call('run_command', { command: 'echo hacked > hacked.txt' }),
+        call('read_file', { path: 'src/a.cpp' }),
+        { content: 'İşaretsiz bölme var.\n\n```json\n[{"path": "src/a.cpp", "line": 5, "severity": "major", "comment": "İşaretli/işaretsiz karışıyor."}, {"path": "src/a.cpp", "line": 999, "severity": "nit", "comment": "Değişiklikte olmayan satır."}]\n```' },
+      ][step];
+    };
+    const st = await review(svc, 5);
+    assert.deepEqual([told[0], told[1]], ['the user refused', 'the user refused to run it']);
+    assert.match(told[2], /int|return/, 'reading is fine');
+    assert.equal(readFileSync(join(tree(5), 'src', 'a.cpp'), 'utf8').includes('broken'), false);
+    assert.equal(existsSync(join(tree(5), 'hacked.txt')), false);
+    assert.equal(st.status, 'draft');
+    assert.equal(st.error, undefined);
+    assert.equal(st.summary, 'İşaretsiz bölme var.', 'the closing word without the JSON');
+    assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity, f.body]), [['src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.']], 'a finding on a line outside the change is left out, as with the tool');
+    await svc.call('reviews.discard', { id: id(5) });
+  });
+
   it('a reviewer that stops answering after its findings: they are a draft, with what happened; comments the server takes in no way stay to be tried again, edited or thrown away', async () => {
     const svc = service();
     await setup(svc);
     await list(svc);
-    script = (step) => [comment('src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.'), comment('src/a.cpp', 8, 'nit', 'Çarpma daha açık.')][step] ?? { content: '' };
+    // the model server fails after the two findings: the agent cannot go on
+    script = (step) => [comment('src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.'), comment('src/a.cpp', 8, 'nit', 'Çarpma daha açık.')][step] ?? { status: 400, error: 'the model broke down' };
     const st = await review(svc, 5);
     assert.equal(st.status, 'draft');
     assert.match(st.error ?? '', /^the reviewer did not finish \(.+\) – the findings so far are kept$/);

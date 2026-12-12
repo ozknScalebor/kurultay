@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
 import { LlmGateway, MIN_AGENT_WINDOW, UsageScanner } from '../../src/agents/gateway.js';
+import { KURULTAY_MCP } from '../../src/desktop/agent-host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
@@ -186,5 +189,50 @@ describe('usage scanner', () => {
     const j = new UsageScanner();
     j.feed(Buffer.from(JSON.stringify({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } })));
     assert.deepEqual(j.result(false), { prompt: 5, completion: 2 });
+  });
+});
+
+describe("Kurultay's MCP server", () => {
+  /** a stdio MCP client of the test: one request, its answer */
+  function mcp(env: Record<string, string>) {
+    const p = spawn(process.execPath, [KURULTAY_MCP], { env: { ...process.env, ...env, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    let n = 0;
+    const waiting = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+    createInterface({ input: p.stdout }).on('line', (l) => {
+      const m = JSON.parse(l) as { id: number; result?: Record<string, unknown>; error?: { message: string } };
+      waiting.get(m.id)?.(m);
+    });
+    return {
+      call: (method: string, params: unknown = {}) => new Promise<{ result?: Record<string, unknown>; error?: { message: string } }>((r) => { const id = ++n; waiting.set(id, r); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }),
+      close: () => p.kill(),
+    };
+  }
+
+  it('lists the tools of its run and forwards each call to Kurultay; another run\'s key sees nothing (and the proxy variables are not used)', async () => {
+    const { g } = await setup({ a: [good('m1')] });
+    const calls: unknown[] = [];
+    const key = g.issueKey({ purpose: 'review', label: 'review:1' });
+    g.setTools(key, [{ name: 'review_comment', description: 'a finding', inputSchema: { type: 'object', properties: { line: { type: 'integer' } } }, call: (a) => { calls.push(a); return Number(a.line) > 0 ? { ok: true, text: 'Taken' } : { ok: false, text: 'line: give the line number' }; } }]);
+    const c = mcp({ KURULTAY_TOOLS_URL: g.toolsUrl, KURULTAY_TOOLS_KEY: key });
+    try {
+      assert.equal((await c.call('initialize', { protocolVersion: '2025-06-18' })).result?.serverInfo && 'ok', 'ok');
+      const tools = (await c.call('tools/list')).result?.tools as Array<{ name: string; inputSchema: unknown }>;
+      assert.deepEqual(tools.map((t) => t.name), ['review_comment']);
+      assert.deepEqual((await c.call('tools/call', { name: 'review_comment', arguments: { line: 3 } })).result, { content: [{ type: 'text', text: 'Taken' }], isError: false });
+      assert.deepEqual((await c.call('tools/call', { name: 'review_comment', arguments: { line: 0 } })).result, { content: [{ type: 'text', text: 'line: give the line number' }], isError: true });
+      assert.equal(((await c.call('tools/call', { name: 'rm_rf', arguments: {} })).result as { isError: boolean }).isError, true);
+      assert.deepEqual(calls, [{ line: 3 }, { line: 0 }]);
+      assert.match((await c.call('resources/list')).error?.message ?? '', /Method not found/);
+    } finally {
+      c.close();
+    }
+    // a key without tools gets none, an unknown key nothing at all
+    const other = g.issueKey({ purpose: 'session' });
+    const list = await fetch(g.toolsUrl, { headers: { authorization: `Bearer ${other}` } });
+    assert.deepEqual(await list.json(), { tools: [] });
+    assert.equal((await fetch(g.toolsUrl, { headers: { authorization: 'Bearer nope' } })).status, 401);
+    const wrong = await fetch(`${g.toolsUrl}/call`, { method: 'POST', headers: { authorization: `Bearer ${other}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'review_comment', arguments: { line: 3 } }) });
+    assert.equal(wrong.status, 404);
+    assert.equal(calls.length, 2, 'the run without the tool could not call it');
   });
 });

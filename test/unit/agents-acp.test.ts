@@ -196,6 +196,22 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('read only (a review): reading in the folder and Kurultay\'s own tools are allowed; edits, commands and reads elsewhere are refused – nobody is asked', async () => {
+    const rt = runtime({ permissions: 'read-only', askPermission: async () => { throw new Error('must not ask'); } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const chose: Record<string, string> = {};
+    let said = '';
+    rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+    for (const k of ['read', 'mcp', 'edit', 'execute', 'read-outside']) {
+      said = '';
+      await rt.prompt(s.sessionId, `ask ${k}`);
+      chose[k] = said;
+    }
+    assert.deepEqual(chose, { read: 'chose:yes', mcp: 'chose:yes', edit: 'chose:no', execute: 'chose:no', 'read-outside': 'chose:no' });
+    await rt.close();
+  });
+
   it('a missing agent program is reported by name before anything starts', async () => {
     const rt = runtime({ spec: { ...fakeSpec, title: 'Ghost', prepare: () => ({ command: join(cwd, 'ghost'), args: [], env: {} }) } });
     await assert.rejects(rt.start(), /Ghost is not installed/);
