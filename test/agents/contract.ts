@@ -119,7 +119,16 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.deepEqual([...auths], ['Bearer REAL-MOCK-KEY'], 'the model server gets the real key from the gateway');
       const used = new Set(mock.log.filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
       assert.deepEqual([...used], ['m-strong'], 'the router\'s pick');
-      const leaked = readdirSync(home, { recursive: true }).map(String).filter((f) => { const p = join(home, f); return statSync(p).isFile() && statSync(p).size < 5_000_000 && readFileSync(p, 'utf8').includes('REAL-MOCK-KEY'); });
+      // the agent still works in its folder: a lock file may be gone between the listing and the look at it
+      const leaked = readdirSync(home, { recursive: true }).map(String).filter((f) => {
+        try {
+          const p = join(home, f);
+          const st = statSync(p);
+          return st.isFile() && st.size < 5_000_000 && readFileSync(p, 'utf8').includes('REAL-MOCK-KEY');
+        } catch {
+          return false;
+        }
+      });
       assert.deepEqual(leaked, [], 'the real key is in none of the agent\'s files');
     });
 
@@ -173,6 +182,28 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const call = JSON.parse(readFileSync(mcpLog, 'utf8').trim().split('\n')[0]) as { name: string; arguments: Record<string, unknown> };
       assert.equal(call.name, 'review_comment');
       assert.deepEqual(call.arguments, { file: 'README.md', line: 1, body: 'contract finding' });
+    });
+
+    it('read only (a review): an edit is refused without asking anyone; Kurultay\'s tool still works', async () => {
+      const ro = make('read-only');
+      const evs: AgentEvent[] = [];
+      ro.on('event', (_sid, e) => evs.push(e));
+      const n = asked.length;
+      const calls = existsSync(mcpLog) ? readFileSync(mcpLog, 'utf8').trim().split('\n').length : 0;
+      try {
+        await ro.start();
+        const s = await ro.newSession(work, mcpServers);
+        const target = join(work, 'readonly.txt');
+        assert.equal(await ro.prompt(s.sessionId, `WRITE_FILE ${target}`), 'end_turn');
+        assert.ok(!existsSync(target), 'the file was not written');
+        if (expect.mcp === true) {
+          assert.equal(await ro.prompt(s.sessionId, 'MCP_CALL record it'), 'end_turn');
+          assert.equal(readFileSync(mcpLog, 'utf8').trim().split('\n').length, calls + 1, 'the finding was recorded');
+        }
+        assert.equal(asked.length, n, `nobody was asked (${JSON.stringify(asked.slice(n).map((a) => a.step.title))})`);
+      } finally {
+        await ro.close();
+      }
     });
 
     it('after a restart it resumes the session and remembers the earlier messages', async () => {
