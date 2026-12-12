@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AcpMcpServerStdio } from '../../src/agents/acp.js';
@@ -17,6 +17,24 @@ import { LlmGateway } from '../../src/agents/gateway.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
 import { caps, config, routerFor } from '../helpers.js';
+
+/** the files under a folder an agent still works in: an entry gone between the listing and the look (a lock) is skipped */
+function filesUnder(dir: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.flatMap((n) => {
+    const p = join(dir, n);
+    try {
+      return statSync(p).isDirectory() ? filesUnder(p) : [p];
+    } catch {
+      return [];
+    }
+  });
+}
 
 export interface ContractExpect {
   /** the agent calls an MCP tool Kurultay gives it (true), or why not yet */
@@ -120,15 +138,14 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const used = new Set(mock.log.filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
       assert.deepEqual([...used], ['m-strong'], 'the router\'s pick');
       // the agent still works in its folder: a lock file may be gone between the listing and the look at it
-      const leaked = readdirSync(home, { recursive: true }).map(String).filter((f) => {
+      const leaked = filesUnder(home).filter((p) => {
         try {
-          const p = join(home, f);
           const st = statSync(p);
-          return st.isFile() && st.size < 5_000_000 && readFileSync(p, 'utf8').includes('REAL-MOCK-KEY');
+          return st.size < 5_000_000 && readFileSync(p, 'utf8').includes('REAL-MOCK-KEY');
         } catch {
           return false;
         }
-      });
+      }).map((p) => relative(home, p));
       assert.deepEqual(leaked, [], 'the real key is in none of the agent\'s files');
     });
 
