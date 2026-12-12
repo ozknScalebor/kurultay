@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
 
 - **A new look for the desktop app.** One sidebar instead of the rail and the panel: Kurultay, **New session** and the places as icons on top (with search and *open a project folder*), the work in groups – *In work*, *Waiting*, *Done* – across every project, each with its project and branch, its Jira issue or merge request, and how long ago it moved; the models, Settings, Jira and GitLab at the bottom. It folds to a thin strip. A session: the conversation in a readable column, the steps of a turn in one card, the edits as cards under them, what the agent does now with **Stop**, the model and the time under each turn; a rounded box with **+** (a skill), the project and its branch, the model and send; on the right the **Session** card – the context of the agent's last request, the project, its branch and its analysis, the todo list, the changes with View diff and Discard, the skills, the full log – folded from the head. Warm charcoal and warm paper themes, rounded cards.
 - **A session is a conversation.** Every message goes on from the ones before it: the agent gets the earlier messages, its replies and what it did, as in a chat – "and the tests too", "no, the other one" now mean what they say. The conversation is kept with the session (`~/.kurultay/projects/<project>/sessions/chat-<id>.json`) and comes back when the app opens again; a session of an earlier version tells its turns to the agent once.
