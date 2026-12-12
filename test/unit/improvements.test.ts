@@ -240,7 +240,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
     // the screen shows what a user changes; the rest stays in settings.json
     const shown = SETTINGS_CATALOG.filter((d) => !d.advanced).map((d) => d.path);
     assert.ok(shown.length >= 20 && shown.length <= 40, `a short list on the screen (${shown.length})`);
-    for (const p of ['llm.hedge', 'update.token', 'jira.describeBranch']) assert.ok(!shown.includes(p), `${p} is for special cases`);
+    for (const p of ['llm.quickStructured', 'update.token', 'jira.describeBranch']) assert.ok(!shown.includes(p), `${p} is for special cases`);
     for (const p of ['agents.session', 'agents.jira', 'agents.review', 'verify.build', 'verify.test', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
     // the bundled agents: which one does what, OpenCode by default
     for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen', 'goose', 'cline']]);
@@ -256,7 +256,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
       const withAll = loadConfig(home).config;
       // what the code does when a setting is left out (its fallbacks)
       const fallback: Record<string, unknown> = {
-        'llm.hedge': true, 'llm.hedgeMinMs': 30_000, 'llm.quickStructured': true,
+        'llm.quickStructured': true,
         'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.comment': true, 'jira.describeBranch': true, 'jira.repos': {},
         // the desktop app reads these with the same defaults (agentFor, the agent host)
         'agents.session': 'opencode', 'agents.jira': 'opencode', 'agents.review': 'opencode', 'agents.permissions': 'ask-commands',

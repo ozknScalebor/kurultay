@@ -68,7 +68,7 @@ const AGENT_OPTIONS: SettingOption[] = [
  * analysis and checks): the bundled agents do that work now. They are not read; the desktop app
  * drops them from settings.json when it saves, and says so once.
  */
-export const OBSOLETE_SETTINGS = ['orchestrator', 'tools', 'index', 'embeddings', 'lsp', 'llm.samplingPresets', 'llm.microcompactAt', 'llm.compactAt', 'jira.analyze', 'jira.reanalyzeFiles', 'skills.maxPreload', 'verify.timeoutMs', 'verify.fromPipeline', 'verify.fromBuildSystem', 'verify.fixFailures', 'verify.earlyBaseline', 'verify.pipelineFile', 'verify.variables'];
+export const OBSOLETE_SETTINGS = ['orchestrator', 'tools', 'index', 'embeddings', 'lsp', 'llm.samplingPresets', 'llm.microcompactAt', 'llm.compactAt', 'llm.stickyFailover', 'llm.hedge', 'llm.hedgeMinMs', 'jira.analyze', 'jira.reanalyzeFiles', 'skills.maxPreload', 'verify.timeoutMs', 'verify.fromPipeline', 'verify.fromBuildSystem', 'verify.fixFailures', 'verify.earlyBaseline', 'verify.pipelineFile', 'verify.variables'];
 
 export const SETTINGS_CATALOG: SettingDef[] = [
   // ---------------------------------------------------------------- models: requests
@@ -90,15 +90,6 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'llm.timeoutCooldownMs', tab: 'models', section: 'Model requests', label: 'Rest after a timeout', type: 'number', default: 120_000, unit: 's', scale: s, min: 0,
     help: 'A model that timed out is not used for this long by any agent. It doubles each time the model times out again (at most ×8).',
     values: 'Seconds. 0: no rest.' },
-  { path: 'llm.stickyFailover', tab: 'models', section: 'Model requests', label: 'Stay on the backup model', type: 'boolean', default: true,
-    help: 'When the model of a task failed and the agent moved to a backup, the task stays on the backup until it ends.',
-    values: 'On: never go back to the failed model in that task. Off: go back to it when it answers again.' },
-  { path: 'llm.hedge', tab: 'models', section: 'Model requests', label: 'Backup request for slow steps', type: 'boolean', default: true,
-    help: 'A step that takes 2.5× its model\'s usual time is also sent to a similar-speed model; the first answer wins. Two late answers in a row move the agent to the other model.',
-    values: 'On / Off. Only works with two or more models.' },
-  { path: 'llm.hedgeMinMs', tab: 'models', section: 'Model requests', label: 'Backup request not before', type: 'number', default: 30_000, unit: 's', scale: s, min: 0,
-    help: 'A backup request is never sent before a step has taken this long (before the first measured step: 2 minutes).',
-    values: 'Seconds.' },
   { path: 'llm.quickStructured', tab: 'models', section: 'Model requests', label: 'Short answers without thinking', type: 'boolean', default: true,
     help: 'Reasoning models answer short structured questions (summaries, plans, where the code is) without their hidden thinking – in seconds instead of minutes. Coding keeps thinking.',
     values: 'On / Off.' },

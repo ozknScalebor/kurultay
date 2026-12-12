@@ -87,8 +87,6 @@ export interface LlmConfig {
   timeoutRetries: number;
   /** a model that timed out is skipped by every worker for this long (doubles on repeats, ×8 max); 0 = off */
   timeoutCooldownMs: number;
-  /** a worker whose model failed continues on the replacement and never returns to the failed one */
-  stickyFailover: boolean;
   /** apply the publishers' recommended sampling settings to known model families (default true) */
   samplingPresets: boolean;
   /**
@@ -97,21 +95,6 @@ export interface LlmConfig {
    * reviews and the requirement check keep thinking. Default true.
    */
   quickStructured?: boolean;
-  /**
-   * Context ladder of a worker, as shares of (window − output reserve):
-   * at `microcompactAt` old tool outputs are cleared (newest first kept); at `compactAt` the
-   * middle of the conversation becomes a hand-off summary; above 100% the summary keeps fewer
-   * recent turns. Defaults 0.6 and 0.85 (Qwen Code / Claude Code auto-compaction at 85%).
-   */
-  microcompactAt?: number;
-  /**
-   * Hedged requests: a worker step that takes 2.5× its model's usual time (at least
-   * hedgeMinMs, 30 s; 2 min before the first measured step) is also sent to the best other
-   * coder; the first answer wins. Default true.
-   */
-  hedge?: boolean;
-  hedgeMinMs?: number;
-  compactAt?: number;
 }
 
 export interface VerifyConfig {
@@ -437,7 +420,6 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
     idleTimeoutMs: 90_000,
     timeoutRetries: 0,
     timeoutCooldownMs: 120_000,
-    stickyFailover: true,
     samplingPresets: true,
   },
   stateDir: '.kurultay',

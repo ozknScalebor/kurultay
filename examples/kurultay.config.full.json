@@ -1,5 +1,5 @@
 {
-  "$comment": "Full Kurultay example – a typical setup on a closed network: vLLM on two GPU servers, llama.cpp and Ollama on a workstation. Copy it to the project root as kurultay.config.json. For a single server the short form in kurultay.config.simple.json is enough. Ollama: its OpenAI-compatible endpoint ignores num_ctx – set OLLAMA_CONTEXT_LENGTH on the server (the probe warns when prompts are cut).",
+  "$comment": "Full Kurultay example (0.5: the bundled agents do the work) – a typical setup on a closed network: vLLM on two GPU servers, llama.cpp and Ollama on a workstation. Copy it to the project root as kurultay.config.json. For a single server the short form in kurultay.config.simple.json is enough. Ollama: its OpenAI-compatible endpoint ignores num_ctx – set OLLAMA_CONTEXT_LENGTH on the server (the probe warns when prompts are cut).",
   "endpoints": [
     {
       "name": "gpu1-vllm",
@@ -42,11 +42,7 @@
       "contextWindow": 32768
     },
     "gpt-oss-120b@gpu2-vllm": {
-      "roles": [
-        "planner",
-        "judge",
-        "reviewer"
-      ]
+      "maxOutputTokens": 16384
     },
     "tiny-model@ollama": {
       "disabled": true
@@ -55,63 +51,16 @@
       "thinking": false
     }
   },
+  "agents": {
+    "session": "opencode",
+    "jira": "opencode",
+    "review": "opencode",
+    "permissions": "ask-commands"
+  },
   "verify": {
     "build": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j",
     "test": "ctest --test-dir build --output-on-failure",
-    "lint": "",
-    "timeoutMs": 900000
-  },
-  "orchestrator": {
-    "defaultMode": "auto",
-    "raceWidth": 3,
-    "councilSize": 3,
-    "maxIterations": 4,
-    "maxStepsPerWorker": 0,
-    "maxConsecutiveErrors": 6,
-    "confirmMerge": true,
-    "approvePlan": false,
-    "maxTokens": 2000000,
-    "maxMinutes": 90,
-    "testFirst": true,
-    "repeatModels": true,
-    "crossTest": true,
-    "localize": true,
-    "fastPath": true,
-    "raceGrace": 0.5
-  },
-  "index": {
-    "include": [],
-    "exclude": [
-      "third_party/**",
-      "*.pb.cc",
-      "*.pb.h",
-      "generated/**"
-    ],
-    "maxFileBytes": 524288,
-    "summaryLanguage": "en",
-    "repoMapTokens": 2048
-  },
-  "tools": {
-    "allowCommands": true,
-    "commandTimeoutMs": 600000,
-    "requireReadBeforeEdit": true,
-    "isolation": "sandbox",
-    "sandbox": {
-      "size": 4,
-      "link": [
-        "node_modules"
-      ]
-    },
-    "syntaxCheck": "auto",
-    "commandPolicy": "deny",
-    "allowPatterns": [
-      "^\\./tools/gen\\.sh\\b"
-    ],
-    "scrubEnv": true,
-    "envPassthrough": [
-      "CONAN_LOGIN_USERNAME"
-    ],
-    "osSandbox": "off"
+    "lint": ""
   },
   "llm": {
     "firstTokenTimeoutMs": 180000,
@@ -120,14 +69,14 @@
     "timeoutMs": 600000,
     "timeoutRetries": 0,
     "timeoutCooldownMs": 120000,
-    "stickyFailover": true,
-    "samplingPresets": true,
     "quickStructured": true
   },
-  "embeddings": {
-    "mode": "auto",
-    "endpoint": "gpu1-vllm",
-    "model": "bge-m3"
+  "skills": {
+    "paths": [
+      "~/shared-skills"
+    ],
+    "disabled": [],
+    "includeUser": true
   },
   "mcp": {
     "servers": {
@@ -146,31 +95,6 @@
         "timeoutMs": 60000
       }
     }
-  },
-  "lsp": {
-    "servers": {
-      "clangd": {
-        "command": "clangd",
-        "args": [
-          "--background-index=false"
-        ],
-        "extensions": [
-          ".c",
-          ".cc",
-          ".cpp",
-          ".h",
-          ".hpp"
-        ]
-      }
-    }
-  },
-  "skills": {
-    "paths": [
-      "~/shared-skills"
-    ],
-    "disabled": [],
-    "includeUser": true,
-    "maxPreload": 3
   },
   "jira": {
     "url": "https://jira.company.local",

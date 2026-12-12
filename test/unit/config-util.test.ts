@@ -190,7 +190,7 @@ describe('settings.json: the defaults file next to config.json', () => {
       assert.equal(ensureSettingsFile(), join(home, 'settings.json'));
       assert.equal(ensureSettingsFile(), undefined, 'written only once – a changed file stays');
       // the template says what the code does when a setting is left out
-      for (const k of ['firstTokenTimeoutMs', 'idleTimeoutMs', 'timeoutMs', 'timeoutRetries', 'timeoutCooldownMs', 'stickyFailover'] as const) assert.equal(SETTINGS_TEMPLATE.llm[k], DEFAULT_CONFIG.llm[k], k);
+      for (const k of ['firstTokenTimeoutMs', 'idleTimeoutMs', 'timeoutMs', 'timeoutRetries', 'timeoutCooldownMs'] as const) assert.equal(SETTINGS_TEMPLATE.llm[k], DEFAULT_CONFIG.llm[k], k);
       // what belonged to Kurultay's own agent is not written any more (the bundled agents do that work)
       const t = SETTINGS_TEMPLATE as unknown as Record<string, Record<string, unknown> | undefined>;
       assert.deepEqual([t.orchestrator, t.tools, t.index, t.verify?.timeoutMs], [undefined, undefined, undefined, undefined]);

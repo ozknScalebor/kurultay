@@ -25,7 +25,6 @@ export interface GeneralForm {
   firstTokenSeconds: number;
   silenceSeconds: number;
   totalMinutes: number;
-  hedgeSeconds: number;
   jiraEveryMinutes: number;
   jiraReadSeconds: number;
   waitForModelsMinutes: number;
@@ -110,7 +109,6 @@ export function readSettingsView(): SettingsView {
     firstTokenSeconds: num(settings, raw, 'llm.firstTokenTimeoutMs', T('llm.firstTokenTimeoutMs')) / 1000,
     silenceSeconds: num(settings, raw, 'llm.idleTimeoutMs', T('llm.idleTimeoutMs')) / 1000,
     totalMinutes: num(settings, raw, 'llm.timeoutMs', T('llm.timeoutMs')) / 60_000,
-    hedgeSeconds: num(settings, raw, 'llm.hedgeMinMs', T('llm.hedgeMinMs')) / 1000,
     jiraEveryMinutes: num(settings, raw, 'jira.intervalMinutes', T('jira.intervalMinutes')),
     jiraReadSeconds: num(settings, raw, 'jira.pollSeconds', T('jira.pollSeconds')),
     waitForModelsMinutes: num(settings, raw, 'jira.maxWaitMinutes', T('jira.maxWaitMinutes')),
@@ -325,7 +323,6 @@ export function applyGeneral(settings: Record<string, unknown>, g: Partial<Gener
   set('llm.firstTokenTimeoutMs', g.firstTokenSeconds, 1000);
   set('llm.idleTimeoutMs', g.silenceSeconds, 1000);
   set('llm.timeoutMs', g.totalMinutes, 60_000);
-  set('llm.hedgeMinMs', g.hedgeSeconds, 1000);
   set('jira.intervalMinutes', g.jiraEveryMinutes);
   set('jira.pollSeconds', g.jiraReadSeconds);
   set('jira.maxWaitMinutes', g.waitForModelsMinutes);
