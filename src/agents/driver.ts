@@ -67,7 +67,8 @@ export function toolKind(u: Pick<AcpUpdate, 'kind' | 'title'>): ToolKind {
   if (/^(write|edit|apply_patch|patch|str_replace|create|writefile|text_editor)\b/.test(t)) return 'edit';
   if (/^(shell|bash|run_commands?|run_shell_command|execute|terminal)\b/.test(t)) return 'execute';
   if (/^(read|read_files?|view|cat)\b/.test(t)) return 'read';
-  if (/^(grep|glob|search|find|list)\b/.test(t)) return 'search';
+  // looking around (Goose's tree and analyze, a directory listing): read-only, like a search
+  if (/^(grep|glob|search|find|list|list_dir|ls|tree|analyze)\b/.test(t)) return 'search';
   return 'other';
 }
 

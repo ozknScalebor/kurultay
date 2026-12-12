@@ -232,6 +232,8 @@ describe('agent helpers', () => {
     assert.equal(toolKind({ kind: 'other', title: 'write · /a' }), 'edit');
     assert.equal(toolKind({ title: 'apply_patch: {...}' }), 'edit');
     assert.equal(toolKind({ title: 'shell · ls' }), 'execute');
+    assert.equal(toolKind({ kind: 'other', title: 'tree · D:\\w' }), 'search', 'Goose looks around without asking');
+    assert.equal(toolKind({ kind: 'other', title: 'analyze · /w' }), 'search');
     assert.equal(toolKind({ title: 'run_commands: ls' }), 'execute');
     assert.equal(toolKind({ title: 'kurultay: review comment' }), 'other');
   });
