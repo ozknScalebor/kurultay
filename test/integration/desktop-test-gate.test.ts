@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { TEST_AGENT } from '../desktop-agent.js';
 
 /**
  * While the models are tested no new work starts. What a person asks for is refused with the
@@ -18,9 +19,9 @@ import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
 
 const home = tmpProject({}, { prefix: 'k-desktop-gate-home-' });
 process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 type Status = { testing?: string; models: Array<{ name: string; ok?: boolean; error?: string }> };
-type Analysis = { running: boolean; pct: number; phase: string; error?: string };
 type Queue = { running?: string; paused: boolean; items: Array<{ key: string; state: string }>; history: Array<{ key: string; status: string }> };
 type SessionView = { running: boolean; status: string; turns: Array<{ text: string; answer?: string; result?: { status: string; error?: string }; log: { stages: Array<{ lines?: Array<{ what: string }>; steps?: Array<{ what: string }> }> } }> };
 
@@ -63,7 +64,6 @@ describe('desktop service: no new work while the models are tested', () => {
   };
   /** "work" answers the test's short questions at once and everything else after this long */
   let workMs = 0;
-  let muteHits = 0;
   /** the "Jira" answers when this resolves */
   let jiraHeld: Promise<void> | undefined;
   /** "flaky" does not answer while this is set */
@@ -87,7 +87,7 @@ describe('desktop service: no new work while the models are tested', () => {
       } },
       { id: 'flaky', quality: 'good', tools: true, ctx: 65_536, handler: () => (flakyDown ? { hangMs: 5000 } : undefined) },
       { id: 'fresh', quality: 'good', tools: true, ctx: 65_536 },
-      { id: 'mute', quality: 'good', tools: true, ctx: 65_536, handler: () => (muteHits++, { hangMs: 5000 }) },
+      { id: 'mute', quality: 'good', tools: true, ctx: 65_536, handler: () => ({ hangMs: 5000 }) },
     ]);
     // a "Jira" that only counts what asks it, and refuses
     jira = createServer((_req, res) => {
@@ -359,42 +359,7 @@ describe('desktop service: no new work while the models are tested', () => {
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
   });
 
-  it('a folder opened during the test is analysed when the test ends; its stop works while it waits', async () => {
-    holdTest();
-    const svc = service();
-    await save(svc, ['work', 'slow']);
-    const analysis = async (p: string) => ((await svc.call('projects.list')) as Array<{ path: string; analysis?: Analysis }>).find((x) => x.path === p)?.analysis;
-    const a = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-a-' });
-    const b = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-b-' });
-    const test = svc.call('test.models', { kind: 'quick' });
-    await svc.call('projects.add', { path: a });
-    await svc.call('projects.add', { path: b });
-    const first = (await svc.call('projects.analyse', { path: a })) as Analysis;
-    await svc.call('projects.analyse', { path: b });
-    assert.deepEqual([first.running, first.pct], [true, 0]);
-    await sleep(100);
-    assert.match((await analysis(a))?.phase ?? '', /^waiting for the test of the models to end$/);
-    // one of them is stopped while it waits: it ends at once and does not start later
-    await svc.call('projects.stopAnalysis', { path: b });
-    const stopped = await until(async () => {
-      const x = await analysis(b);
-      return x && !x.running ? x : undefined;
-    }, 2000, 'the stopped analysis');
-    assert.match(stopped.error ?? '', /^stopped/);
-    assert.equal((await testing(svc)).running, true, 'the test still runs');
-    assert.equal((await analysis(a))?.running, true);
-    openTest();
-    await test;
-    const done = await until(async () => {
-      const x = await analysis(a);
-      return x && !x.running ? x : undefined;
-    }, 120_000, 'the analysis after the test');
-    assert.equal(done.error, undefined);
-    assert.equal(done.pct, 100);
-    assert.equal((await analysis(b))?.running, false);
-  });
-
-  it('an agent that works is not cut off by a test: what is written goes to it, and a turn queued behind it waits for the test', async () => {
+  it('an agent that works is not cut off by a test: what is written is the next turn, and that turn waits for the test', async () => {
     slowMs = 0;
     workMs = 0;
     const svc = service();
@@ -402,7 +367,6 @@ describe('desktop service: no new work while the models are tested', () => {
     await svc.call('test.models', { kind: 'quick' });
     const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-run-' });
     await svc.call('projects.add', { path: proj });
-    // the first question brings the analysis up to date
     const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     await until(async () => !((await svc.call('sessions.get', { id: warm.id })) as SessionView).running, 120_000, 'the first answer');
 
@@ -412,12 +376,9 @@ describe('desktop service: no new work while the models are tested', () => {
     holdTest();
     const test = svc.call('test.models', { kind: 'quick' });
     assert.equal((await testing(svc)).running, true);
-    // the session works: the message is taken – its agent reads it at its next step
+    // the session works: the message is taken – it is the next turn
     const sent = (await svc.call('sessions.send', { id, text: 'And where is it tested?' })) as { queued: boolean; next?: boolean };
-    assert.deepEqual(sent, { queued: true });
-    // a message nothing read before the turn ended becomes the next turn (as when it is written while the turn ends)
-    const live = (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!;
-    live.next = { text: 'And where else?', mode: 'task' };
+    assert.deepEqual(sent, { queued: true, next: true });
     // the first turn ends during the test; the next one starts, and waits
     const waiting = await until(async () => {
       const s = (await svc.call('sessions.get', { id })) as SessionView;
@@ -467,51 +428,11 @@ describe('desktop service: no new work while the models are tested', () => {
     workMs = 0;
   });
 
-  it('a model the test found silent is not measured for a new project; the bar says which model is measured', async () => {
-    slowMs = 0;
-    workMs = 0;
-    const svc = service({ quickAnswerMs: 150 });
-    // "fresh" has no profile yet: a new project measures it once
-    await save(svc, ['fresh', 'mute']);
-    await svc.call('test.models', { kind: 'quick' });
-    assert.deepEqual(await marks(svc), [['fresh', true], ['mute', false]]);
-    const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-new-' });
-    await svc.call('projects.add', { path: proj });
-    const phases = new Set<string>();
-    const analysis = async () => ((await svc.call('projects.list')) as Array<{ path: string; analysis?: Analysis }>).find((x) => x.path === proj)?.analysis;
-    svc.on('change', (c: { topic: string }) => c.topic === 'projects' && void analysis().then((a) => a && phases.add(a.phase)));
-    const t0 = Date.now();
-    const asked = muteHits;
-    await svc.call('projects.analyse', { path: proj });
-    const done = await until(async () => {
-      const x = await analysis();
-      return x && !x.running ? x : undefined;
-    }, 120_000, 'the analysis');
-    assert.equal(done.error, undefined);
-    assert.ok(Date.now() - t0 < 60_000, 'the silent model did not hold the analysis');
-    assert.equal(muteHits, asked, 'the analysis did not wait for the model with the red mark – the others did the work');
-    assert.ok([...phases].some((p) => /^measuring 1 new model once – fresh: \w[\w ]* \(\d+\/\d+\)$/.test(p)), [...phases].join(' | '));
-    assert.ok(![...phases].some((p) => /mute/.test(p)), 'the silent model is not measured');
-    const profile = (await svc.call('settings.get')) as { profile: Array<{ name: string }> };
-    assert.deepEqual(profile.profile.map((r) => r.name), ['fresh']);
-    // the same for a question with no project, even when the silent model is the one chosen:
-    // the answer comes from the other one, without the wait for the silent one first
-    const { id } = (await svc.call('ask.send', { text: 'What is a clamp function?', model: 'mute' })) as { id: string };
-    const thread = await until(async () => {
-      const v = (await svc.call('ask.get', { id })) as { running?: boolean; turns: Array<{ a?: string; model?: string; error?: string }> };
-      return v.running ? undefined : v;
-    }, 30_000, 'the answer');
-    assert.deepEqual([thread.turns[0].model, thread.turns[0].error], ['fresh', undefined]);
-    assert.equal(muteHits, asked);
-  });
-
-  it('the app closes: an analysis that waited for the test does not start, a running question stops, and the queue is not left paused', async () => {
+  it('the app closes: a running question stops, and the queue is not left paused', async () => {
     holdTest();
     workMs = 60_000;
     const svc = service();
     await save(svc, ['work', 'slow'], true);
-    const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-close-' });
-    await svc.call('projects.add', { path: proj });
     // a question with no project is being answered, and an issue of the queue is being worked on
     const { id: askId } = (await svc.call('ask.send', { text: 'What is a clamp function?' })) as { id: string };
     let openJira = () => {};
@@ -519,11 +440,8 @@ describe('desktop service: no new work while the models are tested', () => {
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-5', title: 'runs', added: new Date().toISOString() }], history: [] }));
     svc.resumeWatch();
     assert.equal(((await svc.call('jira.queue')) as Queue).running, 'ABC-5');
-    // then a test starts, and a folder is opened during it
+    // then a test starts
     const test = svc.call('test.models', { kind: 'quick' });
-    await svc.call('projects.analyse', { path: proj });
-    const before = (await svc.call('projects.list')) as Array<{ path: string; analysis?: Analysis }>;
-    assert.match(before.find((x) => x.path === proj)?.analysis?.phase ?? '', /^waiting for the test/);
     const t0 = Date.now();
     // the app closes while the model has not answered the question and Jira has not answered the
     // work: the model is not waited for (the answer Jira still owes comes in while the app closes)
@@ -533,16 +451,12 @@ describe('desktop service: no new work while the models are tested', () => {
     await test;
     openTest();
     assert.ok(Date.now() - t0 < 20_000, 'closing does not wait for the model');
-    // long enough for an analysis that started after all to leave its index
-    await sleep(1200);
     const q = JSON.parse(readFileSync(join(home, 'jira-queue.json'), 'utf8')) as Queue;
     assert.deepEqual([q.paused, q.items.map((i) => i.key), q.history.length], [false, ['ABC-5'], 0], 'the queue goes on with this issue when the app opens again');
-    // the question says that it was stopped, and no analysis ran on the folder
+    // the question says that it was stopped
     const again = service();
     const thread = (await again.call('ask.get', { id: askId })) as { running?: boolean; turns: Array<{ a?: string; error?: string }> };
     assert.deepEqual([thread.running, thread.turns[0].a, thread.turns[0].error], [false, undefined, 'stopped']);
-    assert.equal(((await again.call('projects.list')) as Array<{ path: string; analysis?: Analysis }>).find((x) => x.path === proj)?.analysis, undefined);
-    assert.equal(existsSync(join(proj, '.kurultay', 'index')), false, 'nothing was indexed after the app closed');
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
     jiraHeld = undefined;
     workMs = 0;

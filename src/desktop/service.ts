@@ -1,30 +1,24 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
-import { projectMark, saveMark, savedMark } from '../analyze/fresh.js';
-import type { ChatMessage } from '../llm/types.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Inbox } from '../agent/inbox.js';
-import { ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
 import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
 import { unifiedDiff } from '../agent/diff.js';
-import { applyPipelineVerify, createApp, loadOrBuildIndexAsync, type App } from '../app.js';
-import { repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
-import { ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
+import { createApp, type App } from '../app.js';
+import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
-import { unprofiledModels } from '../probe/probe.js';
 import { tokensPerSecond } from '../llm/throughput.js';
-import { loadProfile, runProbe } from '../probe/profile.js';
+import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
-import { ProjectIndex } from '../index/project-index.js';
+import type { ProjectIndex } from '../index/project-index.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
@@ -38,6 +32,12 @@ import { Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agent/tools.js';
+import type { AgentEvent, PermissionAnswer, PermissionAsk } from '../agents/driver.js';
+import { FolderSnapshot } from '../agents/snapshot.js';
+import { agentGuidance } from '../agents/guidance.js';
+import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
+import type { AgentId } from '../agents/specs.js';
+import { AgentHost, agentFor, type RunHandle } from './agent-host.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
 /**
@@ -164,6 +164,8 @@ export interface SessionData {
   credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
   /** the model chosen for this session (a model name); none: the best free model */
   model?: string;
+  /** the bundled agent this session works with, and its own session (it keeps the conversation) */
+  agent?: { id: AgentId; sessionId?: string };
 }
 
 export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
@@ -369,27 +371,7 @@ function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
   return pass ? { user: g.username ?? (g.token ? 'oauth2' : undefined), pass } : undefined;
 }
 
-/**
- * The project's analysis brought up to date, doing only what changed (ProjectAnalyzer.refresh):
- * the whole analysis the first time; afterwards the changed files, the modules they belong to, and
- * the architecture only after a large change. Says what it did.
- */
-async function architecture(app: App, index: ProjectIndex, bus: EventBus, signal: AbortSignal): Promise<string> {
-  return refreshText(await new ProjectAnalyzer(index, app.router, app.config, bus).refresh({ signal, pipelineVars: false }));
-}
 
-/** Where the analysis of an opened project is (projects.analyse): shown as a bar over the project's box. */
-export interface ProjectAnalysis {
-  running: boolean;
-  /** 0–100 */
-  pct: number;
-  phase: string;
-  error?: string;
-  /** when it ended */
-  at?: string;
-  /** a session's turn does it (its Stop stops the turn): the bar has no Stop of its own */
-  inTurn?: boolean;
-}
 
 /**
  * What the agent is told with the next message after Discard: the conversation above still shows
@@ -546,11 +528,6 @@ export class DesktopService extends EventEmitter {
         return this.addProject(s('path'));
       case 'projects.remove':
         return this.removeProject(s('path'));
-      case 'projects.analyse':
-        return this.analyse(s('path'));
-      case 'projects.stopAnalysis':
-        this.analyses.get(resolve(s('path')))?.ctl.abort(new Error('stopped by you'));
-        return { ok: true };
       case 'sessions.start':
         return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'));
       case 'sessions.send':
@@ -714,12 +691,12 @@ export class DesktopService extends EventEmitter {
     this.jira?.ctl.abort(new Error('Kurultay was closed'));
     this.modelTest?.ctl.abort(new Error('Kurultay was closed'));
     // a folder's analysis and a question with no project stop too (one that waited for the test must not start now)
-    for (const a of this.analyses.values()) if (a.state.running) a.ctl.abort(new Error('Kurultay was closed'));
     for (const c of this.asking.values()) c.abort();
     this.startupCtl.abort();
     await this.jira?.done.catch(() => undefined);
     await this.reviews.dispose();
     await this.local.dispose();
+    await this.host?.close().catch(() => undefined);
     for (const t of this.pendingChange.values()) clearTimeout(t);
     this.disposed = true;
     this.removeAllListeners();
@@ -979,7 +956,6 @@ export class DesktopService extends EventEmitter {
       name: basename(r.path),
       /** a folder Kurultay made (a Jira repository's): deleting the project deletes it whole */
       managed: isInside(r.path, join(kurultayHome(), 'projects')),
-      analysis: this.analysisOf(r.path),
       branch: branchOf(r.path),
       sessions: all
         .filter((x) => x.project === r.path)
@@ -1083,7 +1059,6 @@ export class DesktopService extends EventEmitter {
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
     this.notTesting('write');
-    this.notAnalysing(root);
     const now = new Date().toISOString();
     const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}) };
     this.sessions.set(s.id, s);
@@ -1113,7 +1088,6 @@ export class DesktopService extends EventEmitter {
       return { queued: true, next: true };
     }
     this.notTesting('write');
-    this.notAnalysing(s.project);
     this.turn(s, text.trim(), mode);
     return { queued: false };
   }
@@ -1345,6 +1319,12 @@ export class DesktopService extends EventEmitter {
   /** What a turn that did not come to its end left in the folder (stopped, failed, or the app closed). */
   private leftBy(s: SessionData, t: Turn): void {
     if (!t.work || t.mode !== 'task') return;
+    // a ready-made agent's turn: the folder as it was before it is in the private record – compared now
+    const tree = join(t.work, 'before.tree');
+    if (existsSync(tree) && !existsSync(join(t.work, 'checkpoint.json'))) {
+      void this.recoverTurn(s, t, readFileSync(tree, 'utf8').trim());
+      return;
+    }
     this.checkpointOf(s, t);
     const diffPath = join(t.work, 'changes.diff');
     const files = existsSync(diffPath) && existsSync(join(t.work, 'checkpoint.json')) ? diffFiles(readDiff(diffPath)) : [];
@@ -1380,21 +1360,6 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  /**
-   * What happened before the current turn of a session – every mode alike: a task sees the answers
-   * and plans before it, a question the tasks. A sixth of the model's context window at most.
-   */
-  private earlierOf(s: SessionData, app: App): string {
-    const window = app.router.pick('coder', 1)[0]?.caps.contextWindow ?? 32_768;
-    return sessionHistory(s.turns.slice(0, -1), Math.floor(window * 0.15));
-  }
-
-  /** The task text of a turn: what was done before in this session, then the new request. */
-  private taskOf(s: SessionData, text: string, app: App): string {
-    const earlier = this.earlierOf(s, app);
-    return earlier ? withHistory([earlier], text) : text;
-  }
-
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
     const log = new WorkLog('session');
     // one kind of turn (Qwen Code): the agent reads from the message whether to answer, plan or change – no mode is chosen
@@ -1426,17 +1391,18 @@ export class DesktopService extends EventEmitter {
 
   private async runTurn(s: SessionData, t: Turn, live: LiveTurn): Promise<void> {
     const { log, ctl } = live;
-    const bus = new EventBus();
-    bus.on('event', (e) => log.onEvent(e));
-    bus.on('event', this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session'));
-    let agentOn = false;
-    bus.on('event', (e) => {
-      if (e.type === 'worker.start') {
-        t.model = short(String(e.data?.model ?? ''));
-        agentOn = true;
-      } else if (e.type === 'worker.failover') t.model = short(String(e.data?.to ?? ''));
-      // how full the agent's context is: its last request (the server's count once it answered)
-      else if (agentOn && (e.type === 'llm.request' || e.type === 'llm.response')) {
+    // the gateway's events name the run (its key's label): the session's usage bars, model and context
+    const usage = this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session');
+    let tokens = 0;
+    let requests = 0;
+    this.runEvents.set(s.id, (e) => {
+      usage(e);
+      if (e.type === 'llm.response') {
+        requests++;
+        tokens += (Number(e.data?.in) || 0) + (Number(e.data?.out) || 0);
+      }
+      if (e.type === 'llm.request' && e.source) t.model = short(e.source);
+      if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
         const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
         if (window && used) t.context = { used, window };
@@ -1445,6 +1411,13 @@ export class DesktopService extends EventEmitter {
     const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     const root = s.project;
+    let h: RunHandle | undefined;
+    let sid: string | undefined;
+    let onEvent: ((sessionId: string, e: AgentEvent) => void) | undefined;
+    let snap: FolderSnapshot | undefined;
+    let before: string | undefined;
+    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
+    ctl.signal.addEventListener('abort', cancel, { once: true });
     try {
       log.begin('agent');
       // a turn that was queued behind another one may start while the models are tested: it waits
@@ -1453,107 +1426,167 @@ export class DesktopService extends EventEmitter {
         await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
         ctl.signal.throwIfAborted();
       }
-      let app = await this.openProject(root, bus, s);
-      // the whole turn in the session's event log (the agent's run writes to the same file)
-      bus.attachLog(join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`, 'events.jsonl'));
-      if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-      const first = !this.prepared.has(resolve(root));
-      // what is done once per project while the app runs: whether the branch is behind its remote,
-      // the submodules, the models never measured – not before every message
-      // the branch against its remote: with the first message, then again after a while (not before every message)
+      const cfg = this.userConfig();
+      const stateDir = stateDirFor(root);
       const key = resolve(root);
+      // what is done once per project while the app runs: whether the branch is behind its remote,
+      // the submodules – not before every message (the branch again after a while)
+      const first = !this.preparedProjects.has(key);
+      // a project of an earlier version: its .kurultay folder moves to Kurultay's own folder once
+      if (first) adoptLegacyState(root, stateDir);
       if (first || Date.now() - (this.upstreamAt.get(key) ?? 0) >= (this.opts.upstreamEveryMs ?? 30 * 60_000)) {
-        await this.upToDate(s, live, app);
+        await this.upToDate(s, live, cfg);
         this.upstreamAt.set(key, Date.now());
       }
-      if (first) {
-        await this.submodules(s, root, app.stateDir, live, true);
-        const missing = await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[]);
-        if (missing.length) {
-          const step = log.step('model', `measuring ${plural(missing.length, 'new model')} once: ${missing.map(short).join(', ')}`);
-          await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, what) => log.add(step, [`${short(key)}: ${what}`]) }).catch((e: unknown) => {
-            if (ctl.signal.aborted) throw e;
-            log.add(step, [`! the probe failed: ${errorMessage(e)} – going on with what is known`]);
-          });
-          app = await this.openProject(root, bus, s);
-        }
+      if (first) await this.submodules(s, root, stateDir, live, true);
+      this.preparedProjects.add(key);
+      const router = this.agentRouter();
+      if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
+      await this.waitForModel(router, s, log, ctl.signal);
+      // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
+      const agent = agentFor(s.agent?.id ?? this.agentChoice('session'));
+      if (s.agent?.id !== agent) s.agent = { id: agent };
+      const host = await this.agentHost();
+      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a) });
+      host.pin(h, this.modelKey(router, s.model));
+      const title = h.rt.spec.title;
+      // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
+      sid = s.agent.sessionId;
+      if (sid && !h.rt.has(sid)) {
+        if (h.rt.canLoad) await h.rt.loadSession(sid, root).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
+        else sid = undefined;
       }
-      await this.waitForModel(app, s, log, ctl.signal);
-      const index = await this.prepare(root, app, live, bus);
-      // the build commands the project's pipeline gives (found by the analysis): a build skill written meanwhile counts too
-      app.verifyFrom = applyPipelineVerify(root, app.config, app.stateDir, bus) ?? app.verifyFrom;
-      // the agent works in the project folder itself: nothing waits to be applied; Discard puts the folder back
-      app.config.orchestrator.confirmMerge = false;
-      t.work = join(app.stateDir, 'sessions', `desktop-${safe(t.id)}`);
+      let earlier = '';
+      const told: string[] = [];
+      // the skills and rules written in Kurultay: told to a new agent session, readable without asking
+      const guide = agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled });
+      h.rt.opts.readRoots = guide.readRoots;
+      if (!sid) {
+        sid = (await h.rt.newSession(root)).sessionId;
+        s.agent.sessionId = sid;
+        // a session that had turns with another agent (or before 0.5): what was said is told once
+        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1), 6000);
+        // submodules the person chose to go on without: a new agent session hears it once
+        if (guide.text) told.push(guide.text);
+        const gone = readSubmoduleState(stateDir)?.accepted ?? [];
+        if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
+      }
+      log.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`, [], { stage: 'agent' });
       this.save(s);
-      // the conversation goes on (Qwen Code): the agent sees the earlier messages, its tool calls and its replies
-      const conv = this.conversation(s);
-      // a session of an earlier version has no conversation kept: what its turns did is told once
-      const earlier = conv.length ? '' : this.earlierOf(s, app);
-      const notes = s.notes ?? [];
-      const message = [...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
-      const report = await new Orchestrator(root, app.config, app.router, app.materializer, index, bus).converse(message, {
-        signal: ctl.signal,
-        conversation: conv,
-        languageOf: t.text,
-        beforeVerify: () => void applyPipelineVerify(root, app.config, app.stateDir, bus),
-        onBuildFailure: async (f) => {
-          const changed = await repairPipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, bus, signal: ctl.signal, failure: f.output, command: f.command });
-          if (changed) applyPipelineVerify(root, app.config, app.stateDir, bus);
-          return changed;
-        },
-        inbox: live.inbox,
-        askUser: (q) => this.agentAsks(s, live, q),
-        sessionId: `desktop-${safe(t.id)}`,
+      // the folder before the turn: the turn's changes, and what Discard puts back
+      t.work = join(stateDir, 'sessions', `desktop-${safe(t.id)}`);
+      mkdirSync(t.work, { recursive: true });
+      snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
+      before = await snap.take().catch((e: unknown) => {
+        log.step('warn', 'git is not available here – the turn\'s changes cannot be shown or discarded', [errorMessage(e)]);
+        return undefined;
       });
-      // the notes went with this message
-      s.notes = undefined;
-      this.keepConversation(s, report.conversation);
-      // the index knows what the agent changed (no scan of the project)
-      try {
-        if (report.changedFiles.length && index.refreshFiles(report.changedFiles, { include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes })) index.save();
-      } catch {
-        /* the next analysis brings it up to date */
-      }
+      if (before) writeFileSync(join(t.work, 'before.tree'), before);
+      ctl.signal.throwIfAborted();
+      let answer = '';
+      const mySid = sid;
+      onEvent = (id, e) => {
+        if (id !== mySid) return;
+        log.onAgentEvent(e, title, root);
+        if (e.type === 'text') answer += e.text;
+        if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
+      };
+      h.rt.on('event', onEvent);
+      // a message written while the agent works is the next turn (ACP has no way into a running turn)
       live.reads = false;
-      // a message the agent did not get to read before it finished: the next turn, not lost
-      const unread = live.inbox.unread();
-      if (unread.length) {
-        live.inbox.clear();
-        const text = [...unread, ...(live.next ? [live.next.text] : [])].join('\n\n');
-        live.next = { text, mode: 'task' };
-      }
-      if (report.reply) t.answer = report.reply;
-      const files = diffFiles(readDiff(report.diffPath));
-      const verify = report.finalVerify ? (report.finalVerify.skipped ? 'not run (no build/test commands)' : report.finalVerify.ok ? (report.verifiedByAgent ? 'passed (run by the agent)' : 'passed') : 'failed') : 'not run';
-      // nothing changed but the agent answered (a question, a plan, a look into a bug): its reply is the result
-      const reported = !report.changedFiles.length && !!report.reply;
-      const failed = report.status === 'failed' && !reported;
-      const lost = (report.unrestorable ?? []).map((f) => f.path);
-      t.result = { status: reported ? 'answered' : report.status, files, verify, applied: !!report.merge, diffPath: report.diffPath, tokens: report.usage ? report.usage.tokensIn + report.usage.tokensOut : undefined, requests: report.usage?.requests, skills: report.skills.used.map((u) => u.name), ...(lost.length ? { unrestorable: lost } : {}) };
-      if (report.changedFiles.length && report.merge) {
+      const notes = s.notes ?? [];
+      const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
+      const stop = await h.rt.prompt(sid, message);
+      s.notes = undefined;
+      if (answer.trim()) t.answer = answer.trim();
+      const stopped = stop === 'cancelled' || ctl.signal.aborted;
+      const files = before ? await this.turnChanges(snap, before, t) : [];
+      t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
+      if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
-        this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
-      } else if (failed) {
-        const why = report.stopReason ?? report.error?.split('\n')[0].slice(0, 300) ?? '';
-        t.result.error = `the agent failed${why ? `: ${why}` : ''}`;
-        log.step('fail', t.result.error);
+        if (!stopped) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       }
-      log.finish(failed ? 'failed' : 'done');
-      s.status = failed ? 'failed' : 'done';
+      if (stopped) {
+        log.step('warn', errorMessage(ctl.signal.reason ?? new Error('stopped by you')));
+        log.finish('failed');
+        t.result.error = errorMessage(ctl.signal.reason ?? new Error('stopped by you'));
+        s.status = 'stopped';
+      } else if (stop === 'refusal' || stop === 'max_tokens' || stop === 'max_turn_requests') {
+        t.result.status = 'failed';
+        t.result.error = stop === 'refusal' ? `${title} refused the request` : `${title} stopped: ${stop === 'max_tokens' ? 'its answer was too long for the model' : 'it reached its step limit'}`;
+        log.step('fail', t.result.error);
+        log.finish('failed');
+        s.status = 'failed';
+      } else {
+        log.finish('done');
+        s.status = 'done';
+      }
     } catch (e) {
       const stopped = ctl.signal.aborted;
-      log.step(stopped ? 'warn' : 'fail', stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)));
+      const why = stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e));
+      log.step(stopped ? 'warn' : 'fail', why);
       log.finish('failed');
-      t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: stopped ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
+      t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: why };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
-      this.leftBy(s, t);
-      if (t.result.applied) log.step('warn', `${plural(t.result.files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${t.result.files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${t.result.files.length === 1 ? 'it' : 'them'} back`, t.result.files.map((f) => f.path));
+      if (snap && before && t.work && !t.result.files.length) {
+        const files = await this.turnChanges(snap, before, t).catch(() => [] as FileChange[]);
+        if (files.length) {
+          t.result = { ...t.result, files, applied: true, diffPath: join(t.work, 'changes.diff') };
+          log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
+        }
+      }
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
+      ctl.signal.removeEventListener('abort', cancel);
+      if (h && onEvent) h.rt.off('event', onEvent);
       clearInterval(beat);
+      this.runEvents.delete(s.id);
       this.endUsage(s.id);
     }
+  }
+
+  /** a turn cut off by the app closing: what it left in the folder is found from the record taken before it */
+  private async recoverTurn(s: SessionData, t: Turn, before: string): Promise<void> {
+    try {
+      const files = await this.turnChanges(new FolderSnapshot(s.project, join(stateDirFor(s.project), 'snapshot.git')), before, t);
+      if (!files.length) return;
+      t.result = { ...(t.result ?? { status: 'stopped' }), files, applied: true, diffPath: join(t.work!, 'changes.diff') };
+      this.save(s);
+      this.changed('session', s.id);
+      this.changed('projects');
+    } catch {
+      /* the record is gone: nothing to show */
+    }
+  }
+
+  /** the files a turn changed (and its checkpoint and diff for Discard and View diff) */
+  private async turnChanges(snap: FolderSnapshot, before: string, t: Turn): Promise<FileChange[]> {
+    const d = await snap.since(before, { checkpoint: join(t.work!, 'checkpoint.json'), diff: join(t.work!, 'changes.diff'), label: `${basename(t.work!)}: ${t.text.split('\n')[0].slice(0, 120)}` });
+    if (!d.files.length) return [];
+    const counted = new Map(diffFiles(d.diff).map((f) => [f.path, f]));
+    return d.files.map((f) => counted.get(f.path) ?? { path: f.path, added: 0, removed: 0 });
+  }
+
+  /**
+   * The agent asks before an action (a command, an edit outside the folder…): asked in the
+   * session like the agent's questions – Allow, Always allow (for the rest of the session), Reject.
+   */
+  private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
+    const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
+    const has = (k: string) => a.options.some((o) => o.kind === k);
+    const options = [
+      { label: 'Allow', description: 'this time' },
+      ...(has('allow_always') ? [{ label: 'Always allow', description: 'for the rest of this session' }] : []),
+      { label: 'Reject', description: 'the agent does not do it' },
+    ];
+    const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
+    return pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+  }
+
+  /** the router key of a model chosen by name (the gateway pins it); none: Auto */
+  private modelKey(router: Router, model: string | undefined): string | undefined {
+    if (!model) return undefined;
+    return router.list().find((h) => h.caps.model === model || h.caps.key === model)?.caps.key;
   }
 
   /** when a project was last compared with its remote (root → time) */
@@ -1561,75 +1594,6 @@ export class DesktopService extends EventEmitter {
 
   /** projects made ready while the app runs (root → its index): their next message starts at once */
   private readonly prepared = new Map<string, ProjectIndex>();
-
-  /**
-   * The project's index and analysis for a turn – brought up to date once while the app runs, not
-   * before every message. git tells whether anything changed since the last analysis (the commit,
-   * what `git status` lists, the content of those files): the same → nothing is read again. After
-   * that the turns use what is here; the files the agent changes go into the index as it goes, and
-   * their summaries are renewed the next time the app uses the project.
-   */
-  private async prepare(root: string, app: App, live: LiveTurn, bus: EventBus): Promise<ProjectIndex> {
-    const key = resolve(root);
-    const kept = this.prepared.get(key);
-    if (kept && resolve(kept.stateDir) === resolve(app.stateDir)) return kept;
-    const { log, ctl } = live;
-    const mark = projectMark(root);
-    const loaded = ProjectIndex.load(root, app.stateDir);
-    if (mark && loaded && mark === savedMark(app.stateDir) && existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) {
-      log.step('analysis', 'the project is as it was at its last analysis (git) – nothing to read again');
-      this.prepared.set(key, loaded);
-      return loaded;
-    }
-    // the index and the analysis with the project's bar (a large project's first scan takes minutes)
-    const tr = this.tracker(root, ctl, true);
-    tr.listen(bus);
-    const step = log.step('analysis', loaded ? 'the project changed since its last analysis – updating it' : 'analysing the project (once)');
-    let index: ProjectIndex & { lastStats?: { added: number; changed: number; removed: number } };
-    try {
-      let shown = 0;
-      index = await tr.index(app, ctl.signal, (text) => {
-        if (Date.now() - shown < 1000) return;
-        shown = Date.now();
-        log.retitle(step, `${loaded ? 'updating the analysis' : 'analysing the project'}: ${text} …`);
-      });
-      const stats = index.lastStats;
-      const arch = await architecture(app, index, bus, ctl.signal);
-      tr.end(arch);
-      log.retitle(step, `analysis: ${plural(index.files.length, 'file')}${stats && (stats.added || stats.changed || stats.removed) ? ` (${[stats.added && `${stats.added} new`, stats.changed && `${stats.changed} changed`, stats.removed && `${stats.removed} removed`].filter(Boolean).join(', ')})` : ''} – ${arch}`);
-    } catch (e) {
-      tr.end(undefined, ctl.signal.aborted ? 'stopped' : errorMessage(e));
-      throw e;
-    }
-    // the CI pipeline's build commands may need values from outside (pipeline inputs): looked for once
-    const varLines: string[] = [];
-    const vars = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, router: app.router, signal: ctl.signal, log: (line, kind) => varLines.push(kind === 'warn' ? `! ${line}` : line) }).catch((e: unknown) => {
-      if (ctl.signal.aborted) throw e;
-      varLines.push(`! could not look for the pipeline's variables: ${errorMessage(e)}`);
-      return undefined;
-    });
-    if (vars?.missing.length) log.step('warn', `pipeline variables without a value: ${vars.missing.map((n) => `$${n}`).join(', ')}`, varLines);
-    saveMark(app.stateDir, projectMark(root));
-    this.prepared.set(key, index);
-    return index;
-  }
-
-  /** The conversation of a session so far (kept in the project's state folder; empty for a new one). */
-  private conversation(s: SessionData): ChatMessage[] {
-    const file = conversationFile(s);
-    const kept = readJson<{ version?: number; messages?: ChatMessage[] }>(file);
-    return Array.isArray(kept?.messages) ? kept.messages : [];
-  }
-
-  private keepConversation(s: SessionData, messages: ChatMessage[]): void {
-    const file = conversationFile(s);
-    try {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ version: 1, messages }));
-    } catch (e) {
-      this.emit('notify', { title: 'Kurultay', body: `the conversation could not be kept: ${errorMessage(e)}` });
-    }
-  }
 
   /**
    * The project's git submodules: the missing ones are fetched (git submodule update); when that
@@ -1660,7 +1624,7 @@ export class DesktopService extends EventEmitter {
     const names = state.missing.map((m) => m.path).join(', ');
     if (step !== undefined) log.add(step, [fetched ? `fetched ${fetched}; not fetched: ${names}` : 'not fetched', ...(state.error ? [`! ${state.error}`] : [])]);
     if (state.accepted || !ask) {
-      log.step('info', state.accepted ? `going on without the submodules ${names} (you chose this earlier) – the analysis and the agent know their code is not here` : `the submodules ${names} are not here – the answer knows their code is missing`, [], { stage: 'project' });
+      log.step('info', state.accepted ? `going on without the submodules ${names} (you chose this earlier) – the agent is told their code is not here` : `the submodules ${names} are not here – the answer knows their code is missing`, [], { stage: 'project' });
       return;
     }
     const detail = [
@@ -1676,7 +1640,7 @@ export class DesktopService extends EventEmitter {
       ctl.signal.throwIfAborted();
     }
     writeSubmoduleState(stateDir, { ...state, accepted: state.missing.map((m) => m.path) });
-    log.step('info', `going on without ${names} – the analysis and the agent know their code is not here`, [], { stage: 'project' });
+    log.step('info', `going on without ${names} – the agent is told their code is not here`, [], { stage: 'project' });
   }
 
   /** Ask the user a question the work waits on (two answers); true for `yes`. Stop rejects. */
@@ -1771,7 +1735,7 @@ export class DesktopService extends EventEmitter {
    * ask to go on as it is or stop. A server that asks for credentials gets what the user types
    * (asked in the session; GitLab's token from the settings is tried first on its host).
    */
-  private async upToDate(s: SessionData, live: LiveTurn, app: App): Promise<void> {
+  private async upToDate(s: SessionData, live: LiveTurn, cfg: KurultayConfig): Promise<void> {
     const { log, ctl } = live;
     const root = s.project;
     const up = await upstreamOf(root);
@@ -1780,7 +1744,7 @@ export class DesktopService extends EventEmitter {
       return;
     }
     const host = remoteHost(up.url) || up.remote;
-    let secret = this.gitSecrets.get(up.url) ?? gitlabSecret(app.config, up.url);
+    let secret = this.gitSecrets.get(up.url) ?? gitlabSecret(cfg, up.url);
     const step = log.step('run', `git: fetching ${up.upstream} to compare the branch ${up.branch} with it`, [], { stage: 'project' });
     for (let tries = 0; ; tries++) {
       const r = await fetchUpstream(root, up, { secret, askpassDir: join(kurultayHome(), 'bin'), signal: ctl.signal });
@@ -1856,132 +1820,6 @@ export class DesktopService extends EventEmitter {
     });
   }
 
-  /** A project's app: it never uses the model the Jira work keeps, and runs on the session's model when one is chosen. */
-  private analyses = new Map<string, { state: ProjectAnalysis; ctl: AbortController }>();
-
-  /** A project under analysis takes no new request: its turn would analyse it a second time. */
-  private notAnalysing(root: string): void {
-    if (this.analysisOf(root)?.running) throw new Error(`${basename(root)} is being analysed – write when it is done, or stop the analysis`);
-  }
-
-  private analysisOf(root: string): ProjectAnalysis | undefined {
-    return this.analyses.get(resolve(root))?.state;
-  }
-
-  /**
-   * A project folder just opened is analysed at once – the index, then the architecture – while
-   * the app stays usable; its sessions take no new request until it is done (or stopped). Its
-   * progress (projects.list → analysis) is shown as a bar over the project's box. A later task
-   * finds the analysis up to date.
-   */
-  private analyse(path: string): ProjectAnalysis {
-    const root = resolve(path);
-    const cur = this.analyses.get(root);
-    if (cur?.state.running) return cur.state;
-    const ctl = new AbortController();
-    const tr = this.tracker(root, ctl);
-    void (async () => {
-      const bus = new EventBus();
-      tr.listen(bus);
-      try {
-        // a folder opened while the models are tested: its analysis starts when the test ends
-        if (this.modelTest || this.testQueued) {
-          tr.show(0, 'waiting for the test of the models to end', true);
-          await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
-          ctl.signal.throwIfAborted();
-        }
-        let app = await this.openProject(root, bus);
-        if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-        // a model this run's test found silent is not measured now: it would hold the analysis for minutes
-        const missing = (await unprofiledModels(app.config, loadProfile(), ctl.signal).catch(() => [] as string[])).filter((key) => this.answers(key) !== false);
-        if (missing.length) {
-          const what = `measuring ${plural(missing.length, 'new model')} once`;
-          tr.show(1, what, true);
-          // which model and which step: the bar stays at 1 % for minutes, and must say what it does
-          await runProbe(app.config, bus, { models: missing, signal: ctl.signal, onStep: (key, step, i, n) => tr.show(1, `${what} – ${short(key)}: ${step} (${i}/${n})`, true) }).catch((e: unknown) => {
-            if (ctl.signal.aborted) throw e;
-          });
-          app = await this.openProject(root, bus);
-        }
-        // git says whether the project changed since its last analysis: the same → nothing is read again
-        const mark = projectMark(root);
-        const loaded = ProjectIndex.load(root, app.stateDir);
-        if (mark && loaded && mark === savedMark(app.stateDir) && existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) {
-          this.prepared.set(root, loaded);
-          tr.end('up to date – the project is as it was at its last analysis (git)');
-          return;
-        }
-        const index = await tr.index(app, ctl.signal);
-        tr.end(await architecture(app, index, bus, ctl.signal));
-        saveMark(app.stateDir, projectMark(root));
-        this.prepared.set(root, index);
-      } catch (e) {
-        tr.end(undefined, ctl.signal.aborted ? 'stopped – the first task analyses the project' : errorMessage(e));
-      }
-    })();
-    return tr.state;
-  }
-
-  /**
-   * The bar of a project's analysis (projects.list → analysis): the index's and the analysis'
-   * progress as per cent and phase. A folder just opened and every turn that brings the analysis
-   * up to date show it the same way.
-   */
-  private tracker(root: string, ctl: AbortController, inTurn = false) {
-    const state: ProjectAnalysis = { running: true, pct: 0, phase: 'opening the project', ...(inTurn ? { inTurn } : {}) };
-    this.analyses.set(root, { state, ctl });
-    let shown = 0;
-    const show = (pct: number, phase: string, force = false) => {
-      state.pct = Math.max(state.pct, Math.min(99, Math.round(pct)));
-      state.phase = phase;
-      if (!force && Date.now() - shown < 500) return;
-      shown = Date.now();
-      this.changed('projects');
-    };
-    const owner = `analysis:${root}`;
-    show(0, 'opening the project', true);
-    return {
-      state,
-      show,
-      listen: (bus: EventBus) => {
-        if (!inTurn) bus.on('event', this.track(owner, `${basename(root)}: analysis`, 'session'));
-        bus.on('event', (e) => {
-          if (e.type !== 'analyze.progress' || !state.running) return;
-          const d = (e.data ?? {}) as { phase?: string; done?: number; total?: number };
-          if (d.phase === 'files' && d.total) show(15 + (55 * (d.done ?? 0)) / d.total, `summarising the files: ${d.done} of ${d.total}`);
-          else if (d.phase === 'modules' && d.total) show(70 + (15 * (d.done ?? 0)) / d.total, `the modules: ${d.done} of ${d.total}`);
-          else if (d.phase === 'documents') show(88, 'writing the architecture and the flows', true);
-        });
-      },
-      /** the index, with its count on the bar (and on a log step) */
-      index: async (app: App, signal: AbortSignal, onStep?: (text: string) => void) => {
-        show(3, 'indexing: listing the files', true);
-        const r = await loadOrBuildIndexAsync(app, {
-          signal,
-          onProgress: (p) => {
-            const text = p.phase === 'list' ? `indexing: ${p.done.toLocaleString('en')} files found` : `indexing: ${p.phase === 'check' ? 'checking' : 'reading'} ${p.done.toLocaleString('en')} of ${p.total?.toLocaleString('en')} files`;
-            show(p.phase === 'list' ? 3 : (p.phase === 'check' ? 5 : 10) + (5 * p.done) / (p.total || 1), text);
-            onStep?.(text);
-          },
-        });
-        show(15, `summarising the files (${plural(r.index.files.length, 'file')} in the index)`, true);
-        return Object.assign(r.index, { lastStats: r.stats });
-      },
-      end: (what?: string, error?: string) => {
-        if (!state.running) return;
-        state.running = false;
-        if (error) state.error = error;
-        else {
-          state.pct = 100;
-          state.phase = what ?? 'done';
-        }
-        state.at = new Date().toISOString();
-        if (!inTurn) this.endUsage(owner);
-        this.changed('projects');
-      },
-    };
-  }
-
   private async openProject(root: string, bus: EventBus, s?: SessionData): Promise<App> {
     const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
     app.router.reserved = () => this.reservedIn(app.router);
@@ -2002,9 +1840,9 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Say which model the work runs on; with every model kept by the Jira work, wait for one. */
-  private async waitForModel(app: App, s: SessionData, log: WorkLog, signal: AbortSignal): Promise<void> {
-    const free = () => app.router.rank('coder');
-    if (!free().length && app.router.reserved().size) {
+  private async waitForModel(router: Router, s: SessionData, log: WorkLog, signal: AbortSignal): Promise<void> {
+    const free = () => router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+    if (!free().length && router.reserved().size) {
       const step = log.step('wait', `waiting for a free model – ${this.jiraModel()} works for Jira ${this.jira?.key ?? ''}`.trim(), ['The Jira work comes first; this session starts when it is done or moves to another model.'], { stage: 'project' });
       while (!free().length) await sleep(this.opts.reservedPollMs ?? 2000, signal);
       log.add(step, ['a model is free again']);
@@ -2012,9 +1850,88 @@ export class DesktopService extends EventEmitter {
     const best = free()[0]?.caps.model;
     const jm = this.jiraModel();
     const jira = jm ? `${jm} works for Jira ${this.jira?.key ?? ''}`.trim() : '';
-    if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
+    // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
+    const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
+    const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
+    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, jira ? [jira] : [], { stage: 'project' });
+    else if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
     else if (s.model) log.step('model', `works on ${s.model} (your choice)`, jira ? [jira] : [], { stage: 'project' });
     else log.step('model', `works on ${best} (the best free model)`, jira ? [jira] : [], { stage: 'project' });
+  }
+
+  // ---------- the bundled agents ----------
+
+  /** projects whose once-per-run work (remote, submodules) was done */
+  private readonly preparedProjects = new Set<string>();
+  /** the gateway's events of a run, by its key's label (a session id) */
+  private readonly runEvents = new Map<string, (e: KEvent) => void>();
+  private readonly agentBus = new EventBus();
+  private host?: AgentHost;
+  private routerCache?: { at: number; router: Router; sig: string };
+
+  /** the app's agents (started on first use) */
+  private async agentHost(): Promise<AgentHost> {
+    if (!this.host) {
+      this.agentBus.on('event', (e: KEvent) => {
+        const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
+        if (label) this.runEvents.get(label)?.(e);
+      });
+      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a) });
+    }
+    return this.host;
+  }
+
+  /**
+   * The router the gateway picks models with: the configured models with what was measured, the
+   * models this run found silent paused, the model the Jira work keeps left out. Rebuilt when the
+   * settings or the measurements change.
+   */
+  private agentRouter(): Router {
+    const cfg = this.userConfig();
+    const prof = loadProfile();
+    const sig = JSON.stringify([cfg.endpoints, cfg.models, prof?.models.map((m) => [m.key, m.reachable, m.contextWindow, m.nativeTools, m.tokensPerSec]), this.checks().models?.at]);
+    const c = this.routerCache;
+    if (c && c.sig === sig) {
+      this.pauseSilent(c.router);
+      return c.router;
+    }
+    const router = new Router(cfg, this.agentBus);
+    const eps = cfg.endpoints.filter((e) => !e.disabled);
+    const profile = (prof?.models ?? []).filter((m) => eps.some((e) => e.name === m.endpoint && (!e.models?.length || e.models.includes(m.model))));
+    const known = new Set(profile.map((m) => m.key));
+    // a model the full probe never measured: what the quick test found (tools, window, speed) over the defaults
+    const quick = this.checks().models;
+    const fresh = eps.flatMap((e) => (e.models ?? []).map((m) => defaultCapabilities(m, e.name)).filter((x) => !known.has(x.key))).map((c) => {
+      const r = quick?.rows.find((x) => x.key === c.key);
+      if (!r?.reachable) return c;
+      return { ...c, ...(r.nativeTools !== undefined ? { nativeTools: r.nativeTools } : {}), ...(r.contextWindow ? { contextWindow: r.contextWindow } : {}), ...(r.tokensPerSec ? { tokensPerSec: r.tokensPerSec, ttftMs: r.ttftMs ?? 0 } : {}) };
+    });
+    router.register([...profile, ...fresh]);
+    router.reserved = () => this.reservedIn(router);
+    if (this.opts.reservedPollMs) router.reservedPollMs = this.opts.reservedPollMs;
+    this.pauseSilent(router);
+    this.routerCache = { at: Date.now(), router, sig };
+    return router;
+  }
+
+  /** the agent chosen for a kind of work in Settings › Agent */
+  private agentChoice(kind: 'session' | 'jira' | 'review'): string | undefined {
+    try {
+      const a = (this.userConfig() as KurultayConfig & { agents?: Record<string, unknown> }).agents;
+      return typeof a?.[kind] === 'string' ? (a[kind] as string) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** an agent's own settings (Settings › Agent Core) */
+  private agentSettings(agent: AgentId): Record<string, unknown> | undefined {
+    try {
+      const a = (this.userConfig() as KurultayConfig & { agentCore?: Record<string, Record<string, unknown>> }).agentCore;
+      return a?.[agent];
+    } catch {
+      return undefined;
+    }
   }
 
   // ---------- Jira ----------

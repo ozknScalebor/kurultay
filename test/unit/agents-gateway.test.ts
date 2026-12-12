@@ -134,6 +134,16 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'gpt-4o', messages: msg() })).model, 'quick@a', 'an unknown name is auto (with the pin)');
   });
 
+  it('a model the Jira work keeps is not given to other runs, the same agent or not – also when a run pinned it', async () => {
+    const { g, router } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+    router.reserved = () => new Set(['strong@a']);
+    const k = g.issueKey({ purpose: 'session', pinned: 'strong@a' });
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'other@a');
+    assert.equal((await chat(g, k, { model: 'strong@a', messages: msg() })).model, 'other@a');
+    router.reserved = () => new Set();
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'strong@a', 'free again: the pinned model');
+  });
+
   it('the agent hanging up stops the model request and frees its slot', async () => {
     const { g, router } = await setup({ a: [good('long', { handler: () => ({ hangMs: 30_000 }) })] }, {}, { firstByteMs: 60_000 });
     const ctrl = new AbortController();

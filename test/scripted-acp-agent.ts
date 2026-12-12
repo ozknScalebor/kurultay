@@ -1,0 +1,185 @@
+/**
+ * A small but real ACP agent for the desktop tests: it stands in for a bundled agent (KURULTAY_TEST_AGENT).
+ * It talks to the Kurultay gateway like the real ones (OpenAI chat with tools, streamed), runs the
+ * tool calls the (mock) model makes and reports them over ACP:
+ *   write_file {path, content}   – writes in the session folder (kind edit, with the file)
+ *   run_command {command}        – asks permission (kind execute), then runs it in the session folder
+ *   todo {items:[{content,status}]} – a plan update
+ *   ask_user {question}          – asks permission with the question as the step's title (the "question" of an agent)
+ * Sessions are kept in its home folder, so session/load works after a restart.
+ * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
+ */
+import { exec } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+interface Msg { role: string; content: string | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
+interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[] }
+
+const BASE = process.env.TEST_AGENT_BASE_URL ?? '';
+const KEY = process.env.TEST_AGENT_KEY ?? '';
+const HOME = process.env.TEST_AGENT_HOME ?? join(process.cwd(), '.test-agent');
+mkdirSync(join(HOME, 'sessions'), { recursive: true });
+const sessions = new Map<string, Session>();
+const cancels = new Map<string, AbortController>();
+const waiting = new Map<number, (r: { result?: unknown; error?: unknown }) => void>();
+let nextId = 9000;
+
+const TOOLS = [
+  { type: 'function', function: { name: 'write_file', description: 'Write a file', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
+  { type: 'function', function: { name: 'run_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
+  { type: 'function', function: { name: 'todo', description: 'Set the plan', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string' }, status: { type: 'string' } } } } } } } },
+  { type: 'function', function: { name: 'ask_user', description: 'Ask the user', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
+];
+
+const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
+const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
+const ask = (method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> => { const id = nextId++; out({ jsonrpc: '2.0', id, method, params }); return new Promise((r) => waiting.set(id, r)); };
+const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.id}.json`), JSON.stringify(s));
+const load = (id: string): Session | undefined => { const f = join(HOME, 'sessions', `${id}.json`); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Session) : undefined; };
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
+  if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
+  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String((e as Error)?.message ?? e) } }); });
+});
+
+async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
+  const p = m.params ?? {};
+  const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
+    case 'session/new': {
+      const s: Session = { id: `ts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, cwd: String(p.cwd), model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent.' }] };
+      sessions.set(s.id, s);
+      save(s);
+      return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
+    }
+    case 'session/load': {
+      const s = load(String(p.sessionId));
+      if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
+      s.cwd = String(p.cwd ?? s.cwd);
+      sessions.set(s.id, s);
+      for (const x of s.messages) {
+        if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: x.content ?? '' } });
+        else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: x.content } });
+      }
+      return reply(null);
+    }
+    case 'session/set_config_option': {
+      const s = sessions.get(String(p.sessionId));
+      if (s && p.configId === 'model') { s.model = String(p.value); save(s); }
+      return reply({});
+    }
+    case 'session/cancel': cancels.get(String(p.sessionId))?.abort(); return;
+    case 'session/prompt': {
+      const s = sessions.get(String(p.sessionId)) ?? load(String(p.sessionId));
+      if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
+      sessions.set(s.id, s);
+      const text = ((p.prompt as Array<{ text?: string }>) ?? []).map((x) => x.text ?? '').join('');
+      s.messages.push({ role: 'user', content: text });
+      const ctl = new AbortController();
+      cancels.set(s.id, ctl);
+      try {
+        const stop = await loop(s, ctl.signal);
+        reply({ stopReason: stop });
+      } finally {
+        cancels.delete(s.id);
+        save(s);
+      }
+      return;
+    }
+    default:
+      if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+  }
+}
+
+async function loop(s: Session, signal: AbortSignal): Promise<string> {
+  for (let step = 0; step < 20; step++) {
+    if (signal.aborted) return 'cancelled';
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, tools: TOOLS, stream: true }), signal });
+    } catch {
+      if (signal.aborted) return 'cancelled';
+      throw new Error('the model server did not answer');
+    }
+    if (!res.ok) throw new Error(`model error ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    let content = '';
+    const calls: Array<{ id: string; name: string; args: string }> = [];
+    let usage: { prompt_tokens?: number } | undefined;
+    try {
+      const text = await res.text();
+      for (const line of text.split('\n')) {
+        if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
+        const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
+        if (j.usage) usage = j.usage;
+        const d = j.choices?.[0]?.delta;
+        if (d?.content) { content += d.content; update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: d.content } }); }
+        for (const tc of d?.tool_calls ?? []) {
+          const c = (calls[tc.index] ??= { id: tc.id ?? `c${Date.now()}${tc.index}`, name: '', args: '' });
+          if (tc.function?.name) c.name = tc.function.name;
+          if (tc.function?.arguments) c.args += tc.function.arguments;
+        }
+      }
+    } catch {
+      if (signal.aborted) return 'cancelled';
+      throw new Error('the answer broke off');
+    }
+    if (usage?.prompt_tokens) update(s.id, { sessionUpdate: 'usage_update', used: usage.prompt_tokens, size: 32768 });
+    s.messages.push({ role: 'assistant', content: content || null, ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args } })) } : {}) });
+    if (!calls.length) return 'end_turn';
+    for (const c of calls) {
+      if (signal.aborted) return 'cancelled';
+      const result = await tool(s, c, signal);
+      s.messages.push({ role: 'tool', tool_call_id: c.id, content: result });
+    }
+  }
+  return 'max_turn_requests';
+}
+
+async function tool(s: Session, c: { id: string; name: string; args: string }, signal: AbortSignal): Promise<string> {
+  let a: Record<string, unknown> = {};
+  try { a = JSON.parse(c.args || '{}') as Record<string, unknown>; } catch { return 'bad arguments'; }
+  const abs = (p: string): string => (isAbsolute(p) ? p : join(s.cwd, p));
+  if (c.name === 'write_file') {
+    const path = abs(String(a.path));
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `write ${String(a.path)}`, kind: 'edit', status: 'in_progress', locations: [{ path }], rawInput: a });
+    const perm = await permission(s, c.id, `write ${String(a.path)}`, 'edit', [path]);
+    if (!perm) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'the user refused'; }
+    const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, String(a.content ?? ''));
+    update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'diff', path, oldText: old, newText: String(a.content ?? '') }] });
+    return 'written';
+  }
+  if (c.name === 'run_command') {
+    const cmd = String(a.command);
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: cmd, kind: 'execute', status: 'pending', rawInput: a });
+    const perm = await permission(s, c.id, cmd, 'execute', []);
+    if (!perm) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'the user refused to run it'; }
+    update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'in_progress' });
+    const r = await new Promise<string>((resolve) => { const child = exec(cmd, { cwd: s.cwd, timeout: 60_000 }, (err, so, se) => resolve(`${err ? `exit ${err.code ?? 1}\n` : ''}${so}${se}`)); signal.addEventListener('abort', () => child.kill(), { once: true }); });
+    update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: r.slice(0, 2000) } }] });
+    return r;
+  }
+  if (c.name === 'todo') {
+    update(s.id, { sessionUpdate: 'plan', entries: ((a.items as Array<{ content: string; status: string }>) ?? []).map((x) => ({ content: x.content, status: x.status, priority: 'medium' })) });
+    return 'ok';
+  }
+  if (c.name === 'ask_user') {
+    const ok = await permission(s, c.id, String(a.question ?? 'a question'), 'other', []);
+    return ok ? 'the user said yes' : 'the user said no';
+  }
+  return `unknown tool ${c.name}`;
+}
+
+async function permission(s: Session, id: string, title: string, kind: string, paths: string[]): Promise<boolean> {
+  // "Always allow" holds for the rest of the session for that kind of step (as real agents do)
+  if (s.always?.includes(kind)) return true;
+  const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: id, title, kind, locations: paths.map((path) => ({ path })) }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] });
+  const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
+  if (o?.outcome === 'selected' && o.optionId === 'always') s.always = [...(s.always ?? []), kind];
+  return o?.outcome === 'selected' && o.optionId !== 'reject';
+}

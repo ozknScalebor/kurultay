@@ -1,0 +1,106 @@
+/**
+ * The desktop service with a bundled agent stand-in: KURULTAY_TEST_AGENT points at the scripted ACP
+ * agent (test/scripted-acp-agent.ts), which talks to Kurultay's gateway like a real agent does; the
+ * gateway's model is a mock whose `script` decides what the "model" says at each step – text, or one
+ * of the test agent's tools (write_file, run_command, todo, ask_user).
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DesktopService, type SessionData } from '../src/desktop/service.js';
+import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
+import { tmpProject } from './helpers.js';
+
+export const TEST_AGENT = fileURLToPath(new URL('./scripted-acp-agent.js', import.meta.url));
+
+export type Session = SessionData & { running: boolean; turns: Array<SessionData['turns'][number] & { log: WorkLogSnapshot }> };
+/** what the model says: step = tool results so far in this turn, last = the last tool result, user = the turn's message */
+export type Script = (o: { step: number; last: string; user: string; req: MockRequest; turnMessages: number }) => MockReply | undefined;
+
+export const write = (path: string, content: string): MockReply => ({ toolCall: { name: 'write_file', args: { path, content } } });
+export const runCmd = (command: string): MockReply => ({ toolCall: { name: 'run_command', args: { command } } });
+export const todo = (items: Array<{ content: string; status: string }>): MockReply => ({ toolCall: { name: 'todo', args: { items } } });
+export const askUser = (question: string): MockReply => ({ toolCall: { name: 'ask_user', args: { question } } });
+export const say = (content: string): MockReply => ({ content });
+export const nodeCmd = (js: string) => `node -e "${js.replace(/"/g, '\\"')}"`;
+
+export async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+export const git = (root: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+export interface DesktopAgentKit {
+  mock: MockServerHandle;
+  home: string;
+  /** what the model does; replace per test */
+  script: Script;
+  /** every user message the model saw at the start of a turn (the history the agent sent) */
+  turns: MockRequest[];
+  service(opts?: ConstructorParameters<typeof DesktopService>[0]): DesktopService;
+  project(files: Record<string, string>, opts?: { git?: boolean }): string;
+  session(svc: DesktopService, id: string): Promise<Session>;
+  ended(svc: DesktopService, id: string, ms?: number): Promise<Session>;
+  close(): Promise<void>;
+}
+
+/** call once per test file, before anything reads KURULTAY_HOME */
+export async function desktopAgentKit(prefix: string, models: string[] = ['m1']): Promise<DesktopAgentKit> {
+  const home = tmpProject({}, { prefix: `${prefix}-home-` });
+  process.env.KURULTAY_HOME = home;
+  process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+  const kit: DesktopAgentKit = {
+    home,
+    script: () => undefined,
+    turns: [],
+    mock: undefined as unknown as MockServerHandle,
+    service: (opts) => {
+      const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, ...opts });
+      svcs.push(s);
+      return s;
+    },
+    project: (files, opts = { git: true }) => {
+      const root = tmpProject(files, { prefix: `${prefix}-` });
+      if (opts.git !== false) {
+        git(root, 'init', '-q');
+        git(root, 'add', '-A');
+        git(root, 'commit', '-qm', 'init', '--allow-empty');
+      }
+      return root;
+    },
+    session: async (svc, id) => (await svc.call('sessions.get', { id })) as Session,
+    ended: async (svc, id, ms = 60_000) => until(async () => {
+      const s = (await svc.call('sessions.get', { id })) as Session;
+      return !s.running ? s : undefined;
+    }, ms, 'the end of the turn'),
+    close: async () => {
+      await Promise.all(svcs.map((s) => s.dispose().catch(() => undefined)));
+      await kit.mock?.close();
+    },
+  };
+  const svcs: DesktopService[] = [];
+  kit.mock = await startMockServer(models.map((id) => ({
+    id, quality: 'good' as const, tools: true, ctx: 65_536,
+    handler: (req: MockRequest) => {
+      const msgs = req.messages;
+      const lastUserAt = msgs.map((m) => m.role).lastIndexOf('user');
+      const turn = msgs.slice(lastUserAt + 1);
+      const step = turn.filter((m) => m.role === 'tool').length;
+      if (step === 0) kit.turns.push(req);
+      const last = String([...turn].reverse().find((m) => m.role === 'tool')?.content ?? '');
+      const user = String(msgs[lastUserAt]?.content ?? '');
+      return kit.script({ step, last, user, req, turnMessages: turn.length }) ?? say('Done.');
+    },
+  })));
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'REAL', models }], skills: { includeUser: false } }, null, 2));
+  return kit;
+}

@@ -1,5 +1,6 @@
 import type { JiraLineKind } from '../integrations/jira-progress.js';
 import { describePurpose, describeTool } from '../tui/activity.js';
+import type { AgentEvent } from '../agents/driver.js';
 import type { KEvent } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -510,6 +511,62 @@ export class WorkLog {
     }
   }
 
+  /** steps of a ready-made agent's tool calls, by its call id (an update changes the same step) */
+  private readonly agentSteps = new Map<string, LogStep>();
+
+  /**
+   * A ready-made agent's event (ACP): every tool call is one step – updated as it runs and ends,
+   * with what it touched and printed under it; the agent's plan is the todo list. The agent's
+   * text is its answer, shown under the turn, not in the log.
+   */
+  onAgentEvent(e: AgentEvent, agent: string, root?: string): void {
+    if (e.type === 'plan') {
+      this.todos = e.entries.map((x) => ({ content: x.content, status: x.status }));
+      this.todoOwner = agent;
+      this.changed();
+      return;
+    }
+    if (e.type !== 'tool') return;
+    const st = e.step;
+    const rel = (p: string): string => {
+      if (!root) return p;
+      const a = p.replace(/\\/g, '/');
+      const r = root.replace(/\\/g, '/').replace(/\/+$/, '');
+      return a.startsWith(`${r}/`) ? a.slice(r.length + 1) : a;
+    };
+    const input = (st.input && typeof st.input === 'object' ? st.input : {}) as Record<string, unknown>;
+    const cmd = typeof input.command === 'string' ? input.command : Array.isArray(input.commands) ? (input.commands as unknown[]).map(String).join(' && ') : undefined;
+    const files = [...new Set(st.paths.map(rel))];
+    const created = st.diffs?.length ? st.diffs.some((d) => d.oldText === null || d.oldText === undefined) : /^(write|create)/i.test(st.title);
+    const k = st.kind === 'edit' ? (created ? 'write' : 'edit') : st.kind === 'execute' ? 'run' : st.kind === 'read' ? 'read' : st.kind === 'search' ? 'search' : st.kind === 'think' ? 'info' : 'tool';
+    const title = clip(st.title.split('\n')[0]);
+    const what = k === 'write' && files.length ? `writing ${files.join(', ')}`
+      : k === 'edit' && files.length ? `editing ${files.join(', ')}`
+        : k === 'run' ? `running \`${clip(cmd ?? title).replace(/`/g, "'")}\``
+          : k === 'read' && files.length ? `reading ${files.join(', ')}`
+            : k === 'search' ? `searching: ${title}`
+              : title;
+    let step = this.agentSteps.get(st.id);
+    if (!step) {
+      this.begin('agent');
+      step = this.step(k, what, k === 'run' && cmd ? [`$ ${cmd}`] : [], { stage: 'agent' });
+      this.agentSteps.set(st.id, step);
+    } else if (step.what !== what && (st.title || files.length)) {
+      step.k = k;
+      this.retitle(step, what);
+    }
+    const done = st.status === 'completed' || st.status === 'failed';
+    if (done && !(step as LogStep & { ended?: boolean }).ended) {
+      (step as LogStep & { ended?: boolean }).ended = true;
+      const lines: string[] = [];
+      for (const d of st.diffs ?? []) lines.push(...diffLines(rel(d.path), d.oldText ?? '', d.newText));
+      if (st.output && k !== 'edit' && k !== 'write') lines.push(...st.output.split('\n').slice(0, 60));
+      if (st.status === 'failed') lines.push('! failed');
+      if (lines.length) this.add(step, lines);
+    }
+    this.changed();
+  }
+
   snapshot(): WorkLogSnapshot {
     const live = (s: (typeof this.stages)[number]) => (s.st === 'running' && s.started !== undefined ? fmtClock(this.now() - s.started) : s.time);
     return {
@@ -533,6 +590,21 @@ export class WorkLog {
     }
     return out.join('\n').trimEnd() + '\n';
   }
+}
+
+/** a small unified diff of a file change an agent reported (its lines: ---/+++, @@, -old, +new) */
+function diffLines(path: string, before: string, after: string): string[] {
+  const a = before ? before.split('\n') : [];
+  const b = after.split('\n');
+  if (a.length && a[a.length - 1] === '') a.pop();
+  if (b.length && b[b.length - 1] === '') b.pop();
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  const del = a.slice(i, a.length - j);
+  const add = b.slice(i, b.length - j);
+  return [`--- a/${path}`, `+++ b/${path}`, `@@ -${i + 1},${del.length} +${i + 1},${add.length} @@`, ...del.map((l) => `-${l}`), ...add.map((l) => `+${l}`)].slice(0, 200);
 }
 
 function parseClock(t: string): number {

@@ -122,7 +122,7 @@ describe('agent runtime', () => {
     await rt.prompt(s.sessionId, 'plan');
     const tools = evs.filter((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool');
     assert.equal(tools.length, 2);
-    assert.deepEqual(tools[1].step, { id: 'c1', title: 'write', kind: 'edit', status: 'completed', paths: ['/w/a.txt'], input: { filePath: '/w/a.txt' }, output: 'Wrote file' });
+    assert.deepEqual(tools[1].step, { id: 'c1', title: 'write', kind: 'edit', status: 'completed', paths: ['/w/a.txt'], input: { filePath: '/w/a.txt' }, output: 'Wrote file', diffs: undefined });
     assert.ok(evs.some((e) => e.type === 'text' && e.text === 'done'));
     assert.deepEqual(evs.find((e) => e.type === 'plan'), { type: 'plan', entries: [{ content: 'Read', status: 'completed' }, { content: 'Write', status: 'pending' }] });
     assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 32768 });

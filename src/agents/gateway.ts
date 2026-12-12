@@ -46,8 +46,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly keys = new Map<string, GatewayKey>();
   port = 0;
 
-  constructor(private readonly router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
+  constructor(private router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
     super();
+  }
+
+  /** the app's router was rebuilt (settings saved, models measured): new requests use the new one */
+  setRouter(r: Router): void {
+    this.router = r;
   }
 
   get baseUrl(): string {
@@ -109,7 +114,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (!pinned) return ordered;
     // a pinned model goes first; the others stay as backups so the work does not stop when it does
     const rest = ordered.filter((h) => h !== pinned);
-    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() ? [pinned, ...rest] : rest;
+    // a model kept for other work (the Jira work's) is not given to this run, even pinned
+    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() && !this.router.reserved().has(pinned.caps.key) ? [pinned, ...rest] : rest;
   }
 
   async start(): Promise<number> {
@@ -196,7 +202,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
     let sent = false;
     try {
-      arm(firstMs, `no answer in ${Math.round(firstMs / 1000)} s`);
+      arm(firstMs, `no first token within ${secs(firstMs)}`);
       const up = await h.client.post('/chat/completions', upstream, ctrl.signal);
       if (!up.ok) {
         clearTimeout(timer);
@@ -211,7 +217,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       // wait for the first chunk before answering the agent: until then another model can still take over
       let first = await reader.read();
       while (!first.done && !first.value?.length) first = await reader.read();
-      arm(idleMs, `the answer stopped for ${Math.round(idleMs / 1000)} s`);
+      arm(idleMs, `stream silent for ${secs(idleMs)}`);
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       const usage = new UsageScanner();
@@ -220,7 +226,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       while (!first.done) {
         const r = await reader.read();
         if (r.done) break;
-        arm(idleMs, `the answer stopped for ${Math.round(idleMs / 1000)} s`);
+        arm(idleMs, `stream silent for ${secs(idleMs)}`);
         if (r.value) pump(r.value);
       }
       clearTimeout(timer);
@@ -246,9 +252,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   private fail(h: ModelHandle, err: LlmError, key: GatewayKey): void {
     if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
-    this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, purpose: `agent.${key.purpose}`, via: 'gateway' } });
+    this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, purpose: `agent.${key.purpose}`, via: 'gateway', label: key.label } });
   }
 }
+
+/** a time as the router's watchdog says it (connectionText reads it) */
+const secs = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);
 
 /** reads the token counts out of an OpenAI answer (the last `usage` of a stream, or of a JSON body) */
 export class UsageScanner {

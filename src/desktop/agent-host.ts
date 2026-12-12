@@ -1,0 +1,154 @@
+/**
+ * The bundled agents as the desktop app runs them: one LLM gateway and one network fence for the
+ * whole app, and a pool of agent processes – one per agent and scope (a project's sessions, a Jira
+ * issue, a review), so different agents work at the same time (a Jira issue on one agent while a
+ * session runs on another). Every run gets its own gateway key naming what it is for; the gateway's
+ * events carry that name, which is how the usage bars know whose request a model works on.
+ */
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
+import { NetworkFence } from '../agents/fence.js';
+import { LlmGateway, type GatewayPurpose } from '../agents/gateway.js';
+import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from '../agents/specs.js';
+import { kurultayHome } from '../config.js';
+import type { Router } from '../llm/router.js';
+import type { EventBus } from '../util/events.js';
+
+export interface AgentHostOptions {
+  /** the router the gateway picks models with (rebuilt when the settings or the measurements change) */
+  router: () => Router;
+  bus: EventBus;
+  clientVersion: string;
+  /** the agent's own settings from Settings › Agent Core */
+  settings?: (agent: AgentId) => Record<string, unknown> | undefined;
+  /** who decides on agent actions in sessions */
+  permissions?: () => PermissionPolicy;
+}
+
+export interface RunHandle {
+  rt: AgentRuntime;
+  key: string;
+  agent: AgentId;
+}
+
+const PKG_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+/**
+ * Tests run the app with KURULTAY_TEST_AGENT=<script>: every agent id is then that scripted ACP
+ * agent (test/scripted-acp-agent.ts), started with the app's own Node.
+ */
+export function testAgentSpec(id: AgentId, script: string): AgentSpec {
+  return {
+    id, title: `Test agent (${AGENTS[id].title})`, version: '1.0.0', acpMcp: true,
+    bin: () => script,
+    modelValue: (m) => m,
+    prepare: (ctx) => ({
+      command: process.execPath,
+      args: [script],
+      env: { ...ctx.fenceEnv, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), TEST_AGENT_BASE_URL: ctx.baseUrl, TEST_AGENT_KEY: ctx.apiKey, TEST_AGENT_HOME: join(ctx.home, 'test-agent'), TEST_AGENT_MODEL: 'auto' },
+    }),
+  };
+}
+
+export class AgentHost {
+  readonly fence = new NetworkFence();
+  private gateway?: LlmGateway;
+  private readonly pool = new Map<string, Promise<RunHandle>>();
+  private routerRef?: Router;
+
+  constructor(private readonly opts: AgentHostOptions) {}
+
+  /** the gateway, started on first use; its router follows the app's current one */
+  async gw(): Promise<LlmGateway> {
+    const r = this.opts.router();
+    if (!this.gateway) {
+      this.gateway = new LlmGateway(r, this.opts.bus);
+      await this.gateway.start();
+      await this.fence.start();
+    } else if (r !== this.routerRef) this.gateway.setRouter(r);
+    this.routerRef = r;
+    return this.gateway;
+  }
+
+  spec(agent: AgentId): AgentSpec {
+    const script = process.env.KURULTAY_TEST_AGENT;
+    return script ? testAgentSpec(agent, script) : AGENTS[agent];
+  }
+
+  /**
+   * The agent process for a scope, started when needed (and again after it died). `label` names the
+   * run in the gateway's events (the usage bars), `unattendedRoot` makes it a run nobody watches.
+   */
+  async run(agent: AgentId, scope: string, o: { cwd: string; purpose: GatewayPurpose; label: string; unattendedRoot?: string; askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>; permissions?: PermissionPolicy }): Promise<RunHandle> {
+    const id = `${agent}|${scope}`;
+    const have = this.pool.get(id);
+    if (have) {
+      const h = await have.catch(() => undefined);
+      if (h?.rt.alive) {
+        // the same process serves the next turn: its questions go to whoever asks now
+        h.rt.opts.askPermission = o.askPermission;
+        return h;
+      }
+      if (h) this.opts.bus.info?.('agents', `${h.rt.spec.title} had stopped – starting it again`);
+      this.pool.delete(id);
+    }
+    const p = this.start(agent, o);
+    this.pool.set(id, p);
+    p.catch(() => this.pool.delete(id));
+    return p;
+  }
+
+  private async start(agent: AgentId, o: { cwd: string; purpose: GatewayPurpose; label: string; unattendedRoot?: string; askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>; permissions?: PermissionPolicy }): Promise<RunHandle> {
+    const g = await this.gw();
+    const spec = this.spec(agent);
+    const key = g.issueKey({ purpose: o.purpose, label: o.label });
+    const rt = new AgentRuntime({
+      agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
+      installDir: join(agentsInstallRoot(PKG_ROOT), agent),
+      home: join(kurultayHome(), 'agents', agent),
+      baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+      permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
+      unattendedRoot: o.unattendedRoot,
+      askPermission: o.askPermission,
+      settings: this.opts.settings?.(agent),
+      ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
+    });
+    rt.on('exit', () => g.revokeKey(key));
+    try {
+      await rt.start();
+    } catch (e) {
+      g.revokeKey(key);
+      await rt.close().catch(() => {});
+      throw e;
+    }
+    return { rt, key, agent };
+  }
+
+  /** the label of a run's key changes (a session renamed, the issue of a run) */
+  pin(h: RunHandle, model: string | undefined): void {
+    this.gateway?.pin(h.key, model);
+  }
+
+  /** stop the agent process of a scope (a Jira issue done, a project closed) */
+  async end(agent: AgentId, scope: string): Promise<void> {
+    const id = `${agent}|${scope}`;
+    const p = this.pool.get(id);
+    this.pool.delete(id);
+    const h = await p?.catch(() => undefined);
+    await h?.rt.close();
+  }
+
+  async close(): Promise<void> {
+    const all = [...this.pool.values()];
+    this.pool.clear();
+    await Promise.all(all.map(async (p) => (await p.catch(() => undefined))?.rt.close()));
+    await this.gateway?.close();
+    await this.fence.close();
+  }
+}
+
+/** the agent chosen for a kind of work (Settings › Agent), OpenCode when none or an unknown one is set */
+export function agentFor(choice: unknown): AgentId {
+  return isAgentId(choice) ? choice : DEFAULT_AGENT;
+}

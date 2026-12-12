@@ -65,6 +65,24 @@ const localScript = (step) => [
   { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } } },
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
+const DONE_CLAMP = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
+/** the "model" behind the bundled agent's stand-in (test/scripted-acp-agent.ts): what it does for each message of the tests */
+function agentScript(r) {
+  const msgs = r.messages;
+  const at = msgs.map((m) => m.role).lastIndexOf('user');
+  const user = String(msgs[at]?.content ?? '');
+  const step = msgs.slice(at + 1).filter((m) => m.role === 'tool').length;
+  const call = (name, args) => ({ content: '', toolCall: { name, args } });
+  const say = (content) => ({ content });
+  if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
+  if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
+  if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
+  if (/Implement clamp once more|^Do it$/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
+  if (/Make a plan/.test(user)) return say('## Steps\n1. In `src/mathutil.js` return `Math.min(Math.max(value, min), max)` instead of throwing.\n2. Run `node test.js`.');
+  if (/Which file has clamp/.test(user)) return say(`clamp is in src/mathutil.js (answered by ${r.model})`);
+  if (/Where is clamp/.test(user)) return say('clamp is defined in src/mathutil.js');
+  return say('OK');
+}
 const PROJECT = {
   'src/mathutil.js': TODO,
   'test.js': "import { clamp } from './src/mathutil.js';\nimport assert from 'node:assert';\nassert.strictEqual(clamp(5,0,10),5);\nassert.strictEqual(clamp(-3,0,10),0);\nassert.strictEqual(clamp(42,0,10),10);\n",
@@ -252,6 +270,7 @@ before(async () => {
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
     if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    if (r.messages[0]?.content === 'You are the test agent.') return agentScript(r);
     // the agent of "… then stop" waits until the test lets it go on: it is stopped while it works
     if (stopHeld && /You are working with the user in a conversation/.test(r.messages[0]?.content ?? '') && /Implement clamp, then stop/.test(JSON.stringify(r.messages))) return { content: '', after: stopHeld };
     if (/You review a change in a project/.test(r.messages[0]?.content ?? '')) return localScript(r.messages.filter((x) => x.role === 'tool').length);
@@ -268,7 +287,8 @@ before(async () => {
     executablePath: exe,
     // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
     args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token' },
+    // sessions run on the scripted stand-in of a bundled agent (it talks to the gateway like OpenCode does)
+    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
   });
   w = await app.firstWindow();
   w.on('pageerror', (e) => errors.push(e.message));
@@ -490,24 +510,19 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await w.locator('.where').getByRole('button', { name: 'Open project folder' }).click();
   const name = project.split(/[\\/]/).pop();
   await w.locator('.side .proj').getByText(name).waitFor();
-  // the folder is analysed at once, in the project's chat: a bar over the box, which waits for it
   await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p && !document.querySelector('select[aria-label="Project"]').disabled, project);
-  const bar = w.getByRole('progressbar', { name: 'Analysis of the project' });
-  await w.locator('.anbar', { hasText: 'Analysing the project' }).or(w.locator('.anbar', { hasText: 'The analysis is up to date' })).waitFor();
-  // read at once: while it says "Analysing", the box is locked and the bar shows its per cent
-  const now = await w.evaluate(() => ({ busy: /Analysing the project/.test(document.querySelector('.anbar')?.textContent ?? ''), locked: document.querySelector('textarea[aria-label="Message"]')?.disabled, pct: document.querySelector('.anbar .anpct')?.textContent }));
-  if (now.busy) {
-    assert.equal(now.locked, true);
-    assert.match(now.pct ?? '', /^\d+ %$/);
-    await shot('04b-analysing');
-  }
-  await w.locator('.anbar', { hasText: 'The analysis is up to date' }).waitFor({ timeout: 120_000 });
-  assert.equal(await bar.getAttribute('aria-valuenow'), '100');
+  // no analysis of Kurultay's own: the box takes the request at once
+  assert.equal(await w.locator('.anbar').count(), 0);
   assert.equal(await w.getByLabel('Message').isDisabled(), false);
   await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Message').press('Control+Enter');
+  // the agent asks before it runs a command: Always allow – for the rest of this session
+  const asks = w.getByRole('group', { name: 'The agent asks' });
+  await asks.waitFor({ timeout: 60_000 });
+  assert.match(await asks.textContent(), /The agent wants to run: node test\.js/);
+  await asks.getByRole('button', { name: /^Always allow/ }).click();
   // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
-  await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\. Build\/tests: passed \(run by the agent\)\.$/).waitFor({ timeout: 120_000 });
+  await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\.$/).waitFor({ timeout: 120_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor();
@@ -528,9 +543,9 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the folder was analysed when it was opened: the message does not analyse it again
   assert.equal(await agentStage.locator('.fstep', { hasText: /analys/i }).count(), 0, (await agentStage.locator('.fstep').allTextContents()).join(' | '));
   // the steps in plain words, paths as code; an edit says how many lines it added and removed
-  const edit = agentStage.locator('.fstep', { hasText: /^Writing/ }).first();
+  const edit = agentStage.locator('.fstep', { hasText: /^Editing/ }).first();
   await edit.waitFor();
-  assert.equal(await edit.locator('code').first().textContent(), 'mathutil.js');
+  assert.equal(await edit.locator('code').first().textContent(), 'src/mathutil.js');
   assert.equal(await agentStage.locator('.fstep', { hasText: /^Running/ }).first().locator('code').textContent(), 'node test.js');
   assert.equal(await edit.locator('.fdiff').textContent(), '+1 −1');
   // a step's detail when it is clicked: the diff, coloured
@@ -591,6 +606,9 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.locator('.side .status .ubar').count(), 2);
   assert.equal(await w.locator('.side .legend').count(), 0, 'the marks explain themselves');
   assert.match(await w.locator('.turn .meta .mode').first().textContent(), /mock-coder/, 'each turn names the model it worked on');
+  // the Session card names the agent and the agent's todo list
+  assert.match(await w.locator('aside.details').textContent(), /Agent: OpenCode/);
+  assert.match(await w.locator('aside.details [data-todos]').textContent(), /TODO · 1\/3/);
   await shot('08-applied');
 });
 
@@ -698,79 +716,39 @@ test('a plan when asked for one: nothing changed; "do it" goes on from the plan 
   assert.deepEqual([page.top, page.over <= 0], [0, true], JSON.stringify(page));
 });
 
-test('the agent asks a question with options; the answer lets the work go on', async () => {
+test('the agent asks before it acts; the question is a message of the session and the answer lets the work go on', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
   await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
   await w.getByRole('button', { name: 'Send' }).click();
   const box = w.getByRole('group', { name: 'The agent asks' });
   await box.waitFor({ timeout: 60_000 });
-  // the questions are a message in the conversation, under the steps
+  // the question is a message in the conversation, under the steps
   assert.equal(await w.locator('.turn').last().locator('.flow + .qmsg').count(), 1);
-  assert.match(await box.locator('.who').textContent(), /Kurultay asks · 2 questions/i);
-  const bounds = box.getByRole('group', { name: 'Should clamp also accept min > max (swap them)?' });
-  const tests = box.getByRole('group', { name: 'Which inputs should the tests cover?' });
-  const swap = bounds.getByRole('button', { name: /^Swap them/ });
-  assert.equal(await swap.textContent(), 'Swap themrecommended');
-  assert.equal(await swap.getAttribute('title'), 'clamp(5, 10, 0) works like clamp(5, 0, 10)', 'what it means, on hover');
-  assert.match(await tests.textContent(), /one or more/);
-  // the box under the conversation answers the first open question
+  const q = box.getByRole('group', { name: /^The agent wants to do this: Should clamp also accept min > max \(swap them\)\?$/ });
+  await q.waitFor();
+  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Always allow', 'Reject']);
+  // the box under the conversation answers it; Esc writes to the agent instead, Answer the agent brings it back
   const composer = w.locator('.composer');
-  const to = composer.locator('.answering .to');
   await w.locator('.composer.answering').waitFor();
-  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
   const answer = w.getByLabel('Your answer');
-  assert.equal(await answer.getAttribute('placeholder'), 'Write your answer …');
-  assert.match(await composer.locator('.row').textContent(), /Enter answers · Shift\+Enter new line/);
-  // Esc: the box writes to the agent again; Answer the agent brings the answer back
   await answer.press('Escape');
   assert.equal(await w.locator('.composer.answering').count(), 0);
-  assert.equal(await w.getByLabel('Message').isVisible(), true);
   assert.match(await composer.locator('.answering').textContent(), /The agent waits for your answer/);
   await composer.getByRole('button', { name: 'Answer the agent' }).click();
   await w.locator('.composer.answering').waitFor();
-  // Shift+Enter is a new line, not an answer
-  await answer.fill('Swap them');
-  await answer.press('Shift+Enter');
-  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
-  // a written answer: Enter answers it and the box goes on to the next question
-  await answer.fill('Swap them, and say so in a comment');
-  await answer.press('Enter');
-  assert.equal(await answer.inputValue(), '');
-  assert.equal(await to.textContent(), '2/2 · Which inputs should the tests cover?');
-  assert.equal(await bounds.locator('.qans').textContent(), 'Swap them, and say so in a comment');
-  assert.equal(await bounds.locator('.opt').count(), 0, 'an answered question shows its answer');
-  // an answer can be changed until all are answered: the question is open again, an option answers it
-  await bounds.locator('.qans').click();
-  assert.equal(await to.textContent(), '1/2 · Should clamp also accept min > max (swap them)?');
-  await swap.click();
-  assert.equal(await bounds.locator('.qans').textContent(), 'Swap them');
-  assert.equal(await to.textContent(), '2/2 · Which inputs should the tests cover?');
-  // nothing written and nothing picked: Enter says what is missing
-  await answer.press('Enter');
-  await toast(/Pick an option, or write your answer/);
-  // several options where it allows them; Enter sends the chosen ones
-  await tests.getByRole('button', { name: /^Below min/ }).click();
-  await tests.getByRole('button', { name: /^NaN/ }).click();
-  assert.equal(await tests.locator('.opt[aria-pressed="true"]').count(), 2, 'several choices where it allows them');
-  assert.equal(await tests.locator('.qdesc').textContent(), 'value < min · value is NaN', 'what the chosen ones mean');
-  assert.match(await answer.getAttribute('placeholder'), /press Enter to send the chosen options/);
   await shot('09e-agent-asks');
-  await answer.press('Enter');
+  await q.getByRole('button', { name: /^Allow/ }).click();
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
-  // the box is the session's again
   assert.equal(await w.locator('.composer.answering').count(), 0);
-  assert.equal(await composer.locator('.answering').isVisible(), false);
   assert.equal(await w.getByLabel('Message').isVisible(), true);
-  // the answers are steps of the agent
+  // the answer is a step of the agent
   const agent = w.locator('.turn').last().locator('.fstage[data-stage="agent"]');
   await agent.locator('.sth').click();
-  // a long stage shows its last steps; the earlier ones on a click
   if (await agent.locator('.fmore').count()) await agent.locator('.fmore').click();
   const said = await agent.locator('.fstep').allTextContents();
-  assert.ok(said.some((t) => /^You answered: Swap them$/.test(t)), said.join(' | '));
-  assert.ok(said.some((t) => /^You answered: Below min, NaN$/.test(t)), said.join(' | '));
+  assert.ok(said.some((t) => /^You answered: Allow$/.test(t)), said.join(' | '));
   await discardLast(w.locator('.turn').last());
   await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
 });
@@ -795,7 +773,11 @@ test('a session chooses its model; the picker shows the usage and the performanc
   await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="mock-coder-weak"]').click();
   await w.getByLabel('Message').fill('Which file has clamp?');
   await w.getByRole('button', { name: 'Send' }).click();
-  await w.locator('.answer', { hasText: 'mock-coder-weak' }).waitFor({ timeout: 60_000 });
+  // the weak model calls no tools: an agent cannot work with it – said in the turn, and the strong one answers
+  await w.locator('.answer', { hasText: 'answered by mock-coder-strong' }).waitFor({ timeout: 60_000 });
+  const turn = w.locator('.turn').last();
+  await turn.locator('.fstage .sth').click();
+  await turn.locator('.fstep', { hasText: /^Mock-coder-weak \(your choice\) cannot work with an agent – it does not call tools natively; mock-coder-strong works on it$/ }).waitFor();
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^mock-coder-weak$/ }).waitFor();
   // a question: its answer, and nothing changed
   assert.equal(await w.locator('.turn').last().locator('.result').count(), 0);

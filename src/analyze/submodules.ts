@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -154,7 +154,10 @@ export function readSubmoduleState(stateDir: string): SubmoduleState | undefined
 export function writeSubmoduleState(stateDir: string, state: SubmoduleState | undefined): void {
   const file = join(stateDir, STATE);
   try {
-    if (state?.all.length) writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+    if (state?.all.length) {
+      mkdirSync(stateDir, { recursive: true });
+      writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+    }
     else if (existsSync(file)) rmSync(file);
   } catch {
     /* the state folder may not exist yet: the next run writes it */

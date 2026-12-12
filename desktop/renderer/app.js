@@ -253,6 +253,8 @@ function dayOf(iso) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** the bundled agents by id (Settings › Agent) */
+const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code', goose: 'Goose', cline: 'Cline' };
 const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
 /** where the sidebar's list was scrolled to before a new screen was shown (see show) */
@@ -578,15 +580,11 @@ async function removeProject(btn, p) {
   });
 }
 
-/**
- * Open a project folder: Kurultay analyses it at once and shows its chat, with the analysis as a
- * bar over the box (the box takes a request when it is done).
- */
+/** Open a project folder and show its chat (the agent finds its way in the project itself). */
 async function openFolder() {
   const path = await api.pickFolder();
   if (!path) return undefined;
   await call('projects.add', { path });
-  await call('projects.analyse', { path });
   await loadSide();
   location.hash = `#/new/${encodeURIComponent(path)}`;
   return path;
@@ -988,39 +986,17 @@ function sessionScreen(id, projectArg, opts = {}) {
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
   const composer = h('div', { class: 'composer' }, answering, input);
-  // the analysis of the project just opened: a bar over the box; the box waits for it
-  const anBar = h('div', { class: 'anbar', style: 'display:none' });
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
-  const showAnalysis = (projects) => {
-    const root = rootOf();
-    const a = (projects ?? S.projects ?? []).find((x) => x.path === root)?.analysis;
-    const busy = !!a?.running;
-    // a model test closes the box too – unless an agent works here: what is written goes to it
+  // a model test closes the box – unless an agent works here: what is written goes to it
+  const lockForTest = () => {
     const testing = testingNow() && !data?.running;
-    input.disabled = busy || testing;
-    sendBtn.disabled = busy || testing;
-    if (busy) input.placeholder = 'Kurultay analyses the project – you can write when it is done …';
-    else if (testing) input.placeholder = WAIT_TEST;
-    else if (input.placeholder.startsWith('Kurultay analyses') || input.placeholder === WAIT_TEST) {
+    input.disabled = testing;
+    sendBtn.disabled = testing;
+    if (testing) input.placeholder = WAIT_TEST;
+    else if (input.placeholder === WAIT_TEST) {
       setMode();
       syncComposer();
     }
-    // a folder's analysis shows its end for a minute; a turn's update says it in the turn's log
-    const recent = a && !a.running && !a.inTurn && a.at && Date.now() - Date.parse(a.at) < 60_000;
-    if (!a || (!busy && !recent && !(a.error && !a.inTurn))) {
-      anBar.style.display = 'none';
-      return;
-    }
-    anBar.style.display = '';
-    anBar.className = `anbar${a.error ? ' fail' : busy ? '' : ' ok'}`;
-    set(anBar,
-      h('div', { class: 'anrow' },
-        h('b', {}, a.error ? 'The analysis did not finish' : busy ? (a.inTurn ? 'Updating the analysis' : 'Analysing the project') : 'The analysis is up to date'),
-        h('span', { class: 'muted anphase', title: a.error ?? a.phase }, a.error ?? a.phase),
-        h('span', { class: 'grow' }),
-        busy ? h('span', { class: 'anpct' }, `${a.pct} %`) : null,
-        busy && !a.inTurn ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => call('projects.stopAnalysis', { path: root })) }, 'Stop') : null),
-      busy || !a.error ? h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Analysis of the project', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(busy ? a.pct : 100) }, h('div', { style: `width:${busy ? a.pct : 100}%` })) : null);
   };
   // from Projects: the project is chosen already – no picker
   const fixedProject = !id && opts.fixed ? (S.projects ?? []).find((x) => x.path === projectArg) : undefined;
@@ -1152,8 +1128,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
-  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, anBar, composer));
-  projSelect.addEventListener('change', () => showAnalysis());
+  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, composer));
+  projSelect.addEventListener('change', () => lockForTest());
   const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
@@ -1347,8 +1323,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       const what = `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`;
       return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, r.applied && files.length ? `${what} – ${stat} changed in your folder before that.` : what), r.applied && files.length ? viewDiff : null, discard);
     }
-    if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed in your folder: ${stat}. Build/tests: ${r.verify ?? 'not run'}.`, lost), viewDiff, discard);
-    if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not in your folder (${r.status}): ${stat}. Build/tests: ${r.verify ?? 'not run'}.`), viewDiff);
+    if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed in your folder: ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`, lost), viewDiff, discard);
+    if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not in your folder (${r.status}): ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`), viewDiff);
     return h('div', { class: `result ${r.status === 'failed' ? 'fail' : 'warn'}` }, h('span', { class: 'txt' }, `No change (${r.status}).`));
   }
 
@@ -1395,7 +1371,6 @@ function sessionScreen(id, projectArg, opts = {}) {
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
-    const a = p?.analysis;
     const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
     set(aside, h('div', { class: 'scard' },
       h('section', { class: 'ctx' }, h('b', { class: 'stitle' }, 'Session'),
@@ -1404,7 +1379,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('span', { class: 'muted sfoot' }, tokens ? `${k(tokens)} tokens · ${plural(requests, 'request')}` : 'no requests yet')),
       h('section', {}, h('div', {}, h('b', { class: 'stitle' }, 'Project'), ' ', h('span', { class: 'sval', title: data?.project }, data?.name ?? '')),
         p?.branch ? h('div', { class: 'mono sval' }, p.branch) : null,
-        a ? h('div', { class: 'muted' }, h('span', { class: 'sdot', style: `background:${a.error ? 'var(--red)' : a.running ? 'var(--orange)' : 'var(--green)'}` }), a.error ? 'The analysis did not finish' : a.running ? `Analysing · ${a.pct} %` : 'Analysis up to date') : null),
+        data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
@@ -1493,7 +1468,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       fillProjects();
       renderTurns();
       renderAside();
-      showAnalysis();
+      lockForTest();
       return;
     }
     try {
@@ -1512,7 +1487,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderTurns();
     syncComposer();
     renderAside();
-    showAnalysis();
+    lockForTest();
   }
   /** Done, Failed …; while it works: Working and how long the turn takes. */
   function paintPill() {
@@ -1538,7 +1513,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'session' && cid === id) return refresh();
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
-      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; showAnalysis(p); }).catch(() => undefined);
+      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; lockForTest(); }).catch(() => undefined);
     },
     // a model test began or ended: the box and the Implement button follow
     status: () => {

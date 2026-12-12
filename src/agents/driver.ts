@@ -21,6 +21,8 @@ export interface ToolStep {
   paths: string[];
   input?: unknown;
   output?: string;
+  /** file changes the agent reported with the step (ACP diff content) */
+  diffs?: Array<{ path: string; oldText?: string | null; newText: string }>;
 }
 
 export type AgentEvent =
@@ -50,6 +52,8 @@ export interface RuntimeOptions extends LaunchContext {
   clientVersion: string;
   /** asks the user; default: reject. Not called for actions the policy already allows. */
   askPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>;
+  /** folders the agent may read without asking (Kurultay's skills for the project) */
+  readRoots?: string[];
   /** a folder an unattended run may write in: edits inside it are allowed, anything else is refused without asking */
   unattendedRoot?: string;
 }
@@ -75,6 +79,12 @@ function stepPaths(u: AcpUpdate): string[] {
   const raw = u.rawInput as Record<string, unknown> | undefined;
   if (raw && typeof raw === 'object') for (const k of ['filePath', 'file_path', 'path', 'absolute_path']) if (typeof raw[k] === 'string') out.add(raw[k] as string);
   return [...out];
+}
+
+function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
+  const content = Array.isArray(u.content) ? u.content : u.content ? [u.content] : [];
+  const d = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
+  return d.length ? d : undefined;
 }
 
 export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; exit: [code: number | null]; stderr: [string] }> {
@@ -132,6 +142,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return s;
   }
 
+  /** a session this process opened or resumed */
+  has(sessionId: string): boolean {
+    return this.cwds.has(sessionId);
+  }
+
   get canLoad(): boolean {
     return !!this.init?.agentCapabilities?.loadSession;
   }
@@ -185,6 +200,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           paths: [...new Set([...(prev?.paths ?? []), ...stepPaths(u)])],
           input: u.rawInput ?? prev?.input,
           output: u.content ? contentText(u.content) || prev?.output : prev?.output,
+          diffs: stepDiffs(u) ?? prev?.diffs,
         };
         this.steps.set(id, step);
         emit({ type: 'tool', step });
@@ -205,6 +221,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isKurultayTool(step.title)) return pick('allow_once');
+    // reading the skills Kurultay pointed the agent at
+    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => (this.opts.readRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // unattended runs (Jira, review): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
       const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
