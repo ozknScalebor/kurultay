@@ -1,18 +1,12 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { kurultayHome, loadConfig, PROJECT_MARK, type KurultayConfig } from './config.js';
-import { Materializer } from './agent/workspace.js';
-import { ProjectIndex, type BuildStats, type IndexProgress } from './index/project-index.js';
-import { resolveEmbedder } from './index/embeddings.js';
-import { McpManager } from './mcp/manager.js';
-import { errorMessage } from './util/async.js';
 import { defaultCapabilities, readCapabilitiesFile } from './llm/models.js';
 import { loadProfile } from './probe/profile.js';
 import { Router } from './llm/router.js';
 import { ModelStats } from './llm/stats.js';
 import { EventBus } from './util/events.js';
-import { detectPipelineVerify } from './orchestrator/pipeline.js';
-import { knownPipelineVars } from './analyze/pipeline-vars.js';
+import { detectPipelineVerify } from './analyze/pipeline.js';
 import { detectBuildSystem } from './analyze/build-files.js';
 import { SkillRegistry } from './skills/skills.js';
 
@@ -23,7 +17,6 @@ export interface App {
   configPath: string;
   bus: EventBus;
   router: Router;
-  materializer: Materializer;
   /** whether router models come from a probe (true) or plain discovery (false) */
   probed: boolean;
   /** the CI pipeline file the build/test commands were taken from (none were configured) */
@@ -32,9 +25,9 @@ export interface App {
 
 /**
  * Build and test commands when the configuration has none: a skill that gives them (frontmatter
- * build: / test:), else the project's CI pipeline, with the values of its open variables found in
- * the code (pipeline-vars.json) or set in verify.variables. Changes config.verify; returns where
- * they came from ("skill <name>" or the pipeline file). Called again after an analysis.
+ * build: / test:), else the project's CI pipeline, with the values of its open variables set in
+ * verify.variables. Changes config.verify; returns where they came from ("skill <name>" or the
+ * pipeline file).
  */
 export function applyPipelineVerify(root: string, config: KurultayConfig, stateDir: string, bus?: EventBus, quiet = false): string | undefined {
   const own = config.verify as typeof config.verify & { fromPipelineSet?: boolean };
@@ -51,7 +44,7 @@ export function applyPipelineVerify(root: string, config: KurultayConfig, stateD
     Object.defineProperty(config.verify, 'announced', { value: key, enumerable: false, configurable: true });
   };
   const skill = buildSkill(root, config, stateDir);
-  const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, knownPipelineVars(stateDir, config));
+  const p = config.verify.fromPipeline === false ? undefined : detectPipelineVerify(root, process.platform, config.verify.pipelineFile, config.verify.variables ?? {});
   // last: the project's build system itself (CMakeLists.txt, pom.xml, build.gradle…), when the
   // pipeline gives nothing runnable
   // a pipeline with some of its build/test commands still waiting for a value is not runnable as a
@@ -145,46 +138,5 @@ export async function createApp(opts: { root?: string; config?: string; bus?: Ev
   if (router.size === 0 && opts.requireModels !== false) {
     router.register(await router.discover(opts.discoverTimeoutMs ? AbortSignal.timeout(opts.discoverTimeoutMs) : undefined));
   }
-  return { root, stateDir, config, configPath: path, bus, router, materializer: new Materializer(root, stateDir), probed, verifyFrom };
-}
-
-/**
- * Semantic retrieval: find the embedding model and embed new/changed chunks
- * (incremental). Without an embedding model search stays BM25-only.
- */
-export async function prepareRetrieval(app: App, index: ProjectIndex, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<{ model?: string; embedded: number; vectors: number; error?: string }> {
-  index.embedder ??= await resolveEmbedder(app.config, app.bus, opts.signal);
-  if (!index.embedder) return { embedded: 0, vectors: 0 };
-  try {
-    const r = await index.buildVectors({ signal: opts.signal, onProgress: opts.onProgress });
-    return { model: index.embedder.key, embedded: r.embedded, vectors: index.vectorCount };
-  } catch (e) {
-    const error = errorMessage(e);
-    app.bus.warn('embeddings', `could not build vectors (${error}); search continues with BM25`);
-    return { model: index.embedder.key, embedded: 0, vectors: index.vectorCount, error };
-  }
-}
-
-/** Start the configured MCP servers (none configured → undefined). Call close() when done. */
-export async function startMcp(app: App): Promise<McpManager | undefined> {
-  if (!Object.keys(app.config.mcp?.servers ?? {}).length) return undefined;
-  const m = new McpManager(app.config.mcp, app.bus);
-  await m.start();
-  return m;
-}
-
-export function loadOrBuildIndex(app: App, rebuild = false): { index: ProjectIndex; stats: ReturnType<ProjectIndex['build']> | undefined } {
-  const index = (!rebuild && ProjectIndex.load(app.root, app.stateDir)) || new ProjectIndex(app.root, app.stateDir);
-  // build() is incremental: unchanged files keep their symbols and summaries
-  const stats = index.build({ include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes });
-  index.save();
-  return { index, stats };
-}
-
-/** loadOrBuildIndex() letting other work run while it scans and reads (the desktop's UI stays live on a large project). */
-export async function loadOrBuildIndexAsync(app: App, opts: { onProgress?: (p: IndexProgress) => void; signal?: AbortSignal } = {}): Promise<{ index: ProjectIndex; stats: BuildStats }> {
-  const index = ProjectIndex.load(app.root, app.stateDir) || new ProjectIndex(app.root, app.stateDir);
-  const stats = await index.buildAsync({ include: app.config.index.include, exclude: app.config.index.exclude, maxFileBytes: app.config.index.maxFileBytes }, opts.onProgress, opts.signal);
-  index.save();
-  return { index, stats };
+  return { root, stateDir, config, configPath: path, bus, router, probed, verifyFrom };
 }

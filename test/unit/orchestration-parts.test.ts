@@ -1,86 +1,15 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { Materializer, Overlay } from '../../src/agent/workspace.js';
-import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { focusTerms, renderReport } from '../../src/orchestrator/orchestrator.js';
-import { makePlan } from '../../src/orchestrator/planner.js';
-import { detectVerifyCommands, renderVerify, verifyFailureText, verifyOverlay } from '../../src/orchestrator/verify.js';
-import { caps, config, lastUser, recordingBus, routerFor, tmpProject } from '../helpers.js';
+import { type MockServerHandle } from '../../src/mock/server.js';
+import { detectVerifyCommands } from '../../src/analyze/verify.js';
+import { tmpProject } from '../helpers.js';
 
 const servers: MockServerHandle[] = [];
 after(async () => {
   await Promise.all(servers.map((s) => s.close()));
 });
 
-async function routerWith(models: Parameters<typeof startMockServer>[0]) {
-  const s = await startMockServer(models);
-  servers.push(s);
-  const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-  const bus = recordingBus();
-  return { s, router: routerFor(cfg, models.map((m) => caps(m.id, 'e')), bus), bus, cfg };
-}
-
-
-describe('planner', () => {
-  it('merges several drafts through a judge and normalises the result', async () => {
-    let judged = '';
-    const { router } = await routerWith([
-      {
-        id: 'p', quality: 'good', tools: true, ctx: 65536,
-        handler: (q) => {
-          const u = lastUser(q.messages);
-          if (/Several planners proposed/.test(u)) {
-            judged = u;
-            return { content: JSON.stringify({ understanding: 'merged', acceptance_criteria: ['ok'], subtasks: [{ id: 'A', title: 'a', description: 'do a', files: ['a.c'], depends_on: ['B', 'A', 'ghost'] }, { id: 'B', title: 'b', description: 'do b' }] }) };
-          }
-          return { content: JSON.stringify({ understanding: 'draft', subtasks: [{ title: 'only' }] }) };
-        },
-      },
-      { id: 'q', quality: 'good', tools: true, ctx: 65536, handler: () => ({ content: '```json\n{"understanding":"q","subtasks":[{"id":"Z","title":"z"}]}\n```' }) },
-    ]);
-    const plan = await makePlan(router, 'task', 'ctx', { drafts: 2, contextTokens: 4000 });
-    assert.match(judged, /<plan id="A">[\s\S]*<plan id="B">/);
-    assert.equal(plan.understanding, 'merged');
-    assert.deepEqual(plan.subtasks.map((s) => [s.id, s.dependsOn]), [['A', ['B']], ['B', []]], 'self and unknown deps removed');
-    assert.equal(plan.authors.length, 3);
-  });
-
-  it('falls back to a single subtask when no model produces a valid plan; breaks cycles; caps at 8', async () => {
-    const { router, bus } = await routerWith([{ id: 'x', quality: 'good', tools: true, ctx: 65536, handler: () => ({ content: 'no plan, sorry' }) }]);
-    const fb = await makePlan(router, 'the task', 'ctx', { drafts: 1, contextTokens: 4000, bus });
-    assert.deepEqual(fb.subtasks.map((s) => s.description), ['the task']);
-    assert.ok(bus.ofType('log.warn').some((e) => /no valid plan/.test(e.message ?? '')));
-    const many = Array.from({ length: 12 }, (_, i) => ({ id: `T${i}`, title: `t${i}`, depends_on: i === 0 ? ['T1'] : i === 1 ? ['T0'] : [] }));
-    const { router: r2 } = await routerWith([{ id: 'y', quality: 'good', tools: true, ctx: 65536, handler: () => ({ content: JSON.stringify({ subtasks: many }) }) }]);
-    const capped = await makePlan(r2, 't', 'c', { drafts: 1, contextTokens: 4000 });
-    assert.equal(capped.subtasks.length, 8);
-    assert.ok(capped.subtasks.every((s) => s.dependsOn.length === 0), 'cycle T0<->T1 broken');
-  });
-});
-
 describe('verification', () => {
-  it('scores build/test/lint, stops after a failing build, and skips when unconfigured', async () => {
-    const root = tmpProject({ 'ok.txt': 'x' });
-    const m = new Materializer(root, join(root, '.k'));
-    const o = new Overlay('o', root);
-    const base = { endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] };
-    const pass = await verifyOverlay(o, m, config({ ...base, verify: { build: 'node -e "0"', test: 'node -e "0"', lint: 'node -e "process.exit(1)"' } }));
-    assert.equal(pass.ok, false);
-    assert.equal(pass.score, 0.9);
-    const brokenBuild = await verifyOverlay(o, m, config({ ...base, verify: { build: 'node -e "process.exit(2)"', test: 'node -e "0"' } }));
-    assert.equal(brokenBuild.steps.length, 1, 'tests are not run on a broken build');
-    assert.equal(brokenBuild.score, 0);
-    assert.match(verifyFailureText(brokenBuild), /exit 2/);
-    assert.match(renderVerify(brokenBuild), /build: ❌/);
-    const skipped = await verifyOverlay(o, m, config(base));
-    assert.deepEqual([skipped.skipped, skipped.ok], [true, true]);
-    assert.match(renderVerify(skipped), /No verification commands/);
-    // the overlay content is what the commands see
-    o.write('ok.txt', 'from-overlay');
-    const sees = await verifyOverlay(o, m, config({ ...base, verify: { test: `node -e "process.exit(require('fs').readFileSync('ok.txt','utf8')==='from-overlay'?0:1)"` } }));
-    assert.equal(sees.ok, true);
-  });
 
   it('detects build systems for kurultay init', () => {
     const cases: Array<[Record<string, string>, RegExp, RegExp | null]> = [
@@ -110,27 +39,3 @@ describe('verification', () => {
   });
 });
 
-describe('orchestrator helpers', () => {
-  it('extracts focus identifiers and file paths from task text', () => {
-    const f = focusTerms('Fix uart_init in src/drv/uart.c and update UartDriver::open plus CMakeLists.txt; see docs');
-    assert.ok(f.files.includes('src/drv/uart.c'));
-    assert.ok(f.files.includes('CMakeLists.txt'));
-    assert.ok(f.identifiers.includes('uart_init'));
-    assert.ok(f.identifiers.includes('UartDriver'));
-    assert.ok(!f.identifiers.includes('docs'));
-  });
-
-  it('renders a readable report', () => {
-    const md = renderReport(
-      {
-        sessionId: 's', sessionDir: '/x', task: 'T', iterations: 2, status: 'incomplete', modelsUsed: ['a@e'], changedFiles: ['f.c'], diffPath: '/x/changes.diff', reportPath: '/x/REPORT.md',
-        plan: { understanding: 'u', acceptance: ['c1'], subtasks: [], authors: ['a@e'] },
-        subtasks: [{ subtask: { id: 'T1', title: 'one', description: '', files: [], dependsOn: [], critical: true }, iteration: 1, candidates: [{ worker: 'T1-1', models: ['a@e'], status: 'done', files: 1, verify: 'passed', summary: '' }], winner: { worker: 'T1-1', models: ['a@e'] }, fixes: 1, failovers: [{ worker: 'T1-1', from: 'x@e', to: 'a@e', step: 2, reason: 'ilk token gelmedi' }], status: 'done' }],
-        skills: { available: 2, used: [{ name: 'driver', worker: 'w1', how: 'preload', reason: 'keyword' }], diagnostics: [] },
-        merge: { written: ['f.c'], deleted: [], merged3way: [], conflicts: ['g.c'] },
-      },
-      '--- a/f.c\n+++ b/f.c\n@@ -1 +1 @@\n-a\n+b\n',
-    );
-    for (const want of ['**Status:** incomplete', '(+1 / -1)', '🏆', 'Fix rounds: 1', 'step 2: x@e → a@e (ilk token gelmedi)', 'conflicts: 1', '- g.c', '- c1']) assert.ok(md.includes(want), want);
-  });
-});

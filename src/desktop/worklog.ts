@@ -1,5 +1,5 @@
 import type { JiraLineKind } from '../integrations/jira-progress.js';
-import { describePurpose, describeTool } from '../tui/activity.js';
+import { describePurpose, describeTool } from '../ui/activity.js';
 import type { AgentEvent } from '../agents/driver.js';
 import type { KEvent } from '../util/events.js';
 import { plural } from '../util/text.js';

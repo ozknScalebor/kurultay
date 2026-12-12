@@ -78,7 +78,23 @@ const ask = (method: string, params: unknown): Promise<{ result?: unknown; error
 const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.id}.json`), JSON.stringify(s));
 const load = (id: string): Session | undefined => { const f = join(HOME, 'sessions', `${id}.json`); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Session) : undefined; };
 
-createInterface({ input: process.stdin }).on('line', (line) => {
+// --interactive: its own terminal interface (what `kurultay tui` opens): every line typed is one question to the gateway
+const INTERACTIVE = process.argv.includes('--interactive');
+if (INTERACTIVE) {
+  process.stdout.write(`test agent on ${BASE}\n`);
+  const lines = createInterface({ input: process.stdin });
+  let queue = Promise.resolve();
+  lines.on('line', (line) => {
+    queue = queue.then(async () => {
+      const res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent (terminal).' }, { role: 'user', content: line }] }) });
+      const j = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      process.stdout.write(`agent> ${res.ok ? (j.choices?.[0]?.message?.content ?? '') : `error ${res.status}`}\n`);
+    });
+  });
+  lines.on('close', () => void queue.then(() => process.exit(0)));
+}
+
+if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
   void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String((e as Error)?.message ?? e) } }); });

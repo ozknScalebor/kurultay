@@ -102,3 +102,6 @@ export function readCapabilitiesFile(path: string): CapabilitiesFile | undefined
   }
   return undefined;
 }
+
+/** embedding, reranker and speech models: they cannot chat */
+export const NON_CHAT_MODEL = /embed|rerank|bge-|\be5-|nomic-embed|gte-|minilm|whisper|tts/i;

@@ -4,8 +4,7 @@ import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
-import { unifiedDiff } from '../agent/diff.js';
+import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
 import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
@@ -14,15 +13,13 @@ import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, ModelsDownError,
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
-import { loadState, rememberWorkspace, saveState } from '../tui/state.js';
+import { loadState, rememberWorkspace, saveState } from './state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
-import type { ProjectIndex } from '../index/project-index.js';
 import { Router } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
-import { withHistory } from '../orchestrator/planner.js';
-import { sessionHistory } from './history.js';
+import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
@@ -30,7 +27,7 @@ import { LocalReviews, type LocalScope } from './local-review.js';
 import { Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
-import type { AskQuestion } from '../agent/tools.js';
+import type { AskQuestion } from '../agents/ask.js';
 import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { agentGuidance, type Guidance } from '../agents/guidance.js';
@@ -1320,7 +1317,7 @@ export class DesktopService extends EventEmitter {
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
     const t = this.discardable(s);
     if (!t?.work) throw new Error('there are no changes to discard');
-    const file = this.checkpointOf(s, t);
+    const file = this.checkpointOf(t);
     const cp = file ? readCheckpoint(file) : undefined;
     if (!file || !cp) throw new Error('what the files were before this task is no longer kept – it cannot be discarded');
     const changedSince = modifiedSince(s.project, cp);
@@ -1341,16 +1338,11 @@ export class DesktopService extends EventEmitter {
     return { ok: true, restored: r.restored, kept: r.skipped };
   }
 
-  /** The checkpoint of a turn's work; made from the work's journal when the turn was cut off before it wrote one. */
-  private checkpointOf(s: SessionData, t: Turn): string | undefined {
+  /** The checkpoint of a turn's work (none: it changed nothing, or it was cut off before it could write one). */
+  private checkpointOf(t: Turn): string | undefined {
     if (!t.work) return undefined;
     const file = join(t.work, 'checkpoint.json');
-    if (existsSync(file)) return file;
-    const journal = join(t.work, 'live.json');
-    if (!existsSync(journal)) return undefined;
-    const left = checkpointFromJournal(s.project, journal, file, `${basename(t.work)}: ${t.text.split('\n')[0].slice(0, 120)}`);
-    if (left.length && !existsSync(join(t.work, 'changes.diff'))) writeFileSync(join(t.work, 'changes.diff'), left.map((f) => unifiedDiff(f.path, f.before ?? undefined, f.after ?? undefined)).filter(Boolean).join(''));
-    return left.length ? file : undefined;
+    return existsSync(file) ? file : undefined;
   }
 
   /** What a turn that did not come to its end left in the folder (stopped, failed, or the app closed). */
@@ -1362,7 +1354,6 @@ export class DesktopService extends EventEmitter {
       void this.recoverTurn(s, t, readFileSync(tree, 'utf8').trim());
       return;
     }
-    this.checkpointOf(s, t);
     const diffPath = join(t.work, 'changes.diff');
     const files = existsSync(diffPath) && existsSync(join(t.work, 'checkpoint.json')) ? diffFiles(readDiff(diffPath)) : [];
     if (!files.length) return;
@@ -1628,9 +1619,6 @@ export class DesktopService extends EventEmitter {
 
   /** when a project was last compared with its remote (root → time) */
   private readonly upstreamAt = new Map<string, number>();
-
-  /** projects made ready while the app runs (root → its index): their next message starts at once */
-  private readonly prepared = new Map<string, ProjectIndex>();
 
   /**
    * The project's git submodules: the missing ones are fetched (git submodule update); when that

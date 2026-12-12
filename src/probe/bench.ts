@@ -1,5 +1,5 @@
 import vm from 'node:vm';
-import { applyReplacement, parseSearchReplace } from '../agent/edits.js';
+import { applyReplacement, parseSearchReplace } from './edits.js';
 
 /**
  * Tiny, language-neutral coding benchmark evaluated offline in a node:vm sandbox.

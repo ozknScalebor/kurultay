@@ -125,3 +125,54 @@ describe('bundled agents', () => {
     assert.deepEqual(merge({ a: { b: 1, c: [1, 2] }, d: 1 }, { a: { c: [3] }, e: 2 }), { a: { b: 1, c: [3] }, d: 1, e: 2 });
   });
 });
+
+describe('is an agent in the package?', () => {
+  it('looks for its program where the agents are installed', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const { agentInstalled } = await import('../../src/agents/host.js');
+    const prev = { dir: process.env.KURULTAY_AGENTS_DIR, test: process.env.KURULTAY_TEST_AGENT };
+    delete process.env.KURULTAY_TEST_AGENT;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'k-agents-'));
+      process.env.KURULTAY_AGENTS_DIR = dir;
+      assert.equal(agentInstalled('opencode'), false);
+      const bin = join(dir, 'opencode', AGENTS.opencode.bin());
+      mkdirSync(join(bin, '..'), { recursive: true });
+      writeFileSync(bin, '');
+      assert.equal(agentInstalled('opencode'), true);
+      process.env.KURULTAY_TEST_AGENT = 'x.js';
+      assert.equal(agentInstalled('goose'), true, 'the tests\' stand-in is always there');
+    } finally {
+      for (const [k, v] of [['KURULTAY_AGENTS_DIR', prev.dir], ['KURULTAY_TEST_AGENT', prev.test]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});
+
+describe('what each agent is told about a model, and what it leaves behind', () => {
+  it('the model names each agent takes; the tests\' stand-in takes them as they are', async () => {
+    const { testAgentSpec } = await import('../../src/agents/host.js');
+    assert.deepEqual(AGENT_IDS.map((id) => AGENTS[id].modelValue('m1')), ['kurultay/m1', 'm1', 'm1', 'm1']);
+    const t = testAgentSpec('goose', '/x/agent.js');
+    assert.equal(t.modelValue('m1'), 'm1');
+    assert.equal(t.bin(), '/x/agent.js');
+    assert.deepEqual(t.interactive!(['a']), ['a', '--interactive']);
+  });
+
+  it('a Cline hub left running is ended when the agent closes; no hub, nothing happens', async () => {
+    const { spawn } = await import('node:child_process');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const home = mkdtempSync(join(tmpdir(), 'k-cline-home-'));
+    AGENTS.cline.stopHelpers!(home);
+    const hub = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    const exited = new Promise<void>((r) => hub.on('exit', () => r()));
+    const dir = join(home, 'cline', 'data', 'locks', 'hub');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'production.json'), JSON.stringify({ pid: hub.pid }));
+    AGENTS.cline.stopHelpers!(home);
+    await exited;
+    assert.ok(hub.exitCode !== null || hub.signalCode !== null);
+  });
+});

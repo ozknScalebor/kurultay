@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { executeTool, toolCatalogue, toolSpecs, type ToolContext } from '../../src/agent/tools.js';
-import { Materializer, Overlay } from '../../src/agent/workspace.js';
-import { ProjectIndex } from '../../src/index/project-index.js';
-import { SKILL_TEMPLATE, SkillRegistry, selectSkillsFor, skillTag, stageGuidance } from '../../src/skills/skills.js';
+import { SKILL_TEMPLATE, SkillRegistry, skillTag, stageGuidance } from '../../src/skills/skills.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../../src/util/frontmatter.js';
-import { config, tmpProject } from '../helpers.js';
+import { tmpProject } from '../helpers.js';
 
 const skill = (fm: string, body = 'Steps') => `---\n${fm}\n---\n${body}\n`;
 
@@ -200,19 +197,6 @@ describe('skill selection and rendering', () => {
     assert.equal(reg.score(driver, ''), 0);
   });
 
-  it('selects preload in priority order and recommends lexically', () => {
-    const sel = selectSkillsFor(reg, { text: 'sürücü ekle, $logging kullan', files: ['src/drivers/spi.c'], explicit: ['secret', 'unknown'], planned: ['driver', 'logging', 'nope'], maxPreload: 3 });
-    assert.deepEqual(sel.preload.map((s) => s.name), ['secret', 'logging', 'always-on', 'c-only', 'driver']);
-    assert.equal(sel.reasons.secret, 'selected explicitly');
-    assert.equal(sel.reasons.logging, 'mentioned with $');
-    assert.equal(sel.reasons['always-on'], 'always');
-    const planned = selectSkillsFor(reg, { text: 'something else', files: ['README.md'], planned: ['logging', 'secret'] });
-    assert.deepEqual(planned.preload.map((s) => s.name), ['always-on', 'logging'], 'hidden skills are never planner-selected');
-    assert.equal(planned.reasons.logging, 'chosen by the planner');
-    const rec = selectSkillsFor(reg, { text: 'what are the log format rules', files: [] });
-    assert.deepEqual(rec.recommended, ['logging']);
-  });
-
   it('renders the catalogue, bodies with arguments and supporting files', () => {
     const cat = reg.catalogue({ files: ['src/app.js'], exclude: ['always-on'], recommended: ['logging'] });
     assert.match(cat, /<available_skills>/);
@@ -237,43 +221,6 @@ describe('skill selection and rendering', () => {
     assert.equal(parseFrontmatter(tpl).data.name, 'new-job');
   });
 
-  it('exposes skill and skill_file tools only when skills exist', async () => {
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] });
-    const index = new ProjectIndex(root, join(root, '.kurultay'));
-    index.build();
-    const events: string[] = [];
-    const ctx: ToolContext = {
-      workerId: 'w',
-      root,
-      overlay: new Overlay('w', root),
-      index,
-      materializer: new Materializer(root, join(root, '.kurultay')),
-      config: cfg,
-      skills: reg,
-      loadedSkills: new Set(),
-      explicitSkills: new Set(),
-      bus: { emitEvent: (t: string) => events.push(t) } as unknown as ToolContext['bus'],
-    };
-    assert.ok(toolSpecs(undefined, { skills: true }).some((t) => t.function.name === 'skill'));
-    assert.ok(!toolSpecs(undefined, { skills: false }).some((t) => t.function.name === 'skill'));
-    assert.ok(!toolCatalogue(undefined, { skills: false }).includes('skill_file'));
-    const loaded = await executeTool('skill', { name: 'driver', args: 'spi' }, ctx);
-    assert.match(loaded.output, /Driver spi:/);
-    assert.deepEqual(events, ['skill.load']);
-    assert.match((await executeTool('skill', { name: 'driver' }, ctx)).output, /already loaded/);
-    const missing = await executeTool('skill', { name: 'nope' }, ctx);
-    assert.equal(missing.isError, true);
-    assert.match(missing.output, /Available skills: .*logging/);
-    const hidden = await executeTool('skill', { name: 'secret' }, ctx);
-    assert.equal(hidden.isError, true);
-    ctx.explicitSkills!.add('secret');
-    assert.match((await executeTool('skill', { name: 'secret' }, ctx)).output, /<skill name="secret"/);
-    assert.match((await executeTool('skill_file', { name: 'driver', path: 'references/api.md' }, ctx)).output, /^driver\/references\/api\.md\n# API/);
-    assert.equal((await executeTool('skill_file', { name: 'nope', path: 'x' }, ctx)).isError, true);
-    assert.equal((await executeTool('skill_file', { name: 'driver', path: '../../x' }, ctx)).isError, true);
-    const none = await executeTool('skill', { name: 'driver' }, { ...ctx, skills: SkillRegistry.empty() });
-    assert.match(none.output, /has no skills/);
-  });
 });
 
 describe('skill files on disk', () => {
@@ -302,15 +249,6 @@ describe('skill tags: each skill at its step', () => {
     assert.deepEqual(Object.fromEntries(reg.visible().map((s) => [s.name, s.tag])), { mvn: 'build', plain: 'general', review: 'review', style: 'coding', tests: 'testing', weird: 'general' });
     assert.equal(skillTag('Commit'), 'deliver');
     assert.equal(skillTag(undefined), 'general');
-  });
-
-  it('a coding agent gets coding and testing skills by themselves; the fix-the-build agent build ones; keywords only pick general skills', () => {
-    const coding = selectSkillsFor(reg, { text: 'add a uart driver', files: [] });
-    assert.deepEqual(coding.preload.map((s) => s.name).sort(), ['plain', 'style', 'tests']);
-    assert.equal(coding.reasons.style, 'tag: coding');
-    assert.equal(coding.reasons.plain, 'keyword match');
-    const fix = selectSkillsFor(reg, { text: 'the build fails', files: [], step: 'fix' });
-    assert.deepEqual(fix.preload.map((s) => s.name).sort(), ['mvn', 'style', 'tests']);
   });
 
   it('the text of a step\'s skills, for its prompt', () => {

@@ -260,6 +260,21 @@ describe('network fence', () => {
     });
     assert.equal(code, 403);
     assert.deepEqual(f.hits.map((h) => [h.kind, h.host]), [['connect', 'models.dev:443'], ['http', 'telemetry.example.com']]);
+    // a relative request names its host in the Host header; a broken request is dropped; starting twice keeps the port
+    const rel = await new Promise<number>((resolve) => {
+      request({ host: '127.0.0.1', port, path: '/x', headers: { host: 'cdn.example.org' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); }).end();
+    });
+    assert.equal(rel, 403);
+    assert.equal(f.hits.at(-1)!.host, 'cdn.example.org');
+    await new Promise<void>((resolve) => {
+      const s = connect(port, '127.0.0.1', () => s.write('NOT HTTP AT ALL\r\n\r\n'));
+      s.on('error', () => resolve());
+      s.on('close', () => resolve());
+    });
+    assert.equal(await f.start(), port);
+    for (let i = 0; i < 510; i++) (f as unknown as { hit: (h: string, k: string) => void }).hit(`h${i}`, 'http');
+    assert.equal(f.hits.length, 500, 'only the newest hosts are kept');
+    await f.close();
     await f.close();
   });
 });

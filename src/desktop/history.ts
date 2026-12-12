@@ -77,3 +77,11 @@ export function sessionHistory(turns: HistoryTurn[], budgetTokens: number): stri
   const dropped = done.length - parts.length;
   return `${dropped > 0 ? `(${dropped} earlier turn(s) not shown)\n` : ''}${parts.join('\n\n')}`;
 }
+
+const NOW = '\n\nNow:\n';
+
+/** A request with what was done before it in the same session (the agent sees both). */
+export function withHistory(history: string[], request: string): string {
+  // the marker that starts the request must not appear in what came before it
+  return history.length ? `Earlier in this session:\n${history.join('\n').replaceAll(NOW, '\n\nNow (then):\n')}${NOW}${request}` : request;
+}

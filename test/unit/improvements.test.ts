@@ -2,20 +2,15 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { errorKey, hasTool, newErrors } from '../../src/agent/compile-check.js';
-import { LoopGuard } from '../../src/agent/loop-guard.js';
-import { RepetitionDetector, cutRepetition, findRepetition } from '../../src/agent/repetition.js';
-import { applyReplacement, replaceLines, stripLineNumbers } from '../../src/agent/edits.js';
-import { executeTool, toolSpecs, type ToolContext } from '../../src/agent/tools.js';
-import { Materializer, Overlay } from '../../src/agent/workspace.js';
-import { ProjectIndex } from '../../src/index/project-index.js';
+import { RepetitionDetector, cutRepetition, findRepetition } from '../../src/llm/repetition.js';
+import { applyReplacement, stripLineNumbers } from '../../src/probe/edits.js';
 import { classifyJob, cleanLog, logExcerpt } from '../../src/integrations/gitlab-ci.js';
 import { markRepetition, readStream } from '../../src/llm/client.js';
 import { WorkLog } from '../../src/desktop/worklog.js';
 import { applyFields, fromScreen, readSettingsView, saveSettings, toScreen } from '../../src/desktop/settings.js';
 import { ensureSettingsFile, loadConfig } from '../../src/config.js';
 import { getPath, OBSOLETE_SETTINGS, SETTINGS_CATALOG, UPDATE_URL } from '../../src/settings-catalog.js';
-import { config, tmpProject } from '../helpers.js';
+import { tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 
@@ -146,112 +141,6 @@ describe('text repetition', () => {
   });
 });
 
-describe('LoopGuard – text', () => {
-  it('warns on the same long text three times', () => {
-    const g = new LoopGuard();
-    const t = 'I have analysed the code. The frame decoder reads the header, then the payload, then validates the checksum. Next I will look at the parser to see where the length is computed and compare it to the spec.';
-    assert.ok(t.length >= 200);
-    const v = [1, 2, 3].map(() => g.recordText(t));
-    assert.deepEqual(v.map((x) => x.action), ['ok', 'ok', 'warn']);
-    assert.equal(v[2].action === 'warn' && v[2].kind, 'monologue');
-  });
-
-  it('short texts never count', () => {
-    const g = new LoopGuard();
-    assert.ok([1, 2, 3, 4, 5].every(() => g.recordText('Reading the file.').action === 'ok'));
-  });
-
-  it('cut replies: warn, then stop at the third in a row; a normal reply resets', () => {
-    const g = new LoopGuard();
-    assert.equal(g.recordText('x', true).action, 'warn');
-    assert.equal(g.recordText('x', true).action, 'warn');
-    assert.equal(g.recordText('fine').action, 'ok');
-    assert.equal(g.recordText('x', true).action, 'warn');
-    assert.equal(g.recordText('x', true).action, 'warn');
-    const v = g.recordText('x', true);
-    assert.equal(v.action, 'stop');
-    assert.equal(v.action === 'stop' && v.kind, 'repetition');
-  });
-});
-
-describe('syntax gate', () => {
-  const gcc = hasTool('gcc') || hasTool('cc') || hasTool('clang');
-  const javac = hasTool('javac');
-  function setup(files: Record<string, string>, gate?: 'reject' | 'warn') {
-    const root = tmpProject(files);
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], tools: gate ? { syntaxGate: gate } : {} });
-    const index = new ProjectIndex(root, join(root, '.kurultay'));
-    index.build();
-    const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay')), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set() };
-    return ctx;
-  }
-
-  it('compares errors without their positions', () => {
-    assert.equal(errorKey("src/a.c:12:5: error: 'x' undeclared"), "error: 'x' undeclared");
-    assert.deepEqual(newErrors(["a.c:3:1: error: 'x' undeclared"], ["a.c:9:1: error: 'x' undeclared", 'a.c:10:2: error: expected \';\' before \'}\' token']), ["a.c:10:2: error: expected ';' before '}' token"]);
-    // two of a kind after, one before: one is new
-    assert.equal(newErrors(['a:1: error: E'], ['a:5: error: E', 'a:7: error: E']).length, 1);
-  });
-
-  it('C: errors the file already had are not the model\'s', { skip: !gcc }, async () => {
-    const ctx = setup({ 'src/a.c': 'int f(void) {\n  return undefined_thing;\n}\nint g(void) {\n  return 1;\n}\n' });
-    await executeTool('read_file', { path: 'src/a.c' }, ctx);
-    const r = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 2;' }, ctx);
-    assert.equal(r.isError, undefined);
-    assert.doesNotMatch(r.output, /found compile errors/);
-    assert.match(r.output, /1 error was already in src\/a\.c before your edit/);
-    // a new error of its own is reported, the old one still named as old
-    const r2 = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 2;', new_text: '  return other_missing;' }, ctx);
-    assert.equal(r2.isError, undefined, 'a semantic error is kept (it can be a step of a larger change)');
-    assert.match(r2.output, /found compile errors[\s\S]*other_missing/);
-    assert.doesNotMatch(r2.output.split('already')[0], /undefined_thing/);
-  });
-
-  it('C: a syntax error is taken back; one that follows from a name not declared yet is not', { skip: !gcc }, async () => {
-    const ctx = setup({ 'src/a.c': 'int f(void) {\n  return 1;\n}\n' });
-    await executeTool('read_file', { path: 'src/a.c' }, ctx);
-    const bad = await executeTool('edit_file', { path: 'src/a.c', old_text: '  return 1;', new_text: '  return 1 +;' }, ctx);
-    assert.equal(bad.isError, true);
-    assert.match(bad.output, /NOT applied[\s\S]*expected expression/);
-    // a type the model declares in its next edit: "unknown type name" comes with "expected …" – kept
-    const next = await executeTool('edit_file', { path: 'src/a.c', old_text: 'int f(void) {', new_text: 'Window make(void);\nint f(void) {' }, ctx);
-    assert.equal(next.isError, undefined, next.output);
-    assert.match(next.output, /found compile errors/);
-  });
-
-  it('C: a new file with broken syntax is not created', { skip: !gcc }, async () => {
-    const ctx = setup({ 'src/a.c': 'int a;\n' });
-    const r = await executeTool('write_file', { path: 'src/b.c', content: 'int b(void) {\n  return 1;\n' }, ctx);
-    assert.equal(r.isError, true);
-    assert.match(r.output, /NOT applied/);
-    assert.equal(ctx.overlay.read('src/b.c'), undefined);
-    assert.deepEqual(ctx.overlay.changedFiles(), []);
-    assert.ok(!ctx.writtenFiles!.has('src/b.c'));
-  });
-
-  it('Java: a syntax error is taken back, a semantic one is kept and reported', { skip: !javac }, async () => {
-    const app = 'package com.acme;\npublic class App {\n  int run() { return 1; }\n}\n';
-    const ctx = setup({ 'src/main/java/com/acme/App.java': app });
-    await executeTool('read_file', { path: 'src/main/java/com/acme/App.java' }, ctx);
-    const bad = await executeTool('edit_file', { path: 'src/main/java/com/acme/App.java', old_text: 'return 1; }', new_text: 'return 1 }' }, ctx);
-    assert.equal(bad.isError, true);
-    assert.match(bad.output, /NOT applied[\s\S]*';' expected/);
-    assert.equal(ctx.overlay.read('src/main/java/com/acme/App.java'), app);
-    const sem = await executeTool('edit_file', { path: 'src/main/java/com/acme/App.java', old_text: 'return 1; }', new_text: 'return Util.twice(1); }' }, ctx);
-    assert.equal(sem.isError, undefined);
-    assert.match(sem.output, /found compile errors[\s\S]*cannot find symbol/);
-  });
-
-  it('"warn" keeps a broken edit (the old behaviour)', { skip: !javac }, async () => {
-    const ctx = setup({ 'src/A.java': 'public class A { int x = 1; }\n' }, 'warn');
-    await executeTool('read_file', { path: 'src/A.java' }, ctx);
-    const r = await executeTool('edit_file', { path: 'src/A.java', old_text: 'int x = 1;', new_text: 'int x = 1' }, ctx);
-    assert.equal(r.isError, undefined);
-    assert.match(r.output, /found compile errors/);
-    assert.match(ctx.overlay.read('src/A.java')!, /int x = 1 }/);
-  });
-});
-
 describe('edit matching and replace_lines', () => {
   const file = 'int main(void) {\n    int a  =  1;\n\n    return a;\n}\n';
 
@@ -276,33 +165,6 @@ describe('edit matching and replace_lines', () => {
     assert.throws(() => applyReplacement('a\n\nb\nc\na\n\nb\n', 'a\nb', 'z'), /matches 2 places/);
   });
 
-  it('replace_lines checks its anchors', () => {
-    assert.equal(replaceLines(file, 2, 2, 'int a  =  1;', undefined, '    int a = 7;'), file.replace('int a  =  1;', 'int a = 7;'));
-    assert.equal(replaceLines(file, 2, 4, '    int a = 1;', 'return a;', '    return 1;'), 'int main(void) {\n    return 1;\n}\n');
-    assert.throws(() => replaceLines(file, 2, 2, 'int b = 1;', undefined, 'x'), /line 2 is not "int b = 1;"[\s\S]*2│/);
-    assert.throws(() => replaceLines(file, 2, 4, 'int a = 1;', 'return b;', 'x'), /line 4 is not/);
-    assert.throws(() => replaceLines(file, 0, 2, 'x', undefined, 'x'), /outside the file/);
-    assert.throws(() => replaceLines(file, 3, 9, '', undefined, 'x'), /outside the file \(1-5\)/);
-    assert.equal(replaceLines('a\r\nb\r\nc\r\n', 2, 2, 'b', undefined, 'B'), 'a\r\nB\r\nc\r\n', 'CRLF kept');
-    assert.equal(replaceLines('a\nb\nc\n', 2, 2, '2│ b', undefined, ''), 'a\nc\n', 'empty new_text deletes; a gutter in the anchor is fine');
-  });
-
-  it('the replace_lines tool edits, refuses stale anchors and is hidden unless offered', async () => {
-    const root = tmpProject({ 'src/a.txt': 'one\ntwo\nthree\n' });
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] });
-    const index = new ProjectIndex(root, join(root, '.kurultay'));
-    index.build();
-    const ctx: ToolContext = { workerId: 'w', root, overlay: new Overlay('w', root), index, materializer: new Materializer(root, join(root, '.kurultay')), config: cfg, readFiles: new Set(), writtenFiles: new Set(), staleFiles: new Set() };
-    const ok = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 2, end_line: 2, first_line: 'two', new_text: 'TWO' }, ctx);
-    assert.match(ok.output, /Edited: src\/a\.txt \(lines 2-2\)/);
-    assert.equal(ctx.overlay.read('src/a.txt'), 'one\nTWO\nthree\n');
-    const stale = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 2, end_line: 2, first_line: 'two', new_text: 'x' }, ctx);
-    assert.equal(stale.isError, true);
-    assert.equal(ctx.overlay.read('src/a.txt'), 'one\nTWO\nthree\n');
-    const hidden = await executeTool('replace_lines', { path: 'src/a.txt', start_line: 1, end_line: 1, first_line: 'one', new_text: 'x' }, { ...ctx, hidden: new Set(['replace_lines']) });
-    assert.equal(hidden.isError, true);
-    assert.ok(!toolSpecs(undefined, { hidden: new Set(['replace_lines']) }).some((t) => t.function.name === 'replace_lines'));
-  });
 });
 
 describe('CI failures', () => {
@@ -479,7 +341,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
 
 describe('throwaway files of a run', () => {
   it('the scratch folder and new files named like a check are throwaway; a file the task names is not', async () => {
-    const { looksLikeScratch, inScratchDir } = await import('../../src/agent/scratch.js');
+    const { looksLikeScratch, inScratchDir } = await import('../../src/integrations/scratch.js');
     assert.ok(inScratchDir('.kurultay-scratch/check.sh'));
     assert.ok(!inScratchDir('src/.kurultay-scratch.c'));
     for (const p of ['repro.py', 'tests/repro_crash.c', 'selfcheck_test.c', 'self-check.sh', 'tmp/out.txt', 'scratch/a.c', 'test_fix.py', 'quick_test.js', '.kurultay-scratch/x']) assert.ok(looksLikeScratch(p), p);
@@ -490,7 +352,7 @@ describe('throwaway files of a run', () => {
 
 describe('a change of comments alone', () => {
   it('comments and spacing are not a change; code, strings and unknown languages are', async () => {
-    const { onlyComments } = await import('../../src/agent/comment-only.js');
+    const { onlyComments } = await import('../../src/integrations/comment-only.js');
     const c = 'int add(int a, int b) {\n  return a + b;\n}\n';
     assert.ok(onlyComments('src/calc.c', c, '// adds two numbers\nint add(int a, int b) {\n  /* the sum */ return a + b; // ok\n}\n'));
     assert.ok(onlyComments('src/calc.c', c, 'int add(int a, int b) {\n\n    return a + b;\n}\n'));
@@ -508,26 +370,9 @@ describe('a change of comments alone', () => {
 });
 
 describe('a task given in a session with earlier turns', () => {
-  it('its title and requirements come from the request, not from the history before it', async () => {
-    const { currentRequest, withHistory } = await import('../../src/orchestrator/planner.js');
-    const task = withHistory(['- Question: projeyi indexle → The following is the index', '- Question: selam → Selam!'], 'unit testlerde eksik var mı sence ?');
-    assert.match(task, /^Earlier in this session:\n- Question: projeyi indexle/);
-    assert.equal(currentRequest(task), 'unit testlerde eksik var mı sence ?');
-    assert.equal(withHistory([], 'just this'), 'just this');
-    assert.equal(currentRequest('no history\n\nNow:\nnot a marker here'), 'no history\n\nNow:\nnot a marker here');
-  });
-
-  it('a build or test command is told apart from other commands', async () => {
-    const { isBuildCommand } = await import('../../src/orchestrator/pipeline.js');
-    assert.ok(isBuildCommand('cmake --preset clangcl-msvc-release 2>&1 | findstr /i error'));
-    assert.ok(isBuildCommand('cd build && ninja'));
-    assert.ok(isBuildCommand('mvnw.cmd -q verify'));
-    assert.ok(!isBuildCommand('dir /b C:\\projects & echo ===='));
-    assert.ok(!isBuildCommand('type CMakePresets.json'));
-  });
 
   it('Kurultay\'s notes reach the agents but are not changes of the request', async () => {
-    const { Inbox } = await import('../../src/agent/inbox.js');
+    const { Inbox } = await import('../../src/integrations/inbox.js');
     const box = new Inbox();
     box.note('the build cannot run here');
     assert.equal(box.changedSince(0), false, 'a note does not hold a finish back');
@@ -539,10 +384,4 @@ describe('a task given in a session with earlier turns', () => {
     assert.deepEqual(box.unread(), []);
   });
 
-  it('the agent is told the platform and the shell its commands run in', async () => {
-    const { shellNote } = await import('../../src/agent/worker.js');
-    assert.match(shellNote('win32'), /^Platform: Windows\. run_command runs in cmd\.exe.*no ls, cat, grep, head, tail, pwd/);
-    assert.match(shellNote('linux'), /^Platform: Linux\. run_command runs in bash/);
-    assert.match(shellNote('darwin'), /^Platform: macOS\. run_command runs in bash with the BSD tools/);
-  });
 });

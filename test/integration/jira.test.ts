@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
 import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
-import { Inbox } from '../../src/agent/inbox.js';
+import { Inbox } from '../../src/integrations/inbox.js';
 import { installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
 

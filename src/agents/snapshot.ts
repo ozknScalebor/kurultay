@@ -10,8 +10,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { CheckpointRecorder } from '../agent/checkpoint.js';
-import { unifiedDiff } from '../agent/diff.js';
+import { CheckpointRecorder } from './checkpoint.js';
+import { unifiedDiff } from '../util/diff.js';
 
 const run = promisify(execFile);
 

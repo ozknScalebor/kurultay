@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ProjectAnalyzer } from '../../src/analyze/summarizer.js';
-import { ProjectIndex } from '../../src/index/project-index.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
 import { probeAll, writeCapabilities } from '../../src/probe/probe.js';
 import { startDashboard } from '../../src/ui/dashboard.js';
-import { attachTerminal } from '../../src/ui/terminal.js';
 import { caps, config, lastUser, recordingBus, routerFor, tmpProject } from '../helpers.js';
 
 const servers: MockServerHandle[] = [];
@@ -155,168 +152,6 @@ describe('probe – edge cases', () => {
   });
 });
 
-describe('analyze – batching, failures, incrementality', () => {
-  function project(n: number): Record<string, string> {
-    const files: Record<string, string> = { 'README.md': '# Demo\nA demo project.' };
-    for (let i = 0; i < n; i++) files[`src/mod${i % 3}/f${i}.c`] = `#include "common.h"\nint f${i}(int x) {\n  return x + ${i}; /* ${'padding '.repeat(300)} */\n}\n`;
-    files['src/main.c'] = 'int main(void) {\n  return f1(0) + f2(0);\n}\n';
-    return files;
-  }
-
-  it('splits work into batches that fit the smallest model and spreads it across models', async () => {
-    const s = await mock([
-      { id: 'a', quality: 'good', tools: true, ctx: 4000 },
-      { id: 'b', quality: 'good', tools: true, ctx: 4000 },
-    ]);
-    const root = tmpProject(project(12));
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-    const router = routerFor(cfg, [caps('a', 'e', { contextWindow: 4000, maxConcurrency: 4 }), caps('b', 'e', { contextWindow: 4000 })]);
-    const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    idx.build();
-    const r = await new ProjectAnalyzer(idx, router, cfg).run({ architectureDrafts: 2 });
-    const batches = s.log.filter((l) => /Summarize each source file/.test(lastUser(l.body.messages as Array<{ role: string; content: string }>))).length;
-    assert.ok(batches >= 3, `expected several batches, got ${batches}`);
-    assert.equal(r.failures, 0);
-    assert.equal(Object.keys(r.modelsUsed).length, 2, 'both models did work');
-    assert.ok(idx.files.filter((f) => f.lang === 'c').every((f) => f.summary));
-    const arch = readFileSync(r.architecturePath, 'utf8');
-    assert.match(arch, /m_src_mod0/);
-    assert.ok(readdirSync(join(root, '.kurultay', 'modules')).length >= 3);
-    assert.match(readFileSync(join(root, '.kurultay', 'INDEX.md'), 'utf8'), /src\/main\.c/);
-  });
-
-  it('an update does only what changed: the files, their modules; the architecture corrected, or written again after a structural change', async () => {
-    let runtime = false;
-    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 8000, handler: (q) => {
-      const u = lastUser(q.messages);
-      if (!runtime || !/Correct the document where it describes these modules/.test(u)) return undefined;
-      return { content: `IMPACT: yes – a worker thread now does it\n---\n${/# Architecture document\n([\s\S]*?)\n# Changed modules/.exec(u)?.[1] ?? ''}` };
-    } }]);
-    const files: Record<string, string> = { 'CMakeLists.txt': 'project(demo C)\nadd_executable(demo src/mod0/f0.c)\n' };
-    for (let m = 0; m < 8; m++) for (let i = 0; i < 2; i++) files[`src/mod${m}/f${i}.c`] = `int f${m}_${i}(int x) {\n  return x + ${i};\n}\n`;
-    const root = tmpProject(files);
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 8000 })]);
-    const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    const fresh = (flows = 0) => {
-      idx.build();
-      return new ProjectAnalyzer(idx, router, cfg).refresh({ pipelineVars: false, flows, notes: false });
-    };
-    const arch = () => readFileSync(join(root, '.kurultay', 'ARCHITECTURE.md'), 'utf8');
-    const asked = (re: RegExp) => s.log.filter((l) => re.test(lastUser(l.body.messages as Array<{ role: string; content: string }>))).length;
-    const first = await fresh();
-    assert.ok(first.full && first.architecture, 'the first one is the whole analysis');
-    const drafts = asked(/Write the architecture document/);
-    assert.deepEqual(await fresh(), { files: 0, modules: 0, gone: 0, architecture: false }, 'nothing changed: nothing asked');
-    // one file of one module: its summary and its module's document; the architecture corrected, not written again
-    let before = s.log.length;
-    writeFileSync(join(root, 'src/mod3/f0.c'), 'int f3_0(int x) {\n  return x * 2;\n}\n');
-    assert.deepEqual(await fresh(), { files: 1, modules: 1, gone: 0, architecture: false, patched: true });
-    assert.equal(asked(/documenting module "src\/mod3"/), 2, 'module mod3 written again (once more than at first)');
-    assert.match(arch(), /Updated for src\/mod3/);
-    assert.match(arch(), /updated by m@e for: src\/mod3/);
-    assert.equal(asked(/Write the architecture document/), drafts, 'no new drafts');
-    assert.equal(s.log.length - before, 3, 'a file batch, a module, one correction');
-    // a removed file changes its module too
-    rmSync(join(root, 'src/mod4/f1.c'));
-    assert.equal((await fresh()).patched, true);
-    // an analysis from an older version (no fingerprints): its module documents are taken as they are
-    rmSync(join(root, '.kurultay', 'modules', '.state.json'));
-    rmSync(join(root, '.kurultay', 'modules', '.structure.json'));
-    before = s.log.length;
-    writeFileSync(join(root, 'src/mod6/f1.c'), 'int f6_1(int x) {\n  return x + 7;\n}\n');
-    assert.deepEqual(await fresh(), { files: 1, modules: 1, gone: 0, architecture: false, patched: true });
-    assert.equal(s.log.length - before, 3, 'only the changed module, not all of them');
-    // one line, but a new dependency between two modules: the architecture is written again
-    writeFileSync(join(root, 'src/mod5/f0.c'), 'int f1_0(int x);\nint f5_0(int x) {\n  return f1_0(x) + 1;\n}\n');
-    const dep = await fresh();
-    assert.deepEqual([dep.architecture, dep.why?.startsWith('the dependencies between the modules changed: +src/mod5->src/mod1')], [true, true], JSON.stringify(dep));
-    assert.equal(asked(/Write the architecture document/), drafts + 1);
-    // the build file: written again
-    writeFileSync(join(root, 'CMakeLists.txt'), 'project(demo C)\nadd_executable(demo src/mod0/f0.c)\nadd_library(net src/mod7/f0.c)\n');
-    assert.equal((await fresh()).why, 'a build file or an entry point changed');
-    // a small change: the flows stay – unless the model reads it as a change of how the system runs
-    before = asked(/most important end-to-end flows/);
-    writeFileSync(join(root, 'src/mod2/f0.c'), 'int f2_0(int x) {\n  return x - 1;\n}\n');
-    assert.equal((await fresh(2)).patched, true);
-    assert.equal(asked(/most important end-to-end flows/), before, 'no runtime change: the flows stay');
-    runtime = true;
-    writeFileSync(join(root, 'src/mod2/f0.c'), 'int f2_0(int x) {\n  return x - 2;\n}\n');
-    assert.equal((await fresh(2)).patched, true);
-    assert.equal(asked(/most important end-to-end flows/), before + 1, 'a runtime change: the flows are written again');
-    runtime = false;
-    // a new module: written again; a module gone: its document deleted
-    mkdirSync(join(root, 'lib/net'), { recursive: true });
-    writeFileSync(join(root, 'lib/net/sock.c'), 'int sock(void) { return 0; }\n');
-    assert.match((await fresh()).why ?? '', /^new module: lib/);
-    rmSync(join(root, 'lib'), { recursive: true });
-    const gone = await fresh();
-    assert.equal(gone.gone, 1, JSON.stringify(gone));
-    assert.match(gone.why ?? '', /^module gone: lib/);
-    assert.ok(!readdirSync(join(root, '.kurultay', 'modules')).some((f) => /net/.test(f)));
-  });
-
-  it('an empty folder is analysed without asking a model', async () => {
-    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 8000 }]);
-    const root = tmpProject({});
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 8000 })]);
-    const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    idx.build();
-    const r = await new ProjectAnalyzer(idx, router, cfg).run({ pipelineVars: false });
-    assert.equal(s.log.length, 0, 'no request for a folder with no files');
-    assert.equal(r.modules, 0);
-    assert.match(readFileSync(r.architecturePath, 'utf8'), /no source files yet/);
-  });
-
-  it('a stop ends the analysis at once: no more requests, no architecture document from what failed', async () => {
-    const ctl = new AbortController();
-    let asked = 0;
-    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 4000, handler: (q) => {
-      if (!/Summarize each source file/.test(lastUser(q.messages))) return undefined;
-      asked++;
-      if (asked === 1) setTimeout(() => ctl.abort(new Error('stopped by you')), 50);
-      return { content: '{"files":[]}', delayMs: 400 };
-    } }]);
-    const root = tmpProject(project(40));
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 4000, maxConcurrency: 1 })]);
-    const bus = recordingBus();
-    const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    idx.build();
-    const t0 = Date.now();
-    await assert.rejects(new ProjectAnalyzer(idx, router, cfg, bus).run({ signal: ctl.signal }), /stopped by you|abort/i);
-    assert.ok(Date.now() - t0 < 3000, `stopped in ${Date.now() - t0} ms`);
-    assert.ok(asked <= 2, `no more batches after the stop (${asked})`);
-    assert.ok(!existsSync(join(root, '.kurultay', 'ARCHITECTURE.md')), 'no architecture document');
-    assert.equal(bus.ofType('log.warn').filter((e) => /summary batch failed/.test(e.message ?? '')).length, 0, 'a stop is not a failed batch');
-  });
-
-  it('tolerates failing batches, then only re-summarizes what is missing or changed', async () => {
-    let failSummaries = true;
-    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 65536, handler: (q) => (failSummaries && /Summarize each source file/.test(lastUser(q.messages)) && /f1\.c/.test(lastUser(q.messages)) ? { status: 400, error: 'bad batch' } : undefined) }]);
-    const root = tmpProject(project(4));
-    const cfg = config({ endpoints: [{ name: 'e', baseUrl: s.url }] });
-    const router = routerFor(cfg, [caps('m', 'e', { contextWindow: 65536 })]);
-    const bus = recordingBus();
-    const idx = new ProjectIndex(root, join(root, '.kurultay'));
-    idx.build();
-    const first = await new ProjectAnalyzer(idx, router, cfg, bus).run({});
-    assert.ok(first.failures >= 1);
-    assert.ok(existsSync(first.architecturePath), 'architecture still produced');
-    assert.ok(bus.ofType('log.warn').some((e) => /summary batch failed/.test(e.message ?? '')));
-    const missing = idx.needsSummary().length;
-    assert.ok(missing > 0);
-    failSummaries = false;
-    const second = await new ProjectAnalyzer(idx, router, cfg).run({ architectureDrafts: 1 });
-    assert.equal(second.filesSummarized, missing, 'only the files without summary are redone');
-    const third = await new ProjectAnalyzer(idx, router, cfg).run({ architectureDrafts: 1 });
-    assert.equal(third.filesSummarized, 0);
-    const forced = await new ProjectAnalyzer(idx, router, cfg).run({ force: true, architectureDrafts: 1 });
-    assert.ok(forced.filesSummarized >= 5);
-  });
-});
-
 describe('UI', () => {
   it('dashboard serves the page, model stats and a live event stream', async () => {
     const bus = recordingBus();
@@ -356,35 +191,6 @@ describe('UI', () => {
     }
   });
 
-  it('terminal renderer prints human-readable lines for key events', () => {
-    const bus = recordingBus();
-    const lines: string[] = [];
-    const orig = process.stderr.write.bind(process.stderr);
-    (process.stderr as unknown as { write: (s: string) => boolean }).write = (s: string) => {
-      lines.push(String(s));
-      return true;
-    };
-    try {
-      const detach = attachTerminal(bus, { verbose: true });
-      bus.emitEvent('run.start', { data: { models: 3, sessionId: 's1' } });
-      bus.emitEvent('run.plan', { data: { mode: 'race', subtasks: ['one', 'two'] } });
-      bus.emitEvent('subtask.start', { source: 'T1', data: { title: 'one', models: ['a@e'] } });
-      bus.emitEvent('worker.tool', { source: 'T1-1', data: { tool: 'read_file', args: { path: 'x' } } });
-      bus.emitEvent('worker.end', { source: 'T1-1', data: { status: 'done', steps: 3, files: 1, models: ['a@e'] } });
-      bus.emitEvent('llm.request', { source: 'a@e', data: { purpose: 'p', attempt: 2 } });
-      bus.emitEvent('llm.error', { source: 'a@e', message: 'boom', data: { kind: 'server' } });
-      bus.emitEvent('run.verify', { data: { ok: false, skipped: false } });
-      bus.emitEvent('run.merge', { data: { written: ['a'], conflicts: [] } });
-      bus.emitEvent('unknown.event', {});
-      detach();
-      bus.info('x', 'after-detach');
-    } finally {
-      (process.stderr as unknown as { write: typeof orig }).write = orig;
-    }
-    const out = lines.join('');
-    for (const want of ['3 models · session', '1. one', 'read_file', 'done', 'attempt 2', 'LLM error [server]', 'failed', 'Changed in the project']) assert.ok(out.includes(want), want);
-    assert.ok(!out.includes('after-detach'));
-  });
 });
 
 describe('saved capability profile', () => {

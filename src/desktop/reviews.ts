@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ReviewComment } from '../agent/tools.js';
+import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { kurultayHome, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';

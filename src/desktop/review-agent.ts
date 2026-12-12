@@ -5,7 +5,7 @@
  * MCP server; an agent that has no such tool writes them as JSON at the end of its last message,
  * which is read the same way. Its last message is the closing word.
  */
-import type { ReviewComment } from '../agent/tools.js';
+import type { ReviewComment } from '../review/comment.js';
 import type { AgentId } from '../agents/specs.js';
 import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';

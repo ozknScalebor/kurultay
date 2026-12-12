@@ -130,30 +130,51 @@ export function indent(text: string, pad = '  '): string {
     .join('\n');
 }
 
-/** Stable short hash (FNV-1a 32-bit) – used for anonymisation labels and caching keys. */
-export function fnv1a(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
 /** "1 file", "3 files", "2 dependencies" – counts in user-facing text. */
 export function plural(n: number, noun: string): string {
   if (n === 1) return `${n} ${noun}`;
   return `${n} ${/[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : /(?:s|x|z|ch|sh)$/.test(noun) ? noun + 'es' : noun + 's'}`;
 }
 
-/**
- * The language a request is written in, when it is plain from its letters and words (undefined
- * otherwise). Weak models answer in English when they are told "the language of the request"
- * under a long English prompt; naming the language keeps the answer in the user's own.
- */
-export function requestLanguage(text: string): string | undefined {
-  const t = text.toLowerCase();
-  if (/[ğış]|İ/.test(text) || /\b(bir|ve|bu|şu|ne|neden|nedir|nasıl|hangi|nerede|değil|ile|gibi|olan|olabilir|yok|ekle|düzelt|yaz)\b/.test(t)) return 'Turkish';
-  if (/[äöüß]/.test(t) && /\b(und|der|die|das|nicht|ist|warum|wie)\b/.test(t)) return 'German';
-  return undefined;
+/** Words of a text for matching: identifiers split into their parts (sensorReadRaw → sensor read raw). */
+export function tokenize(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/[A-Za-z_][A-Za-z0-9_]*|\d+/g)) {
+    const w = m[0];
+    const lower = w.toLowerCase();
+    if (lower.length > 1) out.push(lower);
+    // split identifiers: sensorReadRaw → sensor read raw ; SENSOR_READ → sensor read
+    const parts = w
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .split(/[_\s]+/)
+      .map((p) => p.toLowerCase())
+      .filter((p) => p.length > 1);
+    if (parts.length > 1) out.push(...parts);
+  }
+  return out;
+}
+
+/** Convert a simple glob (*, **, ?) to a RegExp over posix paths. */
+export function globToRegExp(glob: string): RegExp {
+  let g = glob.trim();
+  if (!g) return /^$/;
+  const anchored = g.startsWith('/');
+  if (anchored) g = g.slice(1);
+  const dirOnly = g.endsWith('/');
+  if (dirOnly) g = g.slice(0, -1);
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*') {
+      if (g[i + 1] === '*') {
+        re += '.*';
+        i++;
+        if (g[i + 1] === '/') i++;
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  const prefix = anchored || g.includes('/') ? '^' : '(^|.*/)';
+  return new RegExp(`${prefix}${re}(/.*)?$`);
 }

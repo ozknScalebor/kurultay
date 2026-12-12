@@ -6,7 +6,7 @@ import { ConfigError, findConfigFile, loadConfig, modelKey, parseConfig } from '
 import { renderCapabilitiesMarkdown } from '../../src/probe/probe.js';
 import { mapLimit, Semaphore, settle, sleep, withTimeout, errorMessage } from '../../src/util/async.js';
 import { EventBus } from '../../src/util/events.js';
-import { estimateTokens, fnv1a, indent, slug, stripThinking, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
+import { estimateTokens, indent, slug, stripThinking, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
 import { caps, tmpProject } from '../helpers.js';
 
 describe('config', () => {
@@ -99,8 +99,6 @@ describe('text utils', () => {
     assert.equal(slug('!!!'), 'x');
     assert.equal(slug('Ana Akış: Şifre Güncelleme'), 'ana-akis-sifre-guncelleme');
     assert.equal(slug('İletişim Çözücü'), 'iletisim-cozucu');
-    assert.equal(fnv1a('abc'), fnv1a('abc'));
-    assert.notEqual(fnv1a('abc'), fnv1a('abd'));
     assert.equal(indent('a\n\nb'), '  a\n\n  b');
   });
 });

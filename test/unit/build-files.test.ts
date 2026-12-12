@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { allowed, choicesFor, contextOf, detectBuildSystem, findFiles, pickChoice } from '../../src/analyze/build-files.js';
-import { resolvePipelineVars } from '../../src/analyze/pipeline-vars.js';
-import { createApp } from '../../src/app.js';
 import { tmpProject } from '../helpers.js';
 
 const pickFor = (root: string, name: string, cmd: string, platform: NodeJS.Platform = 'linux') => {
@@ -102,26 +99,6 @@ describe('build files: what they say about a build command\'s variables', () => 
     assert.equal(allowed({ values: [], default: 'x', from: '', context: '' }, 'x'), true);
     assert.equal(allowed({ values: ['a'], from: '', context: '' }, 'b'), false);
     assert.ok(findFiles(root, /\.csproj$/).includes('src/app.csproj'));
-  });
-
-  it('the analysis takes them, and a model chooses among the offered values only', async () => {
-    const cfgFile = join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1', models: ['m'] }], skills: { includeUser: false } }) }), 'c.json');
-    const root = tmpProject({
-      '.gitlab-ci.yml': 'build:\n  script:\n    - cmake --preset $PRESET\n    - cmake --build build --config %CFG%\n    - ctest --test-dir build -C %CFG%\n',
-      'CMakePresets.json': JSON.stringify({ configurePresets: [{ name: 'one' }, { name: 'two' }] }),
-    });
-    const config = (await createApp({ root, config: cfgFile, requireModels: false, learn: false })).config;
-    const router = { size: 1, chat: async () => ({ content: 'PRESET=two', model: 'm' }) } as never;
-    const r = await resolvePipelineVars({ root, stateDir: join(root, '.kurultay'), config, router, platform: 'linux' });
-    assert.deepEqual(Object.fromEntries(Object.entries(r!.vars).map(([k, v]) => [k, [v.value, v.how]])), { PRESET: ['two', 'model'], CFG: ['Release', 'build'] });
-    assert.deepEqual(r!.missing, []);
-    const again = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
-    assert.equal(again.config.verify.build, 'cmake --preset two && cmake --build build --config Release');
-    assert.equal(again.config.verify.test, 'ctest --test-dir build -C Release');
-    // a value the project does not offer is not taken
-    const root2 = tmpProject({ '.gitlab-ci.yml': 'b:\n  script:\n    - cmake --preset $PRESET\n', 'CMakePresets.json': JSON.stringify({ configurePresets: [{ name: 'one' }, { name: 'two' }] }) });
-    const r2 = await resolvePipelineVars({ root: root2, stateDir: join(root2, '.kurultay'), config: (await createApp({ root: root2, config: cfgFile, requireModels: false, learn: false })).config, router: { size: 1, chat: async () => ({ content: 'PRESET=three', model: 'm' }) } as never, platform: 'linux' });
-    assert.deepEqual(r2!.missing, ['PRESET']);
   });
 
   it('the build system itself: CMake presets for this OS, mvnw, gradlew, Make check', () => {

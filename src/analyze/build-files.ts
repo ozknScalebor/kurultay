@@ -394,24 +394,6 @@ export function allowed(c: Choices, v: string): boolean {
   return c.values.length ? c.values.includes(v) : v === c.default;
 }
 
-export const KIND_TEXT: Record<VarKind, string> = {
-  'maven-profile': 'the Maven profile',
-  'maven-property': 'a Maven property',
-  'gradle-property': 'a Gradle property',
-  'cmake-preset': 'the CMake preset',
-  'cmake-cache': 'a CMake cache variable',
-  'build-type': 'the build type',
-  'make-target': 'the Make/Ninja target',
-  'meson-option': 'a Meson option',
-  'msbuild-property': 'an MSBuild property',
-  'dotnet-configuration': 'the .NET configuration',
-  'dotnet-platform': 'the .NET platform',
-  'npm-script': 'the npm script',
-  'cargo-profile': 'the Cargo profile',
-  'cargo-features': 'the Cargo features',
-  'tox-env': 'the tox environment',
-};
-
 // ---------- the build system itself (no command given anywhere) ----------
 
 export interface DetectedBuild {

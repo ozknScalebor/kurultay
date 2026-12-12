@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { applyCore, coreFields, coreLaunch, coreSchema } from '../../src/agents/core.js';
+import { applyCore, coreFields, coreLaunch, coreSchema, coreValue } from '../../src/agents/core.js';
 import { AGENT_IDS, AGENTS, lockOf, type LaunchContext } from '../../src/agents/specs.js';
 
 /** Settings › Agents › Agent Core: the schemas made from the pinned agents, the locks, and how the values reach each agent. */
@@ -57,6 +57,24 @@ describe('Agent Core', () => {
     assert.match(r.problems.join('\n'), /compaction\.reserved: a number is needed/);
     assert.match(applyCore('opencode', {}, { logLevel: 'LOUD' }).problems[0], /one of DEBUG, INFO, WARN, ERROR/);
     assert.deepEqual(coreFields('opencode', r.values).find((x) => x.key === 'compaction.auto')!.value, false);
+  });
+
+  it('each type of value as the screen gives it: numbers with a lower bound, lists, JSON, yes/no, enum words, text', () => {
+    const d = (type: string, extra: Record<string, unknown> = {}) => ({ key: 'k', label: 'K', type, ...extra }) as Parameters<typeof coreValue>[0];
+    assert.deepEqual(coreValue(d('number', { min: 1 }), 0), { error: 'K: at least 1' });
+    assert.deepEqual(coreValue(d('number'), 7), { value: 7 });
+    assert.deepEqual(coreValue(d('number'), ''), { error: 'K: a number is needed' });
+    assert.deepEqual(coreValue(d('list'), [' a ', '', 'b']), { value: ['a', 'b'] });
+    assert.deepEqual(coreValue(d('json'), '{"a":1}'), { value: { a: 1 } });
+    assert.deepEqual(coreValue(d('json'), { b: 2 }), { value: { b: 2 } });
+    assert.deepEqual(coreValue(d('json'), '{oops'), { error: 'K: not valid JSON' });
+    assert.deepEqual(coreValue(d('json'), ''), { value: null });
+    assert.deepEqual(coreValue(d('boolean'), 'true'), { value: true });
+    assert.deepEqual(coreValue(d('boolean'), 'no'), { value: false });
+    assert.deepEqual(coreValue(d('enum', { options: ['true', 'false', 'x'] }), 'false'), { value: false });
+    assert.deepEqual(coreValue(d('enum'), 'anything'), { value: 'anything' });
+    assert.deepEqual(coreValue(d('text'), undefined), { value: '' });
+    assert.deepEqual(coreValue({ key: 'plain', type: 'number' } as Parameters<typeof coreValue>[0], 'x'), { error: 'plain: a number is needed' });
   });
 
   it('the values reach each agent the way it takes them – and never past what Kurultay locks', () => {

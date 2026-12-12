@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkCommand, commandSegments, destructive, scrubEnv } from '../../src/agent/command-policy.js';
-import { safeRelPath } from '../../src/agent/workspace.js';
-import { DEFAULT_CONFIG, parseConfig } from '../../src/config.js';
+import { parseConfig } from '../../src/config.js';
 import { failure, remoteHost, remoteKind, remoteUser } from '../../src/desktop/git-fresh.js';
-import { scanProject } from '../../src/index/scanner.js';
-import { fromEnvironment, variablesIn } from '../../src/orchestrator/pipeline.js';
-import { parseYaml } from '../../src/orchestrator/yaml.js';
-import { connectionText, errorMessage, httpText, mapLimit, networkHint, runSteps, runStepsYielding, Semaphore, settleQuorum, sleep, withTimeout } from '../../src/util/async.js';
+import { fromEnvironment, variablesIn } from '../../src/analyze/pipeline.js';
+import { parseYaml } from '../../src/analyze/yaml.js';
+import { connectionText, errorMessage, httpText, mapLimit, networkHint, Semaphore, sleep, withTimeout } from '../../src/util/async.js';
 import { fmBool, fmList, fmString, parseFrontmatter } from '../../src/util/frontmatter.js';
-import { estimateTokens, extractJson, fnv1a, indent, plural, requestLanguage, slug, stripThinking, truncateMiddle, tryExtractJson } from '../../src/util/text.js';
-import { tmpProject } from '../helpers.js';
+import { estimateTokens, extractJson, indent, plural, slug, stripThinking, truncateMiddle, tryExtractJson } from '../../src/util/text.js';
 
 /**
  * Corner cases of the building blocks: the inputs that are easy to get wrong – empty, very short
@@ -22,9 +17,6 @@ import { tmpProject } from '../helpers.js';
  * block names what it guards; the cases marked "was:" failed before their fix.
  */
 
-const deny = DEFAULT_CONFIG.tools.denyPatterns;
-const denyMode = { denyPatterns: deny };
-const allowMode = { denyPatterns: deny, commandPolicy: 'allow' as const };
 const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 describe('text: truncation', () => {
@@ -148,22 +140,6 @@ describe('text: names, counts, languages', () => {
     assert.equal(indent(''), '');
   });
 
-  it('fnv1a: stable, 8 hex digits, different for different text', () => {
-    assert.equal(fnv1a(''), '811c9dc5');
-    assert.equal(fnv1a('a'), 'e40c292c');
-    assert.match(fnv1a('Çalışma'), /^[0-9a-f]{8}$/);
-    assert.notEqual(fnv1a('ab'), fnv1a('ba'));
-  });
-
-  it('requestLanguage: Turkish by its letters or words, German by umlauts and words, else undefined', () => {
-    assert.equal(requestLanguage('Fix the bug in parser.c'), undefined);
-    assert.equal(requestLanguage('hatayı düzelt'), 'Turkish');
-    assert.equal(requestLanguage('NEDEN ÇALIŞMIYOR'), 'Turkish');
-    assert.equal(requestLanguage('bu fonksiyon ne yapar'), 'Turkish');
-    assert.equal(requestLanguage('Warum ist das nicht so'), undefined, 'German words without umlauts are not enough');
-    assert.equal(requestLanguage('Warum ist die Größe falsch'), 'German');
-    assert.equal(requestLanguage(''), undefined);
-  });
 });
 
 describe('front matter', () => {
@@ -193,76 +169,6 @@ describe('front matter', () => {
     assert.deepEqual(fmList(''), []);
     assert.deepEqual(fmList('a, "b",\n c'), ['a', 'b', 'c']);
     assert.deepEqual(fmList([' a ', '', 'b']), ['a', 'b']);
-  });
-});
-
-describe('command policy: destructive commands in any spelling', () => {
-  const refused = [
-    'rm -rf /', 'rm -fr /', 'rm -r -f /', 'rm -Rf /', 'rm -rf /*', 'rm -rf //', 'rm --recursive --force /', 'sudo rm -rf --no-preserve-root /',
-    'rm -rf ~', 'rm -rf ~/', 'rm -rf "$HOME"', 'rm -rf ${HOME}/*', 'rm -rf ..', 'rm -rf ../', 'rm -rf ../..', 'rm -rf ../*', 'make && rm -rf /',
-    'rd /s /q C:\\', 'rmdir /S /Q c:', 'RD /s "D:\\"', 'del /s /q C:\\*', 'del /f /s /q C:\\*.*', 'rd /s /q %USERPROFILE%', 'erase /s C:\\',
-    'Remove-Item -Recurse -Force C:\\', 'Remove-Item -Recurse $env:USERPROFILE', 'format c:', 'FORMAT D: /q',
-  ];
-  for (const c of refused) {
-    it(`refuses: ${c}`, () => {
-      assert.ok(destructive(c), c);
-      assert.equal(checkCommand(c, denyMode).ok, false);
-    });
-  }
-  const fine = ['rm -rf build', 'cd build && rm -rf *', 'rm -rf ./tmp', 'rm -rf /tmp/kurultay-x', 'rm -f /', 'rm a.txt', 'rd /q build', 'rd /s /q build', 'del /s *.obj', 'clang-format -i a.c', 'git log --format=%h', 'echo rm -rf /x', 'Remove-Item -Recurse .\\out'];
-  for (const c of fine) {
-    it(`allows: ${c}`, () => {
-      assert.equal(destructive(c), undefined, c);
-      assert.equal(checkCommand(c, denyMode).ok, true, c);
-    });
-  }
-
-  it('git push is refused with options before it too (was: git -C dir push went through)', () => {
-    for (const c of ['git push', 'git -C repo push origin', 'git -c user.name=x push', 'git --git-dir=.git push', 'git --no-pager push --force']) assert.equal(checkCommand(c, denyMode).ok, false, c);
-    for (const c of ['git status', 'git log --oneline', 'git stash push -m x', 'git config push.default simple']) assert.equal(checkCommand(c, denyMode).ok, true, c);
-  });
-
-  it('the agent does not reach servers with its own commands; a word inside a command is fine', () => {
-    for (const c of ['curl http://x', 'x && wget y', '(ssh host)', 'sudo scp a b', 'Invoke-WebRequest x', 'certutil -urlcache -f http://x a', 'cmd /c curl x']) assert.equal(checkCommand(c, denyMode).ok, false, c);
-    for (const c of ['grep ssh notes.txt', 'npm install', 'echo curl', 'mvn -q package']) assert.equal(checkCommand(c, denyMode).ok, true, c);
-    assert.equal(checkCommand('curl http://x', { ...denyMode, allowNetworkCommands: true }).ok, true);
-  });
-});
-
-describe('command policy: allow-list mode keeps writes in the project', () => {
-  const refused = ['rm -rf build /', 'rm -rf build/../..', 'cp a.txt /etc/x', 'mv build ../elsewhere', 'mkdir ~/x', 'touch C:\\x.txt', 'ln -s a /usr/bin/a', 'make > /etc/x', 'echo $(id)', 'echo `id`', 'git status && git push', 'sudo make', '../evil.sh'];
-  for (const c of refused) it(`refuses: ${c}`, () => assert.equal(checkCommand(c, allowMode).ok, false, c));
-  const fine = ['rm -rf build', 'rm -rf ./x', 'mkdir -p build/gen', 'cp a.txt build/', 'touch /tmp/x', 'chmod +x ./gradlew', 'make 2>/dev/null', 'timeout 10 make', 'cd build && make', './gradlew test', 'git status'];
-  for (const c of fine) it(`allows: ${c}`, () => assert.equal(checkCommand(c, allowMode).ok, true, c));
-});
-
-describe('command policy: segments and secrets', () => {
-  it('splits on ; && || | & and new lines – never inside quotes or after a backslash', () => {
-    assert.deepEqual(commandSegments('echo "a && b" && ls'), ['echo "a && b"', 'ls']);
-    assert.deepEqual(commandSegments("echo 'x;y' ; pwd"), ["echo 'x;y'", 'pwd']);
-    assert.deepEqual(commandSegments('echo \\; x'), ['echo \\; x']);
-    assert.deepEqual(commandSegments('a || b\nc | d & e'), ['a', 'b', 'c', 'd', 'e']);
-    assert.deepEqual(commandSegments('echo "say \\"x;y\\"" ; z'), ['echo "say \\"x;y\\""', 'z']);
-  });
-
-  it('redirections are not separators: 2>&1, &>file, >&2', () => {
-    assert.deepEqual(commandSegments('a 2>&1 | b'), ['a 2>&1', 'b']);
-    assert.deepEqual(commandSegments('a &>f'), ['a &>f']);
-    assert.deepEqual(commandSegments('a >&2'), ['a >&2']);
-  });
-
-  it('leading variable assignments are taken off; an unterminated quote is one segment; empties dropped', () => {
-    assert.deepEqual(commandSegments('FOO=1 BAR="x y" make'), ['make']);
-    assert.deepEqual(commandSegments('echo "unterminated && x'), ['echo "unterminated && x']);
-    assert.deepEqual(commandSegments(' ; ; '), []);
-  });
-
-  it('secrets by the parts of their names, any case; words that only contain one stay (was: MONKEY, AUTHOR, SESSIONNAME removed)', () => {
-    const env = { API_KEY: '1', api_key: '1', GITHUB_TOKEN: '1', AWS_SECRET_ACCESS_KEY: '1', DB_PASS: '1', MYSQL_PWD: '1', NPM_AUTH_TOKEN: '1', APIKEY: '1', GHTOKEN: '1', 'GITLAB-PAT': '1', SSH_AUTH_SOCK: '1', MONKEY: '1', KEYBOARD_LAYOUT: '1', AUTHOR: '1', SESSIONNAME: '1', PATH: '1', JAVA_HOME: '1', JAVA_HOME_25: '1', PWD: '1', OLDPWD: '1', TOKENIZERS_PARALLELISM: '1', PASSAGE_DIR: '1', XAUTHORITY: '1' };
-    const { env: kept, removed } = scrubEnv(env);
-    assert.deepEqual(removed.sort(), ['API_KEY', 'APIKEY', 'AWS_SECRET_ACCESS_KEY', 'DB_PASS', 'GHTOKEN', 'GITHUB_TOKEN', 'GITLAB-PAT', 'MYSQL_PWD', 'NPM_AUTH_TOKEN', 'SSH_AUTH_SOCK', 'api_key'].sort());
-    for (const k of ['MONKEY', 'KEYBOARD_LAYOUT', 'AUTHOR', 'SESSIONNAME', 'PATH', 'JAVA_HOME', 'JAVA_HOME_25', 'PWD', 'OLDPWD', 'TOKENIZERS_PARALLELISM', 'PASSAGE_DIR', 'XAUTHORITY']) assert.equal(kept[k], '1', k);
-    assert.deepEqual(scrubEnv({ API_KEY: 'x' }, ['API_KEY']).removed, []);
   });
 });
 
@@ -335,74 +241,7 @@ describe('git remotes', () => {
   });
 });
 
-describe('paths in the project', () => {
-  it('a path that leaves the project, an empty one and the protected folders are refused', () => {
-    const root = '/root/proj';
-    for (const p of ['../x', '/etc/passwd', '', '.', 'a/../..', '.git/config', 'a/.git/x', '.kurultay', '.kurultay/state.json']) assert.throws(() => safeRelPath(root, p), p);
-    assert.equal(safeRelPath(root, './a/../b'), 'b');
-    assert.equal(safeRelPath(root, 'a//b'), 'a/b');
-    assert.equal(safeRelPath(root, 'dir/'), 'dir');
-    assert.equal(safeRelPath(root, '.gitignore'), '.gitignore');
-    assert.equal(safeRelPath(root, '.github/workflows/ci.yml'), '.github/workflows/ci.yml');
-  });
-
-  it("a diff's a/ b/ prefix is taken off – not a project folder named a or b (was: a/x.c became x.c)", () => {
-    const root = tmpProject({ 'a/x.c': 'int x;', 'src/y.c': 'int y;' });
-    assert.equal(safeRelPath(root, 'a/x.c'), 'a/x.c');
-    assert.equal(safeRelPath(root, 'b/src/y.c'), 'src/y.c');
-    assert.equal(safeRelPath(root, 'a/src/y.c'), 'src/y.c');
-    assert.equal(safeRelPath(root, 'a/new.c'), 'a/new.c', 'a new file in the folder a stays there');
-    assert.equal(safeRelPath(root, 'b/new.c'), 'new.c', 'no folder b: a diff prefix');
-  });
-});
-
-const gitAdd = (root: string) => {
-  try {
-    execFileSync('git', ['add', '-A'], { cwd: root, stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-describe('folders named like build outputs', () => {
-  const files = {
-    '.gitignore': 'target/\n/build/\n',
-    'src/main/java/com/acme/build/Tool.java': 'class Tool {}',
-    'src/main/java/com/acme/out/Writer.java': 'class Writer {}',
-    'bin/run.sh': 'echo run',
-    'build.sh': 'echo build',
-    'scripts/build': 'echo build',
-    'target/classes/Tool.class': 'binary',
-    'build/generated.c': 'int g;',
-    'dist/bundle.js': 'x',
-  };
-
-  it('the index reads the sources git lists in them; ignored outputs and committed bundles stay out (was: com.acme.build was not indexed)', () => {
-    const root = tmpProject(files, { git: true });
-    if (!gitAdd(root)) return;
-    const paths = scanProject(root).map((f) => f.path);
-    assert.ok(paths.includes('src/main/java/com/acme/build/Tool.java'), paths.join(', '));
-    assert.ok(paths.includes('src/main/java/com/acme/out/Writer.java'));
-    assert.ok(!paths.some((p) => p.startsWith('target/') || p.startsWith('build/') || p.startsWith('dist/')), paths.join(', '));
-  });
-});
-
 describe('async building blocks', () => {
-  it('settleQuorum with a signal stopped before it began: every call starts stopped (was: they ran)', async () => {
-    const ac = new AbortController();
-    ac.abort(new Error('stopped before'));
-    let started = 0;
-    const r = await settleQuorum([async (s) => { started++; await sleep(200, s); return 1; }, async (s) => { started++; await sleep(200, s); return 2; }], { signal: ac.signal });
-    assert.equal(started, 2);
-    assert.deepEqual(r.map((x) => x.ok), [false, false]);
-  });
-
-  it('settleQuorum: nothing to run, every call failing', async () => {
-    assert.deepEqual(await settleQuorum([]), []);
-    const r = await settleQuorum([async () => { throw new Error('a'); }, async () => { throw new Error('b'); }]);
-    assert.deepEqual(r.map((x) => (x.ok ? 'ok' : errorMessage(x.error))), ['a', 'b']);
-  });
 
   it('mapLimit: results in order, never more at once than the limit, a limit of 0 is 1, an error ends it', async () => {
     let now = 0;
@@ -466,18 +305,6 @@ describe('async building blocks', () => {
     own.dispose();
   });
 
-  it('runSteps and runStepsYielding: the value, every step seen, a stop between steps', async () => {
-    function* steps(n: number): Generator<number, string> {
-      for (let i = 0; i < n; i++) yield i;
-      return 'done';
-    }
-    assert.equal(runSteps(steps(3)), 'done');
-    const seen: number[] = [];
-    assert.equal(await runStepsYielding(steps(3), (p) => seen.push(p)), 'done');
-    assert.deepEqual(seen, [0, 1, 2]);
-    const ac = new AbortController();
-    await assert.rejects(runStepsYielding(steps(100), (p) => p === 2 && ac.abort(new Error('stop')), ac.signal), /stop/);
-  });
 });
 
 describe('error texts', () => {

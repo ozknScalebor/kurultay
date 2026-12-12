@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ const DONE = 'export function clamp(value, min, max) {\n  return Math.min(Math.m
 
 /** what the test agent's "model" does for each message of these tests */
 function agentScript(r: MockRequest): MockReply | undefined {
+  if (r.messages[0]?.content === 'You are the test agent (terminal).') return { content: `terminal: ${String(r.messages.at(-1)?.content ?? '')}` };
   if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
   const at = r.messages.map((m) => m.role).lastIndexOf('user');
   const user = String(r.messages[at]?.content ?? '');
@@ -40,6 +42,19 @@ function cli(args: string[], cwd: string, env: Record<string, string> = {}): Pro
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
       resolve({ code, stdout, stderr });
     });
+  });
+}
+
+/** Run the real CLI with text typed into it (the agent's own terminal interface). */
+function cliTyped(args: string[], cwd: string, typed: string): Promise<Result> {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [BIN, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', HOME: cwd, USERPROFILE: cwd, KURULTAY_TEST_AGENT: TEST_AGENT } });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (d) => (stdout += String(d)));
+    p.stderr.on('data', (d) => (stderr += String(d)));
+    p.on('exit', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    p.stdin.end(typed);
   });
 }
 
@@ -195,6 +210,77 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /clamp is in src\/mathutil\.js \(writing: the user refused\)/);
     assert.ok(!existsSync(join(root, 'notes.txt')));
+  });
+
+  it('tui opens the agent\'s own terminal interface on the gateway: what is typed reaches the model', async () => {
+    const r = await cliTyped(['tui'], root, 'hello there\n');
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /test agent on http:\/\/127\.0\.0\.1:\d+/, 'the agent talks to Kurultay\'s gateway, not to the model server');
+    assert.match(r.stdout, /agent> terminal: hello there/);
+    assert.ok(mock.log.some((l) => JSON.stringify(l.body).includes('hello there')));
+  });
+
+  it('eval runs the suite\'s tasks with the agent; --validate checks the suite itself', async () => {
+    const suiteDir = tmpProject({
+      'suite.json': JSON.stringify({ name: 'mini', project: 'project', check: 'node hidden_test.js', tasks: [{ id: 'clamp', prompt: 'Implement clamp in src/mathutil.js', timeoutSec: 60 }] }),
+      'project/src/mathutil.js': 'export function clamp() { throw new Error("TODO"); }\n',
+      'project/package.json': '{"type":"module"}',
+      'hidden/clamp/hidden_test.js': "import { clamp } from './src/mathutil.js';\nif (clamp(15, 0, 10) !== 10) process.exit(1);\n",
+      'solutions/clamp/src/mathutil.js': DONE,
+    });
+    const v = await cli(['eval', suiteDir, '--validate'], root);
+    assert.equal(v.code, 0, v.stdout + v.stderr);
+    assert.match(v.stdout, /✓ 1 task valid/);
+    const r = await cli(['eval', suiteDir], root, { KURULTAY_HOME: tmpProject({ 'config.json': readFileSync(join(root, 'kurultay.config.json'), 'utf8') }) });
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /single +1\/1 passed \(100%\)/);
+    assert.match(r.stdout, /Report: .*\nJSON: /);
+  });
+
+  it('jira: --dry-run lists what would be done; startup writes and removes the log-in entry', async () => {
+    const jira = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url?.startsWith('/rest/api/2/search')) res.end(JSON.stringify({ issues: [{ key: 'ABC-1', fields: { summary: 'fix it', description: '@kurultay fix it', status: { name: 'Open' }, comment: { comments: [] } } }] }));
+      else if (req.url?.startsWith('/rest/api/2/myself')) res.end(JSON.stringify({ name: 'me', displayName: 'Me' }));
+      else res.end('{}');
+    });
+    await new Promise<void>((r) => jira.listen(0, '127.0.0.1', r));
+    try {
+      const url = `http://127.0.0.1:${(jira.address() as { port: number }).port}`;
+      const home = tmpProject({});
+      const cfg = join(home, 'jira.json');
+      writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], jira: { url, token: 't', repos: { ABC: 'https://g/team/abc.git' } } }));
+      const r = await cli(['jira', '--dry-run', '--config', cfg], root, { KURULTAY_HOME: home });
+      assert.equal(r.code, 0, r.stdout + r.stderr);
+      assert.match(r.stdout, /ABC-1/);
+      const s = await cli(['jira', 'startup', '--config', cfg], home, { KURULTAY_HOME: home });
+      assert.equal(s.code, 0, s.stdout + s.stderr);
+      assert.match(s.stdout, /starts when you log in/);
+      const gone = await cli(['jira', 'startup', '--remove'], home, { KURULTAY_HOME: home });
+      assert.match(gone.stdout, /removed /);
+    } finally {
+      jira.close();
+    }
+  });
+
+  it('the commands of the old agent say what took their place; an unknown command prints help; ask and eval need their argument', async () => {
+    const gone = await cli(['map'], root);
+    assert.equal(gone.code, 1);
+    assert.match(gone.stdout, /"kurultay map" is gone in this version: the bundled agent reads the project itself\./);
+    const unknown = await cli(['frobnicate'], root);
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.stdout, /Unknown command: frobnicate\n[\s\S]*Commands:/);
+    const v = await cli(['--ascii', '--version'], root);
+    assert.match(v.stdout.trim(), /^\d+\.\d+\.\d+/);
+    const ask = await cli(['ask'], root);
+    assert.equal(ask.code, 1);
+    assert.match(ask.stderr, /A question is required/);
+    const ev = await cli(['eval'], root);
+    assert.equal(ev.code, 1);
+    assert.match(ev.stderr, /A suite folder is required/);
+    const sw = await cli(['swebench', 'frob'], root);
+    assert.equal(sw.code, 1);
+    assert.match(sw.stderr, /swebench prepare\|run\|collect/);
   });
 
   it('without a terminal the bare command prints help', async () => {

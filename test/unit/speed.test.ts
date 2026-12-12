@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { multiModelNote, renderTiming, TimingTracker } from '../../src/orchestrator/timing.js';
-import { RateLimiter, settleQuorum } from '../../src/util/async.js';
+import { TimingTracker } from '../../src/eval/timing.js';
+import { RateLimiter } from '../../src/util/async.js';
 import type { KEvent } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
 
@@ -43,56 +43,6 @@ describe('Router – main model and provider limits', () => {
   });
 });
 
-describe('TimingTracker', () => {
-  const ev = (type: string, ts: number, source?: string, data?: Record<string, unknown>) => ({ type, ts, source, data }) as unknown as KEvent;
-
-  function run(fast: boolean, models: string[]) {
-    const t = new TimingTracker();
-    const s = 1_000_000;
-    const events = [
-      ev('run.start', s),
-      ev('run.plan', s + 20_000, undefined, { fast }),
-      ev('worker.start', s + 20_000, 'st1-1'),
-      ev('worker.start', s + 20_000, 'st1-2'),
-      ev('worker.end', s + 50_000, 'st1-1', { status: 'done' }),
-      ev('worker.end', s + 80_000, 'st1-2', { status: 'done' }),
-      ev('subtask.winner', s + 90_000, 'st1'),
-      ev('run.verify', s + 100_000),
-      ev('run.requirements', s + 110_000),
-      ev('llm.wait', s + 30_000, models[0], { reason: 'rate_limit', ms: 5000 }),
-      ...models.map((m) => ev('llm.response', s + 40_000, m)),
-    ];
-    for (const e of events) t.onEvent(e);
-    return t.result(s + 120_000, 0);
-  }
-
-  it('splits the run into phases and names the multi-model share', () => {
-    const r = run(false, ['kimi@n', 'ds@n']);
-    assert.equal(r.totalSeconds, 120);
-    assert.equal(r.planning, 20);
-    assert.equal(r.coding, 30);
-    assert.equal(r.slowerCandidates, 30);
-    assert.equal(r.selection, 10);
-    assert.equal(r.verify, 10);
-    assert.equal(r.requirements, 10);
-    assert.equal(r.models, 2);
-    // plan council 20 + slower 30 + selection 10 + judges 10 + rate limit 5
-    assert.equal(r.multiModel, 75);
-    const note = multiModelNote(r)!;
-    assert.match(note, /63% of the time/);
-    assert.match(note, /waiting for slower candidates 30 s/);
-    assert.match(renderTiming(r).join('\n'), /\*\*Multi-model work\*\* \(2 models answered\)/);
-  });
-
-  it('does not charge provider waits to the extra models when only one model answered', () => {
-    const r = run(true, ['kimi@n']);
-    assert.equal(r.planCouncil, false);
-    assert.equal(r.multiModel, 50, 'slower 30 + selection 10 + judges 10, no plan council, no waits');
-    assert.equal(r.rateLimitWait, 5);
-    assert.equal(multiModelNote({ ...r, totalSeconds: 20 }), undefined, 'short runs get no warning');
-  });
-});
-
 describe('known context windows', () => {
   it('maps model ids of well-known families to their published window, capped at 256k', async () => {
     const { knownContextWindow, normalizeModelId } = await import('../../src/llm/known-windows.js');
@@ -107,37 +57,6 @@ describe('known context windows', () => {
     assert.equal(knownContextWindow('my-own-model'), undefined);
     assert.equal(defaultCapabilities('moonshotai/kimi-k3.1-pro', 'e').contextWindow, 262_144, 'an unprobed model gets its family window');
     assert.equal(defaultCapabilities('my-own-model', 'e').contextWindow, 32_768);
-  });
-});
-
-describe('settleQuorum', () => {
-  it('an empty fan-out settles at once (it used to never settle, and Node exited mid-run)', async () => {
-    assert.deepEqual(await settleQuorum([]), []);
-  });
-
-  const wait = <T>(ms: number, v: T, signal: AbortSignal) =>
-    new Promise<T>((res, rej) => {
-      const t = setTimeout(() => res(v), ms);
-      signal.addEventListener('abort', () => (clearTimeout(t), rej(new Error('aborted'))), { once: true });
-    });
-
-  it('does not wait for a slow model once one has answered and the grace is over', async () => {
-    const late: number[] = [];
-    const t0 = Date.now();
-    const r = await settleQuorum([(s) => wait(10, 'a', s), (s) => wait(5000, 'b', s), (s) => wait(15, 'c', s)], { minGraceMs: 40, factor: 0, onLate: (i) => late.push(i) });
-    assert.ok(Date.now() - t0 < 1000);
-    assert.deepEqual(r.map((x) => x.ok), [true, false, true]);
-    assert.equal((r[1] as { late?: boolean }).late, true);
-    assert.deepEqual(late, [1]);
-  });
-
-  it('waits for everyone when nobody succeeds, and passes the caller\'s abort on', async () => {
-    const r = await settleQuorum([() => Promise.reject(new Error('x')), (s) => wait(20, 'b', s)], { minGraceMs: 1000 });
-    assert.deepEqual(r.map((x) => x.ok), [false, true]);
-    const ctrl = new AbortController();
-    setTimeout(() => ctrl.abort(new Error('stop')), 20);
-    const a = await settleQuorum([(s) => wait(5000, 'a', s)], { signal: ctrl.signal });
-    assert.equal(a[0].ok, false);
   });
 });
 

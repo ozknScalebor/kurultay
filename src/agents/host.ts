@@ -102,6 +102,7 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
       args: [script],
       env: { ...ctx.fenceEnv, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), TEST_AGENT_BASE_URL: ctx.baseUrl, TEST_AGENT_KEY: ctx.apiKey, TEST_AGENT_HOME: join(ctx.home, 'test-agent'), TEST_AGENT_MODEL: 'auto' },
     }),
+    interactive: (args) => [...args, '--interactive'],
   };
 }
 

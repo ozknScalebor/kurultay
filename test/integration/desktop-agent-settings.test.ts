@@ -64,4 +64,35 @@ describe('desktop: Settings › Agents', () => {
     assert.ok(!tools.some((t) => t.startsWith('off_')), 'a switched-off server is not');
     assert.deepEqual(JSON.parse(readFileSync(log, 'utf8').trim()), { name: 'review_comment', arguments: { file: 'README.md', line: 1, body: 'from the session' } });
   });
+
+  it('the Agents tab: the list with what each is used for, Check, and Agent Core saved, shown and reset', async () => {
+    settings({ agents: { session: 'goose', jira: 'cline' } });
+    const svc = kit.service();
+    const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; installed: boolean; uses: string[] }> };
+    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen', 'goose', 'cline']);
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: [], goose: ['session'], cline: ['jira'] });
+    assert.ok(list.agents.every((a) => a.installed));
+    // Check: the agent starts and answers the handshake; no model is asked
+    const asked = kit.turns.length;
+    const ok = (await svc.call('agents.check', { id: 'qwen' })) as { ok: boolean; version?: string };
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.equal(kit.turns.length, asked);
+    await assert.rejects(svc.call('agents.check', { id: 'nope' }), /no such agent: nope/);
+    // Agent Core: a setting of the agent's own, kept in settings.json; a locked one and an unknown one are refused
+    const core = (await svc.call('agents.core', { id: 'opencode' })) as { fields: Array<{ key: string; type: string; locked?: string; options?: string[] }>; changed: number };
+    assert.equal(core.changed, 0);
+    const free = core.fields.find((f) => !f.locked && f.type === 'boolean')!;
+    const locked = core.fields.find((f) => f.locked)!;
+    assert.ok(free && locked, 'the schema has free and locked settings');
+    const saved = (await svc.call('agents.core.save', { id: 'opencode', values: { [free.key]: true, [locked.key]: 'x', 'no.such.key': 1 } })) as { changed: number; problems: string[] };
+    assert.equal(saved.changed, 1);
+    assert.equal(saved.problems.length, 2, saved.problems.join('; '));
+    assert.equal(JSON.parse(readFileSync(join(kit.home, 'settings.json'), 'utf8')).agentCore.opencode[free.key], true);
+    const launch = (await svc.call('agents.core.launch', { id: 'opencode' })) as { files: unknown; args: string[] };
+    assert.ok(Array.isArray(launch.args));
+    assert.match(JSON.stringify(launch.files), new RegExp(free.key.split('.').at(-1)!));
+    const reset = (await svc.call('agents.core.reset', { id: 'opencode' })) as { changed: number };
+    assert.equal(reset.changed, 0);
+    await assert.rejects(svc.call('agents.core', { id: 'nope' }), /no such agent/);
+  });
 });

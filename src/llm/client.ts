@@ -2,7 +2,7 @@ import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
 import { stripThinking } from '../util/text.js';
-import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from '../agent/repetition.js';
+import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from './repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
 
 /**

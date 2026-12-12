@@ -239,9 +239,3 @@ export function stripArchitectureNote(text: string): string {
   const b = text.indexOf(END, a);
   return (text.slice(0, a) + (b < 0 ? '' : text.slice(b + END.length))).replace(/\n{3,}/g, '\n\n');
 }
-
-/** One line for a console: what is missing and why (empty when every submodule is here). */
-export function submoduleLine(s: SubmoduleState | undefined): string {
-  if (!s?.missing.length) return '';
-  return `submodules not here: ${s.missing.map((m) => m.path).join(', ')}${s.error ? ` (${s.error})` : ''} – the build may not run; the analysis and the agent know their code is missing`;
-}

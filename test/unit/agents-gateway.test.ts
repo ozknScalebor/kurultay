@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
@@ -204,7 +205,8 @@ describe("Kurultay's MCP server", () => {
     });
     return {
       call: (method: string, params: unknown = {}) => new Promise<{ result?: Record<string, unknown>; error?: { message: string } }>((r) => { const id = ++n; waiting.set(id, r); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }),
-      close: () => p.kill(),
+      raw: (text: string) => p.stdin.write(text),
+      close: () => p.stdin.end(),
     };
   }
 
@@ -234,5 +236,31 @@ describe("Kurultay's MCP server", () => {
     const wrong = await fetch(`${g.toolsUrl}/call`, { method: 'POST', headers: { authorization: `Bearer ${other}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'review_comment', arguments: { line: 3 } }) });
     assert.equal(wrong.status, 404);
     assert.equal(calls.length, 2, 'the run without the tool could not call it');
+  });
+
+  it('Kurultay gone or answering nonsense: the agent gets an error, not a hang; junk lines and notifications get no answer', async () => {
+    const dead = mcp({ KURULTAY_TOOLS_URL: 'http://127.0.0.1:9/kurultay/tools', KURULTAY_TOOLS_KEY: 'k' });
+    try {
+      assert.deepEqual((await dead.call('ping')).result, {});
+      assert.match((await dead.call('tools/list')).error?.message ?? '', /Kurultay did not give its tools \(0\)/);
+      const r = (await dead.call('tools/call', { name: 'x' })).result as { content: Array<{ text: string }>; isError: boolean };
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /Kurultay cannot be reached/);
+    } finally {
+      dead.close();
+    }
+    // a server that answers with something that is not JSON
+    const odd = createServer((_q, res) => res.end('not json'));
+    await new Promise<void>((done) => odd.listen(0, '127.0.0.1', done));
+    const c = mcp({ KURULTAY_TOOLS_URL: `http://127.0.0.1:${(odd.address() as { port: number }).port}/t`, KURULTAY_TOOLS_KEY: 'k' });
+    try {
+      assert.match((await c.call('tools/list')).error?.message ?? '', /did not give its tools \(200\)/);
+      // junk, an empty line and a notification: nothing comes back for them, the next request is answered
+      c.raw('{oops\n\n' + JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      assert.deepEqual((await c.call('ping')).result, {});
+    } finally {
+      c.close();
+      odd.close();
+    }
   });
 });

@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { copyTree } from '../../src/util/fs-copy.js';
-import { requestLanguage } from '../../src/util/text.js';
-import { runShell } from '../../src/agent/tools.js';
+import { runShell } from '../../src/util/shell.js';
 
 describe('copyTree', () => {
   it('copies a tree into a folder with spaces and Turkish letters, under the same names', () => {
@@ -24,16 +23,6 @@ describe('copyTree', () => {
     assert.ok(!existsSync(join(dst, 'node_modules')), 'the filter skips a folder');
     copyTree(join(src, 'stats.js'), join(base, 'single', 'file.js'));
     assert.equal(readFileSync(join(base, 'single', 'file.js'), 'utf8'), 'ş');
-  });
-});
-
-describe('requestLanguage', () => {
-  it('names Turkish for a Turkish request, nothing for English', () => {
-    assert.equal(requestLanguage('Bunun nedeni ne olabilir?'), 'Turkish');
-    assert.equal(requestLanguage('average fonksiyonu boş dizide NaN dönüyor, 0 dönmesi lazım. Düzelt.'), 'Turkish');
-    assert.equal(requestLanguage('Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı hangi sınıfta okunuyor?'), 'Turkish');
-    assert.equal(requestLanguage('Why does the build fail?'), undefined);
-    assert.equal(requestLanguage('Add a median function to stats.js'), undefined);
   });
 });
 

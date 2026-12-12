@@ -316,15 +316,6 @@ export function repoSlug(url: string): string {
     .slice(0, 120);
 }
 
-/**
- * A model's short name for the work, as branch words: lowercase English words joined by hyphens,
- * at most 6 words and 48 characters ("Show the Threat-ID column!" → show-the-threat-id-column).
- * undefined when nothing usable is left.
- */
-export function branchWords(answer: string): string | undefined {
-  return describeWork(answer)?.words;
-}
-
 export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'style', 'chore'] as const;
 export type CommitType = (typeof COMMIT_TYPES)[number];
 

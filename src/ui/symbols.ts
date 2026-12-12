@@ -18,10 +18,6 @@ export function detectUnicode(env: NodeJS.ProcessEnv = process.env, platform: No
 
 let unicode = detectUnicode();
 
-export function unicodeEnabled(): boolean {
-  return unicode;
-}
-
 /** Test hook / --ascii flag. */
 export function setUnicode(on: boolean): void {
   unicode = on;
@@ -63,4 +59,8 @@ export function toAscii(text: string): string {
 /** Apply the fallback when the terminal cannot show Unicode. */
 export function forTerminal(text: string): string {
   return unicode ? text : toAscii(text);
+}
+
+export function unicodeEnabled(): boolean {
+  return unicode;
 }

@@ -10,24 +10,13 @@ function time(ts: number): string {
 }
 
 /**
- * Live log of a run, one idea per line and grouped by phase:
- *
- *   Planning…
- *   Plan – 2 subtasks
- *     1. Create module a
- *     2. Create module b
- *
- *   > T1  Create module a   [qwen3-coder@gpu1, gpt-oss@gpu2]
- *       + T1-1 done – 6 steps, 1 file (qwen3-coder@gpu1)
- *       -> chosen: T1-1
- *
- * Tool calls, shell commands, individual LLM requests and timestamps only appear with --verbose.
+ * The live lines of a command (the capability probe): warnings and errors, a model measured or
+ * not reachable, a request that is retried. Each request, its answer and timestamps only with --verbose.
  */
-export function attachTerminal(bus: EventBus, opts: { verbose?: boolean; write?: (line: string) => void; width?: () => number } = {}): () => void {
+export function attachTerminal(bus: EventBus, opts: { verbose?: boolean; write?: (line: string) => void } = {}): () => void {
   const write = opts.write ?? ((line: string) => process.stderr.write(forTerminal(line) + '\n'));
-  const state: FormatState = { lastProgress: -1, width: opts.width ?? (() => process.stderr.columns || 100) };
   const handler = (e: KEvent) => {
-    const line = format(e, !!opts.verbose, state);
+    const line = format(e, !!opts.verbose);
     if (line === undefined) return;
     write(opts.verbose ? time(e.ts) + line.replace(/^\n+/, '') : line);
   };
@@ -35,40 +24,7 @@ export function attachTerminal(bus: EventBus, opts: { verbose?: boolean; write?:
   return () => bus.off('event', handler);
 }
 
-const list = (v: unknown): string[] => (Array.isArray(v) ? (v as unknown[]).map(String) : []);
-
-interface FormatState {
-  lastProgress: number;
-  width: () => number;
-}
-
-/**
- * A phase heading: a blank line, then "── Planning ───────…" across the terminal and a dim
- * line explaining what happens in this phase.
- */
-export function section(title: string, note: string | undefined, width: number): string {
-  const w = Math.max(30, Math.min(width, 120) - 1);
-  const head = `── ${title} `;
-  return `\n${color.bold(head)}${color.dim('─'.repeat(Math.max(3, w - head.length)))}${note ? `\n${color.dim(note)}` : ''}`;
-}
-
-const PLAN_NOTE = 'one agent works the task through, on one model at a time; another model takes over only if that one stops answering';
-
-/** "src/a/Foo.java:Foo, bar" → "Foo.java (Foo, bar)" for the localisation line. */
-function shortLocations(message: string): string {
-  return message
-    .replace(/^localised:\s*/, '')
-    .split(/,\s*(?=[\w./\\-]+\.[A-Za-z0-9]+(?::|,|$))/)
-    .map((part) => {
-      const [path, ...names] = part.split(':');
-      const file = path.split(/[\\/]/).pop() ?? path;
-      const n = names.join(':').trim();
-      return n ? `${file} (${n})` : file;
-    })
-    .join(' · ');
-}
-
-function format(e: KEvent, verbose: boolean, state: FormatState): string | undefined {
+function format(e: KEvent, verbose: boolean): string | undefined {
   const d = e.data ?? {};
   const src = e.source ? color.dim(`${e.source}: `) : '';
   switch (e.type) {
@@ -77,8 +33,6 @@ function format(e: KEvent, verbose: boolean, state: FormatState): string | undef
       return verbose ? `  ${src}${color.dim(e.message ?? '')}` : undefined;
     case 'log.info': {
       const m = e.message ?? '';
-      if (!verbose && /^T\d+$/.test(e.source ?? '') && m.startsWith('localised:')) return `  ${color.cyan('⌖')} ${e.source} code to change: ${shortLocations(m)}`;
-      if (!verbose && e.source === 'planner' && m.startsWith('plan drafts:')) return `  ${color.dim('plan drafts by')} ${m.slice(12).trim()}`;
       return `  ${src}${m}`;
     }
     case 'log.warn':
@@ -105,55 +59,6 @@ function format(e: KEvent, verbose: boolean, state: FormatState): string | undef
     case 'probe.model':
       return d.reachable ? `  ${color.green('✓')} ${e.source} ${color.dim(`(${fmtSeconds(Number(d.seconds ?? 0))})`)}` : `  ${color.red('✗')} ${e.source} ${color.dim('unreachable')}`;
 
-    // ---- analysis
-    case 'analyze.start':
-      return section('Analysis', `${e.message ?? ''} – file summaries, module overviews and the architecture document`, state.width());
-    case 'analyze.progress': {
-      if (d.phase !== 'files') return verbose ? `  ${color.dim(`module: ${d.module}`)}` : undefined;
-      const pct = Math.floor((Number(d.done) / Math.max(1, Number(d.total))) * 10);
-      if (pct === state.lastProgress && Number(d.done) !== Number(d.total)) return undefined;
-      state.lastProgress = pct;
-      return `  ${color.dim(`file summaries ${d.done}/${d.total}`)}`;
-    }
-
-    // ---- task run
-    case 'run.start':
-      return `${color.dim(`  ${d.models} models · session ${d.sessionId}${d.resumed ? ' (resumed)' : ''}`)}${section('Planning', 'the task goes to one agent, which keeps its own todo list', state.width())}`;
-    case 'run.plan': {
-      const subtasks = list(d.subtasks);
-      return `${section(`Plan · ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`, PLAN_NOTE, state.width())}\n${subtasks.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`;
-    }
-    case 'run.replan':
-      return `\n${color.dim(`Revising the plan with your feedback…`)}`;
-    case 'run.iteration':
-      return Number(d.iteration) > 1
-        ? section(`Iteration ${d.iteration}`, `${d.subtasks} follow-up subtask${Number(d.subtasks) === 1 ? '' : 's'} for what the checks found missing`, state.width())
-        : section('Coding', 'the agent works in the project folder itself: files change as it goes, and can be put back afterwards', state.width());
-    case 'subtask.start': {
-      const models = list(d.models);
-      return `\n${color.bold(`▸ ${e.source}  ${d.title}`)}\n  ${color.dim(`agent: ${models.join(', ')}`)}`;
-    }
-    case 'worker.start':
-      return verbose ? `    ${src}started on ${d.model}` : undefined;
-    case 'worker.tool':
-      return verbose ? `    ${src}${color.dim(`${d.tool} ${JSON.stringify(d.args).slice(0, 120)}`)}` : undefined;
-    case 'tool.command':
-      return verbose ? `    ${src}${color.blue('$ ' + (e.message ?? ''))}` : undefined;
-    case 'worker.failover':
-      return `    ${color.yellow(`⚠ ${e.source}: ${d.from} stopped answering, continuing on ${d.to}`)}`;
-    case 'worker.end': {
-      const ok = d.status === 'done';
-      const files = Number(d.files);
-      return `    ${ok ? color.green('✓') : color.yellow('•')} ${e.source} ${ok ? 'done' : String(d.status)} – ${d.steps} steps, ${files} file${files === 1 ? '' : 's'} ${color.dim(`(${list(d.models).join(', ')})`)}`;
-    }
-    case 'subtask.winner':
-      return `    ${color.green('→')} chosen: ${d.worker} ${color.dim(`(${list(d.models).join(', ')})`)}`;
-    case 'run.verify':
-      return `${section('Checks', 'build and tests on the result', state.width())}\n  ${d.skipped ? color.yellow('⚠ verification: no build/test commands configured – the code was not compiled or tested (kurultay init)') : d.ok ? `${color.green('✓')} verification: build and tests passed` : `${color.red('✗')} verification: failed`}`;
-    case 'run.merge': {
-      const written = list(d.written);
-      return `\n${color.bold('Changed in the project')}${d.root ? color.dim(` (${d.root})`) : ''}: ${written.length} file${written.length === 1 ? '' : 's'} written${list(d.conflicts).length ? color.yellow(`, ${list(d.conflicts).length} conflicts`) : ''}`;
-    }
     default:
       return undefined;
   }

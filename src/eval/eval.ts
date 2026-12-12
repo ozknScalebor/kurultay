@@ -2,11 +2,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { copyTree } from '../util/fs-copy.js';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { runShell } from '../agent/tools.js';
+import { runShell } from '../util/shell.js';
 import { cliRun } from '../agents/cli.js';
 import { changedIn } from '../agents/jira-run.js';
 import { createApp } from '../app.js';
-import { TimingTracker, type RunTiming } from '../orchestrator/timing.js';
+import { TimingTracker, type RunTiming } from './timing.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 

@@ -10,7 +10,7 @@ import { createApp, type App } from './app.js';
 import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, stateDirFor } from './config.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
 import { DEFAULT_MOCK_MODELS, startMockServer } from './mock/server.js';
-import { detectVerifyCommands } from './orchestrator/verify.js';
+import { detectVerifyCommands } from './analyze/verify.js';
 import { renderCapabilitiesMarkdown, writeCapabilities } from './probe/probe.js';
 import { profilePath, runProbe } from './probe/profile.js';
 import { startDashboard } from './ui/dashboard.js';

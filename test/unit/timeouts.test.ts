@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, describe, it } from 'node:test';
-import { toTextProtocol } from '../../src/agent/worker.js';
 import { ConfigError, parseConfig, validateConfig } from '../../src/config.js';
 import { OpenAICompatClient, Watchdog } from '../../src/llm/client.js';
-import { type LlmError, type ChatMessage } from '../../src/llm/types.js';
+import { type LlmError } from '../../src/llm/types.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { probeAll } from '../../src/probe/probe.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
@@ -226,30 +225,3 @@ describe('router: models that stop answering', () => {
   });
 });
 
-describe('transcript conversion on failover', () => {
-  it('turns native tool calls into the text protocol', () => {
-    const msgs: ChatMessage[] = [
-      { role: 'system', content: 'sys' },
-      { role: 'user', content: 'task' },
-      {
-        role: 'assistant',
-        content: 'looking',
-        tool_calls: [
-          { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.c"}' } },
-          { id: 'c2', type: 'function', function: { name: 'list_dir', arguments: 'not json' } },
-        ],
-      },
-      { role: 'tool', tool_call_id: 'c1', content: 'int a;' },
-      { role: 'tool', tool_call_id: 'c2', content: 'a.c' },
-      { role: 'assistant', content: null, tool_calls: [{ id: 'c3', type: 'function', function: { name: 'finish', arguments: '' } }] },
-      { role: 'tool', tool_call_id: 'zz', content: 'orphan' },
-    ];
-    const out = toTextProtocol(msgs);
-    assert.ok(out.every((m) => m.role !== 'tool' && !m.tool_calls));
-    assert.equal(out[2].content, 'looking\n<tool_call>\n{"name":"read_file","arguments":{"path":"a.c"}}\n</tool_call>\n<tool_call>\n{"name":"list_dir","arguments":{"raw":"not json"}}\n</tool_call>');
-    assert.equal(out[3].role, 'user');
-    assert.equal(out[3].content, '<tool_result name="read_file">\nint a;\n</tool_result>\n<tool_result name="list_dir">\na.c\n</tool_result>');
-    assert.match(out[4].content!, /^<tool_call>\n\{"name":"finish","arguments":\{\}\}/);
-    assert.match(out[5].content!, /<tool_result name="tool">\norphan/);
-  });
-});

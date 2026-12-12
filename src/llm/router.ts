@@ -1,11 +1,10 @@
-import { NON_CHAT_MODEL } from '../index/embeddings.js';
 import { ALL_ROLES, DEFAULT_CONFIG, type KurultayConfig, type LlmConfig, type ModelOverride, type Role } from '../config.js';
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { estimateTokens } from '../util/text.js';
 import { OpenAICompatClient, clientFor } from './client.js';
 import type { ModelStats } from './stats.js';
-import { defaultCapabilities, type ModelCapabilities } from './models.js';
+import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
 import { knownContextWindow } from './known-windows.js';
 import { LlmError, type ChatMessage, type ChatRequest, type ChatResult } from './types.js';
 import { presetBody, presetFor, type SamplingPreset } from './presets.js';
@@ -237,17 +236,6 @@ export class Router {
 
   /** The model this work runs on, chosen by the user: first for every role, the others only as backups. */
   pinned: string | undefined;
-
-  /**
-   * A model that keeps answering only after others did (hedged requests won by the backup):
-   * keep it out of new work for a while, like an open circuit breaker.
-   */
-  markStalled(key: string, ms = 5 * 60_000): void {
-    const h = this.models.get(key);
-    if (!h) return;
-    h.health.circuitOpenUntil = Math.max(h.health.circuitOpenUntil, Date.now() + ms);
-    this.bus?.warn('router', `${key} answers too late; not used for new work for ${Math.round(ms / 60_000)} min`);
-  }
 
   /**
    * A model that is known not to answer (a test, or other work, found it silent at `since`):

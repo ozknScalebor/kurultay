@@ -2,15 +2,15 @@ import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
-import { onlyComments } from '../agent/comment-only.js';
-import { looksLikeScratch } from '../agent/scratch.js';
-import { safeRelPath } from '../agent/workspace.js';
+import { Inbox, type WorkSnapshot } from './inbox.js';
+import { onlyComments } from './comment-only.js';
+import { looksLikeScratch } from './scratch.js';
+import { safeRelPath } from '../util/paths.js';
 import { createApp } from '../app.js';
 import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
-import type { VerifyResult } from '../orchestrator/verify.js';
-import { copySharedState } from '../tui/worktree.js';
+import type { VerifyResult } from '../analyze/verify.js';
+import { copyTree } from '../util/fs-copy.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import type { KEvent } from '../util/events.js';
@@ -930,4 +930,22 @@ export function installStartup(opts: { remove?: boolean; node?: string; nodeArgs
   mkdirSync(join(file, '..'), { recursive: true });
   writeFileSync(file, body);
   return { file };
+}
+
+/** What the work trees of a repository share from its project folder: rules, skills and what was learnt about its build. */
+const SHARED_STATE = ['rules', 'skills', 'review_rules.md', 'PROJECT_NOTES.md', 'submodules.json'];
+
+/** Copy the shared state folders/files from one state dir to another (missing ones are skipped). */
+export function copySharedState(src: string, dst: string): number {
+  let n = 0;
+  for (const item of SHARED_STATE) {
+    if (!existsSync(join(src, item))) continue;
+    try {
+      copyTree(join(src, item), join(dst, item));
+      n++;
+    } catch {
+      /* best effort */
+    }
+  }
+  return n;
 }

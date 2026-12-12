@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { LspConfig } from './lsp/client.js';
-import type { McpConfig } from './mcp/manager.js';
 import { getPath, SETTINGS_CATALOG, setPath } from './settings-catalog.js';
 
 export type Role = 'planner' | 'coder' | 'summarizer' | 'reviewer' | 'judge' | 'fast';
@@ -387,10 +385,8 @@ export interface KurultayConfig {
   skills: SkillsConfig;
   llm: LlmConfig;
   embeddings?: EmbeddingsConfig;
-  /** MCP servers whose tools the workers may use: {"servers": {"name": {"command": "...", "args": []}}} */
+  /** MCP servers the agents get: {"servers": {"name": {"command": "...", "args": []}}} */
   mcp?: McpConfig;
-  /** LSP servers for diagnostics after edits: {"servers": {"clangd": {"command": "clangd", "extensions": [".c", ".cpp", ".h"]}}} */
-  lsp?: LspConfig;
   /** Jira: issues assigned to you that mention @kurultay are done and sent as merge requests (`kurultay jira`) */
   jira?: JiraConfig;
   /** GitLab access for the Jira work: clone, push, merge request */
@@ -869,3 +865,23 @@ export const SAMPLE_CONFIG = {
   orchestrator: { maxIterations: 4, maxStepsPerWorker: 0, confirmMerge: false },
   index: { include: [], exclude: [], summaryLanguage: 'en', repoMapTokens: 2048 },
 };
+
+/** An MCP server the agents are given (Settings › Agents › MCP servers). */
+export interface McpServerConfig {
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  /** set false to keep the entry in the config without starting it */
+  enabled?: boolean;
+  /** per tools/call timeout */
+  timeoutMs?: number;
+  /** only expose these tools (default: all) */
+  tools?: string[];
+  /** tools that only read */
+  readOnlyTools?: string[];
+}
+
+export interface McpConfig {
+  servers: Record<string, McpServerConfig>;
+}

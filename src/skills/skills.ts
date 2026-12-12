@@ -2,10 +2,8 @@ import { stateDirFor } from '../config.js';
 import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
-import { tokenize } from '../index/bm25.js';
-import { globToRegExp } from '../index/scanner.js';
 import { type FmValue, fmBool, fmList, fmString, parseFrontmatter } from '../util/frontmatter.js';
-import { estimateTokens, truncateTokens } from '../util/text.js';
+import { estimateTokens, globToRegExp, tokenize, truncateTokens } from '../util/text.js';
 
 /**
  * Agent Skills (https://agentskills.io) compatible skill system.
@@ -371,56 +369,6 @@ ${list.map((s) => `  <skill><name>${esc(s.name)}</name><description>${esc(s.desc
     return truncateTokens(readFileSync(target, 'utf8'), maxTokens);
   }
 }
-
-export interface SkillSelection {
-  /** loaded into the worker context up front */
-  preload: Skill[];
-  /** advertised as recommended in the catalogue */
-  recommended: string[];
-  reasons: Record<string, string>;
-}
-
-/**
- * Decide which skills a worker starts with.
- * explicit (--skill / $mention) > always > keyword trigger > planner choice > lexical (recommend only).
- */
-export function selectSkillsFor(reg: SkillRegistry, args: { text: string; files: string[]; explicit?: string[]; planned?: string[]; maxPreload?: number; step?: 'coding' | 'fix' }): SkillSelection {
-  const preload: Skill[] = [];
-  const reasons: Record<string, string> = {};
-  const add = (s: Skill | undefined, why: string) => {
-    if (!s || preload.includes(s)) return;
-    preload.push(s);
-    reasons[s.name] = why;
-  };
-  for (const n of args.explicit ?? []) add(reg.get(n), 'selected explicitly');
-  // the skills tagged for this step: given by themselves
-  for (const s of reg.visible()) if (STEP_TAGS[args.step ?? 'coding'].includes(s.tag) && SkillRegistry.matchesFiles(s, args.files)) add(s, `tag: ${s.tag}`);
-  for (const s of reg.mentioned(args.text)) add(s, 'mentioned with $');
-  const max = args.maxPreload ?? 3;
-  for (const s of reg.visible()) if (s.always && SkillRegistry.matchesFiles(s, args.files)) add(s, 'always');
-  for (const s of reg.triggered(args.text)) if (s.tag === 'general' && preload.length < max + (args.explicit?.length ?? 0) && SkillRegistry.matchesFiles(s, args.files)) add(s, 'keyword match');
-  for (const n of args.planned ?? []) {
-    const s = reg.get(n);
-    if (s && !s.hidden && preload.length < max + (args.explicit?.length ?? 0)) add(s, 'chosen by the planner');
-  }
-  const recommended = reg
-    .visible()
-    .filter((s) => !preload.includes(s) && SkillRegistry.matchesFiles(s, args.files))
-    .map((s) => ({ s, sc: reg.score(s, args.text) }))
-    .filter((x) => x.sc >= 0.25)
-    .sort((a, b) => b.sc - a.sc)
-    .slice(0, 3)
-    .map((x) => x.s.name);
-  return { preload, recommended, reasons };
-}
-
-/** The tags whose skills an agent gets at each of its steps. */
-const STEP_TAGS: Record<'coding' | 'fix', SkillTag[]> = {
-  // writing the change: how to plan it, write it, test it and format it
-  coding: ['planning', 'coding', 'testing', 'formatting'],
-  // making a red build green
-  fix: ['build', 'testing', 'coding'],
-};
 
 /** The skills of these tags, as a section of a prompt (bodies without frontmatter, kept short). */
 export function stageGuidance(reg: SkillRegistry | undefined, tags: SkillTag[], maxChars = 6000): string {

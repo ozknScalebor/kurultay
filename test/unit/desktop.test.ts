@@ -8,8 +8,6 @@ import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessF
 import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
 import { toolKind, WorkLog } from '../../src/desktop/worklog.js';
-import { diffPreview } from '../../src/agent/tools.js';
-import { outputPreview } from '../../src/agent/worker.js';
 import { parseConfig } from '../../src/config.js';
 import { tmpProject } from '../helpers.js';
 
@@ -255,17 +253,6 @@ describe('desktop: work log', () => {
     const merged = new WorkLog('jira', () => 0);
     merged.onEvent(ev('run.merge', { written: ['a.c'], deleted: [] }));
     assert.equal(merged.snapshot().stages[3].lines[0].what, 'changes written to the work tree');
-  });
-
-  it('previews of tool answers and edits stay short', () => {
-    assert.equal(outputPreview('a\nb'), 'a\nb');
-    assert.match(outputPreview(Array.from({ length: 50 }, (_, i) => String(i)).join('\n')), /… 20 more lines$/);
-    assert.match(outputPreview('x'.repeat(5000)), /\n…$/);
-    const d = diffPreview('a.js', 'one\ntwo\n', 'one\nTWO\n');
-    assert.doesNotMatch(d, /^---|^\+\+\+/m);
-    assert.match(d, /^-two$/m);
-    assert.match(d, /^\+TWO$/m);
-    assert.match(diffPreview('b.js', undefined, Array.from({ length: 100 }, (_, i) => `l${i}`).join('\n'), 10), /… \d+ more lines$/);
   });
 
   it('counts the lines of every file of a diff', () => {
@@ -658,7 +645,7 @@ describe('desktop: checks', () => {
 
 describe('Jira: branch words and the Conventional Commits header', () => {
   it('turns a model answer into a type and branch words', async () => {
-    const { branchName, branchWords, commitHeader, describeWork } = await import('../../src/integrations/gitlab.js');
+    const { branchName, commitHeader, describeWork } = await import('../../src/integrations/gitlab.js');
     assert.deepEqual(describeWork('feat/show-threat-id-column'), { type: 'feat', words: 'show-threat-id-column' });
     assert.deepEqual(describeWork('Fix: Login Timeout!'), { type: 'fix', words: 'login-timeout' });
     assert.deepEqual(describeWork('refactor(ui): Table Model'), { type: 'refactor', words: 'table-model' });
@@ -668,7 +655,6 @@ describe('Jira: branch words and the Conventional Commits header', () => {
     assert.equal(describeWork('averyveryverylongwordthatgoeson-andanotherlongwordhere')!.words, 'averyveryverylongwordthatgoeson');
     assert.equal(describeWork('  \n***\n'), undefined);
     assert.equal(describeWork('feat/!!!'), undefined);
-    assert.equal(branchWords('docs/readme-table'), 'readme-table');
     assert.equal(branchName('ABC-12', 'kurultay/', 'show-threat-id'), 'kurultay/ABC-12-show-threat-id');
     assert.equal(branchName('ABC-12', 'feature/{key}/x', 'w'), 'feature/ABC-12/x-w');
     // no scope: "type: words" (the issue key goes in the commit body)

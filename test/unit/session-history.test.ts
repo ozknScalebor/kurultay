@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { sessionHistory, type HistoryTurn } from '../../src/desktop/history.js';
-import { currentRequest, withHistory } from '../../src/orchestrator/planner.js';
 
 const answer = 'clamp is in src/mathutil.js:2. To fix it, return Math.min(Math.max(value, min), max) and add a test for value > max in test.js.';
 const turns: HistoryTurn[] = [
@@ -54,10 +53,4 @@ describe('one session history for Ask, Plan and Task', () => {
     assert.ok(many.length / 3.6 < 1700);
   });
 
-  it('the request after it is still found, whatever the history holds', () => {
-    const tricky: HistoryTurn[] = [{ text: 'q', mode: 'question', answer: 'Steps:\n\nNow:\nrun it', result: { status: 'answered', files: [] } }];
-    const task = withHistory([sessionHistory(tricky, 4000)], 'bunu yap');
-    assert.equal(currentRequest(task), 'bunu yap');
-    assert.match(task, /run it/);
-  });
 });

@@ -1,18 +1,30 @@
-import { NON_CHAT_MODEL } from '../index/embeddings.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EndpointConfig, KurultayConfig } from '../config.js';
 import { OpenAICompatClient, clientFor } from '../llm/client.js';
 import { knownContextWindow } from '../llm/known-windows.js';
-import { computeRoleScores, defaultCapabilities, type CapabilitiesFile, type ModelCapabilities } from '../llm/models.js';
+import { computeRoleScores, defaultCapabilities, NON_CHAT_MODEL, type CapabilitiesFile, type ModelCapabilities } from '../llm/models.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
 import { RateLimiter, errorMessage, mapLimit, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { tryExtractJson } from '../util/text.js';
 import { CODING_TASKS, EDIT_TASKS, editTaskPrompt, evaluateCodingAnswer, evaluateEditAnswer, evaluateToolEdit, evaluateWholeAnswer, toolTaskPrompt, wholeTaskPrompt, type EditFormat } from './bench.js';
-import { toolSpecs } from '../agent/tools.js';
 import { presetBody, presetFor } from '../llm/presets.js';
 import { withNoThink } from '../llm/router.js';
+
+/** the edit tool the edit-format test offers (the tool call format) */
+const EDIT_FILE_SPEC: ToolSpec = {
+  type: 'function',
+  function: {
+    name: 'edit_file',
+    description: 'Replace an exact snippet in a file. old_text must match the file (copy it from read_file without line numbers) and be unique unless replace_all=true.',
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } },
+      required: ['path', 'old_text', 'new_text'],
+    },
+  },
+};
 
 export interface ProbeOptions {
   /** full measurement: context ladder up to 256k, concurrency up to 16, every benchmark task */
@@ -305,7 +317,7 @@ class ModelProber {
       const edits = this.opts.deep ? EDIT_TASKS : EDIT_TASKS.slice(0, STANDARD_TASKS);
       const formats: EditFormat[] = c.nativeTools ? ['tool', 'search_replace', 'whole'] : ['search_replace', 'whole'];
       const scores: Partial<Record<EditFormat, number>> = {};
-      const editSpec = toolSpecs(new Set(['edit_file']));
+      const editSpec = [EDIT_FILE_SPEC];
       for (const f of formats) {
         let total = 0;
         for (const t of edits) {
