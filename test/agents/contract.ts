@@ -74,7 +74,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     const events: AgentEvent[] = [];
 
     const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
-    const make = (permissions: PermissionPolicy = 'ask-commands'): AgentRuntime => new AgentRuntime({
+    const make = (permissions: PermissionPolicy = 'ask-commands', unattended = false): AgentRuntime => new AgentRuntime({
+      unattended,
       agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: gateway.baseUrl, apiKey: localKey,
       models: gateway.models(),
       fenceEnv: fence.env(), permissions,
@@ -195,10 +196,28 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     it('calls the review_comment tool of the Kurultay MCP server', { skip: expect.mcp === true ? false : expect.mcp }, async () => {
       const r = await turn('MCP_CALL record it');
       assert.equal(r.stop, 'end_turn');
-      assert.ok(existsSync(mcpLog), `the MCP server got a call (agent said: ${r.said.slice(0, 200)})`);
+      assert.ok(existsSync(mcpLog), `the MCP server got a call (agent said: ${r.said.slice(0, 200)}; asked: ${JSON.stringify(asked.map((a) => a.step.title))}; steps: ${JSON.stringify(r.evs.filter((e) => e.type === 'tool').map((e) => (e as { step: { title: string; status: string } }).step.title + ':' + (e as { step: { status: string } }).step.status))})`);
       const call = JSON.parse(readFileSync(mcpLog, 'utf8').trim().split('\n')[0]) as { name: string; arguments: Record<string, unknown> };
       assert.equal(call.name, 'review_comment');
       assert.deepEqual(call.arguments, { file: 'README.md', line: 1, body: 'contract finding' });
+    });
+
+    it('a run nobody watches (Jira, a review) offers the model no tool that asks the user', async () => {
+      for (const policy of ['auto', 'read-only'] as const) {
+        const ro = make(policy, true);
+        try {
+          await ro.start();
+          const s = await ro.newSession(work, mcpServers);
+          const n = mock.log.length;
+          assert.equal(await ro.prompt(s.sessionId, 'ping unattended'), 'end_turn');
+          const tools = [...new Set(mock.log.slice(n).flatMap((l) => ((l.body.tools as Array<{ function?: { name?: string } }> | undefined) ?? []).map((t) => t.function?.name ?? '')))];
+          assert.ok(tools.length > 0, `${policy}: the model got the agent's tools`);
+          const asking = tools.filter((t) => /question|ask_?user|follow_?up|clarif/i.test(t));
+          assert.deepEqual(asking, [], `${policy}: no tool that asks (${tools.join(', ')})`);
+        } finally {
+          await ro.close();
+        }
+      }
     });
 
     it('read only (a review): an edit is refused without asking anyone; Kurultay\'s tool still works', async () => {

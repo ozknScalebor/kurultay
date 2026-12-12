@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
-import { AgentRuntime, isInside, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, isInside, isKurultayTool, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 
@@ -203,12 +203,12 @@ describe('agent runtime', () => {
     const chose: Record<string, string> = {};
     let said = '';
     rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
-    for (const k of ['read', 'mcp', 'edit', 'execute', 'read-outside']) {
+    for (const k of ['read', 'mcp', 'mcp-args', 'edit', 'execute', 'read-outside']) {
       said = '';
       await rt.prompt(s.sessionId, `ask ${k}`);
       chose[k] = said;
     }
-    assert.deepEqual(chose, { read: 'chose:yes', mcp: 'chose:yes', edit: 'chose:no', execute: 'chose:no', 'read-outside': 'chose:no' });
+    assert.deepEqual(chose, { read: 'chose:yes', mcp: 'chose:yes', 'mcp-args': 'chose:yes', edit: 'chose:no', execute: 'chose:no', 'read-outside': 'chose:no' }, 'a request titled with its arguments is known by the step it belongs to');
     await rt.close();
   });
 
@@ -227,6 +227,11 @@ describe('agent helpers', () => {
     assert.equal(toolKind({ title: 'run_commands: ls' }), 'execute');
     assert.equal(toolKind({ title: 'kurultay: review comment' }), 'other');
   });
+  it('Kurultay\'s own MCP tools, as each agent names them', () => {
+    for (const t of ['kurultay_review_comment', 'kurultay__review_comment', 'kurultay: review_comment', 'review_comment (kurultay MCP Server)']) assert.ok(isKurultayTool(t), t);
+    for (const t of ['review_comment', 'tracker_review_comment', 'review_comment (tracker MCP Server)', 'shell · kurultay']) assert.ok(!isKurultayTool(t), t);
+  });
+
   it('inside a folder: relative paths, the folder itself, a sibling with the same prefix is outside', () => {
     assert.equal(isInside('/w/a.txt', '/w'), true);
     assert.equal(isInside('a/b.txt', '/w'), true);

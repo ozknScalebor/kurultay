@@ -70,6 +70,9 @@ describe('bundled agents', () => {
     assert.equal(s.tools.approvalMode, 'auto-edit');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
+    assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');
+    assert.equal(s.permissions, undefined, 'a watched session keeps its question tool');
+    assert.deepEqual(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).permissions.deny, ['AskUserQuestionTool', 'ask_user_question'], 'nobody watches: no question tool');
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
   });

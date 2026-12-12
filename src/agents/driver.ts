@@ -213,14 +213,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionOutcome> {
-    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: req.toolCall.title ?? 'tool', kind: toolKind(req.toolCall), status: 'pending', paths: stepPaths(req.toolCall), input: req.toolCall.rawInput };
+    // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
+    const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
+    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
     const pick = (kind: string): AcpPermissionOutcome => {
       const o = req.options.find((x) => x.kind === kind) ?? (kind.startsWith('allow') ? req.options.find((x) => x.kind.startsWith('allow')) : req.options.find((x) => x.kind.startsWith('reject')));
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
     };
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
-    if (isKurultayTool(step.title)) return pick('allow_once');
+    if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => (this.opts.readRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
@@ -245,9 +247,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 }
 
-/** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x or "kurultay: x") */
+/** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */
 export function isKurultayTool(title: string): boolean {
-  return /^kurultay(_|:|\s|-)/i.test(title.trim());
+  return /^kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
 }
 
 /** is p (absolute, or relative to root) inside root? */

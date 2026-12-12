@@ -1,7 +1,8 @@
 import { agentContract } from './contract.js';
 
 agentContract('qwen', {
-  mcp: 'Qwen Code defers MCP tools behind its tool_search tool; giving them to the model directly comes in phase 6',
+  // Kurultay turns its tool_search off: MCP tools go to the model directly
+  mcp: true,
   modelSwitch: true,
   fenceHosts: [],
 });

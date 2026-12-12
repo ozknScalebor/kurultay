@@ -169,6 +169,7 @@ export class AgentHost {
       baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,
+      unattended: !!o.unattendedRoot || o.permissions === 'read-only',
       askPermission: o.askPermission,
       settings: this.opts.settings?.(agent),
       // agents that take MCP servers only from their settings file find Kurultay's there

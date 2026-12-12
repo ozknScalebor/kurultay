@@ -3,7 +3,7 @@
  * with scripted updates. The prompt text picks the script:
  *   "hello"       → one text chunk, end_turn
  *   "tool"        → a tool call (edit, with a location) + update + text
- *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp), reports the chosen option
+ *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp|mcp-args), reports the chosen option
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "crash"       → writes to stderr and exits with code 3
  *   "callme"      → sends the client an unknown request and reports the error code it got
@@ -62,8 +62,11 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
           read: { title: 'read /w/a.txt', kind: 'read', locations: [{ path: '/w/a.txt' }] },
           'read-outside': { title: 'read /etc/passwd', kind: 'read', locations: [{ path: '/etc/passwd' }] },
           mcp: { title: 'kurultay_review_comment', kind: 'other', locations: [] },
+          // Qwen Code: the step is reported first, the request is titled with the arguments only
+          'mcp-args': { title: '{"line":1}', kind: 'other', locations: [] },
         };
-        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'p1', ...(steps[kind] ?? steps.execute) }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
+        if (kind === 'mcp-args') update(sid, { sessionUpdate: 'tool_call', toolCallId: `p-${kind}`, title: 'review_comment (kurultay MCP Server)', kind: 'other', status: 'pending' });
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: `p-${kind}`, ...(steps[kind] ?? steps.execute) }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
         const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
         text(sid, `chose:${o.optionId ?? o.outcome}`);
         return reply({ stopReason: 'end_turn' });

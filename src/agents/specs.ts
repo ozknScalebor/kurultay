@@ -41,6 +41,8 @@ export interface LaunchContext {
   mcpServers?: Array<{ name: string; command: string; args: string[]; env: Record<string, string> }>;
   /** Windows: Git Bash for agents whose shell tool needs bash */
   gitBash?: string;
+  /** nobody watches the run (the Jira work, a review): the agent's own tools that ask the user are taken away */
+  unattended?: boolean;
 }
 
 export interface AgentLaunch { command: string; args: string[]; env: Record<string, string> }
@@ -238,7 +240,9 @@ export const qwen: AgentSpec = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
       modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context } })) },
-      tools: { approvalMode: approval },
+      // MCP tools go to the model directly, not behind its tool_search (Kurultay's review_comment must be at hand)
+      tools: { approvalMode: approval, toolSearch: { enabled: false } },
+      ...(ctx.unattended ? { permissions: { deny: ['AskUserQuestionTool', 'ask_user_question'] } } : {}),
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       general: { enableAutoUpdate: false },
