@@ -307,6 +307,8 @@ async function cmdJira(args: Args) {
       const cfg = app.config as typeof app.config & { agents?: Record<string, unknown>; agentCore?: Record<string, Record<string, unknown>> };
       const agent = agentFor(typeof args.flags.agent === 'string' ? args.flags.agent : typeof cfg.agents?.jira === 'string' ? cfg.agents.jira : undefined);
       const model = jiraModel(app.router, typeof cfg.agents?.jiraModel === 'string' && cfg.agents.jiraModel ? cfg.agents.jiraModel : undefined);
+      // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
+      if (!app.router.size) throw new jw.ModelsDownError('no model could be reached');
       if (!model) throw new Error('no model can work with an agent (a model needs native tool calls and a window of 16K tokens)');
       const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
       try {

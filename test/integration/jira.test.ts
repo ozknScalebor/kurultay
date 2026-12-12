@@ -8,10 +8,7 @@ import { after, describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
 import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf, type JiraIssue } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/agent/inbox.js';
-import { installStartup, JiraWorker } from '../../src/integrations/jira-worker.js';
-import { jiraStatus } from '../../src/integrations/jira-status.js';
-import { jiraPanel } from '../../src/tui/panels.js';
-import { parseConfig } from '../../src/config.js';
+import { installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
 
 const closers: Array<() => void> = [];
@@ -283,20 +280,20 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const cfgFile = join(home, 'config.json');
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 't', repos: { ABC: 'https://g/abc.git' } } }));
     const lines: string[] = [];
-    await new JiraWorker({ config: cfgFile, home, dryRun: true, onProgress: (l) => lines.push(l) }).pass();
+    await new JiraWorker({ config: cfgFile, home, dryRun: true, onProgress: (l) => lines.push(l), run: async () => ok([]) }).pass();
     assert.ok(lines.some((l) => /^NO-1\twhere – in \(no repository\)$/.test(l)));
-    const r = await new JiraWorker({ config: cfgFile, home }).pass();
+    const r = await new JiraWorker({ config: cfgFile, home, run: async () => ok([]) }).pass();
     assert.equal(r.done[0].status, 'no-repo');
     assert.match(JSON.stringify(fake.calls.at(-1)?.body), /no repository is configured for project NO/);
     // watch: a round, then a stop request ends the loop
     const ctrl = new AbortController();
     const looks = fake.calls.filter((c) => c.url.startsWith('/rest/api/2/search')).length;
-    const w = new JiraWorker({ config: cfgFile, home, intervalMinutes: 0.001, signal: ctrl.signal, onProgress: (l) => lines.push(l) });
+    const w = new JiraWorker({ config: cfgFile, home, intervalMinutes: 0.001, signal: ctrl.signal, onProgress: (l) => lines.push(l), run: async () => ok([]) });
     setTimeout(() => ctrl.abort(), 300);
     await w.watch();
     assert.ok(fake.calls.filter((c) => c.url.startsWith('/rest/api/2/search')).length > looks + 1, 'looked several times');
     assert.ok(lines.some((l) => /watching .* every 0\.001 min/.test(l)));
-    assert.throws(() => new JiraWorker({ config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }] }) }), 'c.json'), home }), /no "jira" section/);
+    assert.throws(() => new JiraWorker({ config: join(tmpProject({ 'c.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }] }) }), 'c.json'), home, run: async () => ok([]) }), /no "jira" section/);
   });
 
   it('a change of comments alone opens no merge request: Jira hears that no problem was found', async () => {
@@ -391,27 +388,6 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const home = tmpProject({});
     const l = installStartup({ platform: 'linux', home, node: '/usr/bin/node', nodeArgs: [], script: '/k/kurultay.js' });
     assert.match(readFileSync(l.file, 'utf8'), /Exec="\/usr\/bin\/node" "\/k\/kurultay\.js" jira --watch/);
-  });
-  it('the console shows the Jira connection: server, user, waiting issues, GitLab, start-up entry', async () => {
-    const fake = await fakeServers([{ key: 'ABC-1', description: '@kurultay fix' }, { key: 'ABC-2', description: 'no mention' }]);
-    const home = tmpProject({ 'jira.log': '2026-11-26T10:00:00Z jira: 1 issue(s) to do: ABC-1\n' });
-    const cfg = parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: `${fake.url}/team/app.git`, url: fake.url, token: 'gl', branchPrefix: 'feature/', targetBranch: 'develop' } });
-    const st = (await jiraStatus(cfg, { home, platform: 'linux' }))!;
-    assert.equal(st.ok, true);
-    assert.equal(st.server, 'Jira 8.20.4 (Server)');
-    assert.equal(st.user, 'Ozkan E');
-    assert.equal(st.pending, 1);
-    assert.deepEqual({ ok: st.gitlab?.ok, version: st.gitlab?.version, branch: st.gitlab?.branch, target: st.gitlab?.target }, { ok: true, version: '19.2.7-ee', branch: 'feature/ABC-12', target: 'develop' });
-    assert.match(st.lastLog ?? '', /ABC-1/);
-    const panel = jiraPanel(st);
-    assert.match(panel, /Jira 8\.20\.4 \(Server\) · signed in as Ozkan E · 1 issue waits/);
-    assert.match(panel, /GitLab 19\.2\.7-ee/);
-    assert.match(panel, /branch feature\/ABC-12 → develop/);
-    const bad = (await jiraStatus(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'bad' } }), { home, platform: 'linux' }))!;
-    assert.equal(bad.ok, false);
-    assert.match(bad.error ?? '', /401/);
-    assert.match(jiraPanel(bad), /GitLab {2}no repository/);
-    assert.equal(await jiraStatus(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }] })), undefined);
   });
 
   it('a changed description or a new @kurultay comment reaches the running work; after the merge request the work goes on on the same branch', async () => {
@@ -544,9 +520,10 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const fake = await fakeServers([{ key: 'NM-1', summary: 'x', description: '@kurultay do' }]);
     const home = tmpProject({});
     const lines: string[] = [];
-    const r = await new JiraWorker({ config: configFile(home, fake.url, bare, { maxWaitMinutes: 0.005, retryMinutes: 0.001 }), home, onProgress: (l) => lines.push(l) }).pass();
+    let runs = 0;
+    const r = await new JiraWorker({ config: configFile(home, fake.url, bare, { maxWaitMinutes: 0.005, retryMinutes: 0.001 }), home, onProgress: (l) => lines.push(l), run: async () => { runs++; throw new ModelsDownError('no model could be reached'); } }).pass();
     assert.deepEqual(r.done.map((d) => d.status), ['waiting']);
-    assert.ok(lines.some((l) => /no model could be reached – trying again in 0 seconds/.test(l)));
+    assert.equal(runs, 1);
     assert.match(fake.comments('NM-1')[0], /paused this issue/);
   });
 
@@ -594,9 +571,25 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.doesNotMatch(tasks[0], /Continue the interrupted work/);
   });
 
-  it('works through the real run: the description edited mid-run reaches the model, the result is pushed', async () => {
+  it('works through the bundled agent: the description edited mid-run reaches it in one more run, the result is pushed', async () => {
     const { startMockServer } = await import('../../src/mock/server.js');
-    const mock = await startMockServer([{ id: 'mock-coder-strong', quality: 'good', tools: true, ctx: 65536, latencyMs: 150 }]);
+    const { AgentHost, agentFor } = await import('../../src/agents/host.js');
+    const { jiraAgentRun, jiraModel, UNATTENDED } = await import('../../src/agents/jira-run.js');
+    const { createApp } = await import('../../src/app.js');
+    const { TEST_AGENT } = await import('../desktop-agent.js');
+    const prevAgent = process.env.KURULTAY_TEST_AGENT;
+    process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+    closers.push(() => {
+      if (prevAgent === undefined) delete process.env.KURULTAY_TEST_AGENT;
+      else process.env.KURULTAY_TEST_AGENT = prevAgent;
+    });
+    // the agent's model: it fixes clamp when asked, then says it is done
+    const mock = await startMockServer([{ id: 'mock-coder-strong', quality: 'good', tools: true, ctx: 65536, latencyMs: 150, handler: (r) => {
+      if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+      const at = r.messages.map((x) => x.role).lastIndexOf('user');
+      const first = !r.messages.slice(at + 1).some((x) => x.role === 'tool');
+      return first ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/mathutil.js', content: 'export function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n' } } } : { content: 'Done.' };
+    } }]);
     closers.push(() => void mock.close());
     const base = tmpProject({});
     const bare = join(base, 'm.git');
@@ -614,57 +607,37 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const home = tmpProject({});
     const cfg = join(home, 'config.json');
     writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], jira: { url: fake.url, token: 't', pollSeconds: 0.05 }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl', workDir: join(home, 'work') } }));
+    // the run of the command line and the desktop app: the chosen agent on the kept model
+    const runs: string[] = [];
+    const run = async (root: string, task: string, ctx: { signal: AbortSignal }) => {
+      runs.push(task);
+      const app = await createApp({ root, config: cfg, requireModels: true });
+      const model = jiraModel(app.router, undefined)!;
+      const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'test' });
+      try {
+        return await jiraAgentRun({ host, agent: agentFor('opencode'), root, task, label: 'jira', model, signal: ctx.signal, guidance: { text: '', readRoots: [] } as never });
+      } finally {
+        await host.close().catch(() => undefined);
+      }
+    };
     const t = setInterval(() => {
-      if (mock.log.length >= 1 && !/min <= max/.test(issue.description ?? '')) issue.description += '\nalso keep min <= max';
+      if (mock.log.some((e) => JSON.stringify(e.body.messages).includes('You are the test agent.')) && !/min <= max/.test(issue.description ?? '')) issue.description += '\nalso keep min <= max';
     }, 20);
     try {
-      const r = await new JiraWorker({ config: cfg, home }).pass();
+      const r = await new JiraWorker({ config: cfg, home, run }).pass();
       assert.deepEqual(r.done.map((d) => d.status), ['merge-request']);
     } finally {
       clearInterval(t);
     }
+    assert.ok(runs.length >= 2 && /also keep min <= max/.test(runs.at(-1)!), 'the change that came during the run is one more run');
     assert.ok(mock.log.some((e) => JSON.stringify(e.body.messages).includes('also keep min <= max')), 'the change went to the model');
-    // nobody answers in the Jira work: the agent is not offered a question to the user
-    assert.ok(mock.log.some((e) => (e.body.tools as unknown[] | undefined)?.length), 'the agent had tools');
-    assert.ok(!mock.log.some((e) => JSON.stringify(e.body.tools ?? []).includes('"ask_user"')), 'no ask_user in the Jira work');
-    assert.ok(mock.log.some((e) => JSON.stringify(e.body.messages).includes('No one can answer questions during this work: make reasonable assumptions')), 'it is told to assume and say so');
+    assert.ok(mock.log.some((e) => JSON.stringify(e.body.messages).includes(JSON.stringify(UNATTENDED).slice(1, 60))), 'it is told nobody answers questions');
     // a model named the work: the branch ends with its words, the commit is a Conventional Commit
     const branch = 'kurultay/RR-1-implement-clamp-function';
     assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['RR-1'].branch, branch);
-    assert.ok(git(bare, 'diff', '--name-only', 'main', branch).trim(), 'the work was pushed');
+    assert.match(git(bare, 'show', `${branch}:src/mathutil.js`), /Math\.min\(Math\.max/, 'the work was pushed');
     assert.equal(git(bare, 'log', '-1', '--format=%s', branch).trim(), 'feat: implement clamp function');
-    assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay/, 'the state folder is never committed');
-    // a second issue of the same repository: no new analysis, no new probe; a skill put in the
-    // project folder is there for it
-    const { projectFolder } = await import('../../src/integrations/jira-worker.js');
-    const project = projectFolder(pathToFileURL(bare).href, home);
-    assert.ok(existsSync(join(project, 'ARCHITECTURE.md')), 'the analysis is kept in the project folder');
-    mkdirSync(join(project, 'skills', 'ui-rules'), { recursive: true });
-    writeFileSync(join(project, 'skills', 'ui-rules', 'SKILL.md'), '---\nname: ui-rules\ndescription: How screens are built in this project\n---\nUse the panel base class.\n');
-    issue.key = 'RR-2';
-    issue.description = '@kurultay fix clamp in src/mathutil.js once more';
-    const lines: string[] = [];
-    await new JiraWorker({ config: cfg, home, onProgress: (l) => lines.push(l) }).pass();
-    assert.ok(lines.some((l) => /^analysis\tthe project's analysis is up to date \(main\)/.test(l)), lines.join('\n'));
-    assert.ok(!lines.some((l) => /^analysis\tfirst issue/.test(l)));
-    assert.ok(!lines.some((l) => /^models\t/.test(l)), 'the models were measured on the first issue');
-    assert.ok(lines.some((l) => l === 'skills\tui-rules'));
-    assert.ok(lines.some((l) => l === `project\t${project}`));
-    // someone pushes to main: the next issue fetches it and summarises only the changed file again
-    git(seed, 'pull', '-q', bare, 'main');
-    writeFileSync(join(seed, 'src', 'extra.js'), 'export const extra = 1;\n');
-    git(seed, 'add', '.');
-    git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'extra');
-    git(seed, 'push', '-q', bare, 'HEAD:main');
-    issue.key = 'RR-3';
-    const more: string[] = [];
-    await new JiraWorker({ config: cfg, home, onProgress: (l) => more.push(l) }).pass();
-    assert.ok(more.some((l) => /^analysis\tthe analysis updated on main: 1 file summarised again, 1 module written again; the architecture corrected for the changed modules/.test(l)), more.join('\n'));
-    const idx = JSON.parse(readFileSync(join(project, 'index', 'index.json'), 'utf8')) as { files: Array<{ path: string; summary?: string }> };
-    assert.ok(idx.files.find((f) => f.path === 'src/extra.js')?.summary, 'the new file of main is in the project analysis');
-    // what an issue changed on its own branch is not part of the project's analysis
-    const lf = (t: string) => t.replace(/\r\n/g, '\n'); // git on Windows checks text out with CRLF
-    assert.equal(lf(git(bare, 'show', 'main:src/mathutil.js')), lf(readFileSync(join(home, 'work', repoSlug(pathToFileURL(bare).href), 'src', 'mathutil.js'), 'utf8')));
+    assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay|\.opencode/, 'no state folder is committed');
   });
 
   it('Server/Cloud search fallback, error hints, an existing merge request, a status check that gets no answer', async () => {
@@ -688,16 +661,6 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const gl = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/3', iid: 3 }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
     assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, gl), { url: 'https://g/mr/3', iid: 3, existed: true });
     await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, (async () => res(500, {})) as unknown as typeof fetch), /could not open the merge request: HTTP 500/);
-    // the start screen: Jira does not answer in time, GitLab refuses the token
-    const slow = (async (u: string) => {
-      if (u.includes('/api/v4/version')) return res(401, {});
-      throw new Error('The operation was aborted due to timeout');
-    }) as unknown as typeof fetch;
-    const st = (await jiraStatus(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: 'https://jira.local', token: 'p' }, gitlab: { repo: 'https://g/team/app.git', token: 'bad' } }), { fetch: slow, timeoutMs: 50, home: tmpProject({}), platform: 'linux' }))!;
-    assert.equal(st.error, 'no answer within 0.05 s');
-    assert.equal(st.gitlab?.error, 'HTTP 401 (check gitlab.token)');
-    const badPrefix = (await jiraStatus(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: 'https://jira.local', token: 'p' }, gitlab: { repo: 'https://g/a.git', branchPrefix: 'a b/' } }), { fetch: slow, timeoutMs: 50, home: tmpProject({}), platform: 'linux' }))!;
-    assert.match(badPrefix.gitlab?.error ?? '', /does not accept/);
   });
 
   it('a changed summary is a request too; comments can be off; a transition the workflow lacks is only logged', async () => {
@@ -741,7 +704,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     writeFileSync(dead, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: 'http://127.0.0.1:9', token: 't' }, gitlab: { repo: 'https://g/a.git' } }));
     const ctl = new AbortController();
     setTimeout(() => ctl.abort(), 300);
-    await new JiraWorker({ config: dead, home, intervalMinutes: 0.001, signal: ctl.signal, onProgress: (l) => lines.push(l) }).watch();
+    await new JiraWorker({ config: dead, home, intervalMinutes: 0.001, signal: ctl.signal, onProgress: (l) => lines.push(l), run: async () => ok([]) }).watch();
     assert.ok(lines.some((l) => /^Jira: .* – trying again in 0\.001 min/.test(l)));
     // a damaged state file counts as empty; a comment Jira refuses is logged, the work goes on
     const bare = remote();

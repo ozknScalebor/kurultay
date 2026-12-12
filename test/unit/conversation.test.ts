@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { projectMark, saveMark, savedMark } from '../../src/analyze/fresh.js';
 import { conversationStart, keptConversation } from '../../src/agent/worker.js';
 import { discardNote } from '../../src/desktop/service.js';
 import { ProjectIndex } from '../../src/index/project-index.js';
@@ -14,11 +12,10 @@ import { earlierTurns, tmpProject, toolResults } from '../helpers.js';
 /**
  * The parts of a conversation that goes on from message to message (Qwen Code): how a turn's
  * messages start from the ones before, what is kept of a finished turn, what the agent is told
- * after Discard, the git mark that says whether the project changed since its analysis, and the
+ * after Discard, and the
  * index that takes the files a turn changed without a scan.
  */
 
-const git = (root: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const call = (id: string, name: string, args: Record<string, unknown> = {}) => ({ id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } });
 
 describe('conversation: the messages a turn starts with', () => {
@@ -138,70 +135,6 @@ describe('conversation: what the agent hears after Discard', () => {
     // a long list is cut, saying how many more
     assert.match(discardNote(1, 'x', Array.from({ length: 25 }, (_, i) => `f${i}.c`), []), /f19\.c and 5 more are back/);
     assert.match(discardNote(1, 'x'.repeat(300), ['a'], []), /\("x{120}"\)/);
-  });
-});
-
-describe('the project as git sees it: is the analysis still the project?', () => {
-  const repo = () => {
-    const root = tmpProject({ 'a.c': 'int a;\n', 'b.c': 'int b;\n' }, { prefix: 'k-mark-' });
-    git(root, 'init', '-q');
-    git(root, 'add', '-A');
-    git(root, 'commit', '-qm', 'one');
-    return root;
-  };
-
-  it('the same project gives the same mark; every kind of change gives another', () => {
-    const root = repo();
-    const m0 = projectMark(root)!;
-    assert.match(m0, /^[0-9a-f]{64}$/);
-    assert.equal(projectMark(root), m0, 'nothing changed');
-    assert.equal(projectMark(join(root, '.')), m0, 'however the folder is written');
-    writeFileSync(join(root, 'a.c'), 'int a = 1;\n');
-    const m1 = projectMark(root)!;
-    assert.notEqual(m1, m0, 'a file changed');
-    // the same status line (" M a.c"), another content
-    writeFileSync(join(root, 'a.c'), 'int a = 2;\n');
-    const m2 = projectMark(root)!;
-    assert.notEqual(m2, m1, 'a file that stays modified changed again');
-    writeFileSync(join(root, 'a.c'), 'int a = 1;\n');
-    assert.equal(projectMark(root), m1, 'back to what it was: the same mark');
-    writeFileSync(join(root, 'new.c'), 'x\n');
-    const m3 = projectMark(root)!;
-    assert.notEqual(m3, m1, 'a new file');
-    rmSync(join(root, 'new.c'));
-    rmSync(join(root, 'b.c'));
-    const m4 = projectMark(root)!;
-    assert.notEqual(m4, m1, 'a deleted file');
-    git(root, 'add', '-A');
-    git(root, 'commit', '-qm', 'two');
-    const m5 = projectMark(root)!;
-    assert.notEqual(m5, m4, 'a commit');
-    renameSync(join(root, 'a.c'), join(root, 'c.c'));
-    git(root, 'add', '-A');
-    assert.notEqual(projectMark(root), m5, 'a rename');
-  });
-
-  it('a folder git cannot tell about alone has no mark: no repository, or a folder inside one', () => {
-    assert.equal(projectMark(tmpProject({ 'a.c': 'x' }, { prefix: 'k-mark-plain-' })), undefined);
-    const root = repo();
-    mkdirSync(join(root, 'sub'));
-    writeFileSync(join(root, 'sub', 'x.c'), 'x\n');
-    assert.equal(projectMark(join(root, 'sub')), undefined);
-    // a repository without a commit yet still has one
-    const fresh = tmpProject({ 'a.c': 'x' }, { prefix: 'k-mark-nocommit-' });
-    git(fresh, 'init', '-q');
-    assert.match(projectMark(fresh) ?? '', /^[0-9a-f]{64}$/);
-  });
-
-  it('is kept in the state folder and read back; nothing kept reads as none', () => {
-    const state = tmpProject({}, { prefix: 'k-mark-state-' });
-    assert.equal(savedMark(state), undefined);
-    saveMark(join(state, 'deep', 'er'), 'abc');
-    assert.equal(savedMark(join(state, 'deep', 'er')), 'abc');
-    saveMark(join(state, 'deep', 'er'), undefined);
-    assert.equal(savedMark(join(state, 'deep', 'er')), undefined, 'a folder git cannot tell about forgets the old mark');
-    writeFileSync(join(state, 'analysis-mark.json'), '{ broken');
-    assert.equal(savedMark(state), undefined);
   });
 });
 

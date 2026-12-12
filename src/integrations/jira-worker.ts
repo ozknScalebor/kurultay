@@ -1,29 +1,24 @@
 import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js';
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from '../agent/inbox.js';
 import { onlyComments } from '../agent/comment-only.js';
 import { looksLikeScratch } from '../agent/scratch.js';
 import { safeRelPath } from '../agent/workspace.js';
-import { applyPipelineVerify, createApp, loadOrBuildIndexAsync } from '../app.js';
-import { PIPELINE_VARS_FILE, repairPipelineVars, resolvePipelineVars } from '../analyze/pipeline-vars.js';
+import { createApp } from '../app.js';
 import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
-import { Orchestrator, type RunReport } from '../orchestrator/orchestrator.js';
+import type { VerifyResult } from '../orchestrator/verify.js';
 import { copySharedState } from '../tui/worktree.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
-import { EventBus, type KEvent } from '../util/events.js';
+import type { KEvent } from '../util/events.js';
 import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
-import { filesToSummarise, ProjectAnalyzer, refreshText } from '../analyze/summarizer.js';
-import { ProjectIndex } from '../index/project-index.js';
-import { runProbe } from '../probe/profile.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
-import { plainLine, RunNarrator, type JiraLineKind } from './jira-progress.js';
+import { plainLine, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
-import { copyTree } from '../util/fs-copy.js';
 
 /**
  * `kurultay jira`: the issues assigned to the user whose description mentions @kurultay are
@@ -56,6 +51,18 @@ export interface IssueRunContext {
   project?: { clone: string; dir: string; target: string };
 }
 
+/** What a run of an issue's work gives back. */
+export interface IssueRunReport {
+  status: 'completed' | 'incomplete' | 'failed' | 'dry-run' | 'cancelled';
+  /** files the work changed in the work tree */
+  changedFiles: string[];
+  /** the last build and tests, when the run made them */
+  finalVerify?: VerifyResult;
+  reportPath: string;
+  /** the work found nothing to change: why */
+  noChange?: string;
+}
+
 export interface JiraRunOptions {
   /** Kurultay config file with the models, jira and gitlab (default: the normal lookup) */
   config?: string;
@@ -85,7 +92,8 @@ export interface JiraRunOptions {
   /** for tests */
   fetch?: typeof fetch;
   home?: string;
-  run?: (root: string, task: string, ctx: IssueRunContext) => Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>>;
+  /** the run of one issue's work by the chosen agent */
+  run: (root: string, task: string, ctx: IssueRunContext) => Promise<IssueRunReport>;
 }
 
 type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned';
@@ -170,7 +178,7 @@ export class JiraWorker {
   readonly gitlab: GitLabConfig;
   private readonly client: JiraClient;
 
-  constructor(private readonly opts: JiraRunOptions = {}) {
+  constructor(private readonly opts: JiraRunOptions) {
     this.home = opts.home ?? kurultayHome();
     mkdirSync(this.home, { recursive: true });
     this.statePath = join(this.home, 'jira-state.json');
@@ -200,10 +208,6 @@ export class JiraWorker {
 
   /** the issue being worked on: the log file names it on every line */
   private current: string | undefined;
-  /** the models without a profile were measured (once per worker) */
-  private probed = false;
-  /** project folders analysed in this pass (several issues of one repository: once) */
-  private readonly analysed = new Set<string>();
 
   private log(line: string, kind: JiraLineKind = 'plain'): void {
     this.opts.onProgress?.(line, kind);
@@ -259,7 +263,6 @@ export class JiraWorker {
 
   /** One look at Jira: every waiting issue, one after another. */
   async pass(): Promise<JiraPassResult> {
-    this.analysed.clear();
     const issues = (await this.client.pending()).filter((i) => !this.opts.issue || i.key === this.opts.issue);
     const state = this.state();
     const todo = issues.map((i) => ({ issue: i, why: this.opts.issue ? 'asked for' : this.reason(i, state.issues[i.key]) })).filter((x) => x.why);
@@ -664,7 +667,7 @@ ${mine[0].excerpt.slice(-1500)}
       project,
     };
     try {
-      let report = await (this.opts.run ?? this.runKurultay.bind(this))(root, task, ctx);
+      let report = await this.opts.run(root, task, ctx);
       // changes that came when no agent was running any more: one more run for them (at most 3)
       for (let round = 0; round < 3 && !ctl.signal.aborted; round++) {
         await poll();
@@ -676,7 +679,7 @@ ${mine[0].excerpt.slice(-1500)}
         setTask(task);
         this.log('one more run for the change that came at the end', 'change');
         const before = report.changedFiles;
-        report = await (this.opts.run ?? this.runKurultay.bind(this))(root, task, ctx);
+        report = await this.opts.run(root, task, ctx);
         // the earlier runs' files are in the work tree too: all of them are this work's
         report = { ...report, changedFiles: [...new Set([...before, ...report.changedFiles])].sort() };
       }
@@ -759,134 +762,6 @@ ${mine[0].excerpt.slice(-1500)}
     }
   }
 
-  private async runKurultay(root: string, task: string, ctx: IssueRunContext) {
-    const bus = new EventBus();
-    // every agent step as one line; a line after a quiet minute says what it waits for
-    const narrator = new RunNarrator((text, kind) => this.log(text, kind));
-    bus.on('event', (e: KEvent) => {
-      narrator.onEvent(e);
-      this.opts.events?.(e);
-    });
-    const beat = setInterval(() => narrator.heartbeat(), 5000);
-    beat.unref?.();
-    try {
-      return await this.orchestrate(root, task, ctx, bus);
-    } finally {
-      clearInterval(beat);
-    }
-  }
-
-  private async orchestrate(root: string, task: string, ctx: IssueRunContext, bus: EventBus) {
-    const started = Date.now();
-    let app = await createApp({ root, config: this.opts.config, bus, requireModels: true });
-    // no model could be found at all: try again every few minutes, as long as models may answer late
-    while (app.router.size === 0) {
-      if (Date.now() - started >= ctx.maxWaitMs) throw new ModelsDownError('no model could be reached');
-      this.log(`no model could be reached – trying again in ${fmtWait(ctx.retryMs)}`, 'warn');
-      await sleep(Math.min(ctx.retryMs, Math.max(1000, ctx.maxWaitMs - (Date.now() - started))), ctx.signal);
-      app = await createApp({ root, config: this.opts.config, bus, requireModels: true });
-    }
-    // models without a capability profile are measured once (the profile is per user, kept)
-    if (!this.probed) {
-      this.probed = true;
-      const run = await runProbe(app.config, bus, { scope: 'missing', signal: ctx.signal }).catch((e: unknown) => {
-        if (ctx.signal.aborted) throw e;
-        this.log(`the capability probe failed (${errorMessage(e)}) – going on with what is known`, 'warn');
-        return undefined;
-      });
-      if (run) {
-        this.log(`models\t${plural(run.measured.models.length, 'model')} measured once: ${run.measured.models.map((m) => m.key.split('@')[0]).join(', ')}`, 'info');
-        app = await createApp({ root, config: this.opts.config, bus, requireModels: true });
-      }
-    }
-    // the router waits instead of giving up; the Jira worker decides when it is enough
-    app.router.recoveryWaitMs = ctx.maxWaitMs + 10 * 60_000;
-    app.router.recoveryMaxIntervalMs = ctx.retryMs;
-    ctx.watchOutage(() => app.router.outageSince);
-    app.config.orchestrator.confirmMerge = false;
-    if (ctx.project) {
-      await this.analyseProject(ctx.project, app, bus, ctx.signal);
-      // the issue's work tree starts from the project's index and analysis (its own changes are indexed on top)
-      copySharedState(ctx.project.dir, app.stateDir);
-      // values the analysis found for the pipeline's variables: the build/test commands again
-      applyPipelineVerify(root, app.config, app.stateDir, bus);
-    }
-    // the desktop's UI runs in the same process: the scan of a large project lets it update
-    const { index } = await loadOrBuildIndexAsync(app, { signal: ctx.signal });
-    // before every build: the project folder's skills as they are now (a build skill written while
-    // the issue runs counts at once), then the build/test commands again
-    const project = ctx.project;
-    const beforeVerify = () => {
-      if (project) syncSkills(join(project.dir, 'skills'), join(app.stateDir, 'skills'));
-      applyPipelineVerify(root, app.config, app.stateDir, bus);
-    };
-    // a failed build with guessed values: a model reads the error and pom.xml once
-    const onBuildFailure = async (f: { command: string; output: string }) => {
-      const stateDir = app.stateDir;
-      const changed = await repairPipelineVars({ root, stateDir, config: app.config, router: app.router, bus, signal: ctx.signal, failure: f.output, command: f.command, log: (line, kind) => this.log(kind === 'warn' ? line : `verify\t${line}`, kind) });
-      if (changed) {
-        applyPipelineVerify(root, app.config, stateDir, bus);
-        // kept for the repository's next issues
-        try {
-          if (project) copyFileSync(join(stateDir, PIPELINE_VARS_FILE), join(project.dir, PIPELINE_VARS_FILE));
-        } catch {
-          /* best effort */
-        }
-      }
-      return changed;
-    };
-    return new Orchestrator(root, app.config, app.router, app.materializer, index, bus).run(task, { signal: ctx.signal, inbox: ctx.inbox, onCheckpoint: ctx.onCheckpoint, beforeVerify, onBuildFailure });
-  }
-
-  /**
-   * The repository's analysis, made in its shared clone at the target branch and kept in the
-   * project folder: the first issue analyses the project; later issues fetch, and the files that
-   * changed on the target branch since are summarised again (many changed files – jira.
-   * reanalyzeFiles, default 30 – bring the whole architecture analysis up to date). The changes
-   * of an issue's own branch never go into it.
-   */
-  private async analyseProject(p: NonNullable<IssueRunContext['project']>, app: Awaited<ReturnType<typeof createApp>>, bus: EventBus, signal: AbortSignal): Promise<void> {
-    const key = `${p.dir}@${p.target}`;
-    if (this.analysed.has(key)) return;
-    const clone = new GitRepo(p.clone, this.gitlab, signal);
-    await clone.git(['checkout', '--quiet', '--detach', `origin/${p.target}`]);
-    await clone.submodules();
-    // the build commands of the CI pipeline may need values it gets from outside (pipeline inputs): looked for in the code
-    await resolvePipelineVars({ root: p.clone, stateDir: p.dir, config: app.config, router: app.router, signal, log: (line, kind) => this.log(kind === 'warn' ? line : `verify\t${line}`, kind) }).catch((e: unknown) => {
-      if (signal.aborted) throw e;
-      this.log(`could not look for the pipeline's variables (${errorMessage(e)})`, 'warn');
-    });
-    if (this.jira.analyze === false) {
-      this.analysed.add(key);
-      return;
-    }
-    const cfg = app.config.index;
-    const index = ProjectIndex.load(p.clone, p.dir) ?? new ProjectIndex(p.clone, p.dir);
-    await index.buildAsync({ include: cfg.include, exclude: cfg.exclude, maxFileBytes: cfg.maxFileBytes }, undefined, signal);
-    index.save();
-    signal.throwIfAborted();
-    const pending = filesToSummarise(index).length;
-    const has = existsSync(join(p.dir, 'ARCHITECTURE.md'));
-    const limit = this.jira.reanalyzeFiles ?? 30;
-    const analyzer = new ProjectAnalyzer(index, app.router, app.config, bus);
-    const t0 = Date.now();
-    try {
-      if (has && !pending) this.log(`analysis\tthe project's analysis is up to date (${p.target})`, 'info');
-      else if (has && pending < limit) {
-        const r = await analyzer.refresh({ signal, pipelineVars: false });
-        this.log(`analysis\t${refreshText(r, `on ${p.target}`)}`, 'info');
-      } else {
-        this.log(`analysis\t${has ? `${plural(pending, 'file')} changed on ${p.target} – the analysis is made again` : `first issue of this repository: analysing the project at ${p.target} (${plural(pending, 'file')}) – once, for all its issues`}`, 'info');
-        const r = await analyzer.run({ signal, pipelineVars: false });
-        this.log(`analysis\tdone in ${fmtWait(Date.now() - t0)} – ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}${r.failures ? `, ${plural(r.failures, 'failure')}` : ''}`, 'info');
-      }
-      this.analysed.add(key);
-    } catch (e) {
-      if (signal.aborted) throw e;
-      this.log(`the analysis failed (${errorMessage(e)}) – the work goes on with the index only`, 'warn');
-    }
-  }
-
   /** Look at Jira every few minutes until stopped; network or server errors only skip one round. */
   private watching = false;
 
@@ -902,16 +777,6 @@ ${mine[0].excerpt.slice(-1500)}
       }
       await sleep(minutes * 60_000, this.opts.signal).catch(() => undefined);
     }
-  }
-}
-
-/** The work tree's copy of the project folder's skills, made the same (written, changed and deleted ones). */
-function syncSkills(from: string, to: string): void {
-  try {
-    rmSync(to, { recursive: true, force: true });
-    if (existsSync(from)) copyTree(from, to);
-  } catch {
-    /* best effort: the copy made at the start stays */
   }
 }
 

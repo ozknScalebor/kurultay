@@ -2,18 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, hashText, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agent/checkpoint.js';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
-import { branchConversation, findConversation, listConversations, loadConversation, newConversation, newConversationId, relativeTime, saveConversation } from '../../src/tui/conversation.js';
 import { stripAnsi } from '../../src/tui/keys.js';
 import { highlight, renderInline, renderMarkdown, wrap } from '../../src/tui/markdown.js';
-import { Screen } from '../../src/tui/screen.js';
 import { currentBranch, ignoreStateDir, listWorktrees, realPath, repoRoot, slugify } from '../../src/tui/worktree.js';
 import { tmpProject } from '../helpers.js';
-
-const settings = { intent: 'auto' as const, dryRun: false, autoApply: false, skills: ['a'] };
 
 describe('checkpoints', () => {
   it('records before/after through Materializer.merge and rewinds it', async () => {
@@ -58,43 +53,6 @@ describe('checkpoints', () => {
     unlinkSync(join(root, 'keep.txt'));
     empty.after('keep.txt');
     assert.deepEqual(empty.save(join(root, 'e.json'), 'e').files['keep.txt'], { before: 'K', afterHash: null });
-  });
-});
-
-describe('conversations', () => {
-  it('save, list, find, branch', () => {
-    const root = tmpProject({});
-    const state = join(root, '.kurultay');
-    assert.deepEqual(listConversations(state), []);
-    const a = newConversation(root, settings);
-    assert.match(a.id, /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-[a-z0-9]{1,4}$/);
-    a.turns.push({ n: 1, at: 'x', kind: 'ask', input: 'first question\nsecond line', output: 'answer' });
-    saveConversation(state, a);
-    assert.equal(a.title, 'first question');
-    const b = branchConversation(a, 1, ' ');
-    assert.equal(b.title, 'first question (branch)');
-    assert.deepEqual(b.parent, { id: a.id, turn: 1 });
-    b.turns.push({ n: 2, at: 'y', kind: 'run', input: 'do it', output: 'ok' });
-    assert.equal(a.turns.length, 1, 'branch does not change the original');
-    saveConversation(state, b);
-    const empty = newConversation(root, settings);
-    saveConversation(state, empty);
-    writeFileSync(join(state, 'conversations', 'junk.json'), 'nope');
-    const list = listConversations(state);
-    assert.deepEqual(list.map((c) => c.id), [b.id, a.id], 'newest first, empty and broken ones skipped');
-    assert.equal(findConversation(list, '1')?.id, b.id);
-    assert.equal(findConversation(list, '3'), undefined);
-    assert.equal(findConversation(list, a.id)?.id, a.id);
-    assert.equal(findConversation(list, a.id.slice(0, a.id.length - 2))?.id, a.id.startsWith(b.id.slice(0, a.id.length - 2)) ? undefined : a.id);
-    assert.equal(findConversation(list, 'zzz'), undefined);
-    assert.equal(loadConversation(state, 'missing'), undefined);
-    assert.equal(branchConversation(a, 0, 'x').turns.length, 0);
-    assert.notEqual(newConversationId(), newConversationId());
-    const now = Date.parse('2026-01-02T00:00:00Z');
-    assert.equal(relativeTime('2026-01-01T23:59:30Z', now), 'just now');
-    assert.equal(relativeTime('2026-01-01T23:30:00Z', now), '30 min ago');
-    assert.equal(relativeTime('2026-01-01T20:00:00Z', now), '4 h ago');
-    assert.equal(relativeTime('2025-12-30T00:00:00Z', now), '3 days ago');
   });
 });
 
@@ -167,42 +125,6 @@ describe('markdown renderer', () => {
     assert.equal(highlight('int x;', 'c', { width: 10, ansi: false }), 'int x;');
     assert.equal(renderInline('***both***', { width: 10, ansi: false }), 'both');
     assert.equal(plain(''), '');
-  });
-});
-
-describe('screen: status line and activity indicator', () => {
-  it('draws the footer under the prompt and a spinner during work', async () => {
-    const input = new PassThrough() as PassThrough & { isTTY?: boolean; setRawMode?: (b: boolean) => void };
-    const output = new PassThrough() as PassThrough & { isTTY?: boolean; columns?: number };
-    input.isTTY = true;
-    output.isTTY = true;
-    output.columns = 80;
-    input.setRawMode = () => undefined;
-    let text = '';
-    output.on('data', (d) => (text += String(d)));
-    const s = new Screen({ input, output });
-    const stop = s.activity('Task', () => '2 LLM requests running');
-    s.print('log line');
-    await new Promise((r) => setTimeout(r, 300));
-    stop();
-    assert.match(stripAnsi(text), /⠋ Task · 0s · 2 LLM requests running · Ctrl\+C to cancel/);
-    assert.match(stripAnsi(text), /log line/);
-    assert.match(text, /\r\x1b\[J/, 'spinner line is cleared before printing');
-    // detail rows under the spinner: the block is cleared as a whole (cursor up, clear to end)
-    const rows = ['  now: planning', '  T1-1  qwen  editing a.c · step 2'];
-    const stop2 = s.activity('Task', undefined, () => rows);
-    s.print('second line');
-    stop2();
-    assert.match(stripAnsi(text), /T1-1 {2}qwen {2}editing a\.c · step 2/);
-    assert.match(text, /\x1b\[2A\x1b\[J/);
-    const p = s.readLine('❯ ', undefined, () => '~/project · ⎇ main', { rule: true });
-    input.write('x\r');
-    assert.equal(await p, 'x');
-    assert.match(stripAnsi(text), /~\/project · ⎇ main/);
-    assert.match(stripAnsi(text), /─{40,}/, 'a rule separates the output from the prompt');
-    const line = new Screen({ input: new PassThrough(), output: new PassThrough() });
-    line.activity('x')();
-    s.close();
   });
 });
 

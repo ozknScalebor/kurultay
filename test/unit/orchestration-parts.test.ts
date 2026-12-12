@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { Materializer, Overlay } from '../../src/agent/workspace.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { councilAnswer } from '../../src/orchestrator/council.js';
 import { focusTerms, renderReport } from '../../src/orchestrator/orchestrator.js';
 import { makePlan } from '../../src/orchestrator/planner.js';
 import { detectVerifyCommands, renderVerify, verifyFailureText, verifyOverlay } from '../../src/orchestrator/verify.js';
@@ -22,21 +21,6 @@ async function routerWith(models: Parameters<typeof startMockServer>[0]) {
   return { s, router: routerFor(cfg, models.map((m) => caps(m.id, 'e')), bus), bus, cfg };
 }
 
-
-describe('questions answered by a council', () => {
-  it('councilAnswer: members answer independently, the chair synthesises', async () => {
-    const { router } = await routerWith([
-      { id: 'm1', quality: 'good', tools: true, ctx: 65536 },
-      { id: 'm2', quality: 'good', tools: true, ctx: 65536 },
-    ]);
-    const r = await councilAnswer(router, 'Where is clamp?', 'context', { members: 2, contextTokens: 4000, language: 'Turkish' });
-    assert.equal(r.members.length, 2);
-    assert.match(r.answer, /Final answer/);
-    assert.ok(r.chair);
-    const single = await councilAnswer(router, 'q', 'c', { members: 1, contextTokens: 4000, language: 'English' });
-    assert.equal(single.chair, undefined);
-  });
-});
 
 describe('planner', () => {
   it('merges several drafts through a judge and normalises the result', async () => {

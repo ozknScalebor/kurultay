@@ -10,8 +10,7 @@ import { createApp, type App } from '../app.js';
 import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder, type IssueRunContext } from '../integrations/jira-worker.js';
-import type { RunReport } from '../orchestrator/orchestrator.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder, type IssueRunContext, type IssueRunReport } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -2215,10 +2214,13 @@ export class DesktopService extends EventEmitter {
    * gets it while it runs. The worker before and after it fetches, makes the branch, commits what is
    * left, pushes and opens the merge request.
    */
-  private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>> {
+  private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<IssueRunReport> {
     const agent = agentFor(run.agent ?? this.agentChoice('jira'));
     const host = await this.agentHost();
-    const pick = jiraModel(this.agentRouter(), this.jiraModelChoice());
+    const router = this.agentRouter();
+    const pick = jiraModel(router, this.jiraModelChoice());
+    // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
+    if (!router.size) throw new ModelsDownError('no model could be reached');
     if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
     run.model = pick.model;
     this.changed('usage', '', 0);

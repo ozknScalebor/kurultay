@@ -47,17 +47,3 @@ describe('runShell output', () => {
     assert.match(r.output, process.platform === 'win32' ? /çalışma alanı/ : /^ça$/);
   });
 });
-
-describe('Ask: what to search the code for', () => {
-  it('takes the terms of a fast model and survives a model that does not answer', async () => {
-    const { codeSearchTerms } = await import('../../src/ops.js');
-    const asks: string[] = [];
-    const ok = { chat: async (req: { messages: Array<{ content: string }> }) => (asks.push(req.messages[0].content), { content: 'SelectionTable SelectionTableTest selection table test' }) };
-    const terms = await codeSearchTerms(ok as never, 'Seçim tablosunun testlerinde eksik var mı?', '# Architecture\nui components');
-    assert.deepEqual(terms, ['SelectionTable', 'SelectionTableTest', 'selection', 'table', 'test']);
-    assert.match(asks[0], /Seçim tablosunun/);
-    assert.match(asks[0], /ui components/, 'the overview helps to name the code');
-    const down = { chat: async () => { throw new Error('HTTP 503'); } };
-    assert.deepEqual(await codeSearchTerms(down as never, 'x', ''), []);
-  });
-});

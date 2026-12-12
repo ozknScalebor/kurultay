@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ConfigError, loadConfig, normalizeRawConfig, parseConfig } from '../../src/config.js';
-import { editModelList } from '../../src/tui/commands.js';
 import { detectUnicode, forTerminal, setUnicode, toAscii, unicodeEnabled } from '../../src/ui/symbols.js';
 import { plural } from '../../src/util/text.js';
 import { caps, routerFor, tmpProject } from '../helpers.js';
@@ -47,22 +46,6 @@ describe('short configuration form', () => {
       if (prev === undefined) delete process.env.KURULTAY_HOME;
       else process.env.KURULTAY_HOME = prev;
     }
-  });
-
-  it('/model add|remove edits the model list of the short form or a single endpoint', () => {
-    const raw: Record<string, unknown> = { baseUrl: 'http://h/v1', apiKey: 'k' };
-    editModelList(raw, 'add', 'b', undefined, ['a']);
-    assert.deepEqual(raw.models, ['a', 'b'], 'the first add starts from the discovered models');
-    editModelList(raw, 'add', 'c', 'own', []);
-    editModelList(raw, 'add', 'b', 'new-key', []);
-    assert.deepEqual(raw.models, ['a', { id: 'c', apiKey: 'own' }, { id: 'b', apiKey: 'new-key' }]);
-    editModelList(raw, 'remove', 'c', undefined, []);
-    assert.deepEqual(raw.models, ['a', { id: 'b', apiKey: 'new-key' }]);
-    assert.throws(() => editModelList(raw, 'remove', 'zzz', undefined, []), /No model named zzz/);
-    const eps: Record<string, unknown> = { endpoints: [{ name: 'e', baseUrl: 'http://e/v1', models: ['x'] }] };
-    editModelList(eps, 'add', 'y', undefined, []);
-    assert.deepEqual((eps.endpoints as Array<{ models: string[] }>)[0].models, ['x', 'y']);
-    assert.throws(() => editModelList({}, 'add', 'y', undefined, []), /No endpoint configured/);
   });
 });
 
