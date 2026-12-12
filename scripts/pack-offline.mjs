@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const rel = join(root, 'release');
+const pkgLock = () => JSON.parse(readFileSync(join(root, 'agents.lock.json'), 'utf8'));
 mkdirSync(rel, { recursive: true });
 
 if (!existsSync(join(root, 'dist', 'src', 'cli.js'))) {
@@ -43,6 +44,13 @@ for (const p of ['bin', 'README.md', 'LICENSE', 'package.json', 'examples', 'con
   if (existsSync(join(root, p))) cpSync(join(root, p), join(dir, p), { recursive: true });
 }
 cpSync(join(root, 'dist', 'src'), join(dir, 'dist', 'src'), { recursive: true });
+// the bundled agents: their pins, the schemas of their settings, their licences – and their programs
+// for this platform, as scripts/fetch-agents.mjs installed them into vendor/agents
+for (const p of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', join('agents', 'schemas'), 'licenses']) cpSync(join(root, p), join(dir, p), { recursive: true });
+const vendor = join(root, 'vendor', 'agents');
+const agents = existsSync(vendor) ? Object.keys(pkgLock().agents).filter((id) => existsSync(join(vendor, id, '.kurultay-agent.json'))) : [];
+for (const id of agents) cpSync(join(vendor, id), join(dir, 'vendor', 'agents', id), { recursive: true, verbatimSymlinks: true });
+console.log(agents.length ? `  agents: ${agents.join(', ')}` : '  no agents in vendor/agents (node scripts/fetch-agents.mjs) – the portable bundle has none');
 // company networks: trust the certificates of the operating system's store as well (Node 22.15+,
 // 23.8+); Jira, GitLab and model servers with a company CA then work without NODE_EXTRA_CA_CERTS
 const [maj, min] = process.versions.node.split('.').map(Number);

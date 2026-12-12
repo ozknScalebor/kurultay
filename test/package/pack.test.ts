@@ -44,6 +44,15 @@ describe('offline distribution', () => {
     const dir = join(rel, portable!);
     assert.ok(existsSync(join(dir, 'runtime', isWin ? 'node.exe' : 'node')));
     assert.ok(existsSync(join(dir, 'config_template.json')), 'the configuration template is in the portable folder');
+    // the bundled agents: pins, settings schemas, licences – and, when they were fetched (CI does), their programs
+    for (const f of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', join('agents', 'schemas', 'opencode.json'), join('licenses', 'agents')]) assert.ok(existsSync(join(dir, f)), f);
+    const lock = JSON.parse(readFileSync(join(ROOT, 'agents.lock.json'), 'utf8')) as { agents: Record<string, { version: string }> };
+    for (const id of Object.keys(lock.agents)) {
+      if (!existsSync(join(ROOT, 'vendor', 'agents', id, '.kurultay-agent.json'))) continue;
+      const stamp = JSON.parse(readFileSync(join(dir, 'vendor', 'agents', id, '.kurultay-agent.json'), 'utf8')) as { version: string; bin: string };
+      assert.equal(stamp.version, lock.agents[id].version, id);
+      assert.ok(existsSync(join(dir, 'vendor', 'agents', id, stamp.bin)), `${id}: its program is in the portable folder`);
+    }
     assert.ok(existsSync(join(rel, `${portable}${isWin ? '.zip' : '.tar.gz'}`)), 'portable archive created');
     const launcher = join(dir, isWin ? 'kurultay.cmd' : 'kurultay');
     const help = spawnSync(launcher, ['--help'], { encoding: 'utf8', shell: isWin, env: { ...process.env, KURULTAY_NO_PAUSE: '1' } });

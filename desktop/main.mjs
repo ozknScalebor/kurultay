@@ -209,13 +209,17 @@ async function start() {
 
   const info = await service.call('app.info');
   Menu.setApplicationMenu(null);
-  // the title bar of the window follows the theme of the app (Windows draws it dark or light)
-  const BG = { dark: '#0B0B0C', light: '#FAFAFA' };
+  // no title bar of its own: the window is the app (frameless), with the system's minimise /
+  // maximise / close buttons over its top right corner in the colours of the theme (--bg, --text)
+  const BG = { dark: '#151313', light: '#FBFAF8' };
+  const FG = { dark: '#ECE8E4', light: '#24211F' };
   const theme = (t) => (t === 'light' ? 'light' : 'dark');
+  const overlay = (t) => ({ color: BG[theme(t)], symbolColor: FG[theme(t)], height: 40 });
   nativeTheme.themeSource = theme(info.theme);
   ipcMain.handle('theme', (_e, t) => {
     nativeTheme.themeSource = theme(t);
     win?.setBackgroundColor(BG[theme(t)]);
+    win?.setTitleBarOverlay?.(overlay(t));
     return true;
   });
   win = new BrowserWindow({
@@ -225,6 +229,8 @@ async function start() {
     minHeight: 640,
     title: 'Kurultay',
     backgroundColor: BG[theme(info.theme)],
+    titleBarStyle: 'hidden',
+    titleBarOverlay: overlay(info.theme),
     icon: existsSync(join(here, 'build', 'icon.png')) ? join(here, 'build', 'icon.png') : undefined,
     show: false,
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },

@@ -1623,6 +1623,22 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.deepEqual(errors, []);
 });
 
+test('no title bar: the window is the app, the system buttons stand over its top right corner in the theme\'s colours', async () => {
+  await go('#/settings/models');
+  await w.getByRole('heading', { name: 'Settings · Models' }).waitFor();
+  const wco = await w.evaluate(() => ({ visible: window.navigator.windowControlsOverlay?.visible ?? false, rect: window.navigator.windowControlsOverlay?.getTitlebarAreaRect().toJSON(), width: document.documentElement.clientWidth }));
+  assert.equal(wco.visible, true, 'frameless, with the window controls over the app');
+  assert.ok(wco.rect.width < wco.width && wco.rect.height >= 30, JSON.stringify(wco));
+  // what stands at the top right keeps clear of the buttons
+  const save = await w.getByRole('button', { name: 'Save', exact: true }).boundingBox();
+  assert.ok(save.x + save.width <= wco.rect.x + wco.rect.width, `Save (${save.x + save.width}) left of the buttons (${wco.rect.x + wco.rect.width})`);
+  await go('#/new');
+  // the top of the app moves the window; its buttons do not
+  assert.equal(await w.locator('.side .brand').evaluate((e) => window.getComputedStyle(e).webkitAppRegion ?? window.getComputedStyle(e).getPropertyValue('-webkit-app-region')), 'drag');
+  assert.equal(await w.locator('.side .brand .new').evaluate((e) => window.getComputedStyle(e).webkitAppRegion ?? window.getComputedStyle(e).getPropertyValue('-webkit-app-region')), 'no-drag');
+  await shot('40-frameless');
+});
+
 test('a large window: the groups of the settings and the panes of a review fill it; a small one keeps one column', async () => {
   /** the boxes of what a screen shows, against the page they stand in */
   const boxes = (sel) => w.evaluate((s) => {

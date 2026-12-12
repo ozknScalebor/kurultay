@@ -221,13 +221,15 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
+      - name: Install the pinned agents (they go into the portable bundle)
+        run: node scripts/fetch-agents.mjs
       - name: Package and check the offline install
         run: node scripts/ci-run.mjs package
       - uses: actions/upload-artifact@v4
@@ -251,7 +253,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -268,9 +270,17 @@ jobs:
       - run: npm run build
       - run: npm ci
         working-directory: desktop
+      - name: Install the pinned agents (they go into the package)
+        run: node scripts/fetch-agents.mjs
       - name: Package (folder)
         working-directory: desktop
         run: node scripts/build.mjs --dir
+      - name: The bundled agents, run from the package (the Node ones on the app's own Electron)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
+          for a in opencode qwen goose cline; do
+            KURULTAY_AGENTS_DIR="$app/resources/app/core/vendor/agents" KURULTAY_AGENT_NODE="$exe" node scripts/ci-run.mjs agents --file=$a.test
+          done
       - name: Window tests of the packaged app
         working-directory: desktop
         run: |

@@ -81,6 +81,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     const make = (permissions: PermissionPolicy = 'ask-commands', unattended = false): AgentRuntime => new AgentRuntime({
       unattended,
       agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: gateway.baseUrl, apiKey: localKey,
+      // the packaged app: agents shipped as Node packages run on its own Electron (KURULTAY_AGENT_NODE=<the app's program>)
+      ...(process.env.KURULTAY_AGENT_NODE ? { node: { command: process.env.KURULTAY_AGENT_NODE, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
       models: gateway.models(),
       fenceEnv: fence.env(), permissions,
       mcpServers: mcpServers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(s.env.map((e) => [e.name, e.value])) })),

@@ -5,7 +5,7 @@
  * schemas of their settings, their licences; run "npm run build" in the repository first) – and the fonts of the window
  * (Inter, JetBrains Mono; offline, no font service).
  */
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +25,19 @@ copyFileSync(join(repo, 'agents.lock.json'), join(core, 'agents.lock.json'));
 copyFileSync(join(repo, 'THIRD-PARTY-AGENTS.md'), join(core, 'THIRD-PARTY-AGENTS.md'));
 cpSync(join(repo, 'agents', 'schemas'), join(core, 'agents', 'schemas'), { recursive: true });
 cpSync(join(repo, 'licenses'), join(core, 'licenses'), { recursive: true });
+// --agents (the packages): the agents' programs themselves, as scripts/fetch-agents.mjs installed
+// them for this platform into vendor/agents – they go where the core looks for them
+if (process.argv.includes('--agents')) {
+  const vendor = join(repo, 'vendor', 'agents');
+  const lock = JSON.parse(readFileSync(join(repo, 'agents.lock.json'), 'utf8'));
+  const missing = Object.keys(lock.agents).filter((id) => !existsSync(join(vendor, id, '.kurultay-agent.json')));
+  if (missing.length) {
+    console.error(`the bundled agents are not installed: ${missing.join(', ')} – run "node scripts/fetch-agents.mjs" in the repository first`);
+    process.exit(1);
+  }
+  cpSync(vendor, join(core, 'vendor', 'agents'), { recursive: true, verbatimSymlinks: true });
+  console.log(`agents: ${Object.keys(lock.agents).join(', ')}`);
+}
 
 const fonts = join(here, 'renderer', 'fonts');
 mkdirSync(fonts, { recursive: true });

@@ -63,6 +63,13 @@ button:disabled { cursor: default; opacity: 0.5; }
 .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 #app { display: flex; height: 100vh; }
+
+/* ---------- no title bar: the top of the app moves the window; the system's buttons stand over
+   its top right corner (Window Controls Overlay): what is at the top right keeps clear of them ---------- */
+:root { --wco: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+.side .brand, .topbar, .sessionhead, .issuehead, .page > .pagehead { -webkit-app-region: drag; }
+.side .brand :is(a, button, input, select), .topbar :is(a, button, input, select, textarea, label, .pill),
+.sessionhead :is(a, button, input, select, label, .pill), .issuehead :is(a, button, input, select, label, .pill, .titles), .page > .pagehead :is(a, button, input, select) { -webkit-app-region: no-drag; }
 main.screen { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; }
 
 /* ---------- the sidebar: the brand, the places, the panel of the place, the models ---------- */
@@ -794,3 +801,9 @@ select.lrtarget:disabled { opacity: 0.55; }
 .s-running { background: transparent; color: var(--orange); }
 /* a short window: the list keeps its room – the model bars give theirs up (their marks stay in Settings and the strip) */
 @media (max-height: 600px) { .side .status .model, .side .status .testing { display: none; } .side .brand { padding-top: 8px; } .side .places { padding-bottom: 6px; } }
+
+/* the system's window buttons over the top right corner (no title bar): last, so these win */
+.topbar { padding-right: max(28px, calc(var(--wco) + 12px)); }
+.sessionhead { padding-right: max(16px, calc(var(--wco) + 12px)); }
+.issuehead { padding-right: max(28px, calc(var(--wco) + 12px)); }
+.page > .pagehead:first-child { padding-right: max(28px, calc(var(--wco) + 12px)); }
