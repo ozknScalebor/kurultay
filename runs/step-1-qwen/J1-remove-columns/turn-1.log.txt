@@ -1,0 +1,1046 @@
+## Work – 68 steps (3:38) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:04 MODEL Qwen Code 0.29.10 works on it
+0:10 SEARCH searching: Grep: 'lastModified|Last modified|last\.modified' (filter: '**/*.java')
+    Found 6 matches for pattern "lastModified|Last modified|last\.modified" in the workspace directory (filter: "**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:54:    public void lastModified() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:68:    public void getLastModifiedObservableValue() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:72:        when(file.lastModified()).thenReturn(Long.MAX_VALUE);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java:93:            return new SimpleLongProperty(data.descriptor().getFile().lastModified());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\info\SummaryTabTest.java:116:                FileUtils.byteCountToDisplaySize(file.length()), FORMATTER.format(file.lastModified()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\main\java\org\pdfsam\gui\components\info\SummaryTab.java:106:        modified.setText(FORMATTER.format(file.lastModified()));
+0:10 SEARCH searching: Grep: 'MERGE_FILE_SIZE|merge.*size|SIZE.*column' in pdfsam-gui (filter: '**/*.java')
+    No matches found for pattern "MERGE_FILE_SIZE|merge.*size|SIZE.*column" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui" (filter: "**/*.java").
+0:13 SEARCH searching: Glob: 'pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/**/*.java'
+    Found 36 file(s) matching "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\TaskParametersBuilderSingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTextFieldTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TableColumnProvider.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveSelectedRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\ReverseColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LoadingColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\ToolbarButton.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\ShowPasswordFieldPopupRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SetPageRangesRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IndexColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\FileColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateSelectedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\RemoveSelectedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\PasswordFieldPopupSkin.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\PasswordFieldPopup.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SetPaceRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\LoadingStatusIndicatorUpdater.java
+0:13 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 26/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.property.SimpleLongProperty;
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    import org.apache.commons.io.FileUtils;
+    import org.apache.commons.lang3.time.FastDateFormat;
+    
+    import java.text.DateFormat;
+    import java.util.Comparator;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Definition of the {@link Long} columns of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public enum LongColumn implements SelectionTableColumn<Number> {
+    
+        SIZE {
+            @Override
+            public String getColumnTitle() {
+                return i18n().tr("Size");
+            }
+    
+            @Override
+            public ObservableValue<Number> getObservableValue(SelectionTableRowData data) {
+                return new SimpleLongProperty(data.descriptor().getFile().length());
+            }
+    
+            @Override
+            public String getTextValue(Number item) {
+                return (item != null) ? FileUtils.byteCountToDisplaySize(item.longValue()) : "";
+            }
+    
+            @Override
+            public Comparator<Number> comparator() {
+                return Comparator.comparingLong(Number::longValue);
+            }
+0:16 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+    Showing lines 1-473 of 768 total lines.
+    
+    ---
+    
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+0:16 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.application.Platform;
+    import javafx.beans.binding.IntegerExpression;
+    import javafx.beans.binding.NumberBinding;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.scene.AccessibleAttribute;
+    import javafx.scene.control.Label;
+    import javafx.scene.layout.BorderPane;
+    import org.apache.commons.lang3.StringUtils;
+    import org.pdfsam.eventstudio.ReferenceStrength;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.tool.ToolBound;
+    import org.pdfsam.model.ui.workspace.RestorableView;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.sejda.model.parameter.base.TaskParameters;
+    
+    import java.util.Map;
+    
+    import static org.apache.commons.lang3.StringUtils.defaultString;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    import static org.sejda.commons.util.RequireUtils.requireArg;
+    
+    /**
+     * Panel holding the selection table and its toolbar. It is constructed specifying the columns for the selection table and it participates to the {@link TaskParameters} build
+     * process
+     *
+     * @author Andrea Vacondio
+     */
+    public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView {
+    
+        private String toolBinding = StringUtils.EMPTY;
+        private final SelectionTable table;
+        private SimpleIntegerProperty totalValue = new SimpleIntegerProperty(-1);
+    
+        public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+                TableColumnProvider<?>... columns) {
+            requireArg(columns.length > 0, "No column has been selected");
+            this.toolBinding = defaultString(toolBinding);
+            setTop(new SelectionTableToolbar(toolBinding, canMove));
+0:18 SEARCH searching: Grep: 'LongColumn\.(SIZE|LAST_MODIFIED)' (filter: '**/*.java')
+    Found 19 matches for pattern "LongColumn\.(SIZE|LAST_MODIFIED)" in the workspace directory (filter: "**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:64:                new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:65:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:63:                new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:64:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:116:                new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:117:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:69:        victim = new MultipleSelectionPane(MODULE, true, true, FileColumn.NAME, LongColumn.SIZE, IntColumn.PAGES,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:50:        assertEquals("1 MB", LongColumn.SIZE.getTextValue(1024 * 1024));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:55:        assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:64:        assertEquals(Long.MAX_VALUE, LongColumn.SIZE.getObservableValue(data).getValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:73:        assertEquals(Long.MAX_VALUE, LongColumn.LAST_MODIFIED.getObservableValue(data).getValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:50:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:46:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:47:                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:49:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:52:                LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:53:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+0:18 SEARCH searching: Grep: 'MultipleSelectionPane' (filter: '**/merge/**/*.java')
+    Found 2 matches for pattern "MultipleSelectionPane" in the workspace directory (filter: "**/merge/**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:26:import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:45:public class MergeSelectionPane extends MultipleSelectionPane
+0:20 READ reading pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+0:23 SEARCH searching: Grep: 'LongColumn|SIZE|LAST_MODIFIED' in pdfsam-tools\pdfsam-merge (filter: '**/*.java')
+    Found 5 matches for pattern "LongColumn|SIZE|LAST_MODIFIED" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge" (filter: "**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeSelectionPaneTest.java:109:        assertEquals(2, input.getValue().getPageSelection().size());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:25:import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:50:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeOptionsPane.java:85:                "Set whether pages should be resized to all have the same width as the first one");
+0:26 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    @@ -50,4 +50,4 @@
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, new PageRangesColumn(
+    -                        i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+    +                IntColumn.PAGES, new PageRangesColumn(
+    +                        i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    +                new SelectedPagesColumn());
+0:28 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:31 READ reading pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    Showing lines 18-62 of 71 total lines.
+    
+    ---
+    
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn());
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+                        .map(i -> new PdfMergeInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()))
+                        .forEach(builder::addInput);
+                if (!builder.hasInput()) {
+0:33 RUN running `mvn -q -pl pdfsam-tools/pdfsam-merge -am compile`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 1336
+    ! failed
+0:33 WAIT the agent asks: The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-merge -am compile [timeout: 600000ms] (Compile merge module and its dependencies)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-merge -am compile [timeout: 600000ms] (Compile merge module and its dependencies)
+0:46 RUN running `java -version 2>&1 && echo --- && where java 2>&1`
+    Directory: (root)
+    Output (stdout and stderr combined): openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    --- 
+    C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64\bin\java.exe
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7832
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:47 RUN running `cmd.exe /d /s /c "dir /b \"C:\Program Files\Java\" 2>nul & dir /b \"C:\Program Files\Eclipse Adoptium\" 2>nul & dir /b \"C:\Program Files\Microsoft\" 2>nul | findstr /i jdk & dir /b \"C:\Program Files\Zulu\" 2>nul"`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 8536
+    ! failed
+0:47 WAIT the agent asks: The agent wants to run: java -version 2>&1 && echo --- && where java 2>&1 (Check default Java version and location)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: java -version 2>&1 && echo --- && where java 2>&1 (Check default Java version and location)
+0:48 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b \"C:\Program Files\Java\" 2>nul & dir /b \"C:\Program Files\Eclipse Adoptium\" 2>nul & dir /b \"C:\Program Files\Microsoft\" 2>nul | findstr /i jdk & dir /b \"C:\Program Files\Zulu\" 2>nul" (List installed JDK directories)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b \"C:\Program Files\Java\" 2>nul & dir /b \"C:\Program Files\Eclipse Adoptium\" 2>nul & dir /b \"C:\Program Files\Microsoft\" 2>nul | findstr /i jdk & dir /b \"C:\Program Files\Zulu\" 2>nul" (List installed JDK directories)
+0:52 RUN running `cmd.exe /d /s /c "dir /b C:\hostedtoolcache\windows 2>nul"`
+    Directory: (root)
+    Output (stdout and stderr combined): CodeQL
+    go
+    Java_Temurin-Hotspot_jdk
+    node
+    PyPy
+    Python
+    Ruby
+    stack
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7248
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:53 SEARCH searching: Grep: 'toolchain|maven.compiler|release' in pom.xml
+    Found 12 matches for pattern "toolchain|maven.compiler|release" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:67:            <id>toolchain</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:75:                        <artifactId>maven-toolchains-plugin</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:79:                                    <goal>toolchain</goal>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:84:                            <toolchains>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:88:                            </toolchains>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:95:            <id>basic-release</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:98:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:119:                            <release>25</release>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:124:                        <artifactId>maven-release-plugin</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:237:                <artifactId>maven-compiler-plugin</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:239:                    <release>25</release>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:261:                    <artifactId>maven-compiler-plugin</artifactId>
+0:53 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b C:\hostedtoolcache\windows 2>nul" (List hostedtoolcache contents for available JDKs)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:54 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b C:\hostedtoolcache\windows 2>nul" (List hostedtoolcache contents for available JDKs)
+0:58 RUN running `cmd.exe /d /s /c "dir /b /s C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk | findstr /r /c:"jdk$"" & set JAVA_HOME`
+    Directory: (root)
+    Output (stdout and stderr combined): JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64
+    JAVA_HOME_11_X64=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\11.0.33-100000001\x64
+    JAVA_HOME_17_X64=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64
+    JAVA_HOME_21_X64=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\21.0.13-100000002.0\x64
+    JAVA_HOME_25_X64=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64
+    JAVA_HOME_8_X64=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\8.0.514-1\x64
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5976
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:58 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b /s C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk | findstr /r /c:"jdk$"" & set JAVA_HOME (Check available Temurin JDK versions and JAVA_HOME)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:58 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b /s C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk | findstr /r /c:"jdk$"" & set JAVA_HOME (Check available Temurin JDK versions and JAVA_HOME)
+1:04 READ reading pom.xml
+    Showing lines 56-100 of 485 total lines.
+    
+    ---
+    
+                    </plugins>
+                </build>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.pdfsam</groupId>
+                        <artifactId>javafx-monocle</artifactId>
+                        <scope>test</scope>
+                    </dependency>
+                </dependencies>
+            </profile>
+            <profile>
+                <id>toolchain</id>
+                <activation>
+                    <jdk>(,25)</jdk>
+                </activation>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-toolchains-plugin</artifactId>
+                            <executions>
+                                <execution>
+                                    <goals>
+                                        <goal>toolchain</goal>
+                                    </goals>
+                                </execution>
+                            </executions>
+                            <configuration>
+                                <toolchains>
+                                    <jdk>
+                                        <version>25</version>
+                                    </jdk>
+                                </toolchains>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+            <profile>
+                <id>basic-release</id>
+                <activation>
+                    <property>
+                        <name>release</name>
+                    </property>
+                </activation>
+1:07 RUN running `cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -pl pdfsam-tools/pdfsam-merge -am compile"`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 8908
+    ! failed
+1:07 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module with JDK 25)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:08 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module with JDK 25)
+1:29 RUN running `cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n 2>nul | findstr /i hebrew & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n | findstr /i \"iw_ he\""`
+    Directory: (root)
+    Output (stdout and stderr combined): The system cannot find the path specified.
+    FINDSTR: Cannot open he"
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 920
+    ! failed
+1:30 SEARCH searching: Grep: 'rename-hebrew|iw|he\.properties' in pdfsam-i18n\pom.xml
+    Found 2 matches for pattern "rename-hebrew|iw|he\.properties" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml:54:                        <id>rename-hebrew-properties</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml:61:                                <move file="${project.build.outputDirectory}/org/pdfsam/i18n/Messages_iw.properties" tofile="${project.build.outputDirectory}/org/pdfsam/i18n/Messages_he.properties" />
+1:30 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n 2>nul | findstr /i hebrew & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n | findstr /i \"iw_ he\"" (Check i18n Hebrew property files)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n 2>nul | findstr /i hebrew & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n | findstr /i \"iw_ he\"" (Check i18n Hebrew property files)
+1:32 RUN running `cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n"`
+    Directory: (root)
+    Output (stdout and stderr combined): The system cannot find the path specified.
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 2112
+    ! failed
+1:32 READ reading pdfsam-i18n/pom.xml
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>Internationalization for PDFsam</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-i18n</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam internationalization</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.googlecode.gettext-commons</groupId>
+                    <artifactId>gettext-maven-plugin</artifactId>
+                    <version>1.2.4</version>
+                    <configuration>
+                        <keysFile>pdfsam.pot</keysFile>
+                        <poDirectory>po</poDirectory>
+                        <targetBundle>org.pdfsam.i18n.Messages</targetBundle>
+                        <outputFormat>properties</outputFormat>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>gettext-dist</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>dist</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>rename-hebrew-properties</id>
+                            <phase>process-resources</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+1:32 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n" (List i18n resource files)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:34 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n" (List i18n resource files)
+1:45 RUN running `cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po"`
+    Directory: (root)
+    Output (stdout and stderr combined): af.po
+    ar.po
+    ast.po
+    bg.po
+    bs.po
+    ca.po
+    ckb.po
+    co.po
+    cs.po
+    da.po
+    de.po
+    el.po
+    en_GB.po
+    eo.po
+    es.po
+    et.po
+    eu.po
+    fi.po
+    fr.po
+    gl.po
+    he.po
+    hi.po
+    hr.po
+    hu.po
+    hy.po
+    id.po
+    is.po
+    it.po
+    ja.po
+    kab.po
+    ko.po
+    lo.po
+    lt.po
+    lv.po
+    ms.po
+    nb.po
+    nl.po
+    oc.po
+    pdfsam.pot
+    pl.po
+    pt.po
+    pt_BR.po
+    ro.po
+    ru.po
+    sat.po
+    sc.po
+    sk.po
+    sl.po
+    sr.po
+    sv.po
+    th.po
+    tr.po
+    uk.po
+    zh_CN.po
+    zh_TW.po
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7436
+1:45 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" (List gettext po translation files)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:46 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" (List gettext po translation files)
+1:58 RUN running `cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -pl pdfsam-tools/pdfsam-merge -am compile"`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] COMPILATION ERROR : 
+    [ERROR] module not found: javafx.base
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project pdfsam-themes: Compilation failure
+    [ERROR] module not found: javafx.base
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-themes
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 5760
+    ! failed
+1:58 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module skipping unrelated antrun step)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:58 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module skipping unrelated antrun step)
+2:13 SEARCH searching: Grep: 'javafx|modulepath|module-path' in pom.xml
+    Found 29 matches for pattern "javafx|modulepath|module-path" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:53:                            <useModulePath>false</useModulePath>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:61:                    <artifactId>javafx-monocle</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:163:            <id>ci-javafx-provided</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:175:                        <artifactId>javafx-base</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:176:                        <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:181:                        <artifactId>javafx-controls</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:182:                        <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:187:                        <artifactId>javafx-media</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:188:                        <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:193:                        <artifactId>javafx-graphics</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:194:                        <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:282:                        <useModulePath>false</useModulePath>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:284:                            --add-opens javafx.base/com.sun.javafx.logging=ALL-UNNAMED
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:285:                            --add-opens javafx.graphics/com.sun.glass.ui=ALL-UNNAMED
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:286:                            --add-opens javafx.graphics/com.sun.glass.ui.delegate=ALL-UNNAMED
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:287:                            --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:288:                            --add-opens javafx.graphics/com.sun.javafx.util=ALL-UNNAMED</argLine>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:302:        <javafx.version>25.0.5</javafx.version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:359:                <artifactId>javafx-base</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:360:                <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:364:                <artifactId>javafx-controls</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:365:                <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:369:                <artifactId>javafx-graphics</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:370:                <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:374:                <artifactId>javafx-media</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:375:                <version>${javafx.version}</version>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:402:                <artifactId>javafx-monocle</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:408:                <artifactId>javafx-swing</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:409:                <version>${javafx.version}</version>
+2:14 RUN running `cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java 2>nul & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\themes 2>nul | findstr /i module"`
+    Directory: (root)
+    Output (stdout and stderr combined): module-info.java
+    org
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 8848
+    ! failed
+2:14 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java 2>nul & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\themes 2>nul | findstr /i module" (Check themes module for module-info)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:14 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java 2>nul & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\themes 2>nul | findstr /i module" (Check themes module for module-info)
+2:18 READ reading pom.xml
+    Showing lines 151-220 of 485 total lines.
+    
+    ---
+    
+                            <groupId>org.sonatype.central</groupId>
+                            <artifactId>central-publishing-maven-plugin</artifactId>
+                            <extensions>true</extensions>
+                            <configuration>
+                                <publishingServerId>pdfsam-central</publishingServerId>
+                                <autoPublish>true</autoPublish>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+            <profile>
+                <id>ci-javafx-provided</id>
+                <activation>
+                    <property>
+                        <name>env.CI</name>
+                        <value>true</value>
+                    </property>
+                </activation>
+    
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-base</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-controls</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-media</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-graphics</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </profile>
+        </profiles>
+    
+        <modules>
+            <module>pdfsam-basic</module>
+            <module>pdfsam-model</module>
+            <module>pdfsam-gui</module>
+            <module>pdfsam-i18n</module>
+2:23 RUN running `cmd.exe /d /s /c "echo CI=%CI% && set | findstr /i \"^CI=\""`
+    Directory: (root)
+    Output (stdout and stderr combined): CI=true
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 9000
+    ! failed
+2:23 SEARCH searching: Glob: '.github/workflows/*.yml'
+    Found 2 file(s) matching ".github/workflows/*.yml" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\release.yml
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\build.yml
+2:23 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "echo CI=%CI% && set | findstr /i \"^CI=\"" (Check CI environment variable)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:24 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "echo CI=%CI% && set | findstr /i \"^CI=\"" (Check CI environment variable)
+2:26 READ reading .github/workflows/build.yml
+    name: build
+    
+    on: [push]
+    
+    permissions:
+      contents: read
+    
+    jobs:
+      build:
+        runs-on: ${{ matrix.os }}
+        strategy:
+          matrix:
+            os: [ macos-latest, ubuntu-latest, macos-15-intel, windows-latest ]
+        name: build ${{ matrix.os }}
+    
+        steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+            persist-credentials: false
+        - name: Set up JDK
+          uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          with:
+            java-version: '25'
+            distribution: 'liberica'
+            java-package: 'jdk+fx'
+            cache: 'maven'
+        - name: Print Java version
+          run: java -version
+        - name: Install gettext on Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: sudo apt-get update && sudo apt-get install -y gettext
+    
+        - name: Build with Maven Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify
+    
+        - name: Build with Maven MacOS intel
+          if: matrix.os == 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots -DskipTests verify
+    
+        - name: Install scoop on Windows
+          if: matrix.os == 'windows-latest'
+          uses: MinoruSekine/setup-scoop@371e1c778465fed5ee2101c415bead47553e1a07 # v5.0.0
+    
+        - name: Install gettext on Windows
+          if: matrix.os == 'windows-latest'
+          run: scoop install gettext
+    
+        - name: Build with Maven
+          if: matrix.os != 'ubuntu-latest' && matrix.os != 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots verify
+    
+2:36 RUN running `cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am compile"`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2060
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:36 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module with JavaFX from Maven)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:36 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -q -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am compile" [timeout: 600000ms] (Compile merge module with JavaFX from Maven)
+2:57 RUN running `cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am test -Dtest=org.pdfsam.tools.merge.*Test -Dsurefire.failIfNoSpecifiedTests=false --batch-mode"`
+    Directory: (root)
+    Output (stdout and stderr combined): [INFO] Scanning for projects...
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] PDFsam                                                             [pom]
+    [INFO] PDFsam internationalization                                        [jar]
+    [INFO] PDFsam model                                                       [jar]
+    [INFO] PDFsam persistence                                                 [jar]
+    [INFO] PDFsam themes                                                      [jar]
+    [INFO] PDFsam test                                                        [jar]
+    [INFO] PDFsam core                                                        [jar]
+    [INFO] PDFsam JavaFx components                                           [jar]
+    [INFO] PDFsam merge tool                                                  [jar]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] -----------------------< org.pdfsam:pdfsam-i18n >-----------------------
+    [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT               [2/9]
+    [INFO]   from pdfsam-i18n\pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [INFO] Processing af.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ar.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ast.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing bg.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing bs.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ca.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ckb.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing co.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing cs.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing da.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing de.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing el.po
+2:57 WAIT the agent asks: The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am test -Dtest=org.pdfsam.tools.merge.*Test -Dsurefire.failIfNoSpecifiedTests=false --batch-mode" [timeout: 600000ms] (Run merge module test suite)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:59 CHANGE you answered: Allow
+    The agent wants to run: cmd.exe /d /s /c "set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64&& mvn -Dmaven.antrun.skip=true -P!ci-javafx-provided -pl pdfsam-tools/pdfsam-merge -am test -Dtest=org.pdfsam.tools.merge.*Test -Dsurefire.failIfNoSpecifiedTests=false --batch-mode" [timeout: 600000ms] (Run merge module test suite)
+3:30 WAIT still working
+3:38 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +2/-3

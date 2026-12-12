@@ -1,0 +1,107 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-12T21:12:11.602Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-12T21-12-12-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-12T21-12-12-1\\changes.diff",
+        "tokens": 938454,
+        "requests": 26
+      },
+      "hasAnswer": true,
+      "events": 53,
+      "seconds": 218.673
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 35462,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 49537,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 51547,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 55559,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 59567,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 69584,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 91614,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 95626,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 107668,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 119732,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 135758,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 145788,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 157824,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 179879,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 220.025
+}
