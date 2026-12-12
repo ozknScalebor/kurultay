@@ -95,4 +95,27 @@ describe('desktop: Settings › Agents', () => {
     assert.equal(reset.changed, 0);
     await assert.rejects(svc.call('agents.core', { id: 'nope' }), /no such agent/);
   });
+
+  it('two steps asked at the same time (an agent that runs tools in parallel): each is asked in turn, none is lost', async () => {
+    settings({ agents: { session: 'goose', permissions: 'ask-commands' } });
+    const svc = kit.service();
+    const root = kit.project(CLAMP_PROJECT);
+    const mk = (f: string) => `node -e "require('fs').writeFileSync('${f}','1')"`;
+    kit.script = ({ step }) => [{ toolCall: { name: 'run_parallel', args: { commands: [mk('one.txt'), mk('two.txt')] } } }, say('Both ran.')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Run both' })) as { id: string };
+    const asked: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const ask = await until(async () => {
+        const a = (await kit.session(svc, id)).ask;
+        return a && !asked.includes(JSON.stringify(a.questions)) ? a : undefined;
+      }, 60_000, `question ${i + 1}`);
+      asked.push(JSON.stringify(ask.questions));
+      await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    }
+    const s = await ended(svc, id);
+    assert.ok(existsSync(join(root, 'one.txt')) && existsSync(join(root, 'two.txt')), 'both commands ran');
+    assert.match(asked.join('\n'), /one\.txt/);
+    assert.match(asked.join('\n'), /two\.txt/);
+    assert.equal(s.turns.at(-1)?.answer, 'Both ran.');
+  });
 });

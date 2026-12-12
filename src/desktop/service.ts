@@ -139,6 +139,8 @@ interface LiveTurn {
   reply?: (answers: string[]) => void;
   /** a git server asks for credentials: what the user typed, or nothing (skipped) */
   credentials?: (v: GitSecret | undefined) => void;
+  /** the questions asked so far: an agent that asks again before the last answer waits its turn */
+  asking?: Promise<unknown>;
   /** what was written while the turn runs: the next turn (ACP has no way into a running turn) */
   next?: { text: string; mode: Turn['mode'] };
 }
@@ -1716,7 +1718,15 @@ export class DesktopService extends EventEmitter {
    * The agent asks (ask_user, as in Qwen Code): one to four questions with their options in the
    * session; the work waits for the answers (Stop ends it). Questions and answers go into the work log.
    */
-  private async agentAsks(s: SessionData, live: LiveTurn, q: { questions: AskQuestion[] }): Promise<string[]> {
+  private agentAsks(s: SessionData, live: LiveTurn, q: { questions: AskQuestion[] }): Promise<string[]> {
+    // one question at a time: an agent that asks for two steps at once (Goose runs tools in
+    // parallel) gets the second one asked once the first is answered – not lost behind it
+    const mine = (live.asking ?? Promise.resolve()).catch(() => undefined).then(() => this.askNow(s, live, q));
+    live.asking = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private async askNow(s: SessionData, live: LiveTurn, q: { questions: AskQuestion[] }): Promise<string[]> {
     const { log, ctl } = live;
     for (const x of q.questions) log.step('wait', `the agent asks: ${x.question}`, x.options.map((o) => `${o.recommended ? '(recommended) ' : ''}${o.label} – ${o.description}`), { stage: 'agent' });
     s.status = 'waiting';

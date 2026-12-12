@@ -4,6 +4,7 @@
  * tool calls the (mock) model makes and reports them over ACP:
  *   write_file {path, content}   – writes in the session folder (kind edit, with the file)
  *   run_command {command}        – asks permission (kind execute), then runs it in the session folder
+ *   run_parallel {commands}      – several commands as steps of their own, asked at the same time (as Goose does)
  *   todo {items:[{content,status}]} – a plan update
  *   ask_user {question}          – asks permission with the question as the step's title (the "question" of an agent)
  *   read_file {path}             – asks permission (kind read), then reads it
@@ -33,6 +34,7 @@ let nextId = 9000;
 const TOOLS = [
   { type: 'function', function: { name: 'write_file', description: 'Write a file', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'run_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
+  { type: 'function', function: { name: 'run_parallel', description: 'Run commands at once', parameters: { type: 'object', properties: { commands: { type: 'array', items: { type: 'string' } } }, required: ['commands'] } } },
   { type: 'function', function: { name: 'todo', description: 'Set the plan', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string' }, status: { type: 'string' } } } } } } } },
   { type: 'function', function: { name: 'ask_user', description: 'Ask the user', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
   { type: 'function', function: { name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
@@ -220,6 +222,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     const r = await new Promise<string>((resolve) => { const child = exec(cmd, { cwd: s.cwd, timeout: 60_000 }, (err, so, se) => resolve(`${err ? `exit ${err.code ?? 1}\n` : ''}${so}${se}`)); signal.addEventListener('abort', () => child.kill(), { once: true }); });
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: r.slice(0, 2000) } }] });
     return r;
+  }
+  if (c.name === 'run_parallel') {
+    const cmds = Array.isArray(a.commands) ? a.commands.map(String) : [];
+    const outs = await Promise.all(cmds.map((cmd, i) => tool(s, { id: `${c.id}-${i}`, name: 'run_command', args: JSON.stringify({ command: cmd }) }, signal)));
+    return outs.join('\n---\n');
   }
   if (c.name === 'todo') {
     update(s.id, { sessionUpdate: 'plan', entries: ((a.items as Array<{ content: string; status: string }>) ?? []).map((x) => ({ content: x.content, status: x.status, priority: 'medium' })) });
