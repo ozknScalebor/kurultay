@@ -1,0 +1,52 @@
+{
+  "summary": "1 scenarios: 1 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 92.891,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked to go on",
+          "detail": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "missing code known",
+          "detail": "the work went on knowing the submodules are not here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "include/nanogui/button.h",
+            "python/button.cpp",
+            "src/button.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 92.168
+        }
+      ]
+    }
+  ]
+}
