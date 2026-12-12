@@ -13,7 +13,7 @@ import { NetworkFence } from '../agents/fence.js';
 import type { AcpMcpServerStdio } from '../agents/acp.js';
 import { LlmGateway, type GatewayPurpose, type KurultayTool } from '../agents/gateway.js';
 import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from '../agents/specs.js';
-import { kurultayHome } from '../config.js';
+import { projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
 
@@ -43,6 +43,16 @@ export interface RunOptions {
   tools?: KurultayTool[];
   /** the user's own MCP servers (Settings › Agents), given to the agent next to Kurultay's */
   mcpServers?: McpStdio[];
+  /** the agent's folder, when it is not the project's (the Check of Settings › Agents) */
+  home?: string;
+}
+
+/**
+ * The agent's own folder for a project – its settings, sessions, caches: in Kurultay's folder of
+ * the project (~/.kurultay/projects/<project>/agents/<agent>), never in the project itself.
+ */
+export function agentHomeFor(root: string, agent: AgentId): string {
+  return join(projectStateDir(root), 'agents', agent);
 }
 
 /** an MCP server the agent starts (stdio) */
@@ -165,7 +175,7 @@ export class AgentHost {
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
-      home: join(kurultayHome(), 'agents', agent),
+      home: o.home ?? agentHomeFor(o.cwd, agent),
       baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,

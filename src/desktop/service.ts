@@ -1998,7 +1998,7 @@ export class DesktopService extends EventEmitter {
     const cwd = join(kurultayHome(), 'agents', id, 'check');
     mkdirSync(cwd, { recursive: true });
     try {
-      const h = await host.run(id, label, { cwd, purpose: 'test', label, permissions: 'read-only' });
+      const h = await host.run(id, label, { cwd, purpose: 'test', label, permissions: 'read-only', home: join(kurultayHome(), 'agents', id) });
       return { ok: true, version: h.rt.init?.agentInfo?.version ?? h.rt.spec.version, ms: Date.now() - t0 };
     } catch (e) {
       return { ok: false, ms: Date.now() - t0, error: errorMessage(e) };

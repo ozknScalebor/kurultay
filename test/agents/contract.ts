@@ -4,6 +4,7 @@
  * The agents come from `node scripts/fetch-agents.mjs`; without them the tests are skipped.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -73,6 +74,9 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     const asked: PermissionAsk[] = [];
     const events: AgentEvent[] = [];
 
+    let gitBefore: string[] = [];
+    /** the files of the project's .git that are not git's own bookkeeping (the index, objects, logs) */
+    const gitFiles = () => filesUnder(join(work, '.git')).map((p) => relative(join(work, '.git'), p).replace(/\\/g, '/')).filter((f) => !/^(index|objects\/|logs\/|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG)/.test(f)).sort();
     const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
     const make = (permissions: PermissionPolicy = 'ask-commands', unattended = false): AgentRuntime => new AgentRuntime({
       unattended,
@@ -93,6 +97,9 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       mkdirSync(work, { recursive: true });
       mkdirSync(userHome, { recursive: true });
       writeFileSync(join(work, 'README.md'), '# contract\n');
+      // a git repository, as real projects are: what an agent writes into .git counts too
+      execFileSync('git', ['init', '-q'], { cwd: work });
+      gitBefore = gitFiles();
       // the agent must not write into the user's home: give the whole test a fresh one and look at it afterwards
       process.env.HOME = userHome;
       process.env.USERPROFILE = userHome;
@@ -255,9 +262,11 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.match(r.said, /I REMEMBER ping/);
     });
 
-    it('writes nothing of its own into the project or the user\'s home', () => {
+    it('writes nothing of its own into the project (its .git included) or the user\'s home', () => {
       const proj = readdirSync(work).sort();
-      assert.deepEqual(proj, ['README.md', 'hello.txt', 'ran.txt']);
+      assert.deepEqual(proj, ['.git', 'README.md', 'hello.txt', 'ran.txt']);
+      const added = gitFiles().filter((f) => !gitBefore.includes(f));
+      assert.deepEqual(added, [], `the agent wrote into .git: ${added.join(', ')}`);
       // empty folders do not count (a runtime may create %APPDATA% under the home it is given); files do
       const homeFiles = readdirSync(userHome, { recursive: true }).map(String).filter((f) => statSync(join(userHome, f)).isFile())
         // PowerShell's own caches when the agent's command runs in it on Windows: the command's, not the agent's

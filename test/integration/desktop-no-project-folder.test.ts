@@ -50,8 +50,9 @@ describe('desktop: nothing of Kurultay in the project folder', () => {
     assert.ok(files.some((f) => /^sessions\/desktop-[^/]+\/checkpoint\.json$/.test(f)), files.join(' '));
     assert.ok(files.some((f) => f.startsWith('snapshot.git/')), files.join(' '));
     assert.equal(done.turns[0].work?.startsWith(state), true);
-    // the agent's own files are in its folder under Kurultay's home
-    assert.ok(existsSync(join(kit.home, 'agents', 'opencode')), 'the agent\'s folder');
+    // the agent's own files (its settings, its sessions) are in Kurultay's folder of the project, per agent
+    assert.ok(files.some((f) => f.startsWith('agents/opencode/test-agent/sessions/')), files.join(' '));
+    assert.ok(!existsSync(join(kit.home, 'agents', 'opencode')), 'not one folder for every project');
     const d = (await svc.call('sessions.discard', { id })) as { ok: boolean; restored: string[] };
     assert.deepEqual([d.ok, d.restored], [true, ['a.txt']]);
     assert.equal(git(root, 'status', '--porcelain', '--ignored').trim(), '');
