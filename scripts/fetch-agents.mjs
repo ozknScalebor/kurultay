@@ -8,7 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, cpSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { basename, join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,6 +26,17 @@ function run(cmd, a, opts = {}) {
   const r = spawnSync(cmd, a, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', shell, ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${a.join(' ')} failed (${r.status ?? r.error?.message})`);
   return (r.stdout ?? '').trim();
+}
+
+/**
+ * An archive unpacked in its own folder. On Windows it is Windows' own tar (bsdtar, which reads
+ * zip too) – not a tar of Git Bash, which takes "D:\\…" for a remote host – and the archive is named
+ * relative to the folder it is unpacked in.
+ */
+function unpack(file, into) {
+  const name = basename(file);
+  if (file.endsWith('.zip') && process.platform !== 'win32') run('unzip', ['-q', '-o', name, '-d', '.'], { cwd: into, stdio: ['ignore', 'inherit', 'inherit'] });
+  else run(process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', name], { cwd: into, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
 for (const id of want) {
@@ -56,8 +67,7 @@ for (const id of want) {
     run('curl', ['-fsSL', '-o', file, d.url], { stdio: ['ignore', 'inherit', 'inherit'] });
     const sum = createHash('sha256').update(readFileSync(file)).digest('hex');
     if (sum !== d.sha256) throw new Error(`${id}: ${d.url} sha256 ${sum} does not match the pinned ${d.sha256}`);
-    if (file.endsWith('.zip') && process.platform !== 'win32') run('unzip', ['-q', '-o', file, '-d', dir], { stdio: ['ignore', 'inherit', 'inherit'] });
-    else run('tar', ['-xf', file, '-C', dir], { stdio: ['ignore', 'inherit', 'inherit'] });
+    unpack(file, dir);
     rmSync(file, { force: true });
     bin = d.bin;
   }
@@ -72,8 +82,7 @@ for (const id of want) {
     run('curl', ['-fsSL', '-o', file, d.url], { stdio: ['ignore', 'inherit', 'inherit'] });
     const sum = createHash('sha256').update(readFileSync(file)).digest('hex');
     if (sum !== d.sha256) throw new Error(`${id}: ${d.url} sha256 ${sum} does not match the pinned ${d.sha256}`);
-    if (file.endsWith('.zip') && process.platform !== 'win32') run('unzip', ['-q', '-o', file, '-d', into], { stdio: ['ignore', 'inherit', 'inherit'] });
-    else run('tar', ['-xf', file, '-C', into], { stdio: ['ignore', 'inherit', 'inherit'] });
+    unpack(file, into);
     rmSync(file, { force: true });
     if (!existsSync(join(dir, d.bin))) throw new Error(`${id}: ${d.bin} is missing after install`);
     if (!platform.startsWith('win32')) chmodSync(join(dir, d.bin), 0o755);
