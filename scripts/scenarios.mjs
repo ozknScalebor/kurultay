@@ -4,6 +4,7 @@
 // code the app runs: sessions with the bundled agent, Stop, messages, the model tests).
 //
 //   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
+//     [--agent opencode|qwen|goose|cline]   the bundled agent of the sessions (default: the app's, OpenCode)
 //
 // $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
@@ -185,6 +186,9 @@ async function main() {
   // a catalog check runs no model: no configuration needed
   const cfgSaved = existsSync(cfgFile) ? readFileSync(cfgFile, 'utf8') : '{}';
   const svc = new DesktopService({});
+  // the agent of every session of this run (Settings › Agents › Sessions)
+  const agent = typeof f.agent === 'string' ? f.agent : undefined;
+  if (agent && !validate) await svc.call('settings.save', { values: { 'agents.session': agent } });
   const changes = [];
   svc.on('change', (c) => changes.push({ at: Date.now(), ...c }));
   // the gateway's events (requests, answers, errors of every model): kept with each turn
@@ -196,7 +200,7 @@ async function main() {
     const dirOut = join(out, sc.id);
     rmSync(dirOut, { recursive: true, force: true });
     mkdirSync(dirOut, { recursive: true });
-    const rec = { id: sc.id, group: sc.group, title: sc.title, expect: sc.expect ?? {}, platform: process.platform, started: new Date().toISOString(), turns: [], models: [], events: [], error: undefined };
+    const rec = { id: sc.id, group: sc.group, title: sc.title, agent: agent ?? 'opencode', expect: sc.expect ?? {}, platform: process.platform, started: new Date().toISOString(), turns: [], models: [], events: [], error: undefined };
     const t0 = Date.now();
     log(`▶ ${sc.id} – ${sc.title}`);
     try {

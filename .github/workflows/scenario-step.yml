@@ -1,0 +1,73 @@
+name: Scenario step
+
+# One small step of the real-model scenarios, by hand: a few scenarios (samples/scenarios/scenarios.json)
+# with each bundled agent, on one OS – so a problem is seen in minutes, fixed, and the next step taken.
+# Main model: the ZAI_API_KEY secret (GLM); second and helper: NVIDIA_API_KEY. The agents run one after
+# another (one main-model key). Logs: branch scenario-logs, runs/step-<run>-<agent>/.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'scenario ids (comma separated)'
+        required: true
+        default: 'J1-remove-columns'
+      agents:
+        description: 'bundled agents (comma separated: opencode,qwen,goose,cline)'
+        required: true
+        default: 'opencode,qwen,goose,cline'
+      os:
+        description: 'runner'
+        required: true
+        default: 'windows-latest'
+        type: choice
+        options: [windows-latest, ubuntu-latest]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scenario-step
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      agents: ${{ steps.a.outputs.agents }}
+    steps:
+      - id: a
+        shell: bash
+        env:
+          AGENTS: ${{ inputs.agents }}
+        run: echo "agents=$(node -e 'console.log(JSON.stringify(process.env.AGENTS.split(",").map((s) => s.trim()).filter(Boolean)))')" >> "$GITHUB_OUTPUT"
+  agents:
+    name: ${{ matrix.agent }} · ${{ inputs.only }}
+    needs: [list]
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        agent: ${{ fromJSON(needs.list.outputs.agents) }}
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+      ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
+      KURULTAY_HOME: ${{ github.workspace }}/.scenario-home
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      # JDK 17 on purpose: pdfsam needs 25 – the build cannot run here, like on a company PC with an older JDK
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: ./.github/actions/real-model-run
+        with:
+          catalog: samples/scenarios/scenarios.json
+          args: --only ${{ inputs.only }} --agent ${{ matrix.agent }}
+          name: step-${{ github.run_number }}-${{ matrix.agent }}
+          logs-branch: scenario-logs
+          title: Scenario step (${{ matrix.agent }})
+          strict: 'true'

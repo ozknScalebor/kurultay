@@ -241,7 +241,7 @@ export function auditAll(out, title = 'Scenarios') {
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });
     const fails = findings.filter((x) => x.level === 'fail').length;
     const warns = findings.filter((x) => x.level === 'warn').length;
-    results.push({ id: sc.id, title: sc.title, platform: sc.platform, seconds: sc.seconds, solved: sc.grade ? !!sc.grade.passed : undefined, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
+    results.push({ id: sc.id, title: sc.title, agent: sc.agent, platform: sc.platform, seconds: sc.seconds, solved: sc.grade ? !!sc.grade.passed : undefined, verdict: fails ? 'fail' : warns ? 'warn' : 'pass', findings, turns: (sc.turns ?? []).map((t) => ({ n: t.n, status: t.result?.status, verify: t.result?.verify, files: diffFiles(t.diff ?? ''), model: t.model, seconds: t.seconds })) });
   }
   const n = (v) => results.filter((r) => r.verdict === v).length;
   const graded = results.filter((r) => r.solved !== undefined);
@@ -251,11 +251,11 @@ export function auditAll(out, title = 'Scenarios') {
     '',
     summary,
     '',
-    '| Scenario | Verdict | Time | Turns |',
-    '|---|---|---|---|',
-    ...results.map((r) => `| ${r.id} – ${r.title} | ${r.verdict === 'pass' ? '✅' : r.verdict === 'warn' ? '⚠️' : '❌'} ${r.verdict} | ${Math.round((r.seconds ?? 0) / 60)} min | ${r.turns.map((t) => `${t.n}: ${t.status ?? '–'}${t.files.length ? ` (${t.files.length} files)` : ''}`).join(' → ') || '–'} |`),
+    '| Scenario | Agent | Verdict | Time | Turns |',
+    '|---|---|---|---|---|',
+    ...results.map((r) => `| ${r.id} – ${r.title} | ${r.agent ?? '–'} | ${r.verdict === 'pass' ? '✅' : r.verdict === 'warn' ? '⚠️' : '❌'} ${r.verdict} | ${Math.round((r.seconds ?? 0) / 60)} min | ${r.turns.map((t) => `${t.n}: ${t.status ?? '–'}${t.files.length ? ` (${t.files.length} files)` : ''}`).join(' → ') || '–'} |`),
     '',
-    ...results.flatMap((r) => [`## ${r.id} – ${r.verdict}`, '', ...r.findings.filter((x) => x.level !== 'ok').map((x) => `- **${x.level}** ${x.turn ? `turn ${x.turn} · ` : ''}${x.check}: ${x.detail}`), ...r.findings.filter((x) => x.level === 'ok').map((x) => `- ok ${x.check}: ${x.detail}`), '']),
+    ...results.flatMap((r) => [`## ${r.id}${r.agent ? ` (${r.agent})` : ''} – ${r.verdict}`, '', ...r.findings.filter((x) => x.level !== 'ok').map((x) => `- **${x.level}** ${x.turn ? `turn ${x.turn} · ` : ''}${x.check}: ${x.detail}`), ...r.findings.filter((x) => x.level === 'ok').map((x) => `- ok ${x.check}: ${x.detail}`), '']),
   ].join('\n');
   writeFileSync(join(out, 'audit.json'), JSON.stringify({ summary, results }, null, 2));
   writeFileSync(join(out, 'SCENARIOS.md'), md);
