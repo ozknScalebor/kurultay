@@ -17,6 +17,7 @@ const flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) 
 }));
 let suites = args.filter((a) => !a.startsWith('--'));
 if (!suites.length || suites.includes('all')) suites = ['unit', 'integration', 'cli'];
+// 'agents' (the bundled agents' contract tests) runs on its own: it needs scripts/fetch-agents.mjs first
 
 function find(dir) {
   if (!existsSync(dir)) return [];
@@ -29,7 +30,7 @@ function find(dir) {
   return out;
 }
 
-const files = suites.flatMap((s) => find(join(root, 'dist', 'test', s)));
+const files = suites.flatMap((s) => find(join(root, 'dist', 'test', s))).filter((f) => !flags.file || f.replace(/\\/g, '/').includes(flags.file));
 if (!files.length) {
   console.error(`No test files found (${suites.join(', ')}). Run "npm run build" first.`);
   process.exit(1);

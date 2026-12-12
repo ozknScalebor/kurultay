@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { withoutProxies } from '../../src/agents/fence.js';
+import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, type LaunchContext } from '../../src/agents/specs.js';
+
+/** How each bundled agent is pointed at the gateway and kept offline – the files and environment Kurultay gives it. */
+
+function ctx(over: Partial<LaunchContext> = {}): LaunchContext {
+  return {
+    installDir: '/opt/agent', home: mkdtempSync(join(tmpdir(), 'k-spec-')), baseUrl: 'http://127.0.0.1:4100/v1', apiKey: 'local-123',
+    models: [{ id: 'auto', context: 32768, output: 4096, tools: true }, { id: 'fast', context: 16384, output: 2048, tools: true }],
+    fenceEnv: { HTTPS_PROXY: 'http://127.0.0.1:9' }, permissions: 'ask-commands', ...over,
+  };
+}
+const json = (f: string): Record<string, any> => JSON.parse(readFileSync(f, 'utf8')); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+describe('bundled agents', () => {
+  it('four agents, OpenCode by default, each pinned in agents.lock.json for Linux and Windows', () => {
+    assert.deepEqual(AGENT_IDS, ['opencode', 'qwen', 'goose', 'cline']);
+    assert.equal(DEFAULT_AGENT, 'opencode');
+    for (const id of AGENT_IDS) {
+      assert.match(AGENTS[id].version, /^\d+\.\d+\.\d+$/);
+      assert.equal(AGENTS[id].version, agentLock()[id].version);
+      assert.ok(AGENTS[id].bin('linux-x64'));
+      assert.ok(AGENTS[id].bin('win32-x64'));
+    }
+    assert.throws(() => AGENTS.goose.bin('darwin-arm64'), /not available for darwin-arm64/);
+    assert.equal(isAgentId('cline'), true);
+    assert.equal(isAgentId('openhands'), false);
+  });
+
+  it('OpenCode: one provider (the gateway), the local key, auto and fast models with their windows, commands asked, no web fetch', () => {
+    const c = ctx({ settings: { provider: { kurultay: { options: { apiKey: 'REAL-SECRET' } } }, autoupdate: true, theme: 'tokyonight' } });
+    const l = AGENTS.opencode.prepare(c);
+    assert.equal(l.command, join('/opt/agent', AGENTS.opencode.bin()));
+    assert.deepEqual(l.args, ['acp']);
+    const cfg = json(l.env.OPENCODE_CONFIG);
+    assert.equal(cfg.provider.kurultay.options.apiKey, 'local-123', 'a user setting cannot replace the gateway key');
+    assert.equal(cfg.provider.kurultay.options.baseURL, 'http://127.0.0.1:4100/v1');
+    assert.deepEqual(cfg.enabled_providers, ['kurultay']);
+    assert.equal(cfg.model, 'kurultay/auto');
+    assert.equal(cfg.small_model, 'kurultay/fast');
+    assert.deepEqual(cfg.provider.kurultay.models.fast.limit, { context: 16384, output: 2048 });
+    assert.equal(cfg.autoupdate, false, 'locked');
+    assert.equal(cfg.share, 'disabled');
+    assert.equal(cfg.theme, 'tokyonight', 'other settings pass through');
+    assert.deepEqual(cfg.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny' });
+    assert.equal(l.env.HTTPS_PROXY, 'http://127.0.0.1:9');
+    for (const k of ['OPENCODE_DISABLE_AUTOUPDATE', 'OPENCODE_DISABLE_LSP_DOWNLOAD', 'OPENCODE_DISABLE_MODELS_FETCH']) assert.equal(l.env[k], '1');
+    assert.ok(l.env.XDG_DATA_HOME.startsWith(c.home), 'sessions stay in the agent folder');
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny' });
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny' });
+    assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
+  });
+
+  it('Qwen Code: runs on the given Node, its home in the agent folder, every gateway model offered with its window, no telemetry or updates', () => {
+    const c = ctx({ node: { command: '/app/electron', env: { ELECTRON_RUN_AS_NODE: '1' } } });
+    const l = AGENTS.qwen.prepare(c);
+    assert.equal(l.command, '/app/electron');
+    assert.equal(l.env.ELECTRON_RUN_AS_NODE, '1');
+    assert.deepEqual(l.args.slice(1), ['--acp']);
+    assert.equal(l.env.OPENAI_API_KEY, 'local-123');
+    const s = json(join(l.env.QWEN_HOME, 'settings.json'));
+    assert.deepEqual(s.modelProviders.openai.map((m: { id: string }) => m.id), ['auto', 'fast']);
+    assert.equal(s.modelProviders.openai[1].generationConfig.contextWindowSize, 16384);
+    assert.equal(s.tools.approvalMode, 'auto-edit');
+    assert.equal(s.privacy.usageStatisticsEnabled, false);
+    assert.equal(s.general.enableAutoUpdate, false);
+  });
+
+  it('Goose: provider and model by environment, its files under its own root, approval mode unless "never ask"', () => {
+    const l = AGENTS.goose.prepare(ctx({ settings: { GOOSE_MAX_TURNS: 50, GOOSE_PROVIDER: 'anthropic', not_a_goose_key: 1 } }));
+    assert.equal(l.env.GOOSE_PROVIDER, 'openai', 'locked');
+    assert.equal(l.env.OPENAI_HOST, 'http://127.0.0.1:4100');
+    assert.equal(l.env.OPENAI_BASE_PATH, 'v1/chat/completions');
+    assert.equal(l.env.GOOSE_CONTEXT_LIMIT, '32768');
+    assert.equal(l.env.GOOSE_MAX_TURNS, '50', 'Agent Core settings become its variables');
+    assert.equal(l.env.not_a_goose_key, undefined);
+    assert.equal(l.env.GOOSE_MODE, 'approve');
+    assert.equal(AGENTS.goose.prepare(ctx({ permissions: 'auto' })).env.GOOSE_MODE, 'auto');
+    assert.ok(l.env.GOOSE_PATH_ROOT.includes('goose'));
+  });
+
+  it('Cline: provider file with the gateway, MCP servers in its own settings file (it ignores the ones ACP passes)', () => {
+    const c = ctx({ mcpServers: [{ name: 'kurultay', command: '/bin/node', args: ['mcp.js'], env: { A: '1' } }] });
+    const l = AGENTS.cline.prepare(c);
+    assert.equal(AGENTS.cline.acpMcp, false);
+    const p = json(l.env.CLINE_PROVIDER_SETTINGS_PATH);
+    assert.equal(p.providers['openai-compatible'].settings.baseUrl, 'http://127.0.0.1:4100/v1');
+    assert.equal(p.providers['openai-compatible'].settings.apiKey, 'local-123');
+    assert.deepEqual(json(l.env.CLINE_MCP_SETTINGS_PATH), { mcpServers: { kurultay: { command: '/bin/node', args: ['mcp.js'], env: { A: '1' } } } });
+    assert.equal(l.env.CLINE_TELEMETRY_DISABLED, '1');
+    assert.ok(!l.args.includes('--auto-approve'));
+    assert.ok(AGENTS.cline.prepare(ctx({ permissions: 'auto' })).args.includes('--auto-approve'));
+  });
+
+  it('no agent gets the machine\'s proxy settings, and nothing is written outside the agent folder', () => {
+    const env = withoutProxies({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z' });
+    assert.deepEqual(env, { PATH: '/bin' });
+    const c = ctx();
+    for (const id of AGENT_IDS) AGENTS[id].prepare(c);
+    assert.ok(existsSync(c.home));
+  });
+
+  it('merge: nested objects merge, the second wins, arrays are replaced', () => {
+    assert.deepEqual(merge({ a: { b: 1, c: [1, 2] }, d: 1 }, { a: { c: [3] }, e: 2 }), { a: { b: 1, c: [3] }, d: 1, e: 2 });
+  });
+});

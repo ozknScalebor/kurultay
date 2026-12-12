@@ -1,0 +1,183 @@
+/**
+ * The contract every bundled agent is held to, run against the real agent program and a scripted
+ * model (no network, no real model). One test file per agent calls `agentContract(id, expect)`.
+ * The agents come from `node scripts/fetch-agents.mjs`; without them the tests are skipped.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { AcpMcpServerStdio } from '../../src/agents/acp.js';
+import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../../src/agents/driver.js';
+import { NetworkFence } from '../../src/agents/fence.js';
+import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
+import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { SCRIPTED_MODELS } from '../agent-script.js';
+
+export interface ContractExpect {
+  /** the agent calls an MCP tool Kurultay gives it (true), or why not yet */
+  mcp: true | string;
+  /** switching the session's model reaches the model server (true), or why not yet */
+  modelSwitch: true | string;
+  /** hosts the agent tries to reach on its own (all refused by the fence) */
+  fenceHosts: string[];
+}
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const MCP_SERVER = fileURLToPath(new URL('../fake-mcp-server.js', import.meta.url));
+
+export function agentContract(id: AgentId, expect: ContractExpect): void {
+  const spec = AGENTS[id];
+  const installDir = join(process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents'), id);
+  let installed = false;
+  try { installed = existsSync(join(installDir, spec.bin())); } catch { installed = false; }
+  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+
+  describe(`${spec.title} ${spec.version}: contract`, { skip, timeout: 600_000 }, () => {
+    let mock: MockServerHandle;
+    let fence: NetworkFence;
+    const base = mkdtempSync(join(tmpdir(), `k-agent-${id}-`));
+    const home = join(base, 'agent-home');
+    const userHome = join(base, 'user-home');
+    const work = join(base, 'project');
+    const mcpLog = join(base, 'mcp.log');
+    const homeBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    let rt: AgentRuntime;
+    let sessionId = '';
+    const answers: PermissionAnswer[] = [];
+    const asked: PermissionAsk[] = [];
+    const events: AgentEvent[] = [];
+
+    const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
+    const make = (permissions: PermissionPolicy = 'ask-commands'): AgentRuntime => new AgentRuntime({
+      agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: mock.url, apiKey: 'local-test-key',
+      models: [{ id: 'auto', context: 200_000, output: 8192, tools: true }, { id: 'fast', context: 200_000, output: 8192, tools: true }],
+      fenceEnv: fence.env(), permissions,
+      mcpServers: mcpServers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(s.env.map((e) => [e.name, e.value])) })),
+      askPermission: async (a) => { asked.push(a); return answers.shift() ?? 'reject'; },
+    });
+    const turn = async (text: string): Promise<{ stop: string; said: string; evs: AgentEvent[] }> => {
+      const start = events.length;
+      const stop = await rt.prompt(sessionId, text);
+      const evs = events.slice(start);
+      return { stop, said: evs.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join(''), evs };
+    };
+
+    before(async () => {
+      mkdirSync(work, { recursive: true });
+      mkdirSync(userHome, { recursive: true });
+      writeFileSync(join(work, 'README.md'), '# contract\n');
+      // the agent must not write into the user's home: give the whole test a fresh one and look at it afterwards
+      process.env.HOME = userHome;
+      process.env.USERPROFILE = userHome;
+      mock = await startMockServer(SCRIPTED_MODELS);
+      fence = new NetworkFence();
+      await fence.start();
+      rt = make();
+      rt.on('event', (_sid, e) => events.push(e));
+      await rt.start();
+    });
+    after(async () => {
+      await rt?.close();
+      await fence?.close();
+      await mock?.close();
+      process.env.HOME = homeBefore.HOME;
+      process.env.USERPROFILE = homeBefore.USERPROFILE;
+    });
+
+    it('starts over ACP and names itself with the pinned version', () => {
+      assert.ok(rt.init, 'initialize answered');
+      assert.equal(rt.init!.protocolVersion, 1);
+      assert.equal(rt.init!.agentInfo?.version, spec.version);
+    });
+
+    it('opens a session in the project folder and answers through the gateway with the local key only', async () => {
+      const s = await rt.newSession(work, mcpServers);
+      sessionId = s.sessionId;
+      const r = await turn('ping');
+      assert.equal(r.stop, 'end_turn');
+      assert.match(r.said, /PONG/);
+      const auths = new Set(mock.log.map((l) => l.auth));
+      assert.deepEqual([...auths], ['Bearer local-test-key']);
+    });
+
+    it('writes a file with its own tool and reports the step with the file', async () => {
+      const target = join(work, 'hello.txt');
+      const r = await turn(`WRITE_FILE ${target}`);
+      assert.equal(r.stop, 'end_turn');
+      assert.ok(existsSync(target), 'the file is there');
+      assert.match(readFileSync(target, 'utf8'), /hello from the model/);
+      const steps = r.evs.filter((e) => e.type === 'tool').map((e) => (e as Extract<AgentEvent, { type: 'tool' }>).step);
+      assert.ok(steps.some((s) => s.kind === 'edit'), `an edit step: ${JSON.stringify(steps.map((s) => [s.title, s.kind]))}`);
+      assert.equal(asked.length, 0, 'an edit in the folder is not asked under "ask before commands"');
+    });
+
+    it('asks before a command: refused, nothing runs; allowed, it runs', async () => {
+      answers.push('reject');
+      const r1 = await turn('RUN_CMD now');
+      assert.equal(r1.stop, 'end_turn');
+      assert.equal(asked.length, 1, 'asked once');
+      assert.equal(asked[0].step.kind, 'execute');
+      assert.ok(!existsSync(join(work, 'ran.txt')), 'refused: the command did not run');
+      answers.push('allow');
+      const r2 = await turn('RUN_CMD again');
+      assert.equal(r2.stop, 'end_turn');
+      assert.equal(asked.length, 2);
+      assert.ok(existsSync(join(work, 'ran.txt')), 'allowed: the command ran');
+    });
+
+    it('Stop ends a running turn as cancelled', async () => {
+      const t = rt.prompt(sessionId, 'SLOW please');
+      await new Promise((r) => setTimeout(r, 2500));
+      rt.cancel(sessionId);
+      const t0 = Date.now();
+      assert.equal(await t, 'cancelled');
+      assert.ok(Date.now() - t0 < 15_000, 'promptly');
+    });
+
+    it('switches the session to another gateway model', { skip: expect.modelSwitch === true ? false : expect.modelSwitch }, async () => {
+      await rt.setModel(sessionId, 'fast');
+      const n = mock.log.length;
+      const r = await turn('ping after switch');
+      assert.equal(r.stop, 'end_turn');
+      const models = new Set(mock.log.slice(n).filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
+      assert.deepEqual([...models], ['fast']);
+    });
+
+    it('calls the review_comment tool of the Kurultay MCP server', { skip: expect.mcp === true ? false : expect.mcp }, async () => {
+      const r = await turn('MCP_CALL record it');
+      assert.equal(r.stop, 'end_turn');
+      assert.ok(existsSync(mcpLog), `the MCP server got a call (agent said: ${r.said.slice(0, 200)})`);
+      const call = JSON.parse(readFileSync(mcpLog, 'utf8').trim().split('\n')[0]) as { name: string; arguments: Record<string, unknown> };
+      assert.equal(call.name, 'review_comment');
+      assert.deepEqual(call.arguments, { file: 'README.md', line: 1, body: 'contract finding' });
+    });
+
+    it('after a restart it resumes the session and remembers the earlier messages', async () => {
+      await rt.close();
+      rt = make();
+      const replay: AgentEvent[] = [];
+      rt.on('event', (_sid, e) => { events.push(e); replay.push(e); });
+      await rt.start();
+      assert.equal(rt.canLoad, true);
+      await rt.loadSession(sessionId, work, mcpServers);
+      assert.ok(replay.some((e) => e.type === 'user' && /ping/.test(e.text)), 'the history is replayed');
+      const r = await turn('RECALL what I said first');
+      assert.match(r.said, /I REMEMBER ping/);
+    });
+
+    it('writes nothing of its own into the project or the user\'s home', () => {
+      const proj = readdirSync(work).sort();
+      assert.deepEqual(proj, ['README.md', 'hello.txt', 'ran.txt']);
+      const homeFiles = readdirSync(userHome, { recursive: true }).map(String);
+      assert.deepEqual(homeFiles, [], `the user's home got: ${homeFiles.slice(0, 10).join(', ')}`);
+    });
+
+    it('reaches nothing outside the machine: every attempt is refused by the fence', () => {
+      const hosts = [...new Set(fence.hits.map((h) => h.host))].sort();
+      assert.deepEqual(hosts, [...expect.fenceHosts].sort());
+    });
+  });
+}

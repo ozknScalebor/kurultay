@@ -1,0 +1,245 @@
+/**
+ * The four bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
+ * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
+ * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type AgentId = 'opencode' | 'qwen' | 'goose' | 'cline';
+export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'goose', 'cline'];
+export const DEFAULT_AGENT: AgentId = 'opencode';
+
+/** who decides on agent actions: ask before commands (edits in the folder are fine), ask before everything, or never ask */
+export type PermissionPolicy = 'ask-commands' | 'ask-all' | 'auto';
+
+/** a model the gateway serves to agents (`auto` = the router's pick, `fast` = the fastest model, or a pinned model id) */
+export interface GatewayModel { id: string; name?: string; context: number; output: number; tools: boolean }
+
+export interface LaunchContext {
+  /** where the agent's binaries are installed (vendor/agents/<id> or the app's resources) */
+  installDir: string;
+  /** the agent's own folder for settings, sessions and caches */
+  home: string;
+  /** OpenAI-compatible gateway, e.g. http://127.0.0.1:41234/v1 */
+  baseUrl: string;
+  /** the per-run local key for the gateway (never the real API key) */
+  apiKey: string;
+  models: GatewayModel[];
+  /** environment for the network fence (proxy variables) */
+  fenceEnv: Record<string, string>;
+  permissions: PermissionPolicy;
+  /** a Node.js runtime for agents shipped as Node packages (the app passes Electron + ELECTRON_RUN_AS_NODE) */
+  node?: { command: string; env?: Record<string, string> };
+  /** the agent's own settings from Settings → Agent Core (merged under the locked ones) */
+  settings?: Record<string, unknown>;
+  /** extra MCP servers the agent can only take from its settings file (agents that ignore ACP mcpServers) */
+  mcpServers?: Array<{ name: string; command: string; args: string[]; env: Record<string, string> }>;
+  /** Windows: Git Bash for agents whose shell tool needs bash */
+  gitBash?: string;
+}
+
+export interface AgentLaunch { command: string; args: string[]; env: Record<string, string> }
+
+export interface AgentSpec {
+  id: AgentId;
+  title: string;
+  version: string;
+  /** binary (or script, for Node agents) relative to the install dir for this platform */
+  bin(platform?: string): string;
+  /** write the agent's settings into ctx.home and return how to start it in ACP mode */
+  prepare(ctx: LaunchContext): AgentLaunch;
+  /** the ACP config option value that selects a gateway model (e.g. `kurultay/fast`) */
+  modelValue(id: string): string;
+  /** the agent takes MCP servers from session/new (false: Kurultay writes them into its settings) */
+  acpMcp: boolean;
+}
+
+interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; node?: boolean }
+let lockCache: Record<string, LockEntry> | undefined;
+/** agents.lock.json (shipped next to package.json) */
+export function agentLock(): Record<string, LockEntry> {
+  if (!lockCache) {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [join(here, '..', '..', '..', 'agents.lock.json'), join(here, '..', '..', 'agents.lock.json')];
+    const file = candidates.find((f) => existsSync(f));
+    if (!file) throw new Error('agents.lock.json is missing');
+    lockCache = (JSON.parse(readFileSync(file, 'utf8')) as { agents: Record<string, LockEntry> }).agents;
+  }
+  return lockCache;
+}
+
+const platformKey = (p = `${process.platform}-${process.arch}`): string => p;
+function lockBin(id: AgentId, platform?: string): string {
+  const e = agentLock()[id];
+  const art = (e.npm ?? e.download)?.[platformKey(platform)];
+  if (!art) throw new Error(`${e.title} is not available for ${platformKey(platform)}`);
+  return art.bin;
+}
+
+function ensure(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** deep merge of plain objects: b wins, arrays are replaced */
+export function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    const cur = out[k];
+    if (v && typeof v === 'object' && !Array.isArray(v) && cur && typeof cur === 'object' && !Array.isArray(cur)) out[k] = merge(cur as Record<string, unknown>, v as Record<string, unknown>);
+    else out[k] = v;
+  }
+  return out;
+}
+
+const xdg = (home: string): Record<string, string> => ({
+  XDG_CONFIG_HOME: ensure(join(home, 'config')),
+  XDG_DATA_HOME: ensure(join(home, 'data')),
+  XDG_CACHE_HOME: ensure(join(home, 'cache')),
+  XDG_STATE_HOME: ensure(join(home, 'state')),
+});
+
+const fastOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'fast') ?? ctx.models[0];
+const autoOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'auto') ?? ctx.models[0];
+
+function nodeLaunch(ctx: LaunchContext, script: string, args: string[], env: Record<string, string>): AgentLaunch {
+  const node = ctx.node ?? { command: process.execPath };
+  return { command: node.command, args: [script, ...args], env: { ...env, ...(node.env ?? {}) } };
+}
+
+export const opencode: AgentSpec = {
+  id: 'opencode',
+  title: 'OpenCode',
+  get version() { return agentLock().opencode.version; },
+  bin: (p) => lockBin('opencode', p),
+  acpMcp: true,
+  modelValue: (id) => `kurultay/${id}`,
+  prepare(ctx) {
+    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
+    const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
+    const locked = {
+      $schema: 'https://opencode.ai/config.json',
+      autoupdate: false,
+      share: 'disabled',
+      enabled_providers: ['kurultay'],
+      provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey }, models } },
+      model: `kurultay/${autoOf(ctx).id}`,
+      small_model: `kurultay/${fastOf(ctx).id}`,
+      permission: { ...perm, webfetch: 'deny' },
+    };
+    const cfg = merge(ctx.settings ?? {}, locked);
+    const file = join(ensure(ctx.home), 'opencode.json');
+    writeFileSync(file, JSON.stringify(cfg, null, 2));
+    const env: Record<string, string> = {
+      ...xdg(ctx.home),
+      ...ctx.fenceEnv,
+      OPENCODE_CONFIG: file,
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+      OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
+      OPENCODE_DISABLE_CLAUDE_CODE: '1',
+      OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
+    };
+    if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
+    return { command: join(ctx.installDir, opencode.bin()), args: ['acp'], env };
+  },
+};
+
+export const qwen: AgentSpec = {
+  id: 'qwen',
+  title: 'Qwen Code',
+  get version() { return agentLock().qwen.version; },
+  bin: (p) => lockBin('qwen', p),
+  acpMcp: true,
+  modelValue: (id) => id,
+  prepare(ctx) {
+    const qhome = ensure(join(ctx.home, 'qwen'));
+    const approval = ctx.permissions === 'auto' ? 'yolo' : ctx.permissions === 'ask-all' ? 'default' : 'auto-edit';
+    const locked = {
+      security: { auth: { selectedType: 'openai' } },
+      model: { name: autoOf(ctx).id },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context } })) },
+      tools: { approvalMode: approval },
+      privacy: { usageStatisticsEnabled: false },
+      telemetry: { enabled: false },
+      general: { enableAutoUpdate: false },
+    };
+    const cfg = merge(ctx.settings ?? {}, locked);
+    writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
+    const env: Record<string, string> = { ...ctx.fenceEnv, QWEN_HOME: qhome, OPENAI_BASE_URL: ctx.baseUrl, OPENAI_API_KEY: ctx.apiKey, OPENAI_MODEL: autoOf(ctx).id };
+    return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
+  },
+};
+
+export const goose: AgentSpec = {
+  id: 'goose',
+  title: 'Goose',
+  get version() { return agentLock().goose.version; },
+  bin: (p) => lockBin('goose', p),
+  acpMcp: true,
+  modelValue: (id) => id,
+  prepare(ctx) {
+    const root = ensure(join(ctx.home, 'goose'));
+    const settings = ctx.settings ?? {};
+    const env: Record<string, string> = {
+      ...ctx.fenceEnv,
+      GOOSE_PATH_ROOT: root,
+      GOOSE_PROVIDER: 'openai',
+      GOOSE_MODEL: autoOf(ctx).id,
+      GOOSE_CONTEXT_LIMIT: String(autoOf(ctx).context),
+      OPENAI_HOST: ctx.baseUrl.replace(/\/v1\/?$/, ''),
+      OPENAI_BASE_PATH: 'v1/chat/completions',
+      OPENAI_API_KEY: ctx.apiKey,
+      GOOSE_DISABLE_KEYRING: '1',
+      GOOSE_TELEMETRY_ENABLED: 'false',
+      GOOSE_TELEMETRY_OFF: '1',
+      GOOSE_DISABLE_SESSION_NAMING: 'true',
+      GOOSE_MODE: ctx.permissions === 'auto' ? 'auto' : 'approve',
+    };
+    // Agent Core settings for Goose are its environment variables (config.yaml keys)
+    for (const [k, v] of Object.entries(settings)) if (/^GOOSE_[A-Z0-9_]+$/.test(k) && !(k in env) && v !== undefined && v !== null && v !== '') env[k] = String(v);
+    return { command: join(ctx.installDir, goose.bin()), args: ['acp', '--with-builtin', 'developer'], env };
+  },
+};
+
+export const cline: AgentSpec = {
+  id: 'cline',
+  title: 'Cline',
+  get version() { return agentLock().cline.version; },
+  bin: (p) => lockBin('cline', p),
+  acpMcp: false,
+  modelValue: (id) => id,
+  prepare(ctx) {
+    const dir = ensure(join(ctx.home, 'cline'));
+    const data = ensure(join(dir, 'data'));
+    ensure(join(data, 'settings'));
+    const providers = join(data, 'settings', 'providers.json');
+    writeFileSync(providers, JSON.stringify({ version: 1, lastUsedProvider: 'openai-compatible', modes: {}, providers: { 'openai-compatible': { settings: { provider: 'openai-compatible', apiKey: ctx.apiKey, model: autoOf(ctx).id, baseUrl: ctx.baseUrl }, updatedAt: new Date().toISOString(), tokenSource: 'manual' } } }, null, 2));
+    const mcpFile = join(dir, 'cline_mcp_settings.json');
+    writeFileSync(mcpFile, JSON.stringify({ mcpServers: Object.fromEntries((ctx.mcpServers ?? []).map((s) => [s.name, { command: s.command, args: s.args, env: s.env }])) }, null, 2));
+    const env: Record<string, string> = {
+      ...ctx.fenceEnv,
+      CLINE_DIR: dir,
+      CLINE_DATA_DIR: data,
+      CLINE_API_KEY: ctx.apiKey,
+      CLINE_PROVIDER: 'openai-compatible',
+      CLINE_MODEL: autoOf(ctx).id,
+      CLINE_MCP_SETTINGS_PATH: mcpFile,
+      CLINE_PROVIDER_SETTINGS_PATH: providers,
+      CLINE_TELEMETRY_DISABLED: '1',
+      CLINE_NO_AUTO_UPDATE: '1',
+    };
+    const args = ['--acp', '--config', dir, '--data-dir', data];
+    if (ctx.permissions === 'auto') args.push('--auto-approve', 'true');
+    return { command: join(ctx.installDir, cline.bin()), args, env };
+  },
+};
+
+export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen, goose, cline };
+
+export function isAgentId(x: unknown): x is AgentId {
+  return typeof x === 'string' && (AGENT_IDS as string[]).includes(x);
+}

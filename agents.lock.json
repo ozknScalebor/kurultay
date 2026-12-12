@@ -1,0 +1,46 @@
+{
+  "$comment": "Ready-made agents bundled with Kurultay, pinned. scripts/fetch-agents.mjs installs them into vendor/agents/<id>; an upgrade changes the version, the integrity values and the agent's settings schema in one commit, and the per-agent contract tests show what changed.",
+  "agents": {
+    "opencode": {
+      "title": "OpenCode",
+      "version": "1.19.6",
+      "license": "MIT",
+      "homepage": "https://opencode.ai",
+      "npm": {
+        "linux-x64": { "package": "opencode-linux-x64", "integrity": "sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==", "bin": "node_modules/opencode-linux-x64/bin/opencode" },
+        "win32-x64": { "package": "opencode-windows-x64", "integrity": "sha512-qCh34hNhX4yaNmOfXZXjxbai5Y/HXgTgWKaTk/5TfDEAs+0QWr9OFiebJU/J3tvZnCLktjsEMAXJsoYwKI2mxg==", "bin": "node_modules/opencode-windows-x64/bin/opencode.exe" }
+      }
+    },
+    "qwen": {
+      "title": "Qwen Code",
+      "version": "0.29.10",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/QwenLM/qwen-code",
+      "node": true,
+      "npm": {
+        "linux-x64": { "package": "@qwen-code/qwen-code", "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==", "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js" },
+        "win32-x64": { "package": "@qwen-code/qwen-code", "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==", "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js" }
+      }
+    },
+    "goose": {
+      "title": "Goose",
+      "version": "1.63.0",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/aaif-goose/goose",
+      "download": {
+        "linux-x64": { "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.bz2", "sha256": "0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e", "bin": "goose" },
+        "win32-x64": { "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-pc-windows-msvc.zip", "sha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f", "bin": "goose-package/goose.exe" }
+      }
+    },
+    "cline": {
+      "title": "Cline",
+      "version": "3.0.76",
+      "license": "Apache-2.0",
+      "homepage": "https://cline.bot",
+      "npm": {
+        "linux-x64": { "package": "@cline/cli-linux-x64", "integrity": "sha512-BsRfpyiViEkw/Q3CvxjfS5gzEi1Yf11jZYOQFt7GArvk0WSyd2ufL2SX28C4mnqyR7n7RsBSoNqyyJrqnpla7A==", "bin": "node_modules/@cline/cli-linux-x64/bin/cline" },
+        "win32-x64": { "package": "@cline/cli-windows-x64", "integrity": "sha512-FgrljK97kMhEcikU9Jyvd3NasmLAxZ6Bn0W03applOijXROBvdfDYoHInV3kdOgZzzlhXYn77lY2e4ZmCZXzww==", "bin": "node_modules/@cline/cli-windows-x64/bin/cline.exe" }
+      }
+    }
+  }
+}

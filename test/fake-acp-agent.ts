@@ -1,0 +1,79 @@
+/**
+ * A fake ACP agent for unit tests: answers initialize/session/new/session/load/session/prompt
+ * with scripted updates. The prompt text picks the script:
+ *   "hello"       → one text chunk, end_turn
+ *   "tool"        → a tool call (edit, with a location) + update + text
+ *   "ask <kind>"  → asks permission for a step of that kind (edit|execute), reports the chosen option
+ *   "slow"        → waits until session/cancel, then stopReason cancelled
+ *   "crash"       → writes to stderr and exits with code 3
+ *   "callme"      → sends the client an unknown request and reports the error code it got
+ *   "plan"        → a plan update and a usage update
+ */
+import { createInterface } from 'node:readline';
+
+let nextReq = 1000;
+const waiting = new Map<number, (m: { result?: unknown; error?: { code: number } }) => void>();
+const cancels = new Map<string, () => void>();
+const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
+const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
+const ask = (method: string, params: unknown): Promise<{ result?: unknown; error?: { code: number } }> => {
+  const id = nextReq++;
+  out({ jsonrpc: '2.0', id, method, params });
+  return new Promise((r) => waiting.set(id, r));
+};
+const text = (sid: string, t: string): void => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } });
+
+process.stdout.write('not json – agents may print noise\n');
+const rl = createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number } };
+  if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
+  void handle(m);
+});
+
+async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
+  const p = m.params ?? {};
+  const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1.0' }, authMethods: [] });
+    case 'session/new': return reply({ sessionId: `s-${String(p.cwd).length}`, configOptions: [{ id: 'model', category: 'model', currentValue: 'kurultay/auto', options: [{ value: 'kurultay/auto' }, { value: 'kurultay/fast' }] }] });
+    case 'session/load': {
+      update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'earlier question' } });
+      text(String(p.sessionId), 'earlier answer');
+      return reply(null);
+    }
+    case 'session/set_config_option': return p.value === 'kurultay/fast' ? reply({}) : out({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: `model not found: ${String(p.value)}` } });
+    case 'session/cancel': cancels.get(String(p.sessionId))?.(); return;
+    case 'session/prompt': {
+      const sid = String(p.sessionId);
+      const t = ((p.prompt as Array<{ text: string }>)[0]?.text ?? '').trim();
+      if (t === 'hello') { text(sid, 'Hi'); text(sid, ' there'); return reply({ stopReason: 'end_turn' }); }
+      if (t === 'tool') {
+        update(sid, { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'write', kind: 'edit', status: 'pending', locations: [{ path: '/w/a.txt' }], rawInput: { filePath: '/w/a.txt' } });
+        update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Wrote file' } }] });
+        text(sid, 'done');
+        return reply({ stopReason: 'end_turn' });
+      }
+      if (t.startsWith('ask ')) {
+        const kind = t.slice(4);
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'p1', title: kind === 'edit' ? 'write · /w/b.txt' : 'shell · rm -rf x', kind: kind === 'edit' ? 'other' : 'execute', locations: kind === 'edit' ? [{ path: '/w/b.txt' }] : [] }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
+        const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
+        text(sid, `chose:${o.optionId ?? o.outcome}`);
+        return reply({ stopReason: 'end_turn' });
+      }
+      if (t === 'slow') { await new Promise<void>((r) => cancels.set(sid, r)); return reply({ stopReason: 'cancelled' }); }
+      if (t === 'crash') { process.stderr.write('boom: out of memory\n'); process.exit(3); }
+      if (t === 'callme') { const r = await ask('fs/read_text_file', { sessionId: sid, path: '/etc/hosts' }); text(sid, `code:${r.error?.code}`); return reply({ stopReason: 'end_turn' }); }
+      if (t === 'plan') {
+        update(sid, { sessionUpdate: 'plan', entries: [{ content: 'Read', status: 'completed', priority: 'high' }, { content: 'Write', status: 'pending', priority: 'high' }] });
+        update(sid, { sessionUpdate: 'usage_update', used: 1200, size: 32768 });
+        update(sid, { sessionUpdate: 'available_commands_update', availableCommands: [] });
+        return reply({ stopReason: 'end_turn' });
+      }
+      text(sid, `echo:${t}`);
+      return reply({ stopReason: 'end_turn' });
+    }
+    default:
+      if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+  }
+}

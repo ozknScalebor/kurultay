@@ -126,6 +126,28 @@ jobs:
       - run: npm run build
       - run: node scripts/ci-run.mjs cli
 
+  # 4b) each bundled ready-made agent (agents.lock.json) against a scripted model: ACP, files, commands and
+  # permissions, Stop, model switch, the Kurultay MCP tool, resume, nothing written outside, nothing reaching out
+  agents:
+    name: Agent ${{ matrix.agent }} (${{ matrix.os }})
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        agent: [opencode, qwen, goose, cline]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Install the pinned agent
+        run: node scripts/fetch-agents.mjs ${{ matrix.agent }}
+      - run: node scripts/ci-run.mjs agents --file=${{ matrix.agent }}.test
+
   # 5) coverage gate
   coverage:
     name: Coverage threshold
@@ -375,7 +397,7 @@ jobs:
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
-    needs: [coverage, package, samples, desktop, build-detect]
+    needs: [coverage, package, samples, desktop, build-detect, agents]
     runs-on: ubuntu-latest
     permissions:
       contents: write

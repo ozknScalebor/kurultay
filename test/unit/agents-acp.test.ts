@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { connect } from 'node:net';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { AcpClient, contentText } from '../../src/agents/acp.js';
+import { AgentRuntime, isInside, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { NetworkFence } from '../../src/agents/fence.js';
+import type { AgentSpec } from '../../src/agents/specs.js';
+
+/** The ACP client and the agent runtime, against a scripted fake agent (no real agent, no model). */
+
+const FAKE = fileURLToPath(new URL('../fake-acp-agent.js', import.meta.url));
+const cwd = mkdtempSync(join(tmpdir(), 'k-acp-'));
+
+function client(): AcpClient {
+  const c = new AcpClient({ command: process.execPath, args: [FAKE], cwd, env: process.env });
+  c.start();
+  return c;
+}
+
+const fakeSpec: AgentSpec = {
+  id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true,
+  bin: () => FAKE,
+  modelValue: (id) => `kurultay/${id}`,
+  prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }),
+};
+
+function runtime(over: Partial<ConstructorParameters<typeof AgentRuntime>[0]> = {}): AgentRuntime {
+  return new AgentRuntime({ agent: 'opencode', spec: fakeSpec, cwd, clientVersion: 'test', installDir: '', home: cwd, baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', models: [{ id: 'auto', context: 32768, output: 4096, tools: true }], fenceEnv: {}, permissions: 'ask-commands', ...over });
+}
+
+describe('ACP client', () => {
+  it('handshake, a session, a turn: text chunks arrive as updates, the turn ends with its stop reason', async () => {
+    const c = client();
+    const init = await c.initialize('test');
+    assert.equal(init.agentInfo?.name, 'fake');
+    assert.equal(init.agentCapabilities?.loadSession, true);
+    const s = await c.newSession(cwd);
+    const texts: string[] = [];
+    c.on('update', (sid, u) => { if (sid === s.sessionId && u.sessionUpdate === 'agent_message_chunk') texts.push(contentText(u.content)); });
+    const r = await c.prompt(s.sessionId, 'hello');
+    assert.equal(r.stopReason, 'end_turn');
+    assert.equal(texts.join(''), 'Hi there');
+    await c.close();
+    assert.equal(c.alive, false);
+  });
+
+  it('requests Kurultay does not serve (fs, terminal) are refused as "method not found"', async () => {
+    const c = client();
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    let said = '';
+    c.on('update', (_s, u) => { said += contentText(u.content); });
+    await c.prompt(s.sessionId, 'callme');
+    assert.equal(said, 'code:-32601');
+    await c.close();
+  });
+
+  it('a permission request goes to onPermission; without one the client refuses', async () => {
+    const c = client();
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    let said = '';
+    c.on('update', (_s, u) => { said += contentText(u.content); });
+    await c.prompt(s.sessionId, 'ask execute');
+    assert.equal(said, 'chose:no', 'default: reject_once');
+    said = '';
+    c.onPermission = async (req) => ({ outcome: 'selected', optionId: req.options.find((o) => o.kind === 'allow_always')!.optionId });
+    await c.prompt(s.sessionId, 'ask execute');
+    assert.equal(said, 'chose:always');
+    await c.close();
+  });
+
+  it('cancel ends a running turn as cancelled', async () => {
+    const c = client();
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    const turn = c.prompt(s.sessionId, 'slow');
+    await new Promise((r) => setTimeout(r, 50));
+    c.cancel(s.sessionId);
+    assert.equal((await turn).stopReason, 'cancelled');
+    await c.close();
+  });
+
+  it('when the agent dies mid-turn the turn fails with what it said on stderr, and later calls fail at once', async () => {
+    const c = client();
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    await assert.rejects(c.prompt(s.sessionId, 'crash'), /exited \(3\) during session\/prompt: boom: out of memory/);
+    assert.equal(c.alive, false);
+    await assert.rejects(c.newSession(cwd), /not running/);
+  });
+
+  it('an error answer is an AcpError with the agent\'s message', async () => {
+    const c = client();
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    await assert.rejects(c.setConfigOption(s.sessionId, 'model', 'nope'), (e: Error & { code?: number }) => e.name === 'AcpError' && e.code === -32602 && /model not found: nope/.test(e.message));
+    await c.setConfigOption(s.sessionId, 'model', 'kurultay/fast');
+    await c.close();
+  });
+
+  it('a program that is not there fails the first request with a clear message', async () => {
+    const c = new AcpClient({ command: join(cwd, 'no-such-agent'), args: [], cwd, env: process.env });
+    c.start();
+    await assert.rejects(c.initialize('test'), /ENOENT|not running|exited/);
+  });
+});
+
+describe('agent runtime', () => {
+  it('ACP updates become agent events: text, tool steps with their files, plan, usage', async () => {
+    const rt = runtime();
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const evs: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => evs.push(e));
+    await rt.prompt(s.sessionId, 'tool');
+    await rt.prompt(s.sessionId, 'plan');
+    const tools = evs.filter((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool');
+    assert.equal(tools.length, 2);
+    assert.deepEqual(tools[1].step, { id: 'c1', title: 'write', kind: 'edit', status: 'completed', paths: ['/w/a.txt'], input: { filePath: '/w/a.txt' }, output: 'Wrote file' });
+    assert.ok(evs.some((e) => e.type === 'text' && e.text === 'done'));
+    assert.deepEqual(evs.find((e) => e.type === 'plan'), { type: 'plan', entries: [{ content: 'Read', status: 'completed' }, { content: 'Write', status: 'pending' }] });
+    assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 32768 });
+    assert.ok(evs.some((e) => e.type === 'other'), 'unknown updates are passed on, not dropped');
+    await rt.close();
+  });
+
+  it('resuming a session replays its history as user and text events', async () => {
+    const rt = runtime();
+    await rt.start();
+    assert.equal(rt.canLoad, true);
+    const evs: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => evs.push(e));
+    await rt.loadSession('s-2', '/w');
+    assert.deepEqual(evs, [{ type: 'user', text: 'earlier question' }, { type: 'text', text: 'earlier answer' }]);
+    await rt.close();
+  });
+
+  it('setModel sends the agent its own name for the gateway model', async () => {
+    const rt = runtime();
+    await rt.start();
+    const s = await rt.newSession('/w');
+    await rt.setModel(s.sessionId, 'fast');
+    await assert.rejects(rt.setModel(s.sessionId, 'big'), /model not found: kurultay\/big/);
+    await rt.close();
+  });
+
+  it('"ask before commands": an edit inside the folder is allowed without asking, a command is asked', async () => {
+    const asked: PermissionAsk[] = [];
+    const rt = runtime({ askPermission: async (a) => { asked.push(a); return 'reject'; } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    let said = '';
+    rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+    await rt.prompt(s.sessionId, 'ask edit');
+    assert.equal(said, 'chose:yes');
+    assert.equal(asked.length, 0, 'a Goose-style "write · path" with kind other counts as an edit');
+    said = '';
+    await rt.prompt(s.sessionId, 'ask execute');
+    assert.equal(said, 'chose:no');
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].step.kind, 'execute');
+    assert.deepEqual(asked[0].options.map((o) => o.kind), ['allow_once', 'allow_always', 'reject_once']);
+    await rt.close();
+  });
+
+  it('"ask before everything" asks for the edit too; "Always" picks the agent\'s allow_always option', async () => {
+    const asked: string[] = [];
+    const rt = runtime({ permissions: 'ask-all', askPermission: async (a) => { asked.push(a.step.kind); return 'always'; } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    let said = '';
+    rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+    await rt.prompt(s.sessionId, 'ask edit');
+    assert.equal(said, 'chose:always');
+    assert.deepEqual(asked, ['edit']);
+    await rt.close();
+  });
+
+  it('an unattended run allows edits in its folder and commands, and refuses an edit outside without asking', async () => {
+    const rt = runtime({ unattendedRoot: '/elsewhere', askPermission: async () => { throw new Error('must not ask'); } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    let said = '';
+    rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+    await rt.prompt(s.sessionId, 'ask edit');
+    assert.equal(said, 'chose:no', '/w/b.txt is outside /elsewhere');
+    said = '';
+    await rt.prompt(s.sessionId, 'ask execute');
+    assert.equal(said, 'chose:yes');
+    await rt.close();
+  });
+
+  it('a missing agent program is reported by name before anything starts', async () => {
+    const rt = runtime({ spec: { ...fakeSpec, title: 'Ghost', prepare: () => ({ command: join(cwd, 'ghost'), args: [], env: {} }) } });
+    await assert.rejects(rt.start(), /Ghost is not installed/);
+  });
+});
+
+describe('agent helpers', () => {
+  it('tool kinds: ACP kind first, else from the title', () => {
+    assert.equal(toolKind({ kind: 'execute', title: 'x' }), 'execute');
+    assert.equal(toolKind({ kind: 'other', title: 'write · /a' }), 'edit');
+    assert.equal(toolKind({ title: 'apply_patch: {...}' }), 'edit');
+    assert.equal(toolKind({ title: 'shell · ls' }), 'execute');
+    assert.equal(toolKind({ title: 'run_commands: ls' }), 'execute');
+    assert.equal(toolKind({ title: 'kurultay: review comment' }), 'other');
+  });
+  it('inside a folder: relative paths, the folder itself, a sibling with the same prefix is outside', () => {
+    assert.equal(isInside('/w/a.txt', '/w'), true);
+    assert.equal(isInside('a/b.txt', '/w'), true);
+    assert.equal(isInside('/w', '/w/'), true);
+    assert.equal(isInside('/wx/a.txt', '/w'), false);
+    assert.equal(isInside('/w/../etc/passwd'.replace('/w/..', ''), '/w'), false);
+  });
+});
+
+describe('network fence', () => {
+  it('refuses CONNECT and plain HTTP through it and remembers the hosts', async () => {
+    const f = new NetworkFence();
+    const port = await f.start();
+    const env = f.env();
+    assert.equal(env.HTTPS_PROXY, `http://127.0.0.1:${port}`);
+    assert.match(env.NO_PROXY, /127\.0\.0\.1/);
+    const status = await new Promise<string>((resolve) => {
+      const s = connect(port, '127.0.0.1', () => s.write('CONNECT models.dev:443 HTTP/1.1\r\nHost: models.dev:443\r\n\r\n'));
+      let got = '';
+      s.on('data', (d) => { got += d; });
+      s.on('close', () => resolve(got));
+    });
+    assert.match(status, /^HTTP\/1\.1 403/);
+    const code = await new Promise<number>((resolve) => {
+      request({ host: '127.0.0.1', port, path: 'http://telemetry.example.com/v1/e', method: 'POST' }, (res) => { res.resume(); resolve(res.statusCode ?? 0); }).end('x');
+    });
+    assert.equal(code, 403);
+    assert.deepEqual(f.hits.map((h) => [h.kind, h.host]), [['connect', 'models.dev:443'], ['http', 'telemetry.example.com']]);
+    await f.close();
+  });
+});
