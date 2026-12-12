@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.0 (unreleased)
+## v0.5.0
 
 - **Ready-made agents do the work.** A desktop session, a Jira issue and a review are done by a coding agent bundled with Kurultay – OpenCode by default, Goose, Cline and one more ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)) – instead of Kurultay's own agent. Kurultay starts the agent, talks to it over the Agent Client Protocol and shows its steps, its plan and its questions as before. *Settings › Agents* chooses the agent of sessions, of the Jira work and of reviews; the menu beside *Run* and *Review* picks another one for one run.
 - **One local gateway to every model.** The agents talk to `127.0.0.1` with a key of their own run and never see the real endpoints or keys. The gateway uses one model at a time, moves a request to the next model when one stops answering, keeps the model of the Jira work away from sessions and counts the requests per model for the usage bars.
@@ -10,6 +10,8 @@
 - **Reviews through the agent.** The reviewer reads the change in the project and gives its findings with Kurultay's `review_comment` tool (or as JSON at the end); GitLab and local reviews work as before.
 - **The command line on the agents.** `kurultay` (in a terminal) and `kurultay tui` open the agent's own terminal interface on Kurultay's models; `kurultay run "<task>"` (`--agent`, `--yes`, `--continue`) and `kurultay ask` run the agent in the project; `jira`, `eval` and `swebench` use the agents too. The console and `index`, `analyze`, `map`, `search`, `rewind`, `stats`, `trajectories` are gone and say so.
 - **Removed: Kurultay's own agent** – the agent loop and its tools, the planner, the project index and analysis, the language-server and MCP clients, the Ask council – and its settings (`orchestrator`, `tools`, `index`, `embeddings`, `lsp`, the context ladder, hedged requests). The desktop app names old settings and removes them from `settings.json` when it saves.
+- **Tried with every agent on real models** (Windows, GLM): a Java change and a C++ change in a project whose submodules are missing, with each bundled agent. What it showed is fixed: an agent that asks for two steps at once gets both asked in turn (the turn hung); its messages between steps are paragraphs of their own; the files of a step are also read from what its input names (a list of files, a patch); looking around a folder is not asked.
+- **A model server that lists no models in the settings** uses the models its quick test found (every session failed with "no model answers").
 - **The window has no frame of its own**: the title bar is the app's, with the system's buttons in the theme's colours.
 
 ## v0.4.0
