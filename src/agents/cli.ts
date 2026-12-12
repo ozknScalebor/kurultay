@@ -4,6 +4,7 @@
  * gateway (model fallback, the models of the configuration), in the project folder; the agent's
  * steps are shown as it works, its questions are asked in the terminal.
  */
+import { AnswerText } from './answer.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -92,11 +93,13 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     const mine = sid;
     // replayed history of a resumed session is not shown again
     let live = false;
+    const said = new AnswerText();
     h.rt.on('event', (id: string, e: AgentEvent) => {
       if (id !== mine || !live) return;
+      const shown = said.add(e);
       if (e.type === 'text') {
         answer += e.text;
-        write(e.text);
+        if (shown) write(shown);
       } else if (e.type === 'tool' && !steps.has(e.step.id)) {
         steps.add(e.step.id);
         answer = '';

@@ -1633,9 +1633,16 @@ test('no title bar: the window is the app, the system buttons stand over its top
   const save = await w.getByRole('button', { name: 'Save', exact: true }).boundingBox();
   assert.ok(save.x + save.width <= wco.rect.x + wco.rect.width, `Save (${save.x + save.width}) left of the buttons (${wco.rect.x + wco.rect.width})`);
   await go('#/new');
-  // the top of the app moves the window; its buttons do not
-  assert.equal(await w.locator('.side .brand').evaluate((e) => window.getComputedStyle(e).webkitAppRegion ?? window.getComputedStyle(e).getPropertyValue('-webkit-app-region')), 'drag');
-  assert.equal(await w.locator('.side .brand .new').evaluate((e) => window.getComputedStyle(e).webkitAppRegion ?? window.getComputedStyle(e).getPropertyValue('-webkit-app-region')), 'no-drag');
+  // the top of the app moves the window; its buttons do not (read in the page at once: the sidebar is
+  // drawn again after a navigation, and a node it replaced has no style any more)
+  const region = (sel) => w.waitForFunction((q) => {
+    const e = document.querySelector(q);
+    if (!e?.isConnected) return undefined;
+    const st = window.getComputedStyle(e);
+    return st.webkitAppRegion || st.getPropertyValue('-webkit-app-region') || undefined;
+  }, sel, { timeout: 5000 }).then((h) => h.jsonValue());
+  assert.equal(await region('.side .brand'), 'drag');
+  assert.equal(await region('.side .brand .new'), 'no-drag');
   await shot('40-frameless');
 });
 

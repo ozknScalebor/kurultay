@@ -5,6 +5,7 @@
  * the agent's own question tool taken away) on the model kept for the issue; the worker after it
  * commits what is left, pushes and opens the merge request.
  */
+import { AnswerText } from './answer.js';
 import { execFile } from 'node:child_process';
 import type { AgentEvent } from './driver.js';
 import { MIN_AGENT_WINDOW } from './gateway.js';
@@ -79,12 +80,12 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     o.onStart?.(title, h.rt.init?.agentInfo?.version ?? h.rt.spec.version);
     sid = (await h.rt.newSession(o.root, h.mcp)).sessionId;
     h.rt.opts.readRoots = o.guidance.readRoots;
-    let answer = '';
+    const said = new AnswerText();
     const mine = sid;
     onEvent = (id, e) => {
       if (id !== mine) return;
       o.onEvent?.(e, title);
-      if (e.type === 'text') answer += e.text;
+      said.add(e);
     };
     h.rt.on('event', onEvent);
     const stop = await h.rt.prompt(sid, [o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
@@ -95,7 +96,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       changedFiles: changed,
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',
-      ...(!changed.length ? { noChange: answer.trim().slice(0, 1500) || `${title} made no change` } : {}),
+      ...(!changed.length ? { noChange: said.text.trim().slice(0, 1500) || `${title} made no change` } : {}),
     };
   } finally {
     o.signal.removeEventListener('abort', cancel);

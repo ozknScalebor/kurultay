@@ -1,4 +1,5 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
+import { AnswerText } from '../agents/answer.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -1513,12 +1514,12 @@ export class DesktopService extends EventEmitter {
       });
       if (before) writeFileSync(join(t.work, 'before.tree'), before);
       ctl.signal.throwIfAborted();
-      let answer = '';
+      const said = new AnswerText();
       const mySid = sid;
       onEvent = (id, e) => {
         if (id !== mySid) return;
         log.onAgentEvent(e, title, root);
-        if (e.type === 'text') answer += e.text;
+        said.add(e);
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
       };
       h.rt.on('event', onEvent);
@@ -1526,7 +1527,7 @@ export class DesktopService extends EventEmitter {
       const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
       const stop = await h.rt.prompt(sid, message);
       s.notes = undefined;
-      if (answer.trim()) t.answer = answer.trim();
+      if (said.text.trim()) t.answer = said.text.trim();
       const stopped = stop === 'cancelled' || ctl.signal.aborted;
       const files = before ? await this.turnChanges(snap, before, t) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
