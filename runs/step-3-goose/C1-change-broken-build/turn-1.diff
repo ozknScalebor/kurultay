@@ -1,0 +1,101 @@
+--- a/include/nanogui/button.h
++++ b/include/nanogui/button.h
+@@ -72,6 +72,12 @@
+     /// Sets the text color of the caption of this Button.
+     void setTextColor(const Color &textColor) { mTextColor = textColor; }
+ 
++    /// The corner radius of this Button (a negative value uses the theme default).
++    float cornerRadius() const { return mCornerRadius; }
++
++    /// Sets the corner radius of this Button (a negative value uses the theme default).
++    void setCornerRadius(float cornerRadius) { mCornerRadius = cornerRadius; }
++
+     /// Returns the icon of this Button.  See \ref nanogui::Button::mIcon.
+     int icon() const { return mIcon; }
+ 
+@@ -160,6 +166,14 @@
+ 
+     /// The color of the caption text of this Button.
+     Color mTextColor;
++
++    /**
++     * \brief The corner radius of this Button.
++     *
++     * A negative value means that the theme's default
++     * (\ref nanogui::Theme::mButtonCornerRadius) is used.
++     */
++    float mCornerRadius;
+ 
+     /// The callback issued for all types of buttons.
+     std::function<void()> mCallback;
+--- a/python/button.cpp
++++ b/python/button.cpp
+@@ -18,6 +18,8 @@
+         .def("setBackgroundColor", &Button::setBackgroundColor, D(Button, setBackgroundColor))
+         .def("textColor", &Button::textColor, D(Button, textColor))
+         .def("setTextColor", &Button::setTextColor, D(Button, setTextColor))
++        .def("cornerRadius", &Button::cornerRadius, D(Button, cornerRadius))
++        .def("setCornerRadius", &Button::setCornerRadius, D(Button, setCornerRadius))
+         .def("icon", &Button::icon, D(Button, icon))
+         .def("setIcon", &Button::setIcon, D(Button, setIcon))
+         .def("flags", &Button::flags, D(Button, flags))
+--- a/src/button.cpp
++++ b/src/button.cpp
+@@ -20,7 +20,7 @@
+     : Widget(parent), mCaption(caption), mIcon(icon),
+       mIconPosition(IconPosition::LeftCentered), mPushed(false),
+       mFlags(NormalButton), mBackgroundColor(Color(0, 0)),
+-      mTextColor(Color(0, 0)) { }
++      mTextColor(Color(0, 0)), mCornerRadius(-1) { }
+ 
+ Vector2i Button::preferredSize(NVGcontext *ctx) const {
+     int fontSize = mFontSize == -1 ? mTheme->mButtonFontSize : mFontSize;
+@@ -117,10 +117,15 @@
+         gradBot = mTheme->mButtonGradientBotFocused;
+     }
+ 
++    /* Corner radius used when drawing this Button; a negative mCornerRadius
++       falls back to the theme's default radius */
++    float cr = mCornerRadius < 0 ? (float) mTheme->mButtonCornerRadius
++                                 : mCornerRadius;
++
+     nvgBeginPath(ctx);
+ 
+     nvgRoundedRect(ctx, mPos.x() + 1, mPos.y() + 1.0f, mSize.x() - 2,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius - 1);
++                   mSize.y() - 2, cr - 1);
+ 
+     if (mBackgroundColor.w() != 0) {
+         nvgFillColor(ctx, Color(mBackgroundColor.head<3>(), 1.f));
+@@ -142,13 +147,13 @@
+     nvgBeginPath(ctx);
+     nvgStrokeWidth(ctx, 1.0f);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + (mPushed ? 0.5f : 1.5f), mSize.x() - 1,
+-                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), mTheme->mButtonCornerRadius);
++                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), cr);
+     nvgStrokeColor(ctx, mTheme->mBorderLight);
+     nvgStroke(ctx);
+ 
+     nvgBeginPath(ctx);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + 0.5f, mSize.x() - 1,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius);
++                   mSize.y() - 2, cr);
+     nvgStrokeColor(ctx, mTheme->mBorderDark);
+     nvgStroke(ctx);
+ 
+@@ -227,6 +232,7 @@
+     s.set("flags", mFlags);
+     s.set("backgroundColor", mBackgroundColor);
+     s.set("textColor", mTextColor);
++    s.set("cornerRadius", mCornerRadius);
+ }
+ 
+ bool Button::load(Serializer &s) {
+@@ -238,6 +244,7 @@
+     if (!s.get("flags", mFlags)) return false;
+     if (!s.get("backgroundColor", mBackgroundColor)) return false;
+     if (!s.get("textColor", mTextColor)) return false;
++    if (!s.get("cornerRadius", mCornerRadius)) return false;
+     return true;
+ }
+ 

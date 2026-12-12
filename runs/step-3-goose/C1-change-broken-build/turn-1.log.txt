@@ -1,0 +1,869 @@
+## Work – 88 steps (3:30) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 GIT fetching 4 missing submodules: ext/nanovg, ext/glfw, ext/eigen, ext/pybind11
+    not fetched
+    ! fatal: transport 'https' not allowed fatal: clone of 'https://github.com/eigenteam/eigen-git-mirror.git' into submodule path 'D:/a/_temp/run-work/nanogui/nanogui/ext/eigen' failed
+0:01 WAIT 4 submodules of the project are not here and could not be fetched. Go on without them?
+    ext/nanovg – https://github.com/wjakob/nanovg
+    ext/glfw – https://github.com/wjakob/glfw
+    ext/eigen – https://github.com/eigenteam/eigen-git-mirror.git
+    ext/pybind11 – https://github.com/pybind/pybind11
+    git: fatal: transport 'https' not allowed fatal: clone of 'https://github.com/eigenteam/eigen-git-mirror.git' into submodule path 'D:/a/_temp/run-work/nanogui/nanogui/ext/eigen' failed
+    Without them the build will not run here, and the code that uses them cannot be checked by building.
+0:02 INFO going on without ext/nanovg, ext/glfw, ext/eigen, ext/pybind11 – the agent is told their code is not here
+0:02 MODEL works on glm-4.7 (the best free model)
+0:02 MODEL Goose 1.63.0 works on it
+0:08 SEARCH searching: tree · D:\a\_temp\run-work\nanogui\nanogui
+    docs/  [4K]
+      _static/  [2K]
+        entypo.css  [862]
+        entypo.eot  [0]
+        entypo.svg  [2K]
+        entypo.ttf  [0]
+        entypo.woff  [0]
+        entypo.woff2  [0]
+      compilation.rst  [330]
+      conf.py  [372]
+      contributing.rst  [230]
+      examples.rst  [88]
+      index.rst  [63]
+      make.bat  [36]
+      mkdoc_rst.py  [397]
+      requirements.txt  [4]
+      usage.rst  [49]
+    ext/  [1K]
+      coro/  [1K]
+        LICENSE  [26]
+        README  [6]
+        coro.c  [803]
+        coro.h  [425]
+      eigen/  [0]
+      glad/  [0]
+        include/  [0]
+        src/  [0]
+      glfw/  [0]
+      nanovg/  [0]
+      pybind11/  [0]
+    include/  [8K]
+      nanogui/  [8K]
+        serializer/  [0]
+        button.h  [177]
+        checkbox.h  [128]
+        colorpicker.h  [127]
+        colorwheel.h  [114]
+        combobox.h  [91]
+        common.h  [530]
+        entypo.h  [2K]
+        formhelper.h  [434]
+        glcanvas.h  [93]
+        glutil.h  [947]
+        graph.h  [63]
+        imagepanel.h  [55]
+        imageview.h  [174]
+        label.h  [66]
+        layout.h  [499]
+        messagedialog.h  [50]
+        nanogui.h  [41]
+        object.h  [171]
+        opengl.h  [87]
+        popup.h  [76]
+        popupbutton.h  [59]
+        progressbar.h  [42]
+        python.h  [76]
+        screen.h  [210]
+        slider.h  [64]
+        stackedwidget.h  [44]
+        tabheader.h  [181]
+0:08 RUN running `dir /s /b *.h *.cpp 2>nul | findstr /i "button"`
+    $ dir /s /b *.h *.cpp 2>nul | findstr /i "button"
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\button.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\popupbutton.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\toolbutton.h
+    D:\a\_temp\run-work\nanogui\nanogui\python\button.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\button.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\popupbutton.cpp
+0:08 WAIT the agent asks: The agent wants to run: shell · dir /s /b *.h *.cpp 2>nul | findstr /i "button"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b *.h *.cpp 2>nul | findstr /i "button"
+0:10 RUN running `type include\nanogui\button.h`
+    $ type include\nanogui\button.h
+    /*
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    /**
+     * \file nanogui/button.h
+     *
+     * \brief Defines the [Normal/Toggle/Radio/Popup] \ref nanogui::Button widget.
+     */
+    
+    #pragma once
+    
+    #include <nanogui/widget.h>
+    
+    NAMESPACE_BEGIN(nanogui)
+    /**
+     * \class Button button.h nanogui/button.h
+     *
+     * \brief [Normal/Toggle/Radio/Popup] Button widget.
+     */
+    class NANOGUI_EXPORT Button : public Widget {
+    public:
+        /// Flags to specify the button behavior (can be combined with binary OR)
+        enum Flags {
+            NormalButton = (1 << 0), ///< A normal Button.
+            RadioButton  = (1 << 1), ///< A radio Button.
+            ToggleButton = (1 << 2), ///< A toggle Button.
+            PopupButton  = (1 << 3)  ///< A popup Button.
+        };
+    
+        /// The available icon positions.
+        enum class IconPosition {
+            Left,         ///< Button icon on the far left.
+            LeftCentered, ///< Button icon on the left, centered (depends on caption text length).
+            RightCentered,///< Button icon on the right, centered (depends on caption text length).
+            Right         ///< Button icon on the far right.
+        };
+    
+        /**
+         * \brief Creates a button attached to the specified parent.
+         *
+         * \param parent
+         *     The \ref nanogui::Widget this Button will be attached to.
+         *
+         * \param caption
+         *     The name of the button (default ``"Untitled"``).
+         *
+         * \param icon
+         *     The icon to display with this Button.  See \ref nanogui::Button::mIcon.
+         */
+        Button(Widget *parent, const std::string &caption = "Untitled", int icon = 0);
+    
+        /// Returns the caption of this Button.
+        const std::string &caption() const { return mCaption; }
+    
+        /// Sets the caption of this Button.
+0:10 RUN running `type src\button.cpp`
+    $ type src\button.cpp
+    /*
+        src/button.cpp -- [Normal/Toggle/Radio/Popup] Button widget
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    
+    #include <nanogui/button.h>
+    #include <nanogui/theme.h>
+    #include <nanogui/opengl.h>
+    #include <nanogui/serializer/core.h>
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    Button::Button(Widget *parent, const std::string &caption, int icon)
+        : Widget(parent), mCaption(caption), mIcon(icon),
+          mIconPosition(IconPosition::LeftCentered), mPushed(false),
+          mFlags(NormalButton), mBackgroundColor(Color(0, 0)),
+          mTextColor(Color(0, 0)) { }
+    
+    Vector2i Button::preferredSize(NVGcontext *ctx) const {
+        int fontSize = mFontSize == -1 ? mTheme->mButtonFontSize : mFontSize;
+        nvgFontSize(ctx, fontSize);
+        nvgFontFace(ctx, "sans-bold");
+        float tw = nvgTextBounds(ctx, 0,0, mCaption.c_str(), nullptr, nullptr);
+        float iw = 0.0f, ih = fontSize;
+    
+        if (mIcon) {
+            if (nvgIsFontIcon(mIcon)) {
+                ih *= icon_scale();
+                nvgFontFace(ctx, "icons");
+                nvgFontSize(ctx, ih);
+                iw = nvgTextBounds(ctx, 0, 0, utf8(mIcon).data(), nullptr, nullptr)
+                    + mSize.y() * 0.15f;
+            } else {
+                int w, h;
+                ih *= 0.9f;
+                nvgImageSize(ctx, mIcon, &w, &h);
+                iw = w * ih / h;
+            }
+        }
+        return Vector2i((int)(tw + iw) + 20, fontSize + 10);
+    }
+    
+    bool Button::mouseButtonEvent(const Vector2i &p, int button, bool down, int modifiers) {
+        Widget::mouseButtonEvent(p, button, down, modifiers);
+        /* Temporarily increase the reference count of the button in case the
+           button causes the parent window to be destructed */
+        ref<Button> self = this;
+    
+        if (button == GLFW_MOUSE_BUTTON_1 && mEnabled) {
+            bool pushedBackup = mPushed;
+            if (down) {
+                if (mFlags & RadioButton) {
+                    if (mButtonGroup.empty()) {
+                        for (auto widget : parent()->children()) {
+0:10 WAIT the agent asks: The agent wants to run: shell · type include\nanogui\button.h
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: shell · type include\nanogui\button.h
+0:12 WAIT the agent asks: The agent wants to run: shell · type src\button.cpp
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\button.cpp
+0:24 RUN running `findstr /n "CornerRadius" include\nanogui\theme.h src\theme.cpp include\nanogui\textbox.h include\nanogui\widget.h include\nanogui\theme.h`
+    $ findstr /n "CornerRadius" include\nanogui\theme.h src\theme.cpp include\nanogui\textbox.h include\nanogui\widget.h include\nanogui\theme.h
+    include\nanogui\theme.h:55:    int mWindowCornerRadius;
+    include\nanogui\theme.h:61:    int mButtonCornerRadius;
+    src\theme.cpp:27:    mWindowCornerRadius               = 2;
+    src\theme.cpp:30:    mButtonCornerRadius               = 2;
+    include\nanogui\theme.h:55:    int mWindowCornerRadius;
+    include\nanogui\theme.h:61:    int mButtonCornerRadius;
+0:24 RUN running `type python\button.cpp`
+    $ type python\button.cpp
+    #ifdef NANOGUI_PYTHON
+    
+    #include "python.h"
+    
+    DECLARE_WIDGET(Button);
+    DECLARE_WIDGET(ToolButton);
+    DECLARE_WIDGET(PopupButton);
+    DECLARE_WIDGET(CheckBox);
+    
+    void register_button(py::module &m) {
+        py::class_<Button, Widget, ref<Button>, PyButton> button(m, "Button", D(Button));
+        button
+            .def(py::init<Widget *, const std::string &, int>(),
+                 py::arg("parent"), py::arg("caption") = std::string("Untitled"), py::arg("icon") = 0, D(Button, Button))
+            .def("caption", &Button::caption, D(Button, caption))
+            .def("setCaption", &Button::setCaption, D(Button, setCaption))
+            .def("backgroundColor", &Button::backgroundColor, D(Button, backgroundColor))
+            .def("setBackgroundColor", &Button::setBackgroundColor, D(Button, setBackgroundColor))
+            .def("textColor", &Button::textColor, D(Button, textColor))
+            .def("setTextColor", &Button::setTextColor, D(Button, setTextColor))
+            .def("icon", &Button::icon, D(Button, icon))
+            .def("setIcon", &Button::setIcon, D(Button, setIcon))
+            .def("flags", &Button::flags, D(Button, flags))
+            .def("setFlags", &Button::setFlags, D(Button, setFlags))
+            .def("iconPosition", &Button::iconPosition, D(Button, iconPosition))
+            .def("setIconPosition", &Button::setIconPosition, D(Button, setIconPosition))
+            .def("pushed", &Button::pushed, D(Button, pushed))
+            .def("setPushed", &Button::setPushed, D(Button, setPushed))
+            .def("callback", &Button::callback, D(Button, callback))
+            .def("setCallback", &Button::setCallback, D(Button, setCallback))
+            .def("changeCallback", &Button::changeCallback, D(Button, changeCallback))
+            .def("setChangeCallback", &Button::setChangeCallback, D(Button, setChangeCallback))
+            .def("buttonGroup", &Button::buttonGroup, D(Button, buttonGroup))
+            .def("setButtonGroup", &Button::setButtonGroup, D(Button, setButtonGroup));
+    
+        py::enum_<Button::IconPosition>(button, "IconPosition", D(Button, IconPosition))
+            .value("Left", Button::IconPosition::Left)
+            .value("LeftCentered", Button::IconPosition::LeftCentered)
+            .value("RightCentered", Button::IconPosition::RightCentered)
+            .value("Right", Button::IconPosition::Right);
+    
+        py::enum_<Button::Flags>(button, "Flags", D(Button, Flags))
+            .value("NormalButton", Button::Flags::NormalButton)
+            .value("RadioButton", Button::Flags::RadioButton)
+            .value("ToggleButton", Button::Flags::ToggleButton)
+            .value("PopupButton", Button::Flags::PopupButton);
+    
+        py::class_<ToolButton, Button, ref<ToolButton>, PyToolButton>(m, "ToolButton", D(ToolButton))
+            .def(py::init<Widget *,int, const std::string &>(),
+                 py::arg("parent"), py::arg("icon"), py::arg("caption") = std::string(""),
+                 D(ToolButton, ToolButton));
+    
+        py::class_<PopupButton, Button, ref<PopupButton>, PyPopupButton> popupBtn(m, "PopupButton", D(PopupButton));
+        popupBtn
+            .def(py::init<Widget *, const std::string&, int>(),
+                    py::arg("parent"), py::arg("caption") = std::string("Untitled"),
+                    py::arg("buttonIcon") = 0, D(PopupButton, PopupButton))
+            .def("popup", (Popup*(PopupButton::*)(void)) &PopupButton::popup, D(PopupButton, popup))
+            .def("chevronIcon", &PopupButton::chevronIcon, D(PopupButton, chevronIcon))
+            .def("setChevronIcon", &PopupButton::setChevronIcon, D(PopupButton, setChevronIcon))
+0:24 WAIT the agent asks: The agent wants to run: shell · findstr /n "CornerRadius" include\nanogui\theme.h src\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "CornerRadius" include\nanogui\theme.h src\...…
+0:24 WAIT the agent asks: The agent wants to run: shell · type python\button.cpp
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · type python\button.cpp
+0:30 RUN running `type python\py_doc.h & findstr /n "py_doc" CMakeLists.txt`
+    $ type python\py_doc.h & findstr /n "py_doc" CMakeLists.txt
+    
+    static const char *__doc_nanogui_shutdown = R"doc(Static shutdown; should be called before the application terminates.)doc";
+    
+    static const char *__doc_nanogui_translate =
+    R"doc(Construct homogeneous coordinate translation matrix
+    
+    Returns a 3D homogeneous coordinate matrix that translates the X, Y,
+    and Z components by the corresponding entries of the 3D vector ``v``.
+    The ``w`` component is left unchanged
+    
+    Parameter ``v``:
+        The vector representing the translation for each axis.)doc";
+    
+    static const char *__doc_nanogui_unproject =
+    R"doc(Unprojects the vector ``win`` out of the specified viewport.
+    
+    The reverse transformation of project --- use the same matrices and
+    viewport dimensions to easily transition between the two spaces.
+    
+    Parameter ``win``:
+        The vector being transformed out of "screen space".
+    
+    Parameter ``model``:
+        The model matrix.
+    
+    Parameter ``proj``:
+        The projection matrix.
+    
+    Parameter ``viewportSize``:
+        The dimensions of the viewport to project out of.)doc";
+    
+    static const char *__doc_nanogui_utf8 =
+    R"doc(Convert a single UTF32 character code to UTF8.
+    
+    ```
+    NanoGUI uses this to convert the icon character codes
+    defined in :ref:`file_nanogui_entypo.h`.
+    
+    ```
+    
+    Parameter ``c``:
+        The UTF32 character to be converted.)doc";
+    
+    #if defined(__GNUG__)
+    #pragma GCC diagnostic pop
+    #endif
+    
+    479:    python/python.h python/py_doc.h
+    562:  # Make sure platform specific code gets kept in py_doc.h (specifically __doc_nanogui_chdir_to_bundle_parent)
+    572:      > ${CMAKE_CURRENT_SOURCE_DIR}/python/py_doc.h)[Output exceeded 2000 line limit (4448 lines total). Full output saved to C:\Users\RUNNER~1\AppData\Local\Temp\.tmpV9eMf4\output-5. Read it with PowerShell commands like `Get-Content -TotalCount 200`, `Select-String`, or `Get-Content | Select-Object -Skip 100 -First 100` up to 2000 lines at a time.]
+0:30 WAIT the agent asks: The agent wants to run: shell · type python\py_doc.h & findstr /n "py_doc" CMakeLists.txt
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · type python\py_doc.h & findstr /n "py_doc" CMakeLists.txt
+0:51 RUN running `findstr /n "FontSize mFontSize" src\widget.cpp include\nanogui\widget.h | more`
+    $ findstr /n "FontSize mFontSize" src\widget.cpp include\nanogui\widget.h | more
+    src\widget.cpp:26:      mFocused(false), mMouseFocus(false), mTooltip(""), mFontSize(-1.0f),
+    src\widget.cpp:48:    return (mFontSize < 0 && mTheme) ? mTheme->mStandardFontSize : mFontSize;
+    src\widget.cpp:238:    s.set("fontSize", mFontSize);
+    src\widget.cpp:250:    if (!s.get("fontSize", mFontSize)) return false;
+    include\nanogui\widget.h:192:    void setFontSize(int fontSize) { mFontSize = fontSize; }
+    include\nanogui\widget.h:194:    bool hasFontSize() const { return mFontSize > 0; }
+    include\nanogui\widget.h:300:    int mFontSize;
+    include\nanogui\widget.h:316:     *    When using ``nvgFontSize`` for icons in subclasses, make sure to call
+    include\nanogui\widget.h:323:     *           // fontSize depends on the kind of Widget.  Search for `FontSize`
+    include\nanogui\widget.h:330:     *               nvgFontSize(ctx, ih);
+    
+0:51 WAIT the agent asks: The agent wants to run: shell · findstr /n "FontSize mFontSize" src\widget.cpp include...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "FontSize mFontSize" src\widget.cpp include...…
+1:07 RUN running `powershell -NoProfile -Command "Get-Content CMakeLists.txt | Select-Object -Skip 525 -First 55"`
+    $ powershell -NoProfile -Command "Get-Content CMakeLists.txt | Select-Object -Skip 525 -First 55"
+          set_target_properties(nanogui-python PROPERTIES LINK_FLAGS "-undefined dynamic_lookup ")
+    
+          if (NOT ${U_CMAKE_BUILD_TYPE} MATCHES DEB)
+            add_custom_command(TARGET nanogui-python POST_BUILD COMMAND strip -u -r $<TARGET_FILE:nanogui-python>)
+          endif()
+        else()
+          if (NOT ${U_CMAKE_BUILD_TYPE} MATCHES DEB)
+            add_custom_command(TARGET nanogui-python POST_BUILD COMMAND strip $<TARGET_FILE:nanogui-python>)
+          endif()
+        endif()
+      endif()
+    
+      if (NANOGUI_INSTALL)
+        install(TARGETS nanogui-python
+                LIBRARY DESTINATION lib
+                ARCHIVE DESTINATION lib)
+      endif()
+    endif()
+    
+    get_directory_property(NANOGUI_HAS_PARENT PARENT_DIRECTORY)
+    if(NANOGUI_HAS_PARENT)
+      # This project is included from somewhere else. Export NANOGUI_EXTRA_LIBS variable
+      set(NANOGUI_EXTRA_LIBS ${NANOGUI_EXTRA_LIBS} PARENT_SCOPE)
+      set(NANOGUI_EXTRA_DEFS ${NANOGUI_EXTRA_DEFS} PARENT_SCOPE)
+      set(NANOGUI_EXTRA_INCS ${NANOGUI_EXTRA_INCS} PARENT_SCOPE)
+    else()
+      # Create documentation for python plugin (optional target for developers)
+    
+      string(REPLACE " " ";" MKDOC_CXX_FLAGS_LIST ${CMAKE_CXX_FLAGS})
+      get_property(MKDOC_INCLUDE_DIRECTORIES DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY INCLUDE_DIRECTORIES)
+      get_property(MKDOC_COMPILE_DEFINITIONS DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY COMPILE_DEFINITIONS)
+    
+      foreach (value ${MKDOC_INCLUDE_DIRECTORIES})
+        list(APPEND MKDOC_CXX_FLAGS_LIST -I${value})
+      endforeach()
+    
+      # Make sure platform specific code gets kept in py_doc.h (specifically __doc_nanogui_chdir_to_bundle_parent)
+      list(APPEND MKDOC_COMPILE_DEFINITIONS "DOXYGEN_DOCUMENTATION_BUILD")
+      foreach (value ${MKDOC_COMPILE_DEFINITIONS})
+        list(APPEND MKDOC_CXX_FLAGS_LIST -D${value})
+      endforeach()
+    
+      add_custom_target(mkdoc COMMAND
+        python3 ${PROJECT_SOURCE_DIR}/docs/mkdoc_rst.py
+          ${MKDOC_CXX_FLAGS_LIST}
+          ${PROJECT_SOURCE_DIR}/include/nanogui/*.h
+          > ${CMAKE_CURRENT_SOURCE_DIR}/python/py_doc.h)
+    
+    endif()
+    
+    # vim: set et ts=2 sw=2 ft=cmake nospell:
+1:07 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "Get-Content CMakeLists...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:08 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "Get-Content CMakeLists...…
+1:29 RUN running `findstr /n "float" include\nanogui\serializer\core.h | findstr /i "set get serialize"`
+    $ findstr /n "float" include\nanogui\serializer\core.h | findstr /i "set get serialize"
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+1:29 WAIT the agent asks: The agent wants to run: shell · findstr /n "float" include\nanogui\serializer\core.h |...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "float" include\nanogui\serializer\core.h |...…
+1:32 RUN running `findstr /n "type_serialized\|Value\|template\|SPECIALIZE" include\nanogui\serializer\core.h | more`
+    $ findstr /n "type_serialized\|Value\|template\|SPECIALIZE" include\nanogui\serializer\core.h | more
+    (no output)
+1:32 WAIT the agent asks: The agent wants to run: shell · findstr /n "type_serialized\|Value\|template\|SPECIALI...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:32 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "type_serialized\|Value\|template\|SPECIALI...…
+1:34 RUN running `powershell -NoProfile -Command "Get-Content include\nanogui\serializer\core.h | Select-Object -First 120"`
+    $ powershell -NoProfile -Command "Get-Content include\nanogui\serializer\core.h | Select-Object -First 120"
+    /*
+        nanogui/serializer/core.h -- helper class to serialize
+        the full state of an application to a convenient binary format
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel@inf.ethz.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    /** \file */
+    
+    #pragma once
+    
+    #include <nanogui/widget.h>
+    #include <unordered_map>
+    #include <fstream>
+    #include <memory>
+    #include <set>
+    
+    #ifndef DOXYGEN_SHOULD_SKIP_THIS
+    namespace half_float { class half; }
+    #endif
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    NAMESPACE_BEGIN(detail)
+    /**
+     * \struct serialization_helper core.h nanogui/serializer/core.h
+     *
+     * \rst
+     * The primary serialization helper class; preliminary specializations
+     * are in :ref:`file_nanogui_serializer_core.h`, see :class:`nanogui::Serializer`.
+     * \endrst
+     */
+    template <typename T> struct serialization_helper;
+    NAMESPACE_END(detail)
+    
+    /**
+     * \class Serializer core.h nanogui/serializer/core.h
+     *
+     * \brief Serialization helper class
+     *
+     * This class can be used to store and retrieve a great variety of C++ data
+     * types using a compact binary file format. The intended purpose is to quickly
+     * save and restore the complete state of an application, e.g. to facilitate
+     * debugging sessions. This class supports all core C++ types, NanoGUI widgets,
+     * sparse and dense Eigen matrices, as well as OpenGL shaders and buffer
+     * objects.
+     *
+     * Note that this header file just provides the basics; the files
+     * ``nanogui/serializer/opengl.h``, and ``nanogui/serializer/sparse.h`` must
+     * be included to serialize the respective data types.
+     */
+    class NANOGUI_EXPORT Serializer {
+    protected:
+    // this friendship breaks the documentation
+    #ifndef DOXYGEN_SHOULD_SKIP_THIS
+        template <typename T> friend struct detail::serialization_helper;
+1:34 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "Get-Content include\na...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:34 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "Get-Content include\na...…
+1:38 RUN running `findstr /n "serialization_helper<" include\nanogui\serializer\core.h | more`
+    $ findstr /n "serialization_helper<" include\nanogui\serializer\core.h | more
+    101:        typedef detail::serialization_helper<T> helper;
+    112:        typedef detail::serialization_helper<T> helper;
+    186:template <> struct serialization_helper<std::string> {
+    209:template <typename T1, typename T2> struct serialization_helper<std::pair<T1, T2>> {
+    212:            serialization_helper<T1>::type_id() +
+    213:            serialization_helper<T2>::type_id();
+    225:        serialization_helper<T1>::write(s, first.get(), count);
+    226:        serialization_helper<T2>::write(s, second.get(), count);
+    233:        serialization_helper<T1>::read(s, first.get(), count);
+    234:        serialization_helper<T2>::read(s, second.get(), count);
+    243:template <typename T> struct serialization_helper<std::vector<T>> {
+    245:        return "V" + serialization_helper<T>::type_id();
+    252:            serialization_helper<T>::write(s, value->data(), size);
+    262:            serialization_helper<T>::read(s, value->data(), size);
+    268:template <typename T> struct serialization_helper<std::set<T>> {
+    270:        return "S" + serialization_helper<T>::type_id();
+    279:            serialization_helper<std::vector<T>>::write(s, &temp, 1);
+    287:            serialization_helper<std::vector<T>>::read(s, &temp, 1);
+    297:struct serialization_helper<Eigen::Matrix<Scalar, Rows, Cols, Options, MaxRows, MaxCols>> {
+    301:        return "M" + serialization_helper<Scalar>::type_id();
+    309:            serialization_helper<Scalar>::write(s, value->data(), rows*cols);
+    320:            serialization_helper<Scalar>::read(s, value->data(), rows*cols);
+    326:template <> struct serialization_helper<nanogui::Color>
+    327:    : public serialization_helper<Eigen::Matrix<float, 4, 1>> { };
+    330:struct serialization_helper<Eigen::Quaternion<Scalar, Options>>
+    331:    : public serialization_helper<Eigen::Matrix<Scalar, 4, 1>> {
+    335:        return "Q" + serialization_helper<Scalar>::type_id();
+    340:            serialization_helper<Scalar>::write(s, value->coeffs().data(), 4);
+    347:            serialization_helper<Scalar>::read(s, value->coeffs().data(), 4);
+    354:struct serialization_helper<Widget> {
+    
+1:38 WAIT the agent asks: The agent wants to run: shell · findstr /n "serialization_helper<" include\nanogui\ser...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:38 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "serialization_helper<" include\nanogui\ser...…
+1:52 EDIT editing include/nanogui/button.h
+    ! failed
+1:52 EDIT editing include/nanogui/button.h
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing src/button.cpp
+    ! failed
+1:52 EDIT editing python/button.cpp
+    ! failed
+1:57 RUN running `powershell -NoProfile -Command "$b = [System.IO.File]::ReadAllBytes('include\nanogui\button.h'); $crlf=0; $lf=0; for($i=1;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output ('button.h CRLF=' + $crlf + ' bareLF=' + $lf); $b2 = [System.IO.File]::ReadAllBytes('src\button.cpp'); $crlf2=0; $lf2=0; for($i=1;$i -lt $b2.Length;$i++){ if($b2[$i] -…
+    $ powershell -NoProfile -Command "$b = [System.IO.File]::ReadAllBytes('include\nanogui\button.h'); $crlf=0; $lf=0; for($i=1;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output ('button.h CRLF=' + $crlf + ' bareLF=' + $lf); $b2 = [System.IO.File]::ReadAllBytes('src\button.cpp'); $crlf2=0; $lf2=0; for($i=1;$i -lt $b2.Length;$i++){ if($b2[$i] -eq 10){…
+    button.h CRLF=177 bareLF=0
+    button.cpp CRLF=244 bareLF=0
+1:57 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$b = [System.IO.File]:...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:58 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$b = [System.IO.File]:...…
+2:13 RUN running `powershell -NoProfile -Command "foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; $b=[System.IO.File]::ReadAllBytes('include\nanogui\button.h'); $crlf=0;$lf=0; for($i=1;$i -lt $b.Length;$i+…
+    $ powershell -NoProfile -Command "foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; $b=[System.IO.File]::ReadAllBytes('include\nanogui\button.h'); $crlf=0;$lf=0; for($i=1;$i -lt $b.Length;$i++){ if(…
+    Cannot convert argument "oldChar", with value: "
+    ", for "Replace" to type "System.Char": "Cannot convert value "
+    " to type "System.Char". Error: "String must be exactly one character long.""
+    At line:1 char:122
+    + ... ]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10); [Syste ...
+    +                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        + CategoryInfo          : NotSpecified: (:) [], MethodException
+        + FullyQualifiedErrorId : MethodArgumentConversionInvalidCastArgument
+     
+    Cannot convert argument "oldChar", with value: "
+    ", for "Replace" to type "System.Char": "Cannot convert value "
+    " to type "System.Char". Error: "String must be exactly one character long.""
+    At line:1 char:122
+    + ... ]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10); [Syste ...
+    +                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        + CategoryInfo          : NotSpecified: (:) [], MethodException
+        + FullyQualifiedErrorId : MethodArgumentConversionInvalidCastArgument
+     
+    Cannot convert argument "oldChar", with value: "
+    ", for "Replace" to type "System.Char": "Cannot convert value "
+    " to type "System.Char". Error: "String must be exactly one character long.""
+    At line:1 char:122
+    + ... ]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10); [Syste ...
+    +                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        + CategoryInfo          : NotSpecified: (:) [], MethodException
+        + FullyQualifiedErrorId : MethodArgumentConversionInvalidCastArgument
+     
+    after: button.h CRLF=177 bareLF=0
+2:13 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "foreach($p in @('inclu...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:14 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "foreach($p in @('inclu...…
+2:21 RUN running `powershell -NoProfile -Command "$crlf=[string][char]13+[string][char]10; $lf=[string][char]10; foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace($crlf,$lf); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; $b=[System.IO.File]::ReadAllBytes('include\nanogui\button.h')…
+    $ powershell -NoProfile -Command "$crlf=[string][char]13+[string][char]10; $lf=[string][char]10; foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace($crlf,$lf); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; $b=[System.IO.File]::ReadAllBytes('include\nanogui\button.h'); $c=0;…
+    after: button.h CRLF=0 bareLF=177
+2:21 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$crlf=[string][char]13...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:22 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$crlf=[string][char]13...…
+2:30 EDIT editing include/nanogui/button.h
+2:30 EDIT editing include/nanogui/button.h
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing src/button.cpp
+2:30 EDIT editing python/button.cpp
+2:36 RUN running `powershell -NoProfile -Command "$crlf=[string][char]13+[string][char]10; $lf=[string][char]10; foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace($lf,$crlf); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; git -c core.autocrlf=false diff --stat"`
+    $ powershell -NoProfile -Command "$crlf=[string][char]13+[string][char]10; $lf=[string][char]10; foreach($p in @('include\nanogui\button.h','src\button.cpp','python\button.cpp')){ $t=[System.IO.File]::ReadAllText($p); $t=$t.Replace($lf,$crlf); [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false))) }; git -c core.autocrlf=false diff --stat"
+     .appveyor.yml                       |   34 +-
+     .gitignore                          |   72 +-
+     .gitmodules                         |   26 +-
+     .travis.yml                         |   94 +-
+     CMakeLists.txt                      | 1152 ++---
+     CONTRIBUTING.rst                    |   96 +-
+     LICENSE.txt                         |   72 +-
+     README.rst                          |  444 +-
+     docs/Makefile                       |   48 +-
+     docs/_static/entypo.css             | 1724 +++----
+     docs/_static/entypo.svg             | 4006 ++++++++--------
+     docs/compilation.rst                |  660 +--
+     docs/conf.py                        |  744 +--
+     docs/contributing.rst               |  460 +-
+     docs/examples.rst                   |  176 +-
+     docs/index.rst                      |  126 +-
+     docs/mkdoc_rst.py                   |  794 ++--
+     docs/requirements.txt               |    8 +-
+     docs/usage.rst                      |   98 +-
+     ext/coro/LICENSE                    |   52 +-
+     ext/coro/README                     |   12 +-
+     ext/coro/coro.c                     | 1606 +++----
+     ext/coro/coro.h                     |  850 ++--
+     ext/glad/include/KHR/khrplatform.h  |  564 +--
+     ext/glad/include/glad/glad.h        | 7370 ++++++++++++++---------------
+     ext/glad/src/glad.c                 | 3402 +++++++-------
+     include/nanogui/button.h            |  368 +-
+     include/nanogui/checkbox.h          |  256 +-
+     include/nanogui/colorpicker.h       |  254 +-
+     include/nanogui/colorwheel.h        |  228 +-
+     include/nanogui/combobox.h          |  182 +-
+     include/nanogui/common.h            | 1060 ++---
+     include/nanogui/entypo.h            | 5102 ++++++++++----------
+     include/nanogui/formhelper.h        |  868 ++--
+     include/nanogui/glcanvas.h          |  186 +-
+     include/nanogui/glutil.h            | 1894 ++++----
+     include/nanogui/graph.h             |  126 +-
+     include/nanogui/imagepanel.h        |  110 +-
+     include/nanogui/imageview.h         |  348 +-
+     include/nanogui/label.h             |  132 +-
+     include/nanogui/layout.h            |  998 ++--
+     include/nanogui/messagedialog.h     |  100 +-
+     include/nanogui/nanogui.h           |   82 +-
+     include/nanogui/object.h            |  342 +-
+     include/nanogui/opengl.h            |  174 +-
+     include/nanogui/popup.h             |  152 +-
+     include/nanogui/popupbutton.h       |  118 +-
+     include/nanogui/progressbar.h       |   84 +-
+     include/nanogui/python.h            |  152 +-
+     include/nanogui/screen.h            |  420 +-
+     include/nanogui/serializer/core.h   |  814 ++--
+     include/nanogui/serializer/opengl.h |  238 +-
+     include/nanogui/serializer/sparse.h |  174 +-
+     include/nanogui/slider.h            |  128 +-
+     include/nanogui/stackedwidget.h     |   88 +-
+     include/nanogui/tabheader.h         |  362 +-
+     include/nanogui/tabwidget.h         |  384 +-
+     include/nanogui/textbox.h           |  732 +--
+     include/nanogui/theme.h             |  468 +-
+     include/nanogui/toolbutton.h        |   72 +-
+2:36 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$crlf=[string][char]13...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:36 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$crlf=[string][char]13...…
+2:48 RUN running `git diff --stat & git status --short & git config core.autocrlf`
+    $ git diff --stat & git status --short & git config core.autocrlf
+     include/nanogui/button.h | 14 ++++++++++++++
+     python/button.cpp        |  2 ++
+     src/button.cpp           | 15 +++++++++++----
+     3 files changed, 27 insertions(+), 4 deletions(-)
+     M include/nanogui/button.h
+     M python/button.cpp
+     M src/button.cpp
+    true
+2:48 WAIT the agent asks: The agent wants to run: shell · git diff --stat & git status --short & git config core...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:48 CHANGE you answered: Allow
+    The agent wants to run: shell · git diff --stat & git status --short & git config core...…
+2:51 RUN running `git diff`
+    $ git diff
+    diff --git a/include/nanogui/button.h b/include/nanogui/button.h
+    index c046168..63db4cd 100644
+    --- a/include/nanogui/button.h
+    +++ b/include/nanogui/button.h
+    @@ -72,6 +72,12 @@ public:
+         /// Sets the text color of the caption of this Button.
+         void setTextColor(const Color &textColor) { mTextColor = textColor; }
+     
+    +    /// The corner radius of this Button (a negative value uses the theme default).
+    +    float cornerRadius() const { return mCornerRadius; }
+    +
+    +    /// Sets the corner radius of this Button (a negative value uses the theme default).
+    +    void setCornerRadius(float cornerRadius) { mCornerRadius = cornerRadius; }
+    +
+         /// Returns the icon of this Button.  See \ref nanogui::Button::mIcon.
+         int icon() const { return mIcon; }
+     
+    @@ -161,6 +167,14 @@ protected:
+         /// The color of the caption text of this Button.
+         Color mTextColor;
+     
+    +    /**
+    +     * \brief The corner radius of this Button.
+    +     *
+    +     * A negative value means that the theme's default
+    +     * (\ref nanogui::Theme::mButtonCornerRadius) is used.
+    +     */
+    +    float mCornerRadius;
+    +
+         /// The callback issued for all types of buttons.
+         std::function<void()> mCallback;
+     
+    diff --git a/python/button.cpp b/python/button.cpp
+    index e1abbf3..4749219 100644
+    --- a/python/button.cpp
+    +++ b/python/button.cpp
+    @@ -18,6 +18,8 @@ void register_button(py::module &m) {
+             .def("setBackgroundColor", &Button::setBackgroundColor, D(Button, setBackgroundColor))
+             .def("textColor", &Button::textColor, D(Button, textColor))
+             .def("setTextColor", &Button::setTextColor, D(Button, setTextColor))
+    +        .def("cornerRadius", &Button::cornerRadius, D(Button, cornerRadius))
+    +        .def("setCornerRadius", &Button::setCornerRadius, D(Button, setCornerRadius))
+             .def("icon", &Button::icon, D(Button, icon))
+             .def("setIcon", &Button::setIcon, D(Button, setIcon))
+             .def("flags", &Button::flags, D(Button, flags))
+    diff --git a/src/button.cpp b/src/button.cpp
+    index 6b074b4..a95069a 100644
+    --- a/src/button.cpp
+    +++ b/src/button.cpp
+    @@ -20,7 +20,7 @@ Button::Button(Widget *parent, const std::string &caption, int icon)
+         : Widget(parent), mCaption(caption), mIcon(icon),
+           mIconPosition(IconPosition::LeftCentered), mPushed(false),
+           mFlags(NormalButton), mBackgroundColor(Color(0, 0)),
+    -      mTextColor(Color(0, 0)) { }
+    +      mTextColor(Color(0, 0)), mCornerRadius(-1) { }
+     
+     Vector2i Button::preferredSize(NVGcontext *ctx) const {
+         int fontSize = mFontSize == -1 ? mTheme->mButtonFontSize : mFontSize;
+    @@ -117,10 +117,15 @@ void Button::draw(NVGcontext *ctx) {
+             gradBot = mTheme->mButtonGradientBotFocused;
+2:51 WAIT the agent asks: The agent wants to run: shell · git diff
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:52 CHANGE you answered: Allow
+    The agent wants to run: shell · git diff
+2:58 RUN running `dir /b ext\glad\include\glad ext\glad\include\KHR ext\glad\src & findstr /n "include" include\nanogui\common.h | findstr /i "eigen glad opengl" & where g++ clang++ cl 2>nul`
+    $ dir /b ext\glad\include\glad ext\glad\include\KHR ext\glad\src & findstr /n "include" include\nanogui\common.h | findstr /i "eigen glad opengl" & where g++ clang++ cl 2>nul
+    glad.h
+    khrplatform.h
+    glad.c
+    28:#include <Eigen/Core>
+    C:\mingw64\bin\g++.exe
+    C:\Strawberry\c\bin\g++.exe
+    C:\Program Files\LLVM\bin\clang++.exe
+2:58 WAIT the agent asks: The agent wants to run: shell · dir /b ext\glad\include\glad ext\glad\include\KHR ext\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:58 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b ext\glad\include\glad ext\glad\include\KHR ext\...…
+3:07 RUN running `findstr /s /n "mButtonCornerRadius" src\*.cpp include\nanogui\*.h | findstr /v "button.cpp theme" & echo --- & findstr /n "draw" src\popupbutton.cpp | findstr "Button::draw override" & echo --- & findstr /n "define D(" include\nanogui\python.h python\python.h 2>nul`
+    $ findstr /s /n "mButtonCornerRadius" src\*.cpp include\nanogui\*.h | findstr /v "button.cpp theme" & echo --- & findstr /n "draw" src\popupbutton.cpp | findstr "Button::draw override" & echo --- & findstr /n "define D(" include\nanogui\python.h python\python.h 2>nul
+    src\imageview.cpp:340:                   mSize.y() - 1, mTheme->mButtonCornerRadius);
+    src\tabwidget.cpp:186:                       mSize.y() - tabHeight - 2, mTheme->mButtonCornerRadius);
+    src\tabwidget.cpp:192:                       mSize.y() - tabHeight - 2, mTheme->mButtonCornerRadius);
+    --- 
+    42:void PopupButton::draw(NVGcontext* ctx) {
+    47:    Button::draw(ctx);
+    --- 
+    include\nanogui\python.h:19:#define NANOGUI_WIDGET_OVERLOADS(Parent) \
+    include\nanogui\python.h:21:        PYBIND11_OVERLOAD(bool, Parent, mouseButtonEvent, p, button, down, modifiers); \
+    include\nanogui\python.h:24:        PYBIND11_OVERLOAD(bool, Parent, mouseMotionEvent, p, rel, button, modifiers); \
+    include\nanogui\python.h:27:        PYBIND11_OVERLOAD(bool, Parent, mouseDragEvent, p, rel, button, modifiers); \
+    include\nanogui\python.h:30:        PYBIND11_OVERLOAD(bool, Parent, mouseEnterEvent, p, enter); \
+    include\nanogui\python.h:33:        PYBIND11_OVERLOAD(bool, Parent, scrollEvent, p, rel); \
+    include\nanogui\python.h:36:        PYBIND11_OVERLOAD(bool, Parent, focusEvent, focused); \
+    include\nanogui\python.h:39:        PYBIND11_OVERLOAD(bool, Parent, keyboardEvent, key, scancode, action, modifiers); \
+    include\nanogui\python.h:42:        PYBIND11_OVERLOAD(bool, Parent, keyboardCharacterEvent, codepoint); \
+    include\nanogui\python.h:45:        PYBIND11_OVERLOAD(::nanogui::Vector2i, Parent, preferredSize, ctx); \
+    include\nanogui\python.h:48:        PYBIND11_OVERLOAD(void, Parent, performLayout, ctx); \
+    include\nanogui\python.h:51:        PYBIND11_OVERLOAD(void, Parent, draw, ctx); \
+    include\nanogui\python.h:55:#define NANOGUI_LAYOUT_OVERLOADS(Parent) \
+    include\nanogui\python.h:57:        PYBIND11_OVERLOAD(::nanogui::Vector2i, Parent, preferredSize, ctx, widget); \
+    include\nanogui\python.h:60:        PYBIND11_OVERLOAD(void, Parent, performLayout, ctx, widget); \
+    include\nanogui\python.h:64:#define NANOGUI_SCREEN_OVERLOADS(Parent) \
+    include\nanogui\python.h:66:        PYBIND11_OVERLOAD(void, Parent, drawAll); \
+    include\nanogui\python.h:69:        PYBIND11_OVERLOAD(void, Parent, drawContents); \
+    include\nanogui\python.h:72:        PYBIND11_OVERLOAD(bool, Parent, dropEvent, filenames); \
+    include\nanogui\python.h:75:        PYBIND11_OVERLOAD(bool, Parent, resizeEvent, size); \
+    python\python.h:1:#if !defined(__PYTHON_H)
+    python\python.h:2:#define __PYTHON_H
+    python\python.h:16:#define D(...) DOC(nanogui, __VA_ARGS__ )
+    python\python.h:18:#define DECLARE_LAYOUT(Name) \
+    python\python.h:25:#define DECLARE_WIDGET(Name) \
+    python\python.h:32:#define DECLARE_SCREEN(Name) \
+3:07 WAIT the agent asks: The agent wants to run: shell · findstr /s /n "mButtonCornerRadius" src\*.cpp include\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:08 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n "mButtonCornerRadius" src\*.cpp include\...…
+3:30 CHANGE 3 files changed in your folder – Discard puts them back
+    include/nanogui/button.h +14/-0
+    python/button.cpp +2/-0
+    src/button.cpp +11/-4
