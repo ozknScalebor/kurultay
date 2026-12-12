@@ -475,7 +475,15 @@ ${mine[0].excerpt.slice(-1500)}
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 
+      const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target });
+      // the branch is Kurultay's: an agent that left it (or made another) stops the work here
+      const onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
+      // an agent may commit on the branch itself: those commits are part of the work (the merge request has them)
+      const agentCommits = startHead ? (await tree.git(['rev-list', '--count', `${startHead}..HEAD`], { allowFail: true })).stdout.trim() : '';
+      const committed = Number(agentCommits) > 0 ? (await tree.git(['diff', '--name-only', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n').filter(Boolean) : [];
+      if (committed.length) this.log(`the agent committed ${plural(Number(agentCommits), 'time')} on the branch (${listed(committed)}) – kept as they are`, 'info');
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
       const all = await tree.changed();
@@ -492,7 +500,10 @@ ${mine[0].excerpt.slice(-1500)}
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
-      if (!files.length && report.noChange) {
+      if (!files.length && committed.length) {
+        // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
+        this.log('nothing left uncommitted – the agent committed its work itself', 'info');
+      } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
@@ -507,15 +518,16 @@ ${mine[0].excerpt.slice(-1500)}
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
-      if (!files.length) {
+      if (!files.length && !committed.length) {
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
         await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
       const header = commitHeader(issue.summary, work);
-      await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
-      const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${files.map((f) => `- ${f}`).join('\n')}`;
+      if (files.length) await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
+      const allFiles = [...new Set([...committed, ...files])].sort();
+      const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
       const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
       const link = mr?.url ?? `branch ${branch} (the server did not return a merge request link)`;
       rmSync(this.progressPath(issue.key), { force: true });
@@ -528,7 +540,7 @@ ${mine[0].excerpt.slice(-1500)}
           ...(asked ? [`Done on request: ${asked.map((r) => firstLine(r)).join(' · ').slice(0, 400)}`] : []),
           `Branch: {{${branch}}} → {{${target}}}`,
           `Build/tests: ${verify} · status: ${report.status}`,
-          `Changed files: ${files.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${files.length > 20 ? ` (+${files.length - 20})` : ''}`,
+          `Changed files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${allFiles.length > 20 ? ` (+${allFiles.length - 20})` : ''}`,
         ].join('\n'),
       );
       if (this.jira.transition && mr && !cur.ciFixRound) {

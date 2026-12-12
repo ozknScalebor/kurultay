@@ -75,6 +75,8 @@ function agentScript(r) {
   const call = (name, args) => ({ content: '', toolCall: { name, args } });
   const say = (content) => ({ content });
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
+  // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
+  if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
   if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
   if (/Implement clamp once more|^Do it$/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
@@ -830,7 +832,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.getByRole('link', { name: '← Jira' }).waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
   const stages = await w.locator('.worklog .bar .prog').allTextContents();
-  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Build & tests', '✓Deliver']);
+  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Deliver']);
   await w.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
   // the description gives repo and target_branch: no warning; the branch goes to it
   assert.equal(await w.locator('[data-issue-warning]').count(), 0);

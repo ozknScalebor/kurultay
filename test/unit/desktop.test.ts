@@ -178,27 +178,6 @@ describe('desktop: work log', () => {
     assert.equal(toolKind('mcp_call'), 'tool');
   });
 
-  it('Build & tests: orange when it could not run, red when a failure of the work was not fixed', () => {
-    const run = (...verifies: Array<Record<string, unknown>>) => {
-      const log = new WorkLog('jira', () => 0);
-      log.begin('agent');
-      for (const v of verifies) log.onEvent(ev('run.verify', v));
-      log.onJiraLine('merge request opened: https://gitlab.local/a/-/merge_requests/7', 'ok');
-      log.finish('done');
-      return log.snapshot().stages.find((x) => x.id === 'verify')!;
-    };
-    const failing = { ok: false, skipped: false, steps: [{ name: 'build', command: 'make', ok: false, ms: 10, tail: 'error: x' }] };
-    const passing = { ok: true, skipped: false, steps: [{ name: 'build', command: 'make', ok: true, ms: 10 }] };
-    // the build cannot run here (found after a failed try): orange
-    const cannot = run(failing, { ok: true, skipped: true, note: 'the build fails the same way without the changes', steps: [] });
-    assert.equal(cannot.st, 'warn');
-    assert.equal(cannot.summary, 'skipped – the build cannot run here');
-    // the work broke the build and no round fixed it, the merge request was opened anyway: red
-    assert.equal(run(failing).st, 'failed');
-    // fixed in the next round: green
-    assert.equal(run(failing, passing).st, 'done');
-  });
-
   it('the todo list belongs to one agent: its own list, only once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const ev = (type: string, source: string, data: Record<string, unknown> = {}) => log.onEvent({ type, source, data, ts: 0 } as never);
@@ -250,7 +229,7 @@ describe('desktop: work log', () => {
     log.onJiraLine('merge request opened: https://gitlab.local/a/-/merge_requests/7', 'ok');
     log.onJiraLine('odd', 'plain');
     const s = log.snapshot();
-    const [prepare, project, agent, , deliver] = s.stages;
+    const [prepare, project, agent, deliver] = s.stages;
     assert.deepEqual(prepare.lines.map((l) => l.what), ['repo: file:///r.git', 'branch: kurultay/ABC-1 → main (new)', 'submodules: lib', 'request: The description changed', 'plain info line']);
     assert.deepEqual(project.lines.map((l) => l.k), ['info', 'skill', 'analysis', 'run', 'model']);
     assert.equal(prepare.st, 'done', 'the next stage ends the one before');
@@ -264,7 +243,7 @@ describe('desktop: work log', () => {
     const quiet = new WorkLog('jira', () => 0);
     quiet.begin('agent');
     quiet.onJiraLine('no change (status failed) – nothing to commit', 'warn');
-    assert.equal(quiet.snapshot().stages[4].summary, 'no change – nothing to commit');
+    assert.equal(quiet.snapshot().stages[3].summary, 'no change – nothing to commit');
     const paused = new WorkLog('jira', () => 0);
     paused.begin('agent');
     paused.onJiraLine('no model answered for 2 hours – paused; the next issue goes on', 'warn');
@@ -275,7 +254,7 @@ describe('desktop: work log', () => {
     assert.equal(failed.snapshot().stages[0].st, 'failed');
     const merged = new WorkLog('jira', () => 0);
     merged.onEvent(ev('run.merge', { written: ['a.c'], deleted: [] }));
-    assert.equal(merged.snapshot().stages[4].lines[0].what, 'changes written to the work tree');
+    assert.equal(merged.snapshot().stages[3].lines[0].what, 'changes written to the work tree');
   });
 
   it('previews of tool answers and edits stay short', () => {

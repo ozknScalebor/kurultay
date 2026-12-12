@@ -223,8 +223,8 @@ export class Router {
     });
   }
 
-  private available(h: ModelHandle, now = Date.now()): boolean {
-    return h.caps.reachable && h.health.circuitOpenUntil <= now && !this.reserved().has(h.caps.key);
+  private available(h: ModelHandle, now = Date.now(), ignoreReserved = false): boolean {
+    return h.caps.reachable && h.health.circuitOpenUntil <= now && (ignoreReserved || !this.reserved().has(h.caps.key));
   }
 
   /**
@@ -294,12 +294,12 @@ export class Router {
    * Rank candidate models for a request.
    * `minContext` filters out models whose window cannot hold the prompt.
    */
-  rank(role?: Role, opts: { exclude?: string[]; only?: string[]; minContext?: number; includeUnavailable?: boolean } = {}): ModelHandle[] {
+  rank(role?: Role, opts: { exclude?: string[]; only?: string[]; minContext?: number; includeUnavailable?: boolean; /** the work the reserved models are kept for asks */ ignoreReserved?: boolean } = {}): ModelHandle[] {
     const now = Date.now();
     const list = this.list()
       .filter((h) => (opts.only ? opts.only.includes(h.caps.key) : true))
       .filter((h) => !opts.exclude?.includes(h.caps.key))
-      .filter((h) => opts.includeUnavailable || this.available(h, now))
+      .filter((h) => opts.includeUnavailable || this.available(h, now, opts.ignoreReserved))
       .filter((h) => !opts.minContext || h.caps.contextWindow >= opts.minContext)
       .sort((a, b) => this.score(b, role) - this.score(a, role));
     // rolesOnly models (helpers) only do their own roles – unless nothing else is left

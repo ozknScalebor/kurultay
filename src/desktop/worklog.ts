@@ -61,9 +61,8 @@ const STAGES: Record<WorkLogSnapshot['kind'], Array<{ id: StageId; name: string;
   session: [{ id: 'agent', name: '', summary: '', pending: [] }],
   jira: [
     { id: 'prepare', name: 'Prepare', summary: 'fetch · work tree · submodules', pending: [] },
-    { id: 'project', name: 'Project', summary: 'analysis · skills · test command', pending: ['runs when the work tree is ready'] },
+    { id: 'project', name: 'Project', summary: 'skills · rules', pending: ['runs when the work tree is ready'] },
     { id: 'agent', name: 'Agent', summary: '', pending: ['starts when the project is ready'] },
-    { id: 'verify', name: 'Build & tests', summary: '', pending: ['runs when the agent is done'] },
     { id: 'deliver', name: 'Deliver', summary: 'commit · push · merge request · comment on the issue', pending: ['commit and push the branch', 'merge request', 'comment with the link, the build/test result and the files'] },
   ],
 };

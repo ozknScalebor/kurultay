@@ -28,7 +28,7 @@ export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
 /** models below this window cannot hold a ready-made agent's own prompt and tools: never given agent work */
 export const MIN_AGENT_WINDOW = 16_384;
 
-export interface GatewayKey { purpose: GatewayPurpose; label?: string; /** the model the user pinned for this run (a router key) */ pinned?: string }
+export interface GatewayKey { purpose: GatewayPurpose; label?: string; /** the model the user pinned for this run (a router key) */ pinned?: string; /** the run the reserved models are kept for (the Jira work): it may use them */ ownsReserved?: boolean }
 
 export interface GatewayRequestInfo { key: GatewayKey; asked: string; model: string; promptTokens: number; tools: boolean }
 
@@ -107,7 +107,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   /** the models to try for a request, in order */
   candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): ModelHandle[] {
     const fits = (h: ModelHandle): boolean => h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools);
-    const ranked = this.router.rank('coder').filter(fits);
+    const ranked = this.router.rank('coder', { ignoreReserved: key.ownsReserved }).filter(fits);
     const ordered = asked === 'fast' ? this.fastOrder(ranked) : ranked;
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
@@ -115,7 +115,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // a pinned model goes first; the others stay as backups so the work does not stop when it does
     const rest = ordered.filter((h) => h !== pinned);
     // a model kept for other work (the Jira work's) is not given to this run, even pinned
-    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() && !this.router.reserved().has(pinned.caps.key) ? [pinned, ...rest] : rest;
+    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() && (key.ownsReserved || !this.router.reserved().has(pinned.caps.key)) ? [pinned, ...rest] : rest;
   }
 
   async start(): Promise<number> {

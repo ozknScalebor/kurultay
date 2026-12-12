@@ -1,4 +1,5 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,8 @@ import { createApp, type App } from '../app.js';
 import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder } from '../integrations/jira-worker.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, projectFolder, type IssueRunContext } from '../integrations/jira-worker.js';
+import type { RunReport } from '../orchestrator/orchestrator.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -387,11 +389,31 @@ function conversationFile(s: SessionData): string {
   return join(stateDirFor(s.project), 'sessions', `chat-${safe(s.id)}.json`);
 }
 
+/** what a Jira run's agent is told on top of the issue: nobody watches, it decides by itself */
+const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message.';
+
+/** files changed in a work tree (not committed yet), as git status lists them */
+async function changedIn(root: string): Promise<string[]> {
+  try {
+    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
+    const parts = out.split('\0').filter(Boolean);
+    const files: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      files.push(p.slice(3));
+      if (/^R|^C/.test(p)) i++; // a rename's second name
+    }
+    return files.filter((f) => !f.startsWith('.kurultay/'));
+  } catch {
+    return [];
+  }
+}
+
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -553,7 +575,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.list':
         return this.jiraList(p.refresh === true);
       case 'jira.run':
-        return this.jiraRun(s('key') || undefined);
+        return this.jiraRun(s('key') || undefined, s('agent') || undefined);
       case 'jira.stop':
         return this.jiraStop();
       case 'jira.watch':
@@ -2008,12 +2030,12 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
-  private jiraRun(key?: string) {
+  private jiraRun(key?: string, agent?: string) {
     if (this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
     this.notTesting('press Run');
     this.userConfig();
     const ctl = new AbortController();
-    const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve() };
+    const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
     this.jira = run;
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
       if (!run.log || !run.key) return;
@@ -2031,6 +2053,8 @@ export class DesktopService extends EventEmitter {
       // the repository and target branch come from the issue; Settings › GitLab is only for the connection test
       fromIssueOnly: true,
       issue: key,
+      // the work itself is done by the bundled agent, unattended (the worker keeps the branch, commit, push, merge request)
+      run: (root, task, rctx) => this.jiraAgentRun(run, root, task, rctx, trackJira),
       signal: ctl.signal,
       fetch: this.opts.fetch,
       onProgress: (line, kind) => {
@@ -2093,6 +2117,86 @@ export class DesktopService extends EventEmitter {
       });
     this.changed('jira');
     return { ok: true };
+  }
+
+  /**
+   * One run of a Jira issue's work by the bundled agent, in the issue's work tree, with nobody
+   * watching: it asks nothing – edits in the work tree and commands are allowed, anything else is
+   * refused – and is told to decide by itself. The model it works on is kept for it: no session
+   * gets it while it runs. The worker before and after it fetches, makes the branch, commits what is
+   * left, pushes and opens the merge request.
+   */
+  private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>> {
+    const agent = agentFor(run.agent ?? this.agentChoice('jira'));
+    const host = await this.agentHost();
+    const router = this.agentRouter();
+    const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
+    const chosen = this.jiraModelChoice();
+    const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? router.rank('coder', { ignoreReserved: true }).find(fit);
+    if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
+    run.model = pick.caps.model;
+    this.changed('usage', '', 0);
+    const label = `jira:${run.key ?? ''}`;
+    this.runEvents.set(label, (e) => {
+      track(e);
+      if (e.type === 'llm.request' && e.source) {
+        const m = short(e.source);
+        if (m !== run.model) {
+          run.model = m;
+          this.changed('usage', '', 0);
+        }
+      }
+    });
+    let h: RunHandle | undefined;
+    let sid: string | undefined;
+    let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
+    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
+    ctx.signal.addEventListener('abort', cancel, { once: true });
+    try {
+      h = await host.run(agent, label, { cwd: root, purpose: 'jira', label, unattendedRoot: root, ownsReserved: true });
+      host.pin(h, pick.caps.key);
+      const title = h.rt.spec.title;
+      run.log?.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it, on ${pick.caps.model} (kept for this issue)`, [], { stage: 'agent' });
+      sid = (await h.rt.newSession(root)).sessionId;
+      const cfg = this.userConfig();
+      const guide = agentGuidance(root, stateDirFor(root), { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled });
+      h.rt.opts.readRoots = guide.readRoots;
+      let answer = '';
+      const mine = sid;
+      onEvent = (id, e) => {
+        if (id !== mine) return;
+        run.log?.onAgentEvent(e, title, root);
+        if (e.type === 'text') answer += e.text;
+      };
+      h.rt.on('event', onEvent);
+      const message = [guide.text, task, UNATTENDED].filter(Boolean).join('\n\n');
+      const stop = await h.rt.prompt(sid, message);
+      if (stop === 'cancelled' || ctx.signal.aborted) throw ctx.signal.reason ?? new Error('stopped');
+      const changed = await changedIn(root);
+      return {
+        status: stop === 'end_turn' ? 'completed' : 'failed',
+        changedFiles: changed,
+        finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
+        reportPath: '',
+        ...(!changed.length ? { noChange: answer.trim().slice(0, 1500) || `${title} made no change` } : {}),
+      };
+    } finally {
+      ctx.signal.removeEventListener('abort', cancel);
+      if (h && onEvent) h.rt.off('event', onEvent);
+      this.runEvents.delete(label);
+      // the agent's process of this issue ends with the run: the next run of the issue starts it again
+      await host.end(agent, label).catch(() => undefined);
+    }
+  }
+
+  /** the model chosen for the Jira work (Settings › Agent › Jira model); none: the best one an agent can use */
+  private jiraModelChoice(): string | undefined {
+    try {
+      const a = (this.userConfig() as KurultayConfig & { agents?: Record<string, unknown> }).agents;
+      return typeof a?.jiraModel === 'string' && a.jiraModel ? a.jiraModel : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   // ---------- ask: questions with no project ----------

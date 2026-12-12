@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService, type SessionData } from '../../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
-import { DEFAULT_MOCK_MODELS, startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 import { TEST_AGENT } from '../desktop-agent.js';
 
@@ -34,6 +34,9 @@ async function until<T>(fn: () => T | Promise<T>, ms = 60_000, what = 'condition
     await new Promise((r) => setTimeout(r, 25));
   }
 }
+
+/** what the model behind the agent's stand-in does in a Jira run (none: it changes clamp) */
+let jiraScript: ((step: number, last: string) => MockReply | undefined) | undefined;
 
 async function fakeServers() {
   const comments: string[] = [];
@@ -107,7 +110,16 @@ const ended = (id: string, what: string) =>
 const stage = (log: WorkLogSnapshot, id: string) => log.stages.find((s) => s.id === id) ?? log.stages[0];
 
 before(async () => {
-  mock = await startMockServer(DEFAULT_MOCK_MODELS);
+  // the model behind the agent's stand-in: a Jira issue's work changes clamp; anything else is answered
+  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r: MockRequest) => {
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    const at = r.messages.map((x) => x.role).lastIndexOf('user');
+    const user = String(r.messages[at]?.content ?? '');
+    const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
+    if (/Nobody is watching this work/.test(user) && jiraScript) return jiraScript(step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? ''));
+    if (/Nobody is watching this work/.test(user) && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/mathutil.js', content: '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n' } } };
+    return { content: `clamp is defined in src/mathutil.js (${r.model})` };
+  } })));
   slow = await startMockServer([{ id: 'slow-coder', quality: 'good', tools: true, ctx: 65_536, latencyMs: 400 }]);
   fake = await fakeServers();
   // the branch is compared with its remote before every message here (the tests of pulling and credentials)
@@ -459,7 +471,7 @@ describe('desktop service', () => {
     assert.equal(issue.running, false);
     assert.match((issue as unknown as { details: Array<{ v: string }> }).details[0].v, /^kurultay\/ABC-7-implement-clamp-function → /);
     assert.equal(issue.row.state, 'mr');
-    assert.deepEqual(issue.log.stages.map((s) => [s.id, s.st]), [['prepare', 'done'], ['project', 'done'], ['agent', 'done'], ['verify', 'done'], ['deliver', 'done']]);
+    assert.deepEqual(issue.log.stages.map((s) => [s.id, s.st]), [['prepare', 'done'], ['project', 'done'], ['agent', 'done'], ['deliver', 'done']], 'the build and tests are the agent\'s: no stage of their own');
     assert.ok(stage(issue.log, 'prepare').lines.some((l) => /^branch: kurultay\/ABC-7-implement-clamp-function → /.test(l.what)), 'the branch ends with the words of the work');
     assert.equal((fake.mrs[0] as { title: string }).title, 'feat: implement clamp function', 'a Conventional Commits title');
     assert.ok(stage(issue.log, 'agent').lines.some((l) => l.logs.some((g) => /Math\.min/.test(g))));
@@ -661,6 +673,63 @@ describe('desktop service', () => {
     assert.deepEqual(await svc.call('jira.clean', { key: 'ABC-7' }), { removed: [], failed: [] });
     await assert.rejects(() => svc.call('jira.clean', { key: '' }), /which issue/);
     await assert.rejects(() => svc.call('jira.clean', { key: 'NOPE-1' }), /no repository is known/);
+  });
+
+  it('a Jira run asks nobody: the agent\'s question is answered by Kurultay, its commands run, its own commits go into the merge request', async () => {
+    const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+    const answers: string[] = [];
+    jiraScript = (step, last) => {
+      if (step > 0) answers.push(last);
+      return [
+        call('ask_user', { question: 'Should clamp swap min and max?' }),
+        call('write_file', { path: 'src/mathutil.js', content: '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n' }),
+        call('run_command', { command: 'git -c user.name=agent -c user.email=agent@x add -A && git -c user.name=agent -c user.email=agent@x commit -qm "agent: clamp"' }),
+        call('write_file', { path: 'NOTES.md', content: 'left for Kurultay to commit\n' }),
+      ][step] ?? { content: 'Done. I assumed min <= max.' };
+    };
+    const mrsBefore = fake.mrs.length;
+    try {
+      await svc.call('jira.run', { key: 'ABC-7' });
+      const done = await until(async () => {
+        const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string }> };
+        return !l.busy ? l : undefined;
+      }, 180_000, 'the Jira work');
+      const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot };
+      const lines = issue.log.stages.flatMap((x) => x.lines.map((l) => `${l.k} ${l.what}`));
+      assert.deepEqual(done.issues.map((i) => [i.key, i.state]), [['ABC-7', 'mr']], lines.join(' | '));
+      assert.equal(answers[0], 'the user said no', 'the question was refused by Kurultay – nobody was asked');
+      assert.ok(answers[2] !== undefined && !/refused/.test(answers[2]), 'the command ran without asking');
+      assert.ok(lines.some((l) => /^info the agent committed 1 time on the branch \(src\/mathutil\.js\) – kept as they are$/.test(l)), lines.join(' | '));
+      assert.equal(fake.mrs.length, mrsBefore + 1);
+      const tree = ((await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: { tree?: string } }).local!.tree!;
+      const log = execFileSync('git', ['log', '--format=%s', '-3'], { cwd: tree, encoding: 'utf8' }).trim().split('\n');
+      assert.equal(log[1], 'agent: clamp', 'the agent\'s commit stays on the branch');
+      assert.match(log[0], /^feat: /, 'what it left is Kurultay\'s commit on top');
+      // what the agent was told: nobody is watching, the branch is not its to change
+      const told = mock.log.filter((x) => (x.body.messages as Array<{ content: string }>)[0]?.content === 'You are the test agent.').map((x) => JSON.stringify(x.body.messages)).join('\n');
+      assert.match(told, /Nobody is watching this work: do not ask questions/);
+      assert.match(told, /do not create, switch or delete branches/);
+    } finally {
+      jiraScript = undefined;
+    }
+  });
+
+  it('an agent that leaves the issue\'s branch: nothing is committed or pushed, the issue fails and says why', async () => {
+    fake.issue.fields.description += '\nAnd once more.';
+    jiraScript = (step) => [{ content: '', toolCall: { name: 'run_command', args: { command: 'git checkout -q -b agent-own-branch' } } } as MockReply][step] ?? { content: 'done' };
+    const mrsBefore = fake.mrs.length;
+    try {
+      await svc.call('jira.run', { key: 'ABC-7' });
+      const done = await until(async () => {
+        const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string }> };
+        return !l.busy ? l : undefined;
+      }, 180_000, 'the Jira work');
+      assert.deepEqual(done.issues.map((i) => [i.key, i.state]), [['ABC-7', 'failed']]);
+      assert.equal(fake.mrs.length, mrsBefore, 'no merge request');
+      assert.ok(fake.comments.some((c) => /the agent left the branch kurultay\/ABC-7[\w-]* for agent-own-branch/.test(c)), fake.comments.at(-1));
+    } finally {
+      jiraScript = undefined;
+    }
   });
 });
 

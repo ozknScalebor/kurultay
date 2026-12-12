@@ -26,6 +26,19 @@ export interface AgentHostOptions {
   permissions?: () => PermissionPolicy;
 }
 
+export interface RunOptions {
+  cwd: string;
+  purpose: GatewayPurpose;
+  /** names the run in the gateway's events */
+  label: string;
+  /** a run nobody watches: edits in this folder and commands are allowed, anything else refused, nothing asked */
+  unattendedRoot?: string;
+  askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>;
+  permissions?: PermissionPolicy;
+  /** the run the reserved models are kept for (the Jira work) */
+  ownsReserved?: boolean;
+}
+
 export interface RunHandle {
   rt: AgentRuntime;
   key: string;
@@ -80,7 +93,7 @@ export class AgentHost {
    * The agent process for a scope, started when needed (and again after it died). `label` names the
    * run in the gateway's events (the usage bars), `unattendedRoot` makes it a run nobody watches.
    */
-  async run(agent: AgentId, scope: string, o: { cwd: string; purpose: GatewayPurpose; label: string; unattendedRoot?: string; askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>; permissions?: PermissionPolicy }): Promise<RunHandle> {
+  async run(agent: AgentId, scope: string, o: RunOptions): Promise<RunHandle> {
     const id = `${agent}|${scope}`;
     const have = this.pool.get(id);
     if (have) {
@@ -99,10 +112,10 @@ export class AgentHost {
     return p;
   }
 
-  private async start(agent: AgentId, o: { cwd: string; purpose: GatewayPurpose; label: string; unattendedRoot?: string; askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>; permissions?: PermissionPolicy }): Promise<RunHandle> {
+  private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
     const g = await this.gw();
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label });
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, ownsReserved: o.ownsReserved });
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
