@@ -1,0 +1,30 @@
+{
+  "summary": "1 scenarios: 0 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "agent": "goose",
+      "platform": "win32",
+      "seconds": 2708.017,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java NOT changed (changed: nothing)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 2706.274
+        }
+      ]
+    }
+  ]
+}

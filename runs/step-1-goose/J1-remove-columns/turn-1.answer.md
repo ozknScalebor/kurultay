@@ -1,0 +1,1 @@
+Merge aracındaki dosya tablosunu bulmak için önce kod yapısına bakayım.
