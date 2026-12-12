@@ -1,0 +1,39 @@
+{
+  "id": "J2-why",
+  "group": "java",
+  "title": "A question about a problem",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-12T09:50:05.445Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-12T09-50-05-1",
+      "text": "Merge aracında bir PDF ekledikten sonra Pages sütunu bir süre boş kalıyor, sonra doluyor. Bunun nedeni ne olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "verify": "not run",
+        "applied": false,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/sessions/desktop-2026-12-12T09-50-05-1/changes.diff",
+        "tokens": 275327,
+        "requests": 8,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 832,
+      "seconds": 58.011
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 58.017
+}

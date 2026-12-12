@@ -1,0 +1,15 @@
+İnceleme sorusuydu (değişiklik yapılmadı). pdfsam-ui-components'taki seçim tablosu testlerini okudum; ayrıca şüphei bulduğum `SelectionTableTest#fallbackRequest` testini xvfb + JDK 25 ile koşup geçtiğini doğruladım (EventStudio 5'in "dinleyici yoksa event kuyruğa alınır, dinleyici eklenince tekrar oynatılır" davranışı sayesinde çalışıyor — görünürde bozuk değil ama bu gizli semantiğe dayanıyor).
+
+Mevcut kapsam geniş: SelectionTableTest (~30 TestFX testi: seçim olayları, PdfLoadRequest, workspace kaydet/geri yükle + şifreli şifre + eski anahtar geri uyumluluğu, clear, remove, context menü aksiyonlarının çoğu, satır sürükle-bırak sıralama, autoscroll, hover index), move paketi (MoveType/MultipleSelectionAndFocus/SingleSelectionAndFocus/MoveSelectedRequest), kolonların çoğu (File/Integer/Long/Pace/PageRanges/SelectedPages/Loading), SelectionTableRowData, SelectionChangedEvent, toolbar varyantları (WithoutMove/WithoutDuplicate), PasswordFieldPopup.
+
+Tespit ettiğim eksikler:
+1. `SelectionTableToolbarTest.add()` tamamen boş (satır 98, "TODO don't know how to test file choosers"); `AddButton.loadList` (metin dosyasından liste ekleme) hiç test edilmemiş.
+2. Duplicate (çoğaltma) yerleştirme davranışı testsiz: `onDuplicate` TOP/UP/DOWN/BOTTOM konum semantiğini doğrulayan test yorum satırına alınmış (SelectionTableTest:382-389). Ayrıca `clearInvalidatesDuplicatedItems` (372) "Duplicate" alt menüsüne tıklayıp hiçbir öğe seçmiyor; çoğaltma gerçekleşmeden geçiyor ve orijinal satır zaten clear ile serbest bırakıldığı için test fiilen teyit sağlamıyor.
+3. `onSetPace` / "Set as pace for all" (SetPaceRequest) için ui-components'ta hiç test yok (grep 0 sonuç); test victim tablosu PaceColumn içermiyor.
+4. Dosya sürükle-bırakta yayınlanan `FilesDroppedEvent` hiçbir testte doğrulanmıyor; `onLoadDocumentsRequest`'in hover index'e araya ekleme (insert-at-index) davranışı da assert edilmiyor (dropsOnFirstIndex yalnızca hoverIndex==0 bakıyor).
+5. Context menü öğelerinin enable/disable kablolaması (selectionChangedConsumer: tekil seçim gerektiren Set destination/Document properties/Open/Copy, yalnızca ENCRYPTED satırda açılan "Unlock selected", clear seçimde duplicate menüsü) test edilmemiş; toolbar butonlarınınki testli ama menü öğelerinin değil.
+6. `copySelectedToClipboard` içeriği yalnızca "boş değil" olarak doğrulanıyor; "path, size, pages" formatı hiç kontrol edilmiyor.
+7. `showPasswordFieldPopup`'ın yalnızca `requestingNode == this` dalı dolaylı testli; node bazlı diğer dal ve scene/owner gösterli değilken sessizce çıkma durumu testsiz.
+8. Küçük: IndexColumn ve ReverseColumn'un kendi test sınıfı yok (index dolaylı olarak indexColumn testinde var, Reverse yalnızca workspace save/restore üzerinden), Tooltipped* hücreler dolaylı kapsamlı; MultipleSelectionPaneTest tek test içeriyor.
+
+Öneri önceliği: 1-4 gerçek davranış boşlukları (özellikle duplicate yerleşimi ve pace), 5-6 doğrulama derinliği eksikleri; 7-8 düşük öncelik.

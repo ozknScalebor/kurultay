@@ -1,0 +1,39 @@
+{
+  "id": "J3-where",
+  "group": "java",
+  "title": "A question about the code",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-12T09:51:03.462Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-12T09-51-03-1",
+      "text": "Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı hangi sınıfta okunuyor?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "verify": "not run",
+        "applied": false,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/sessions/desktop-2026-12-12T09-51-03-1/changes.diff",
+        "tokens": 82657,
+        "requests": 3,
+        "skills": []
+      },
+      "hasAnswer": true,
+      "events": 499,
+      "seconds": 18.004
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "architecture": true,
+  "seconds": 18.009
+}

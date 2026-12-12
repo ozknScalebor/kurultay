@@ -1,0 +1,33 @@
+## Work – 11 steps (2:22) [failed]
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL measuring 3 new models once: glm-4.5-air, moonshotai/kimi-k3.1-pro, nvidia/nemotron-3.5-lightning-30b-a3b
+    moonshotai/kimi-k3.1-pro: connect
+    nvidia/nemotron-3.5-lightning-30b-a3b: connect
+    glm-4.5-air: connect
+    glm-4.5-air: speed
+    nvidia/nemotron-3.5-lightning-30b-a3b: speed
+    glm-4.5-air: tool calling
+    glm-4.5-air: JSON
+    nvidia/nemotron-3.5-lightning-30b-a3b: tool calling
+    glm-4.5-air: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: JSON
+    glm-4.5-air: context window
+    glm-4.5-air: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: instructions
+    nvidia/nemotron-3.5-lightning-30b-a3b: context window
+    glm-4.5-air: editing
+    nvidia/nemotron-3.5-lightning-30b-a3b: coding
+    nvidia/nemotron-3.5-lightning-30b-a3b: editing
+0:30 WAIT still working
+0:49 WARN unreachable: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {"message":"router policy class \"default\" queue max_wait_ms limit reached (current=15001, limit=15000)","type":"Overloaded","code":503,"details":{"policy_class":"default","limit_kind":"max_wait_ms","current":15001,"limit":15000}}
+1:20 WAIT still working
+2:20 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+2:20 MODEL works on glm-4.5-air (the best free model)
+2:20 ANALYSIS analysing the project: indexing: checking 500 of 959 files …
+2:21 ANALYSIS 652 files to summarise
+2:22 WARN stopped by you

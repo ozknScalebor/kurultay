@@ -1,0 +1,166 @@
+{
+  "summary": "5 scenarios: 4 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "J0-stop-analysis",
+      "title": "Pause while the first analysis runs",
+      "platform": "linux",
+      "seconds": 145.455,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 20 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no half analysis",
+          "detail": "no ARCHITECTURE.md from the stopped analysis"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "seconds": 144.025
+        }
+      ]
+    },
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "platform": "linux",
+      "seconds": 695.523,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "broken build not told",
+          "detail": "the build cannot run here, the agent built and was never told"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "broken build told",
+          "detail": "the build cannot run here and the agent was not told"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "completed",
+          "verify": "not run (no build/test commands)",
+          "files": [
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 694.147
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem",
+      "platform": "linux",
+      "seconds": 58.017,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "verify": "not run",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 58.011
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code",
+      "platform": "linux",
+      "seconds": 18.009,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "verify": "not run",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.004
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "platform": "linux",
+      "seconds": 198.041,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/SelectionTable/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "verify": "not run",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 198.036
+        }
+      ]
+    }
+  ]
+}

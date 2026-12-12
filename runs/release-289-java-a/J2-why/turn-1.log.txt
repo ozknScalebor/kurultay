@@ -1,0 +1,263 @@
+## Work – 17 steps (0:57) [done]
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL the agent starts on glm-4.5-air
+0:10 READ reading DefaultPdfLoadService.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java (103 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 04/feb/2015
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.service.pdf;
+     20│ 
+     21│ import javafx.application.Platform;
+     22│ import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+     23│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     24│ import org.pdfsam.model.tool.RequiredPdfData;
+     25│ import org.sejda.io.BufferedSeekableSource;
+     26│ import org.sejda.io.FileChannelSeekableSource;
+     27│ import org.sejda.sambox.input.PDFParser;
+     28│ import org.sejda.sambox.pdmodel.PDDocument;
+     29│ import org.sejda.sambox.pdmodel.encryption.InvalidPasswordException;
+    … 83 more lines
+0:10 READ reading IntColumn.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java (83 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 13/ott/2014
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.beans.value.ObservableValue;
+    22│ import javafx.scene.control.TableCell;
+    23│ import javafx.scene.control.TableColumn;
+    24│ import javafx.util.Callback;
+    25│ import org.apache.commons.lang3.StringUtils;
+    26│ 
+    27│ import java.util.Comparator;
+    28│ 
+    29│ import static org.pdfsam.i18n.I18nContext.i18n;
+    … 61 more lines
+0:10 READ reading PdfDocumentDescriptor.java
+    pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java (193 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 13/giu/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.model.pdf;
+     20│ 
+     21│ import javafx.beans.value.ObservableValue;
+     22│ import org.apache.commons.lang3.StringUtils;
+     23│ import org.pdfsam.i18n.I18nContext;
+     24│ import org.pdfsam.model.ObservableAtomicReference;
+     25│ import org.sejda.conversion.exception.ConversionException;
+     26│ import org.sejda.model.input.PdfFileSource;
+     27│ import org.sejda.model.pdf.PdfVersion;
+     28│ 
+     29│ import java.io.File;
+    … 172 more lines
+0:14 READ reading PdfLoadController.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java (114 lines)
+      1│ /*
+      2│  * This file is part of the PDF Split And Merge source code
+      3│  * Created on 13/giu/2013
+      4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+      5│  *
+      6│  * This program is free software: you can redistribute it and/or modify
+      7│  * it under the terms of the GNU Affero General Public License as
+      8│  * published by the Free Software Foundation, either version 3 of the
+      9│  * License, or (at your option) any later version.
+     10│  *
+     11│  * This program is distributed in the hope that it will be useful,
+     12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     14│  * GNU General Public License for more details.
+     15│  *
+     16│  * You should have received a copy of the GNU Affero General Public License
+     17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     18│  */
+     19│ package org.pdfsam.service.pdf;
+     20│ 
+     21│ import jakarta.inject.Inject;
+     22│ import org.pdfsam.eventstudio.annotation.EventListener;
+     23│ import org.pdfsam.injector.Auto;
+     24│ import org.pdfsam.model.lifecycle.ShutdownEvent;
+     25│ import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+     26│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+     27│ import org.pdfsam.model.pdf.PdfFilesListLoadRequest;
+     28│ import org.pdfsam.model.pdf.PdfLoadRequest;
+     29│ import org.pdfsam.model.tool.RequiredPdfData;
+    … 95 more lines
+0:14 READ reading DefaultSAMBoxLoader.java
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java (70 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 04/feb/2015
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.service.pdf;
+    20│ 
+    21│ import org.apache.commons.lang3.time.FastDateFormat;
+    22│ import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    23│ import org.pdfsam.model.tool.RequiredPdfData;
+    24│ import org.sejda.model.pdf.PdfMetadataFields;
+    25│ import org.sejda.model.pdf.PdfVersion;
+    26│ import org.sejda.sambox.pdmodel.PDDocument;
+    27│ import org.sejda.sambox.pdmodel.PDDocumentInformation;
+    28│ 
+    29│ import java.text.DateFormat;
+    … 50 more lines
+0:14 SEARCH searching "PdfLoadRequest|PdfLoadService"
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java:50: public class DefaultPdfLoadService implements PdfLoadService {
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java:51: private static final Logger LOG = LoggerFactory.getLogger(DefaultPdfLoadService.class);
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java:66: public DefaultPdfLoadService(List<PdfLoader<PDDocument>> loaders) {
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:28: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:46: * Component listening for {@link PdfLoadRequest}, triggering the actual pdf load and sending out a response with the result of the loading
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:55: private final PdfLoadService loadService;
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:60: public PdfLoadController(PdfLoadService loadService) {
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:64: PdfLoadController(Collection<Tool> tools, PdfLoadService loadService) {
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:76: public void request(PdfLoadRequest event) {
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java:93: var loadEvent = new PdfLoadRequest(event.toolBinding());
+    pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadService.java:32: public interface PdfLoadService {
+0:24 SEARCH searching "new PdfLoadRequest|eventStudi…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:669: PdfLoadRequest loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java:101: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/PasswordFieldPopup.java:110: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/single/SingleSelectionPane.java:204: var loadEvent = new PdfLoadRequest(toolBinding());
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/tool/OpenButton.java:154: PdfLoadRequest loadEvent = new PdfLoadRequest(tool.id());
+0:26 READ reading SelectionTable.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java (768 lines)
+    640│     private void copySelectedToClipboard() {
+    641│         ClipboardContent content = new ClipboardContent();
+    642│         writeContent(getSelectionModel().getSelectedItems().stream()
+    643│                 .map(item -> item.descriptor().getFile().getAbsolutePath() + ", " + item.descriptor().getFile().length()
+    644│                         + ", " + item.descriptor().pages().getValue()).collect(Collectors.toList())).to(content);
+    645│         Clipboard.getSystemClipboard().setContent(content);
+    646│     }
+    647│ 
+    648│     @Override
+    649│     public void saveStateTo(Map<String, String> data) {
+    650│         data.put(defaultString(getId()) + "input.size", Integer.toString(getItems().size()));
+    651│         IntStream.range(0, getItems().size()).forEach(i -> {
+    652│             SelectionTableRowData current = getItems().get(i);
+    653│             String id = defaultString(getId());
+    654│             data.put(id + "input." + i, current.descriptor().getFile().getAbsolutePath());
+    655│             if (app().persistentSettings().get(BooleanPersistentProperty.SAVE_PWD_IN_WORKSPACE)) {
+    656│                 data.put(id + "input.password.enc" + i, encrypt(current.descriptor().getPassword()));
+    657│             }
+    658│             data.put(id + "input.range." + i, defaultString(current.pageSelection.get()));
+    659│             data.put(id + "input.step." + i, defaultString(current.pace.get()));
+    660│             data.put(id + "input.reverse." + i, Boolean.toString(current.reverse.get()));
+    661│         });
+    662│     }
+    663│ 
+    664│     @Override
+    665│     public void restoreStateFrom(Map<String, String> data) {
+    666│         onClear(null);
+    667│         int size = ofNullable(data.get(defaultString(getId()) + "input.size")).map(Integer::valueOf).orElse(0);
+    668│         if (size > 0) {
+    … 33 more lines
+0:28 SEARCH searching "PdfLoadRequest|void add|priva…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:69: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:539: public void onLoadDocumentsRequest(PdfLoadRequest loadEvent) {
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:669: PdfLoadRequest loadEvent = new PdfLoadRequest(toolBinding());
+0:31 SEARCH searching "newDescriptor|void onFilesDro…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:68: import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:249: PdfDocumentDescriptor[] descriptors = sm.getSelectedItems().stream()
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:250: .map(SelectionTableRowData::descriptor).toArray(PdfDocumentDescriptor[]::new);
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java:674: PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptor(new File(f),
+0:33 READ reading SelectionTableToolbar.java
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java (232 lines)
+     70│     public String toolBinding() {
+     71│         return toolBinding;
+     72│     }
+     73│ 
+     74│     /**
+     75│      * Button to request the load of the pdf documents selected using a {@link FileChooser}
+     76│      *
+     77│      * @author Andrea Vacondio
+     78│      */
+     79│     static class AddButton extends SplitMenuButton implements ToolBound {
+     80│ 
+     81│         private String ownerModule = StringUtils.EMPTY;
+     82│ 
+     83│         public AddButton(String ownerModule) {
+     84│             this.ownerModule = defaultString(ownerModule);
+     85│             getStyleClass().addAll(Style.BUTTON.css());
+     86│             getStyleClass().addAll("pdfsam-split-button", "toolbar-splitbutton");
+     87│             setTooltip(new Tooltip(i18n().tr("Add documents to the table")));
+     88│             setText(i18n().tr("_Add"));
+     89│             setOnAction(this::loadDocuments);
+     90│ 
+     91│             MenuItem fromList = new MenuItem();
+     92│             fromList.setText(i18n().tr("PDF list from _text/csv file"));
+     93│             fromList.setOnAction(this::loadList);
+     94│             getItems().add(fromList);
+     95│         }
+     96│ 
+     97│         public void loadDocuments(ActionEvent event) {
+     98│             var fileChooser = Choosers.fileChooser(i18n().tr("Select pdf documents to load"), FileType.PDF);
+    … 43 more lines
+0:33 SEARCH searching "PdfLoadRequest|newDescriptor|…"
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:30: import org.pdfsam.model.pdf.PdfLoadRequest;
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:75: eventStudio().add(PdfLoadRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+0:57 OK finishing up
+0:57 OK nothing to change – the agent checked and found the work already done, or not fitting this code
+    Soru bir inceleme/araştırma isteğiydi; hiçbir dosya değiştirilmedi (status: no_change). Merge aracında bir PDF eklendiğinde Pages sütununun önce boş kalıp sonra dolmasının nedeni izlendi: (1) satır, PdfLoadRequest yayınlanır yayınlanmaz tabloya ekleniyor ama PdfDocumentDescriptor.pages başlangıçta 0 (PdfDocumentDescriptor.java:54); (2) IntColumn.PAGES değeri null/<=0 ise boş metin çiziyor (IntCol…

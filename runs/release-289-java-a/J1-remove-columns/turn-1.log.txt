@@ -1,0 +1,1015 @@
+## Work – 62 steps (11:33) [done]
+0:00 RUN build/test commands from .github/workflows/build.yml
+    build: mvn --batch-mode --update-snapshots -DskipTests verify
+    test: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 ANALYSIS analysis: 726 files (726 new) – analysed: 652 files summarised, 30 modules
+0:01 ANALYSIS 652/652 files summarised
+    module pdfsam-gui
+    module (root)
+    module pdfsam-docs
+    module pdfsam-fonts
+    module .github
+    module pdfsam-core
+    module pdfsam-i18n
+    module pdfsam-basic
+    module pdfsam-core/src/main
+    module pdfsam-model
+    module pdfsam-core/src/test
+    module pdfsam-test
+    module pdfsam-persistence
+    module pdfsam-model/src/main
+    module pdfsam-themes
+    module pdfsam-tools/pdfsam-backpages
+    module pdfsam-gui/src/main
+    module pdfsam-tools/pdfsam-extract
+    module pdfsam-model/src/test
+    module pdfsam-tools/pdfsam-alternate-mix
+    module pdfsam-tools/pdfsam-rotate
+    module pdfsam-ui-components
+    module pdfsam-tools/pdfsam-simple-split
+    module pdfsam-tools/pdfsam-merge
+    module pdfsam-tools/pdfsam-split-by-bookmarks
+    module pdfsam-gui/src/test
+    module pdfsam-tools/pdfsam-split-by-size
+    module pdfsam-service
+    module pdfsam-ui-components/src/test
+    module pdfsam-ui-components/src/main
+    done
+0:35 WAIT still working · waiting for glm-4.5-air for 18 s
+2:45 MODEL the agent starts on glm-4.5-air
+2:48 SEARCH searching "LongColumn SIZE MODIFIED sele…"
+    ## pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LongColumnTest.java:51-76 (score 35.17)
+    51│     }
+    52│ 
+    53│     @Test
+    54│     public void lastModified() {
+    55│         assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    56│     }
+    57│ 
+    58│     @Test
+    59│     public void getSizeObservableValue() {
+    60│         File file = mock(File.class);
+    61│         PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(file);
+    62│         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:1-60 (score 34.36)
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.ui.components.selection.multiple;
+    20│ 
+    21│ import javafx.beans.property.SimpleLongProperty;
+    22│ import javafx.beans.value.ObservableValue;
+    23│ import javafx.scene.control.TableCell;
+    24│ import javafx.scene.control.TableColumn;
+    25│ import javafx.util.Callback;
+    26│ import org.apache.commons.io.FileUtils;
+    27│ import org.apache.commons.lang3.time.FastDateFormat;
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java:51-110 (score 32.67)
+    51│ 
+    … 81 more lines
+2:48 SEARCH searching "MergeSelectionPane selection …"
+    ## pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:51-72 (score 22.08)
+    57│     @Override
+    58│     public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+    59│         try {
+    60│             table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    61│                     .map(i -> new PdfMergeInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()))
+    62│                     .forEach(builder::addInput);
+    63│             if (!builder.hasInput()) {
+    64│                 onError.accept(i18n().tr("No PDF document has been selected"));
+    65│             }
+    66│         } catch (ConversionException e) {
+    67│             LOG.error(e.getMessage());
+    68│             onError.accept(e.getMessage());
+    
+    ## pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:1-60 (score 21.32)
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    28│ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    29│ import org.sejda.conversion.exception.ConversionException;
+    30│ import org.sejda.model.input.PdfMergeInput;
+    
+    ## pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPane.java:1-60 (score 20.06)
+    16│  * You should have received a copy of the GNU Affero General Public License
+    … 81 more lines
+2:50 READ reading MergeSelectionPane.java
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java (72 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 16/apr/2014
+     4│  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    28│ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    29│ import org.sejda.conversion.exception.ConversionException;
+    … 52 more lines
+2:52 TODO 3 items
+    [>] Remove Size and Last modified columns from merge tool selection table
+    [ ] Clean up unused imports/references in merge module
+    [ ] Build and test the merge module to verify
+2:52 SEARCH searching "LongColumn"
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:50: super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:53: new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+2:55 EDIT editing MergeSelectionPane.java
+    @@ -47,10 +47,10 @@
+         private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+     
+         public MergeSelectionPane(String ownerModule) {
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                     IntColumn.PAGES, new PageRangesColumn(
+                             i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    +                new SelectedPagesColumn());
+             this.showTotalPagesLabel();
+         }
+2:59 EDIT editing MergeSelectionPane.java
+    @@ -22,7 +22,6 @@
+     import org.pdfsam.ui.components.selection.multiple.FileColumn;
+     import org.pdfsam.ui.components.selection.multiple.IntColumn;
+     import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+     import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+     import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+     import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+3:02 SEARCH searching "SIZE|LAST_MODIFIED|column|Col…"
+    No matches.
+3:04 RUN running `cd pdfsam-tools/pdfsam-merge && xvfb-ru…`
+    $ cd pdfsam-tools/pdfsam-merge && xvfb-run mvn -Djava.awt.headless=true -Dtestfx.r…
+    $ cd pdfsam-tools/pdfsam-merge && xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify 2>&1 | tail -40
+    [exit code 0]
+    [INFO] Scanning for projects...
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-merge >-----------------------
+    [INFO] Building PDFsam merge tool 6.0.12-SNAPSHOT
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [WARNING] The POM for org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT is missing, no dependency information available
+    [WARNING] The POM for org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT is missing, no dependency information available
+    [WARNING] The POM for org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT is missing, no dependency information available
+    [WARNING] The POM for org.pdfsam:pdfsam-test:jar:6.0.12-SNAPSHOT is missing, no dependency information available
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  5.920 s
+    [INFO] Finished at: 2026-12-12T09:41:44Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal on project pdfsam-merge: Could not resolve dependencies for project org.pdfsam:pdfsam-merge:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-test:jar:6.0.12-SNAPSHOT (test)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-test:jar:6.0.12-SNAPSHOT
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    … 5 more lines
+3:20 RUN running `xvfb-run mvn -Djava.awt.headless=true -…`
+    $ xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=tru…
+    $ xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -pl pdfsam-tools/pdfsam-merge -am verify 2>&1 | tail -60
+    [exit code 0]
+    [INFO] Scanning for projects...
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] PDFsam                                                             [pom]
+    [INFO] PDFsam internationalization                                        [jar]
+    [INFO] PDFsam model                                                       [jar]
+    [INFO] PDFsam persistence                                                 [jar]
+    [INFO] PDFsam themes                                                      [jar]
+    [INFO] PDFsam test                                                        [jar]
+    [INFO] PDFsam core                                                        [jar]
+    [INFO] PDFsam JavaFx components                                           [jar]
+    [INFO] PDFsam merge tool                                                  [jar]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-parent ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. FAILURE [  0.341 s]
+    … 25 more lines
+3:25 RUN running `java -version 2>&1; echo "---"; ls /usr…`
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm 2>/dev/null; echo "---"; cat ~/.…
+    $ java -version 2>&1; echo "---"; ls /usr/lib/jvm 2>/dev/null; echo "---"; cat ~/.m2/toolchains.xml 2>/dev/null; echo "---"; env | grep -i java
+    [exit code 0]
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    ---
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    ---
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>---
+    SELENIUM_JAR_PATH=/usr/share/java/selenium-server.jar
+    JAVA_HOME_11_X64=/usr/lib/jvm/temurin-11-jdk-amd64
+    JAVA_HOME_25_X64=/usr/lib/jvm/temurin-25-jdk-amd64
+    … 6 more lines
+3:35 RUN running `printf '<?xml version="1.0" encoding="U…`
+    $ printf '<?xml version="1.0" encoding="UTF-8"?>\n<toolchains xmlns="http://maven.…
+    $ printf '<?xml version="1.0" encoding="UTF-8"?>\n<toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0">\n  <toolchain>\n    <type>jdk</type>\n    <provides><version>25</version></provides>\n    <configuration><jdkHome>/usr/lib/jvm/temurin-25-jdk-amd64</jdkHome></configuration>\n  </toolchain>\n</toolchains>\n' > /tmp/toolchains-jdk25.xml && xvfb-run mvn --global-toolchains /tmp/toolchains…
+    [exit code 0]
+        at jdk.internal.reflect.NativeMethodAccessorImpl.invoke (NativeMethodAccessorImpl.java:77)
+        at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke (DelegatingMethodAccessorImpl.java:43)
+        at java.lang.reflect.Method.invoke (Method.java:569)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launchEnhanced (Launcher.java:255)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launch (Launcher.java:201)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode (Launcher.java:361)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.main (Launcher.java:314)
+    [INFO] Creating resource bundle for source locale
+    [INFO] Creating default resource bundle
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-i18n ---
+    [INFO] Copying 1 resource from src/main/resources to target/classes
+    [INFO] 
+    [INFO] --- antrun:3.2.0:run (rename-hebrew-properties) @ pdfsam-i18n ---
+    [INFO] Executing tasks
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  1.654 s]
+    [INFO] PDFsam internationalization ........................ FAILURE [  2.548 s]
+    [INFO] PDFsam model ....................................... SKIPPED
+    [INFO] PDFsam persistence ................................. SKIPPED
+    [INFO] PDFsam themes ...................................... SKIPPED
+    [INFO] PDFsam test ........................................ SKIPPED
+    [INFO] PDFsam core ........................................ SKIPPED
+    [INFO] PDFsam JavaFx components ........................... SKIPPED
+    [INFO] PDFsam merge tool .................................. SKIPPED
+    [INFO] ------------------------------------------------------------------------
+    … 18 more lines
+3:46 RUN running `xvfb-run mvn --global-toolchains /tmp/t…`
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=t…
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -pl pdfsam-i18n -am verify 2>&1 | grep -A 5 -B 5 -i "gettext\|Exception\|ERROR\|WARN" | head -80
+    [exit code 0]
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-i18n ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[/usr/lib/jvm/temurin-25-jdk-amd64]
+    [INFO] 
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [INFO] Processing ca.po
+    [ERROR] Could not execute msgcat.
+    org.codehaus.plexus.util.cli.CommandLineException: Error while executing process.
+        at org.codehaus.plexus.util.cli.Commandline.execute (Commandline.java:697)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:74)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:60)
+        at org.xnap.commons.maven.gettext.DistMojo.execute (DistMojo.java:118)
+        at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:328)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:212)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:174)
+    --
+        at java.lang.reflect.Method.invoke (Method.java:569)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launchEnhanced (Launcher.java:255)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launch (Launcher.java:201)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode (Launcher.java:361)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.main (Launcher.java:314)
+    Caused by: java.io.IOException: Cannot run program "msgcat": error=2, No such file or directory
+        at java.lang.ProcessBuilder.start (ProcessBuilder.java:1143)
+        at java.lang.ProcessBuilder.start (ProcessBuilder.java:1073)
+        at java.lang.Runtime.exec (Runtime.java:594)
+    … 53 more lines
+3:54 RUN running `which msgcat msgfmt xgettext 2>&1; echo…`
+    $ which msgcat msgfmt xgettext 2>&1; echo "---"; ls /usr/lib/jvm/temurin-25-jdk-am…
+    $ which msgcat msgfmt xgettext 2>&1; echo "---"; ls /usr/lib/jvm/temurin-25-jdk-amd64/bin/java && /usr/lib/jvm/temurin-25-jdk-amd64/bin/java -version 2>&1 | head -2
+    [exit code 0]
+    ---
+    /usr/lib/jvm/temurin-25-jdk-amd64/bin/java
+    openjdk version "25.0.5.1" 2026-11-17 LTS
+    OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+4:02 READ reading pom.xml
+    pdfsam-i18n/pom.xml (82 lines)
+     1│ <?xml version="1.0" encoding="UTF-8"?>
+     2│ <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+     3│     <modelVersion>4.0.0</modelVersion>
+     4│     <description>Internationalization for PDFsam</description>
+     5│     <parent>
+     6│         <groupId>org.pdfsam</groupId>
+     7│         <artifactId>pdfsam-parent</artifactId>
+     8│         <version>6.0.12-SNAPSHOT</version>
+     9│         <relativePath>../pom.xml</relativePath>
+    10│     </parent>
+    11│ 
+    12│     <artifactId>pdfsam-i18n</artifactId>
+    13│     <packaging>jar</packaging>
+    14│     <name>PDFsam internationalization</name>
+    15│ 
+    16│     <build>
+    17│         <plugins>
+    18│             <plugin>
+    19│                 <groupId>org.apache.maven.plugins</groupId>
+    20│                 <artifactId>maven-jar-plugin</artifactId>
+    21│                 <configuration>
+    22│                     <archive>
+    23│                         <manifestEntries>
+    24│                             <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+    25│                         </manifestEntries>
+    26│                     </archive>
+    27│                 </configuration>
+    28│             </plugin>
+    29│             <plugin>
+    … 59 more lines
+4:12 RUN running `for m in pdfsam-i18n pdfsam-model pdfsa…`
+    $ for m in pdfsam-i18n pdfsam-model pdfsam-core pdfsam-ui-components pdfsam-test p…
+    $ for m in pdfsam-i18n pdfsam-model pdfsam-core pdfsam-ui-components pdfsam-test pdfsam-persistence pdfsam-themes pdfsam-tools/pdfsam-merge; do echo "== $m"; ls $m/target/classes 2>/dev/null | head -3; done; echo "---local repo---"; ls ~/.m2/repository/org/pdfsam 2>/dev/null | head -30
+    [exit code 0]
+    == pdfsam-i18n
+    i18n.properties
+    org
+    == pdfsam-model
+    == pdfsam-core
+    == pdfsam-ui-components
+    == pdfsam-test
+    == pdfsam-persistence
+    == pdfsam-themes
+    == pdfsam-tools/pdfsam-merge
+    ---local repo---
+    eventstudio
+    maven
+    pdfsam-injector
+4:45 WAIT still working · waiting for glm-4.5-air for 32 s
+4:47 RUN running `ls pdfsam-i18n/target/classes/org/pdfsa…`
+    $ ls pdfsam-i18n/target/classes/org/pdfsam/i18n/ 2>/dev/null; echo "---"; cd pdfsa…
+    $ ls pdfsam-i18n/target/classes/org/pdfsam/i18n/ 2>/dev/null; echo "---"; cd pdfsam-i18n && mvn --global-toolchains /tmp/toolchains-jdk25.xml -Dant.skip=true --batch-mode -DskipTests install 2>&1 | grep -E "antrun|BUILD|ant.skip|Skipping|ERROR" | head -20
+    [exit code 0]
+    Messages.properties
+    Messages_en.properties
+    ---
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+    [ERROR] Could not execute msgcat.
+4:52 RUN running `cd pdfsam-i18n && mvn --global-toolchai…`
+    $ cd pdfsam-i18n && mvn --global-toolchains /tmp/toolchains-jdk25.xml -Dant.skip=t…
+    $ cd pdfsam-i18n && mvn --global-toolchains /tmp/toolchains-jdk25.xml -Dant.skip=true --batch-mode -DskipTests install 2>&1 | tail -15
+    [exit code 0]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  0.972 s
+    [INFO] Finished at: 2026-12-12T09:43:25Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties" tofile="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:255 in /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/antrun/build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+5:07 RUN running `cd pdfsam-i18n && mvn --global-toolchai…`
+    $ cd pdfsam-i18n && mvn --global-toolchains /tmp/toolchains-jdk25.xml -Dant.failOn…
+    $ cd pdfsam-i18n && mvn --global-toolchains /tmp/toolchains-jdk25.xml -Dant.failOnError=false --batch-mode -DskipTests install 2>&1 | tail -12
+    [exit code 0]
+    [INFO] Total time:  0.951 s
+    [INFO] Finished at: 2026-12-12T09:43:40Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties" tofile="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:255 in /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/antrun/build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+5:25 SEARCH browsing pdfsam-i18n/src/main/java/org/pdfsam/i18n
+    I18nContext.java
+    SetLocaleRequest.java
+5:25 RUN running `find /usr /opt -name "msgcat" -type f 2…`
+    $ find /usr /opt -name "msgcat" -type f 2>/dev/null | head -5; echo "---javafx in …
+    $ find /usr /opt -name "msgcat" -type f 2>/dev/null | head -5; echo "---javafx in repo---"; ls ~/.m2/repository/org/openjfx 2>/dev/null; echo "---eventstudio---"; ls ~/.m2/repository/org/pdfsam/eventstudio 2>/dev/null
+    [exit code 0]
+    ---javafx in repo---
+    javafx
+    javafx-base
+    javafx-controls
+    javafx-graphics
+    ---eventstudio---
+    5.0.1
+5:55 WAIT still working · waiting for glm-4.5-air for 5 s
+7:04 SEARCH searching "^import "
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:21: import javafx.beans.property.SimpleObjectProperty;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:22: import javafx.beans.value.ObservableValue;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:23: import org.pdfsam.eventstudio.annotation.EventListener;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:24: import org.slf4j.Logger;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:25: import org.slf4j.LoggerFactory;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:27: import java.text.MessageFormat;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:28: import java.util.Locale;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:29: import java.util.Optional;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:30: import java.util.ResourceBundle;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:31: import java.util.Set;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:33: import static java.util.Objects.nonNull;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:34: import static java.util.Optional.empty;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:35: import static java.util.Optional.ofNullable;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:36: import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/SetLocaleRequest.java:21: import static org.sejda.commons.util.RequireUtils.requireNotBlank;
+7:04 RUN running `ls ~/.m2/repository/org/xnap/commons 2>…`
+    $ ls ~/.m2/repository/org/xnap/commons 2>/dev/null; ls ~/.m2/repository/com/google…
+    $ ls ~/.m2/repository/org/xnap/commons 2>/dev/null; ls ~/.m2/repository/com/googlecode 2>/dev/null; ls ~/.m2/repository/org/apache/commons/commons-lang3 2>/dev/null; ls ~/.m2/repository/org/slf4j/slf4j-api 2>/dev/null
+    [exit code 0]
+    gettext-commons
+    3.18.0
+    3.22.0
+    1.7.36
+    2.0.20
+7:15 RUN running `mvn --global-toolchains /tmp/toolchains…`
+    $ mvn --global-toolchains /tmp/toolchains-jdk25.xml -N --batch-mode -q install 2>&…
+    $ mvn --global-toolchains /tmp/toolchains-jdk25.xml -N --batch-mode -q install 2>&1 | tail -3; echo "PARENT_EXIT=$?"; find ~/.m2/repository -name "eventstudio-*.jar" -o -name "sejda-commons-*.jar" -o -name "slf4j-api-*.jar" | head; ls ~/.m2/repository/org/openjfx/javafx-base/
+    [exit code 0]
+    PARENT_EXIT=0
+    /home/runner/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar
+    /home/runner/.m2/repository/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar
+    /home/runner/.m2/repository/org/sejda/sejda-commons/3.0.1/sejda-commons-3.0.1.jar
+    /home/runner/.m2/repository/org/pdfsam/eventstudio/5.0.1/eventstudio-5.0.1.jar
+    25.0.5
+7:24 RUN running `set -e
+JAVAC=/usr/lib/jvm/temurin-25-jd…`
+    $ set -e
+    JAVAC=/usr/lib/jvm/temurin-25-jdk-amd64/bin/javac
+    JAR=/usr/lib/jvm/temuri…
+    ! $ set -e
+    ! JAVAC=/usr/lib/jvm/temurin-25-jdk-amd64/bin/javac
+    ! JAR=/usr/lib/jvm/temurin-25-jdk-amd64/bin/jar
+    ! CP=~/.m2/repository/org/pdfsam/eventstudio/5.0.1/eventstudio-5.0.1.jar:~/.m2/repository/org/sejda/sejda-commons/3.0.1/sejda-commons-3.0.1.jar:~/.m2/repository/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar:~/.m2/repository/org/openjfx/javafx-base/25.0.5/javafx-base-25.0.5.jar
+    ! mkdir -p pdfsam-i18n/target/classes
+    ! cp -r pdfsam-i18n/src/main/resources/* pdfsam-i18n/target/classes/
+    ! $JAVAC -cp "$CP" -d pdfsam-i18n/target/classes pdfsam-i18n/src/main/java/org/pdfsam/i18n/*.java
+    ! $JAR cf /tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar -C pdfsam-i18n/target/classes .
+    ! mvn --global-toolchains /tmp/toolchains-jdk25.xml -q install:install-file -Dfile=/tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar -DgroupId=org.pdfsam -DartifactId=pdfsam-i18n -Dversion=6.0.12-SNAPSHOT -Dpackaging=jar -DpomFile=pdfsam-i18n/pom.xml
+    ! ls ~/.m2/repository/org/pdfsam/pdfsam-i18n/6.0.12-SNAPSHOT/ | head
+    ! [exit code 1]
+    ! pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:21: error: package javafx.beans.property does not exist
+    ! import javafx.beans.property.SimpleObjectProperty;
+    !                             ^
+    ! pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:22: error: package javafx.beans.value does not exist
+    ! import javafx.beans.value.ObservableValue;
+    !                          ^
+    ! pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:56: error: cannot find symbol
+    !     private final SimpleObjectProperty<Locale> locale = new SimpleObjectProperty<>();
+    !                   ^
+    !   symbol:   class SimpleObjectProperty
+    !   location: class I18nContext
+    ! pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:110: error: cannot find symbol
+    !     public ObservableValue<Locale> locale() {
+    !            ^
+    !   symbol:   class ObservableValue
+    !   location: class I18nContext
+    ! pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java:56: error: cannot find symbol
+    !     private final SimpleObjectProperty<Locale> locale = new SimpleObjectProperty<>();
+    !                                                             ^
+    ! … 4 more lines
+7:30 RUN running `ls ~/.m2/repository/org/openjfx/javafx-…`
+    $ ls ~/.m2/repository/org/openjfx/javafx-base/25.0.5/; /usr/lib/jvm/temurin-25-jdk…
+    $ ls ~/.m2/repository/org/openjfx/javafx-base/25.0.5/; /usr/lib/jvm/temurin-25-jdk-amd64/bin/jar tf ~/.m2/repository/org/openjfx/javafx-base/25.0.5/javafx-base-25.0.5.jar | head -5
+    [exit code 0]
+    _remote.repositories
+    javafx-base-25.0.5-linux.jar
+    javafx-base-25.0.5-linux.jar.sha1
+    javafx-base-25.0.5.jar
+    javafx-base-25.0.5.jar.sha1
+    javafx-base-25.0.5.pom
+    javafx-base-25.0.5.pom.sha1
+    META-INF/
+    META-INF/MANIFEST.MF
+7:34 RUN running `set -e
+JAVAC=/usr/lib/jvm/temurin-25-jd…`
+    $ set -e
+    JAVAC=/usr/lib/jvm/temurin-25-jdk-amd64/bin/javac
+    JAR=/usr/lib/jvm/temuri…
+    $ set -e
+    JAVAC=/usr/lib/jvm/temurin-25-jdk-amd64/bin/javac
+    JAR=/usr/lib/jvm/temurin-25-jdk-amd64/bin/jar
+    CP=~/.m2/repository/org/pdfsam/eventstudio/5.0.1/eventstudio-5.0.1.jar:~/.m2/repository/org/sejda/sejda-commons/3.0.1/sejda-commons-3.0.1.jar:~/.m2/repository/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar:~/.m2/repository/org/openjfx/javafx-base/25.0.5/javafx-base-25.0.5-linux.jar
+    $JAVAC -cp "$CP" -d pdfsam-i18n/target/classes pdfsam-i18n/src/main/java/org/pdfsam/i18n/*.java
+    $JAR cf /tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar -C pdfsam-i18n/target/classes .
+    mvn --global-toolchains /tmp/toolchains-jdk25.xml -q install:install-file -Dfile=/tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar -DgroupId=org.pdfsam -DartifactId=pdfsam-i18n -Dversion=6.0.12-SNAPSHOT -Dpackaging=jar -DpomFile=pdfsam-i18n/pom.xml
+    ls ~/.m2/repository/org/pdfsam/pdfsam-i18n/6.0.12-SNAPSHOT/
+    [exit code 0]
+    _remote.repositories
+    maven-metadata-local.xml
+    pdfsam-i18n-6.0.12-SNAPSHOT.jar
+    pdfsam-i18n-6.0.12-SNAPSHOT.pom
+7:42 RUN running `xvfb-run mvn --global-toolchains /tmp/t…`
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=t…
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -am -pl 'pdfsam-tools/pdfsam-merge,!pdfsam-i18n' verify 2>&1 | tail -50
+    [exit code 0]
+    [INFO] Building PDFsam model 6.0.12-SNAPSHOT                              [2/8]
+    [INFO]   from pdfsam-model/pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-model ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[/usr/lib/jvm/temurin-25-jdk-amd64]
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-model ---
+    [INFO] Copying 2 resources from src/main/resources to target/classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-model ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[/usr/lib/jvm/temurin-25-jdk-amd64]
+    [INFO] Recompiling the module because of changed source code.
+    [INFO] Compiling 72 source files with javac [forked debug release 25 module-path] to target/classes
+    [INFO] -------------------------------------------------------------
+    [ERROR] COMPILATION ERROR : 
+    [INFO] -------------------------------------------------------------
+    [ERROR] /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-model/src/main/java/module-info.java:[23,24] module not found: org.pdfsam.i18n
+    [INFO] 1 error
+    [INFO] -------------------------------------------------------------
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.312 s]
+    [INFO] PDFsam model ....................................... FAILURE [  2.963 s]
+    [INFO] PDFsam persistence ................................. SKIPPED
+    [INFO] PDFsam themes ...................................... SKIPPED
+    … 23 more lines
+7:52 READ reading module-info.java
+    pdfsam-model/src/main/java/module-info.java (47 lines)
+     1│ /*
+     2│  * This file is part of the PDF Split And Merge source code
+     3│  * Created on 16/09/22
+     4│  * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     5│  *
+     6│  * This program is free software: you can redistribute it and/or modify
+     7│  * it under the terms of the GNU Affero General Public License as
+     8│  * published by the Free Software Foundation, either version 3 of the
+     9│  * License, or (at your option) any later version.
+    10│  *
+    11│  * This program is distributed in the hope that it will be useful,
+    12│  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13│  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14│  * GNU General Public License for more details.
+    15│  *
+    16│  * You should have received a copy of the GNU Affero General Public License
+    17│  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18│  */
+    19│ //open because so we don't have issue with validation and reflection
+    20│ open module org.pdfsam.model {
+    21│     requires org.apache.commons.io;
+    22│     requires org.apache.commons.lang3;
+    23│     requires org.pdfsam.i18n;
+    24│     requires org.sejda.conversion;
+    25│ 
+    26│     requires transitive org.kordamp.ikonli.unicons;
+    27│     requires transitive org.kordamp.ikonli.core;
+    28│     requires transitive jakarta.validation;
+    29│     requires transitive javafx.base;
+    … 26 more lines
+7:52 READ reading pom.xml
+    pdfsam-model/pom.xml (65 lines)
+     1│ <?xml version="1.0" encoding="UTF-8"?>
+     2│ <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+     3│     <modelVersion>4.0.0</modelVersion>
+     4│     <description>PDFsam Basic model</description>
+     5│     <parent>
+     6│         <groupId>org.pdfsam</groupId>
+     7│         <artifactId>pdfsam-parent</artifactId>
+     8│         <version>6.0.12-SNAPSHOT</version>
+     9│         <relativePath>../pom.xml</relativePath>
+    10│     </parent>
+    11│ 
+    12│     <artifactId>pdfsam-model</artifactId>
+    13│     <packaging>jar</packaging>
+    14│     <name>PDFsam model</name>
+    15│ 
+    16│     <build>
+    17│         <plugins>
+    18│             <plugin>
+    19│                 <groupId>org.apache.maven.plugins</groupId>
+    20│                 <artifactId>maven-jar-plugin</artifactId>
+    21│                 <configuration>
+    22│                     <archive>
+    23│                         <manifestEntries>
+    24│                             <Automatic-Module-Name>org.pdfsam.model</Automatic-Module-Name>
+    25│                         </manifestEntries>
+    26│                     </archive>
+    27│                 </configuration>
+    28│             </plugin>
+    29│         </plugins>
+    … 40 more lines
+7:52 INFO 25 steps in 5 min (10 reads/searches, 2 edits, 17 commands) – told where its steps went
+7:59 TODO 3 items
+    [x] Remove Size and Last modified columns from merge tool selection table
+    [x] Clean up unused imports/references in merge module
+    [>] Build and test the merge module to verify
+7:59 RUN running `set -e
+JAR=/usr/lib/jvm/temurin-25-jdk-…`
+    $ set -e
+    JAR=/usr/lib/jvm/temurin-25-jdk-amd64/bin/jar
+    printf 'Automatic-Module-Na…
+    $ set -e
+    JAR=/usr/lib/jvm/temurin-25-jdk-amd64/bin/jar
+    printf 'Automatic-Module-Name: org.pdfsam.i18n\n' > /tmp/i18n-manifest.txt
+    $JAR cfm /tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar /tmp/i18n-manifest.txt -C pdfsam-i18n/target/classes .
+    mvn --global-toolchains /tmp/toolchains-jdk25.xml -q install:install-file -Dfile=/tmp/pdfsam-i18n-6.0.12-SNAPSHOT.jar -DgroupId=org.pdfsam -DartifactId=pdfsam-i18n -Dversion=6.0.12-SNAPSHOT -Dpackaging=jar -DpomFile=pdfsam-i18n/pom.xml
+    echo REINSTALLED
+    [exit code 0]
+    REINSTALLED
+8:02 RUN running `xvfb-run mvn --global-toolchains /tmp/t…`
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=t…
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -am -pl 'pdfsam-tools/pdfsam-merge,!pdfsam-i18n' verify 2>&1 | tail -45
+    [exit code 0]
+    	at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject(LifecycleModuleBuilder.java:105)
+    	at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject(LifecycleModuleBuilder.java:73)
+    	at org.apache.maven.lifecycle.internal.builder.singlethreaded.SingleThreadedBuilder.build(SingleThreadedBuilder.java:53)
+    	at org.apache.maven.lifecycle.internal.LifecycleStarter.execute(LifecycleStarter.java:118)
+    	at org.apache.maven.DefaultMaven.doExecute(DefaultMaven.java:261)
+    	at org.apache.maven.DefaultMaven.doExecute(DefaultMaven.java:173)
+    	at org.apache.maven.DefaultMaven.execute(DefaultMaven.java:101)
+    	at org.apache.maven.cli.MavenCli.execute(MavenCli.java:919)
+    	at org.apache.maven.cli.MavenCli.doMain(MavenCli.java:285)
+    	at org.apache.maven.cli.MavenCli.main(MavenCli.java:207)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.launchEnhanced(Launcher.java:255)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.launch(Launcher.java:201)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode(Launcher.java:361)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.main(Launcher.java:314)
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.293 s]
+    [INFO] PDFsam model ....................................... FAILURE [ 10.791 s]
+    [INFO] PDFsam persistence ................................. SKIPPED
+    [INFO] PDFsam themes ...................................... SKIPPED
+    [INFO] PDFsam test ........................................ SKIPPED
+    [INFO] PDFsam core ........................................ SKIPPED
+    [INFO] PDFsam JavaFx components ........................... SKIPPED
+    … 18 more lines
+8:22 RUN running `xvfb-run mvn --global-toolchains /tmp/t…`
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=t…
+    $ xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode -rf :pdfsam-model -am -pl '!pdfsam-i18n' verify 2>&1 | grep -B 5 -A 25 "modular JAR\|jar:tool\|Caused by\|jartool\|--validate" | head -60
+    [exit code 0]
+    java.lang.module.InvalidModuleDescriptorException: Unsupported major.minor version 69.0
+    	at java.base/jdk.internal.module.ModuleInfo.invalidModuleDescriptor(ModuleInfo.java:1212)
+    	at java.base/jdk.internal.module.ModuleInfo.doRead(ModuleInfo.java:193)
+    	at java.base/jdk.internal.module.ModuleInfo.read(ModuleInfo.java:145)
+    	at java.base/java.lang.module.ModuleDescriptor.read(ModuleDescriptor.java:2531)
+    	at jdk.jartool/sun.tools.jar.Main.addExtendedModuleAttributes(Main.java:2084)
+    	at jdk.jartool/sun.tools.jar.Main.update(Main.java:1024)
+    	at jdk.jartool/sun.tools.jar.Main.run(Main.java:354)
+    	at jdk.jartool/sun.tools.jar.JarToolProvider.run(JarToolProvider.java:37)
+    	at java.base/java.util.spi.ToolProvider.run(ToolProvider.java:138)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+    	at org.codehaus.plexus.archiver.jar.JarToolModularJarArchiver.postCreateArchive(JarToolModularJarArchiver.java:132)
+    	at org.codehaus.plexus.archiver.AbstractArchiver.createArchive(AbstractArchiver.java:920)
+    	at org.apache.maven.archiver.MavenArchiver.createArchive(MavenArchiver.java:603)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.createArchive(AbstractJarMojo.java:333)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.execute(AbstractJarMojo.java:358)
+    	at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo(DefaultBuildPluginManager.java:126)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2(MojoExecutor.java:328)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute(MojoExecutor.java:316)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:212)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:174)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.access$000(MojoExecutor.java:75)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor$1.run(MojoExecutor.java:162)
+    	at org.apache.maven.plugin.DefaultMojosExecutionStrategy.execute(DefaultMojosExecutionStrategy.java:39)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:159)
+    … 23 more lines
+8:43 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-a…`
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd…
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:$PATH xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots -am -pl 'pdfsam-tools/pdfsam-merge,!pdfsam-i18n' verify 2>&1 | tail -45
+    [exit code 0]
+    [ERROR]   DialogScreenCenteringTest.centerOnOwnerScreenDoesNothingWhenSizeIsUnknown » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   DialogScreenCenteringTest.centerOnOwnerScreenOverridesAStalePosition » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   DialogScreenCenteringTest.centeredPositionCentersHorizontallyAndAtOneThirdVertically » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.directoryDestination » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.fileDestination » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.fileOrDirDestination » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.openDirectoryClick(Path) » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.openFileClick(Path) » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.openSingleFileDirectoryDestinationClick(Path) » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   OpenButtonTest.sendToModuleClick(Path) » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   TaskFailedButtonTest.failButtonVisibleOnFailure(FxRobot) » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [INFO] 
+    [ERROR] Tests run: 312, Failures: 0, Errors: 141, Skipped: 6
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] R
+    …
+9:15 WAIT still working · waiting for glm-4.5-air for 11 s
+9:46 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-a…`
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd…
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:$PATH mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode -am -pl 'pdfsam-ui-components,!pdfsam-i18n' -DskipTests install 2>&1 | tail -8
+    [exit code 0]
+    [INFO] PDFsam core ........................................ SUCCESS [  0.087 s]
+    [INFO] PDFsam JavaFx components ........................... SUCCESS [  0.240 s]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  2.018 s
+    [INFO] Finished at: 2026-12-12T09:48:20Z
+    [INFO] ------------------------------------------------------------------------
+9:51 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-a…`
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd…
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:$PATH xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode -pl pdfsam-tools/pdfsam-merge verify 2>&1 | tail -30
+    [exit code 0]
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.236 s -- in org.pdfsam.tools.merge.TestCycles
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [ERROR] Errors: 
+    [ERROR]   MergeOptionsPaneTest.onSaveWorkspace » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   MergeOptionsPaneTest.reset » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   MergeOptionsPaneTest.restoreNormalizationStateBackwardCompatible » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   MergeOptionsPaneTest.restoreStateFrom » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [ERROR]   MergeOptionsPaneTest.validSteps » Runtime java.lang.IllegalStateException: monocle headless platform not found - did you forget to add a dependency on monocle (https://github.com/TestFX/Monocle)?
+    [INFO] 
+    [ERROR] Tests run: 12, Failures: 0, Errors: 5, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  5.890 s
+    [INFO] Finished at: 2026-12-12T09:48:29Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project pdfsam-merge: 
+    [ERROR] 
+    [ERROR] See /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/target/surefire-reports for the individual test results.
+    [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    … 3 more lines
+10:06 SEARCH searching "monocle|testfx.headless|NoHea…"
+    pom.xml:52: <excludedGroups>NoHeadless</excludedGroups>
+    pom.xml:61: <artifactId>javafx-monocle</artifactId>
+    pom.xml:306: <monocle.version>21</monocle.version>
+    pom.xml:402: <artifactId>javafx-monocle</artifactId>
+    pom.xml:403: <version>${monocle.version}</version>
+10:06 RUN running `find ~/.m2/repository -iname "*monocle*…`
+    $ find ~/.m2/repository -iname "*monocle*" -maxdepth 6 2>/dev/null | head; echo "-…
+    $ find ~/.m2/repository -iname "*monocle*" -maxdepth 6 2>/dev/null | head; echo "---"; ls pdfsam-tools/pdfsam-merge/target/surefire-reports/ 2>/dev/null | head -12; echo "---"; grep -l "MergeSelectionPaneTest" pdfsam-tools/pdfsam-merge/target/surefire-reports/*.txt 2>/dev/null && grep "Tests run" pdfsam-tools/pdfsam-merge/target/surefire-reports/*MergeSelectionPaneTest.txt 2>/dev/null
+    [exit code 0]
+    ---
+    TEST-org.pdfsam.tools.merge.MergeOptionsPaneTest.xml
+    TEST-org.pdfsam.tools.merge.MergeParametersBuilderTest.xml
+    TEST-org.pdfsam.tools.merge.MergeSelectionPaneTest.xml
+    TEST-org.pdfsam.tools.merge.TestCycles.xml
+    org.pdfsam.tools.merge.MergeOptionsPaneTest.txt
+    org.pdfsam.tools.merge.MergeParametersBuilderTest.txt
+    org.pdfsam.tools.merge.MergeSelectionPaneTest.txt
+    org.pdfsam.tools.merge.TestCycles.txt
+    ---
+    pdfsam-tools/pdfsam-merge/target/surefire-reports/org.pdfsam.tools.merge.MergeSelectionPaneTest.txt
+    Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.551 s -- in org.pdfsam.tools.merge.MergeSelectionPaneTest
+10:11 READ reading pom.xml
+    pom.xml (485 lines)
+    40│             <activation>
+    41│                 <property>
+    42│                     <name>env.CI</name>
+    43│                     <value>true</value>
+    44│                 </property>
+    45│             </activation>
+    46│             <id>no-headless-failing-tests</id>
+    47│             <build>
+    48│                 <plugins>
+    49│                     <plugin>
+    50│                         <artifactId>maven-surefire-plugin</artifactId>
+    51│                         <configuration>
+    52│                             <excludedGroups>NoHeadless</excludedGroups>
+    53│                             <useModulePath>false</useModulePath>
+    54│                         </configuration>
+    55│                     </plugin>
+    56│                 </plugins>
+    57│             </build>
+    58│             <dependencies>
+    59│                 <dependency>
+    60│                     <groupId>org.pdfsam</groupId>
+    61│                     <artifactId>javafx-monocle</artifactId>
+    62│                     <scope>test</scope>
+    63│                 </dependency>
+    64│             </dependencies>
+    65│         </profile>
+    66│         <profile>
+    67│             <id>toolchain</id>
+    68│             <activation>
+    … 12 more lines
+10:11 READ reading pom.xml
+    pom.xml (485 lines)
+    390│                 <artifactId>testfx-core</artifactId>
+    391│                 <version>${testfx.version}</version>
+    392│                 <scope>test</scope>
+    393│             </dependency>
+    394│             <dependency>
+    395│                 <groupId>org.testfx</groupId>
+    396│                 <artifactId>testfx-junit5</artifactId>
+    397│                 <version>${testfx.version}</version>
+    398│                 <scope>test</scope>
+    399│             </dependency>
+    400│             <dependency>
+    401│                 <groupId>org.pdfsam</groupId>
+    402│                 <artifactId>javafx-monocle</artifactId>
+    403│                 <version>${monocle.version}</version>
+    404│                 <scope>test</scope>
+    405│             </dependency>
+    406│             <dependency>
+    407│                 <groupId>org.openjfx</groupId>
+    408│                 <artifactId>javafx-swing</artifactId>
+    409│                 <version>${javafx.version}</version>
+    410│                 <scope>test</scope>
+    411│             </dependency>
+    412│         </dependencies>
+    413│     </dependencyManagement>
+    414│ 
+    415│     <dependencies>
+    … (showing lines 390-415 of 485; continue with start_line=416)
+    
+    Used here, defined elsewhere in the project:
+    … 1 more lines
+10:17 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-a…`
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd…
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:$PATH env CI=true xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode -pl pdfsam-tools/pdfsam-merge verify 2>&1 | tail -25
+    [exit code 0]
+    Initializing JavaFX thread
+    JavaFX initialized
+    [INFO] Running org.pdfsam.tools.merge.MergeSelectionPaneTest
+    09:48:57.510 [main] ERROR org.pdfsam.tools.merge.MergeSelectionPane::apply - message
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.155 s -- in org.pdfsam.tools.merge.MergeSelectionPaneTest
+    [INFO] Running org.pdfsam.tools.merge.TestCycles
+    09:48:57.533 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.304 s -- in org.pdfsam.tools.merge.TestCycles
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] 
+    [INFO] --- jar:3.5.1:jar (default-jar) @ pdfsam-merge ---
+    [INFO] Building jar: /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/target/pdfsam-merge-6.0.12-SNAPSHOT.jar
+    [INFO] 
+    [INFO] --- source:3.4.0:jar-no-fork (attach-sources) @ pdfsam-merge ---
+    [INFO] Building jar: /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/target/pdfsam-merge-6.0.12-SNAPSHOT-sources.jar
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  10.253 s
+    [INFO] Finished at: 2026-12-12T09:48:59Z
+    [INFO] ------------------------------------------------------------------------
+10:38 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-a…`
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd…
+    $ JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:$PATH env CI=true xvfb-run mvn --global-toolchains /tmp/toolchains-jdk25.xml -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode -am -pl 'pdfsam-tools/pdfsam-merge,!pdfsam-i18n' verify 2>&1 | tail -20
+    [exit code 0]
+    [INFO] 
+    [INFO] --- source:3.4.0:jar-no-fork (attach-sources) @ pdfsam-merge ---
+    [INFO] Building jar: /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/target/pdfsam-merge-6.0.12-SNAPSHOT-sources.jar
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.280 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  6.291 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  2.994 s]
+    [INFO] PDFsam themes ...................................... SUCCESS [  0.120 s]
+    [INFO] PDFsam test ........................................ SUCCESS [  0.154 s]
+    [INFO] PDFsam core ........................................ SUCCESS [  4.508 s]
+    [INFO] PDFsam JavaFx components ........................... SUCCESS [ 14.527 s]
+    [INFO] PDFsam merge tool .................................. SUCCESS [  5.874 s]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  35.023 s
+    [INFO] Finished at: 2026-12-12T09:49:45Z
+    [INFO] ------------------------------------------------------------------------
+11:10 WAIT still working · waiting for glm-4.5-air for 0 s
+11:20 READ reading MergeSelectionPane.java
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java (71 lines)
+    19│ package org.pdfsam.tools.merge;
+    20│ 
+    21│ import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22│ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23│ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24│ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25│ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    26│ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    27│ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    28│ import org.sejda.conversion.exception.ConversionException;
+    29│ import org.sejda.model.input.PdfMergeInput;
+    30│ import org.slf4j.Logger;
+    31│ import org.slf4j.LoggerFactory;
+    32│ 
+    33│ import java.util.Objects;
+    34│ import java.util.function.Consumer;
+    35│ 
+    36│ import static org.apache.commons.lang3.StringUtils.trim;
+    37│ import static org.pdfsam.i18n.I18nContext.i18n;
+    38│ 
+    39│ /**
+    40│  * Selection panel for the merge module.
+    41│  *
+    42│  * @author Andrea Vacondio
+    43│  */
+    44│ public class MergeSelectionPane extends MultipleSelectionPane
+    45│         implements TaskParametersBuildStep<MergeParametersBuilder> {
+    46│     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    47│ 
+    … 20 more lines
+11:20 TODO 3 items
+    [x] Remove Size and Last modified columns from merge tool selection table
+    [x] Clean up unused imports/references in merge module
+    [x] Build and test the merge module to verify
+11:26 OK finishing up
+11:26 OK the agent is done – 1 file changed
+11:29 FAIL build: mvn --batch-mode --update-snapshots -DskipTests verify – FAILED in 1.5 s
+    $ mvn --batch-mode --update-snapshots -DskipTests verify
+    [INFO] Finished at: 2026-12-12T09:49:59Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+11:32 WARN `mvn --batch-mode --update-snapshots -DskipTests verify` does not build the project here, also without the changes: [ERROR] No toolchain matched from found for type jdk · [ERROR] Cannot find matching toolchain definitions for the following toolchain types: · [INFO] PDFsam ............................................. FAILURE [ ] – the build/test step is skipped (a problem of the environment or th…
+11:33 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +2/-3

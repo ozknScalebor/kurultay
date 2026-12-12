@@ -1,0 +1,30 @@
+{"ts":1797068204149,"type":"probe.model","source":"glm-4.5-air@zai","data":{"reachable":true,"seconds":37.8}}
+{"ts":1797068214600,"type":"log.warn","source":"probe:moonshotai/kimi-k3.1-pro@nvidia","message":"unreachable: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}"}
+{"ts":1797068214601,"type":"probe.model","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"reachable":false}}
+{"ts":1797068302358,"type":"probe.model","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"reachable":true,"seconds":136.3}}
+{"ts":1797068303415,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 1: 90.8 tok/s in total"}
+{"ts":1797068305095,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 2: 114.3 tok/s in total"}
+{"ts":1797068306020,"type":"log.debug","source":"probe:nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"concurrency 4: 415.6 tok/s in total"}
+{"ts":1797068306026,"type":"log.info","source":"verify","message":"build/test commands from .github/workflows/build.yml: build `mvn --batch-mode --update-snapshots -DskipTests verify` · test `xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify` – when its build fails: pom.xml's (build `mvn -B -q -DskipTests package` · test `mvn -B -q test`)","data":{"source":".github/workflows/build.yml","build":"mvn --batch-mode --update-snapshots -DskipTests verify","test":"xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify && mvn --batch-mode --update-snapshots verify","fallback":{"build":"mvn -B -q -DskipTests package","test":"mvn -B -q test","source":"pom.xml"}}}
+{"ts":1797068306816,"type":"analyze.start","message":"652 files to summarise","data":{"files":652,"models":2}}
+{"ts":1797068306824,"type":"log.info","source":"analyze","message":"summarising 652 files in 62 batches on 10 parallel slots"}
+{"ts":1797068306827,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6504,"window":131072,"maxTokens":32768}}
+{"ts":1797068306828,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":6795,"window":202752,"maxTokens":32768}}
+{"ts":1797068306829,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":9694,"window":131072,"maxTokens":32768}}
+{"ts":1797068306829,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9007,"window":202752,"maxTokens":32768}}
+{"ts":1797068306829,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":6571,"window":131072,"maxTokens":32768}}
+{"ts":1797068306830,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10390,"window":131072,"maxTokens":32768}}
+{"ts":1797068306830,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":7450,"window":202752,"maxTokens":32768}}
+{"ts":1797068306830,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":7279,"window":131072,"maxTokens":32768}}
+{"ts":1797068306831,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"summary.file","attempt":1,"prompt":9084,"window":202752,"maxTokens":32768}}
+{"ts":1797068306831,"type":"llm.request","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","data":{"purpose":"summary.file","attempt":1,"prompt":10534,"window":131072,"maxTokens":32768}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"glm-4.5-air@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"glm-4.5-air@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"glm-4.5-air@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"glm-4.5-air@zai","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
+{"ts":1797068307919,"type":"llm.error","source":"nvidia/nemotron-3.5-lightning-30b-a3b@helper","message":"aborted","data":{"kind":"aborted","attempt":1,"purpose":"summary.file","retry":false}}
