@@ -4,6 +4,7 @@
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { killTree } from './acp.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,6 +65,8 @@ export interface AgentSpec {
    * locked in Settings › Agents › Agent Core with the reason, and never taken from the user
    */
   locked?: Array<{ key: string; why: string }>;
+  /** what the agent left running on its own when it closes (a background process outside its tree): stopped */
+  stopHelpers?(home: string): void;
 }
 
 /** why a setting of an agent is not the user's to change */
@@ -300,6 +303,16 @@ export const cline: AgentSpec = {
   bin: (p) => lockBin('cline', p),
   acpMcp: false,
   modelValue: (id) => id,
+  // Cline starts a hub daemon of its own, detached from it: it would outlive the run (and keep its files open)
+  stopHelpers(home) {
+    const file = join(home, 'cline', 'data', 'locks', 'hub', 'production.json');
+    try {
+      const pid = Number((JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }).pid);
+      if (pid > 0) killTree(pid, true);
+    } catch {
+      // no hub
+    }
+  },
   locked: [
     ...['provider', 'key', 'model'].map((key) => ({ key, why: WHY.gateway })),
     { key: 'update', why: WHY.update },
@@ -325,6 +338,9 @@ export const cline: AgentSpec = {
       CLINE_PROVIDER_SETTINGS_PATH: providers,
       CLINE_TELEMETRY_DISABLED: '1',
       CLINE_NO_AUTO_UPDATE: '1',
+      // the sessions run in the agent's own process, not in a background hub that outlives it (stopHelpers ends one still left)
+      CLINE_SESSION_BACKEND_MODE: 'local',
+      CLINE_HUB_PORT: String(40_000 + Math.floor(Math.random() * 20_000)),
     };
     const args = ['--acp', '--config', dir, '--data-dir', data];
     if (ctx.permissions === 'auto') args.push('--auto-approve', 'true');

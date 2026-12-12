@@ -267,6 +267,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     it('writes nothing of its own into the project (its .git included) or the user\'s home', () => {
       const proj = readdirSync(work).sort();
       assert.deepEqual(proj, ['.git', 'README.md', 'hello.txt', 'ran.txt']);
+      // nothing of the agent keeps running in the background after it closes (Cline started a hub daemon that outlived it)
+      assert.ok(!existsSync(join(home, 'cline', 'data', 'locks', 'hub', 'production.json')), 'no background hub was started');
       const added = gitFiles().filter((f) => !gitBefore.includes(f));
       assert.deepEqual(added, [], `the agent wrote into .git: ${added.join(', ')}`);
       // empty folders do not count (a runtime may create %APPDATA% under the home it is given); files do

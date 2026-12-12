@@ -100,6 +100,7 @@ describe('bundled agents', () => {
     assert.equal(p.providers['openai-compatible'].settings.apiKey, 'local-123');
     assert.deepEqual(json(l.env.CLINE_MCP_SETTINGS_PATH), { mcpServers: { kurultay: { command: '/bin/node', args: ['mcp.js'], env: { A: '1' } } } });
     assert.equal(l.env.CLINE_TELEMETRY_DISABLED, '1');
+    assert.equal(l.env.CLINE_SESSION_BACKEND_MODE, 'local', 'no background hub that outlives it');
     assert.ok(!l.args.includes('--auto-approve'));
     assert.ok(AGENTS.cline.prepare(ctx({ permissions: 'auto' })).args.includes('--auto-approve'));
   });

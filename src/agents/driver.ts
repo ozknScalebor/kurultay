@@ -180,6 +180,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   async close(): Promise<void> {
     await this.client?.close();
+    this.spec.stopHelpers?.(this.opts.home);
   }
 
   private onUpdate(sid: string, u: AcpUpdate): void {
