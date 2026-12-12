@@ -370,7 +370,8 @@ describe('desktop service: no new work while the models are tested', () => {
     const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     await until(async () => !((await svc.call('sessions.get', { id: warm.id })) as SessionView).running, 120_000, 'the first answer');
 
-    workMs = 500;
+    // long enough that the turn surely still runs when the next message comes
+    workMs = 1500;
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?' })) as { id: string };
     await sleep(100);
     holdTest();
@@ -425,6 +426,36 @@ describe('desktop service: no new work while the models are tested', () => {
     await svc.call('test.stop');
     await test;
     openTest();
+    workMs = 0;
+  });
+
+  it('a message written while a turn waits for the test is not lost: it is the turn after it', async () => {
+    slowMs = 0;
+    workMs = 0;
+    const svc = service();
+    await save(svc, ['work', 'slow']);
+    await svc.call('test.models', { kind: 'quick' });
+    const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-gate-next-' });
+    await svc.call('projects.add', { path: proj });
+    const warm = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
+    await until(async () => !((await svc.call('sessions.get', { id: warm.id })) as SessionView).running, 120_000, 'the first answer');
+    workMs = 300;
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?' })) as { id: string };
+    holdTest();
+    const test = svc.call('test.models', { kind: 'quick' });
+    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task' };
+    await until(async () => JSON.stringify(((await svc.call('sessions.get', { id })) as SessionView).turns[1]?.log ?? '').includes('waiting for the test'), 20_000, 'the queued turn');
+    // the turn has not started its agent yet: what is written now is the turn after it
+    const sent = (await svc.call('sessions.send', { id, text: 'And who calls it?' })) as { queued: boolean; next?: boolean };
+    assert.deepEqual(sent, { queued: true, next: true });
+    openTest();
+    await test;
+    const end = await until(async () => {
+      const v = (await svc.call('sessions.get', { id })) as SessionView;
+      return !v.running && v.turns.length === 3 ? v : undefined;
+    }, 60_000, 'the third turn');
+    assert.equal(end.turns[2].text, 'And who calls it?');
+    assert.equal(end.turns[2].result?.status, 'answered');
     workMs = 0;
   });
 

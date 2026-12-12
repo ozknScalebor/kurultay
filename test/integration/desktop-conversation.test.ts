@@ -94,15 +94,17 @@ describe('desktop: a session is a conversation with its agent, and the project i
   });
 
   it('the branch is compared with its remote again after a while (not before every message)', async () => {
-    const svc = kit.service({ quietMs: 60_000, upstreamEveryMs: 200 });
+    const svc = kit.service({ quietMs: 60_000, upstreamEveryMs: 60_000 });
     kit.script = () => say('ok');
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp defined?' })) as { id: string };
     const one = await ended(svc, id, 1);
     assert.match(what(one.turns[0]), /git: fetching origin\/dev/);
     await svc.call('sessions.send', { id, text: 'Where is clamp defined?' });
     const two = await ended(svc, id, 2);
-    if (Date.now() - Date.parse(two.turns[1].at) < 150) assert.ok(!/git: fetching/.test(what(two.turns[1])));
-    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(!/git: fetching/.test(what(two.turns[1])), 'not before every message');
+    // the time passes (made short here, not waited for)
+    (svc as unknown as { opts: { upstreamEveryMs: number } }).opts.upstreamEveryMs = 1;
+    await new Promise((r) => setTimeout(r, 20));
     await svc.call('sessions.send', { id, text: 'Where is clamp defined?' });
     const three = await ended(svc, id, 3);
     assert.match(what(three.turns[2]), /git: fetching origin\/dev/, 'after the time it is compared again');

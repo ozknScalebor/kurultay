@@ -5,7 +5,6 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Inbox } from '../agent/inbox.js';
 import { checkpointFromJournal, modifiedSince, readCheckpoint, rewindCheckpoint } from '../agent/checkpoint.js';
 import { unifiedDiff } from '../agent/diff.js';
 import { createApp, type App } from '../app.js';
@@ -38,7 +37,7 @@ import type { AgentEvent, PermissionAnswer, PermissionAsk } from '../agents/driv
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { agentGuidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
-import type { AgentId } from '../agents/specs.js';
+import { isAgentId, type AgentId } from '../agents/specs.js';
 import { AgentHost, agentFor, type RunHandle } from './agent-host.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
@@ -132,19 +131,16 @@ const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'bra
 
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
-/** A turn that runs: its stop, the messages its agent reads, its log and what it waits for. */
+/** A turn that runs: its stop, its log and what it waits for. */
 interface LiveTurn {
   ctl: AbortController;
-  inbox: Inbox;
   log: WorkLog;
   answer?: (yes: boolean) => void;
   /** the agent's questions wait: the user's answers, one per question */
   reply?: (answers: string[]) => void;
   /** a git server asks for credentials: what the user typed, or nothing (skipped) */
   credentials?: (v: GitSecret | undefined) => void;
-  /** an agent that reads messages at its next step works now (a task's agent, until it returns) */
-  reads: boolean;
-  /** what was sent when nothing could read it (an Ask, a plan, the end of a turn): the next turn */
+  /** what was written while the turn runs: the next turn (ACP has no way into a running turn) */
   next?: { text: string; mode: Turn['mode'] };
 }
 
@@ -1001,13 +997,13 @@ export class DesktopService extends EventEmitter {
    * it (.kurultay – index, analysis, runs, the project's skills). The project's own files stay; a
    * folder Kurultay made itself (under ~/.kurultay/projects) goes whole.
    */
-  private removeProject(path: string) {
+  private async removeProject(path: string) {
     const p = resolve(path);
     const sessions = [...this.sessions.values()].filter((x) => x.project === p || x.project === path);
     if (sessions.some((x) => this.running.has(x.id))) throw new Error('a session of this project is working – stop it first');
     const ours = isInside(p, join(kurultayHome(), 'projects'));
     if (ours && this.jira) throw new Error('the Jira work is running – stop it first');
-    for (const x of sessions) this.dropSession(x);
+    for (const x of sessions) await this.dropSession(x);
     const failed: string[] = [];
     if (existsSync(p)) {
       const target = ours ? p : stateDirFor(p);
@@ -1097,15 +1093,8 @@ export class DesktopService extends EventEmitter {
     if (!text.trim()) throw new Error('write what to do');
     if (model !== undefined) this.setModel(id, model);
     const live = this.running.get(id);
-    if (live?.reads) {
-      // the running agent reads it at its next step
-      live.inbox.post(text.trim());
-      live.log.step('change', `you wrote: ${text.trim().split('\n')[0].slice(0, 160)}`, text.trim().split('\n').slice(1), { stage: 'agent' });
-      return { queued: true };
-    }
     if (live) {
-      // nothing reads messages now (an Ask, a plan, a turn that is ending): it is the next turn –
-      // never posted where no agent will read it
+      // the agent cannot read it in the turn that runs (ACP has no way in): it is the next turn
       live.next = live.next ? { text: `${live.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
       return { queued: true, next: true };
     }
@@ -1361,16 +1350,18 @@ export class DesktopService extends EventEmitter {
     return { diff: file && existsSync(file) ? readFileSync(file, 'utf8') : '' };
   }
 
-  private removeSession(id: string) {
+  private async removeSession(id: string) {
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
-    this.dropSession(this.get(id));
+    await this.dropSession(this.get(id));
     this.changed('projects');
     return { ok: true };
   }
 
-  /** a session and what its turns left on disk (each turn's run folder in the project's .kurultay) */
-  private dropSession(s: SessionData): void {
+  /** a session, its agent process and what its turns left on disk (each turn's run folder in the project's state folder) */
+  private async dropSession(s: SessionData): Promise<void> {
     this.sessions.delete(s.id);
+    // its agent ends first: on Windows a process that still runs keeps what it has open
+    if (s.agent && isAgentId(s.agent.id)) await this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
     const state = stateDirFor(s.project);
     rmSync(conversationFile(s), { force: true });
@@ -1384,12 +1375,12 @@ export class DesktopService extends EventEmitter {
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
     const log = new WorkLog('session');
-    // one kind of turn (Qwen Code): the agent reads from the message whether to answer, plan or change – no mode is chosen
+    // one kind of turn: the agent reads from the message whether to answer, plan or change – no mode is chosen
     const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
     s.turns.push(t);
     s.status = 'running';
     const ctl = new AbortController();
-    const live: LiveTurn = { ctl, inbox: new Inbox(), log, reads: true };
+    const live: LiveTurn = { ctl, log };
     this.running.set(s.id, live);
     log.onChange = () => this.changed('session', s.id, 150);
     this.save(s);
@@ -1514,8 +1505,6 @@ export class DesktopService extends EventEmitter {
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
       };
       h.rt.on('event', onEvent);
-      // a message written while the agent works is the next turn (ACP has no way into a running turn)
-      live.reads = false;
       const notes = s.notes ?? [];
       const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
       const stop = await h.rt.prompt(sid, message);
