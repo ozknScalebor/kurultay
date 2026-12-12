@@ -12,9 +12,7 @@ name: Real-world problems
 # "validate" checks the catalog itself: without a change the tests must fail, with the upstream
 # fix they must pass (no models needed).
 on:
-  # every week (Saturday night in Turkey): every part, compared with the week before
-  schedule:
-    - cron: '17 1 * * 0'
+  # no schedule for now: started by hand only (the weekly run comes back once the agents are settled)
   workflow_dispatch:
     inputs:
       parts:
