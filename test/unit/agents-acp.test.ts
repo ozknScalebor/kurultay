@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
-import { AgentRuntime, isInside, isKurultayTool, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 
@@ -219,6 +219,14 @@ describe('agent runtime', () => {
 });
 
 describe('agent helpers', () => {
+  it('the files of a step: its locations, its diffs, and what its input names (Cline: read_files, apply_patch)', () => {
+    assert.deepEqual(stepPaths({ locations: [{ path: '/w/a.c' }], content: [{ type: 'diff', path: '/w/b.c', newText: 'x' }] } as never), ['/w/a.c', '/w/b.c']);
+    assert.deepEqual(stepPaths({ rawInput: { files: [{ path: 'D:\\w\\A.java', end_line: 5 }, 'B.java', { other: 1 }] } } as never), ['D:\\w\\A.java', 'B.java']);
+    assert.deepEqual(stepPaths({ rawInput: { input: '*** Begin Patch\n*** Update File: D:\\w\\Merge.java\n@@\n-a\n+b\n*** Add File: New.java\n*** End Patch' } } as never), ['D:\\w\\Merge.java', 'New.java']);
+    assert.deepEqual(stepPaths({ rawInput: { patch: '--- a/x.c\n+++ b/x.c\n@@\n', paths: ['y.c'] } } as never), ['y.c', 'x.c']);
+    assert.deepEqual(stepPaths({ rawInput: { command: 'ls' } } as never), []);
+  });
+
   it('tool kinds: ACP kind first, else from the title', () => {
     assert.equal(toolKind({ kind: 'execute', title: 'x' }), 'execute');
     assert.equal(toolKind({ kind: 'other', title: 'write · /a' }), 'edit');

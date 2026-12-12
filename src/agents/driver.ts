@@ -71,13 +71,30 @@ export function toolKind(u: Pick<AcpUpdate, 'kind' | 'title'>): ToolKind {
   return 'other';
 }
 
-function stepPaths(u: AcpUpdate): string[] {
+export function stepPaths(u: AcpUpdate): string[] {
   const out = new Set<string>();
   for (const l of u.locations ?? []) if (l?.path) out.add(l.path);
   const content = Array.isArray(u.content) ? u.content : u.content ? [u.content] : [];
   for (const c of content) if (c?.type === 'diff' && typeof c.path === 'string') out.add(c.path);
   const raw = u.rawInput as Record<string, unknown> | undefined;
-  if (raw && typeof raw === 'object') for (const k of ['filePath', 'file_path', 'path', 'absolute_path']) if (typeof raw[k] === 'string') out.add(raw[k] as string);
+  if (raw && typeof raw === 'object') {
+    for (const k of ['filePath', 'file_path', 'path', 'absolute_path']) if (typeof raw[k] === 'string') out.add(raw[k] as string);
+    // several files at once (Cline's read_files {files: [{path}]}, a list of paths)
+    for (const k of ['files', 'paths', 'file_paths']) {
+      const list = raw[k];
+      if (Array.isArray(list)) for (const f of list) {
+        const p = typeof f === 'string' ? f : f && typeof f === 'object' ? (f as Record<string, unknown>).path : undefined;
+        if (typeof p === 'string' && p) out.add(p);
+      }
+    }
+    // a patch names its files: "*** Update File: <path>" (apply_patch), "+++ b/<path>" (a unified diff)
+    for (const k of ['input', 'patch', 'diff']) {
+      const t = raw[k];
+      if (typeof t !== 'string') continue;
+      for (const m of t.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$/gm)) out.add(m[1]);
+      for (const m of t.matchAll(/^\+\+\+ (?:b\/)?(.+?)\s*$/gm)) if (m[1] !== '/dev/null') out.add(m[1]);
+    }
+  }
   return [...out];
 }
 
