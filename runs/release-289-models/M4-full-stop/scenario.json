@@ -1,0 +1,48 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-12T09:34:16.463Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.007,
+      "stopLatency": 0.008,
+      "at": "2026-12-12T09:34:16.463Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": false,
+          "stopped": true,
+          "notes": []
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia",
+          "role": "backup",
+          "reachable": false,
+          "stopped": true,
+          "notes": []
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": false,
+          "stopped": true,
+          "notes": []
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.007
+}
