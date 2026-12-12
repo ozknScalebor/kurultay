@@ -1,0 +1,106 @@
+/**
+ * The work of a Jira issue by a bundled agent, with nobody watching – shared by the desktop app and
+ * `kurultay jira`. The Jira worker before it fetches and makes the branch; this runs the agent in
+ * the issue's work tree (edits there and commands allowed, anything else refused, nothing asked,
+ * the agent's own question tool taken away) on the model kept for the issue; the worker after it
+ * commits what is left, pushes and opens the merge request.
+ */
+import { execFile } from 'node:child_process';
+import type { AgentEvent } from './driver.js';
+import { MIN_AGENT_WINDOW } from './gateway.js';
+import type { Guidance } from './guidance.js';
+import type { AgentHost, McpStdio, RunHandle } from './host.js';
+import type { AgentId } from './specs.js';
+import type { Router } from '../llm/router.js';
+
+/** what the agent is told when nobody watches the work */
+export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message.';
+
+/** files changed in a work tree (not committed yet), as git status lists them */
+export async function changedIn(root: string): Promise<string[]> {
+  try {
+    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
+    const parts = out.split('\0').filter(Boolean);
+    const files: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      files.push(p.slice(3));
+      if (/^R|^C/.test(p)) i++; // a rename's second name
+    }
+    return files.filter((f) => !f.startsWith('.kurultay/'));
+  } catch {
+    return [];
+  }
+}
+
+/** the model of the Jira work: the chosen one (Settings › Agents › Model of the Jira work), else the best one an agent can work with */
+export function jiraModel(router: Router, chosen?: string): { key: string; model: string } | undefined {
+  const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
+  const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? router.rank('coder', { ignoreReserved: true }).find(fit);
+  return pick ? { key: pick.caps.key, model: pick.caps.model } : undefined;
+}
+
+export interface JiraAgentRunOptions {
+  host: AgentHost;
+  agent: AgentId;
+  /** the issue's work tree */
+  root: string;
+  task: string;
+  /** names the run in the gateway's events and the agent pool (jira:<KEY>) */
+  label: string;
+  /** the model kept for the issue */
+  model: { key: string; model: string };
+  guidance: Guidance;
+  signal: AbortSignal;
+  mcpServers?: McpStdio[];
+  /** the agent started: its name and version */
+  onStart?(title: string, version: string): void;
+  onEvent?(e: AgentEvent, title: string): void;
+}
+
+export interface JiraAgentResult {
+  status: 'completed' | 'failed';
+  changedFiles: string[];
+  finalVerify: { skipped: true; ok: true; score: 1; steps: []; note: string };
+  reportPath: string;
+  noChange?: string;
+}
+
+export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentResult> {
+  let h: RunHandle | undefined;
+  let sid: string | undefined;
+  let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
+  const cancel = () => { if (h && sid) h.rt.cancel(sid); };
+  o.signal.addEventListener('abort', cancel, { once: true });
+  try {
+    h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, unattendedRoot: o.root, ownsReserved: true, mcpServers: o.mcpServers });
+    o.host.pin(h, o.model.key);
+    const title = h.rt.spec.title;
+    o.onStart?.(title, h.rt.init?.agentInfo?.version ?? h.rt.spec.version);
+    sid = (await h.rt.newSession(o.root, h.mcp)).sessionId;
+    h.rt.opts.readRoots = o.guidance.readRoots;
+    let answer = '';
+    const mine = sid;
+    onEvent = (id, e) => {
+      if (id !== mine) return;
+      o.onEvent?.(e, title);
+      if (e.type === 'text') answer += e.text;
+    };
+    h.rt.on('event', onEvent);
+    const stop = await h.rt.prompt(sid, [o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+    if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
+    const changed = await changedIn(o.root);
+    return {
+      status: stop === 'end_turn' ? 'completed' : 'failed',
+      changedFiles: changed,
+      finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
+      reportPath: '',
+      ...(!changed.length ? { noChange: answer.trim().slice(0, 1500) || `${title} made no change` } : {}),
+    };
+  } finally {
+    o.signal.removeEventListener('abort', cancel);
+    if (h && onEvent) h.rt.off('event', onEvent);
+    // the agent's process of this issue ends with the run: the next run of the issue starts it again
+    await o.host.end(o.agent, o.label).catch(() => undefined);
+  }
+}

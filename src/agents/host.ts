@@ -1,18 +1,19 @@
 /**
- * The bundled agents as the desktop app runs them: one LLM gateway and one network fence for the
+ * The bundled agents as Kurultay runs them (the desktop app, the command line): one LLM gateway and one network fence for the
  * whole app, and a pool of agent processes – one per agent and scope (a project's sessions, a Jira
  * issue, a review), so different agents work at the same time (a Jira issue on one agent while a
  * session runs on another). Every run gets its own gateway key naming what it is for; the gateway's
  * events carry that name, which is how the usage bars know whose request a model works on.
  */
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
-import { NetworkFence } from '../agents/fence.js';
-import type { AcpMcpServerStdio } from '../agents/acp.js';
-import { LlmGateway, type GatewayPurpose, type KurultayTool } from '../agents/gateway.js';
-import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from '../agents/specs.js';
+import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from './driver.js';
+import { NetworkFence, withoutProxies } from './fence.js';
+import type { AcpMcpServerStdio } from './acp.js';
+import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
+import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import { projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -75,7 +76,7 @@ export interface RunHandle {
 
 export const PKG_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 /** Kurultay's MCP server (compiled next to this file's folder: dist/src/agents/kurultay-mcp.js) */
-export const KURULTAY_MCP = fileURLToPath(new URL('../agents/kurultay-mcp.js', import.meta.url));
+export const KURULTAY_MCP = fileURLToPath(new URL('./kurultay-mcp.js', import.meta.url));
 
 /** how an agent starts Kurultay's MCP server for a run: the app's own Node, the gateway's address and the run's key */
 export function kurultayMcpServer(toolsUrl: string, key: string): McpStdio {
@@ -195,6 +196,34 @@ export class AgentHost {
       throw e;
     }
     return { rt, key, agent, mcp: mcp.map((m) => ({ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) })) };
+  }
+
+  /**
+   * The agent's own terminal interface in the terminal Kurultay runs in (kurultay tui): on
+   * Kurultay's gateway and behind its network fence, with the user's Agent Core settings; the
+   * agent asks its own questions. Resolves with its exit code.
+   */
+  async interactive(agent: AgentId, cwd: string, mcpServers: McpStdio[] = []): Promise<number> {
+    const g = await this.gw();
+    const spec = this.spec(agent);
+    if (!spec.interactive) throw new Error(`${spec.title} has no terminal interface Kurultay can open`);
+    const key = g.issueKey({ purpose: 'session', label: 'tui' });
+    const home = agentHomeFor(cwd, agent);
+    try {
+      const l = spec.prepare({
+        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+        permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
+      });
+      if (!existsSync(l.command)) throw new Error(`${spec.title} is not installed (${l.command})`);
+      const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(home, 'bun-cache'), ...l.env };
+      return await new Promise<number>((resolve, reject) => {
+        const p = spawn(l.command, spec.interactive!(l.args), { cwd, env, stdio: 'inherit' });
+        p.on('error', reject);
+        p.on('exit', (code) => resolve(code ?? 1));
+      });
+    } finally {
+      g.revokeKey(key);
+    }
   }
 
   /** the label of a run's key changes (a session renamed, the issue of a run) */

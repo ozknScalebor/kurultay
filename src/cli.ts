@@ -1,22 +1,15 @@
-import { prepareSubmodules, submoduleLine } from './analyze/submodules.js';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { ProjectAnalyzer } from './analyze/summarizer.js';
-import { createApp, loadOrBuildIndex, prepareRetrieval, startMcp, type App } from './app.js';
-import { closeLspServers } from './lsp/client.js';
-import { VectorStore } from './index/embeddings.js';
-import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, projectStateDir, stateDirFor } from './config.js';
+import { cliAgent, cliRun } from './agents/cli.js';
+import { agentGuidance } from './agents/guidance.js';
+import { AgentHost, agentFor, agentInstalled, userMcpServers } from './agents/host.js';
+import { AGENT_IDS, AGENTS } from './agents/specs.js';
+import { jiraAgentRun, jiraModel } from './agents/jira-run.js';
+import { createApp, type App } from './app.js';
+import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, stateDirFor } from './config.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
-import { modifiedSince, readCheckpoint, rewindCheckpoint } from './agent/checkpoint.js';
-import { ProjectIndex } from './index/project-index.js';
 import { DEFAULT_MOCK_MODELS, startMockServer } from './mock/server.js';
-import { multiModelNote } from './orchestrator/timing.js';
-import { Orchestrator, fmtDuration, fmtTokens, loadRunUsage, mergeUsage, renderPlan, renderUsageTable, type RunUsage } from './orchestrator/orchestrator.js';
-import { ModelStats } from './llm/stats.js';
-import type { Plan } from './orchestrator/planner.js';
-import { askProject } from './ops.js';
 import { detectVerifyCommands } from './orchestrator/verify.js';
 import { renderCapabilitiesMarkdown, writeCapabilities } from './probe/probe.js';
 import { profilePath, runProbe } from './probe/profile.js';
@@ -24,7 +17,7 @@ import { startDashboard } from './ui/dashboard.js';
 import { attachTerminal, color, fmtSeconds } from './ui/terminal.js';
 import { EventBus } from './util/events.js';
 import { forTerminal, setUnicode } from './ui/symbols.js';
-import { plural, tryExtractJson } from './util/text.js';
+import { plural } from './util/text.js';
 
 const VERSION = JSON.parse(readFileSync(join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'package.json'), 'utf8')).version as string;
 
@@ -52,57 +45,45 @@ export function parseArgs(argv: string[]): Args {
   return { cmd: positional.shift() ?? '', positional, flags };
 }
 
-const HELP = `${color.bold('kurultay')} ${VERSION} — offline coding agent that uses all your local LLMs together
+const HELP = `${color.bold('kurultay')} ${VERSION} — offline coding with ready-made agents on all your local LLMs
 
-Usage: kurultay                 interactive console (choose a workspace, / commands)
+The work is done by a bundled agent (OpenCode by default; Goose, Cline and one more – see
+THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
+at a time, the others as backups), keeps it off the internet, and does the Jira and GitLab work.
+
+Usage: kurultay                 the agent's own terminal interface (same as kurultay tui)
        kurultay <command> [options]
 
 Commands:
-  console              Interactive console (--workspace <dir>, --continue | --resume [id], --worktree <name>,
-                         --no-probe, --no-analyze)
+  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen|goose|cline)
+  run "<task>"         The agent does the task in the project folder; it asks before commands
+                         --agent <name>   --yes (ask nothing)   --continue (go on with the last conversation)
+  ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)
   probe                Measure the models and save the capability profile (runs once; use this to re-measure)
                          --deep (thorough, slower), --quick (no benchmark), --minimal (4 requests per model), --model <name> (only this model)
-  run "<task>"         Plan the task, distribute it to the models, verify, review and apply
-                         --req <file>   --dry-run   --yes
-                         --skill a,b (preload skills; $skill-name in the task text works too)
-                         --approve-plan (show the plan before code is written: approve / reject / feedback)
-                         --max-tokens N --max-minutes N (stop when the budget runs out; resumable)
-                         --resume [session] (continue an interrupted task where it stopped)
-  ask "<question>"     Ask about the project: models answer separately, the council merges (--members N)
-  eval <suite>         Measure quality: run a task suite and score it with hidden tests
-                         (--tasks a,b --repeat N (pass@k, pass^k) --out <dir> --keep;
+  jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the GitLab
+                         repository, a branch per issue, the agent does the work (it asks nothing), merge request,
+                         MR link as a Jira comment (--watch; --issue ABC-1; --dry-run; --agent <name>)
+  jira startup         Start "kurultay jira --watch" when you log in (Windows Startup folder; --remove)
+  eval <suite>         Measure quality: a task suite done by the agent, scored with hidden tests
+                         (--agent <name> --tasks a,b --repeat N (pass@k, pass^k) --out <dir> --keep;
                           --validate: check that tasks fail on the base project and pass with the reference solution;
                           --score <dir>: score a folder another agent worked on with the same hidden tests;
                           --history: earlier runs per version, from ~/.kurultay/eval-history.jsonl)
   swebench prepare <dataset.jsonl>  SWE-bench: one checkout per instance at its base commit + prompts/<id>.txt
                          (--dir swebench-work --sample N --seed S | --instances a,b --repos <mirrors>)
-  swebench run         Run Kurultay on the prepared instances → predictions-<name>.jsonl (resumable;
-                         --dir --timeout <min> --instances a,b --name)
-  swebench collect     Patches of folders another agent worked on → predictions (--dir --name qwen-code)
+  swebench run         The agent on the prepared instances → predictions-<name>.jsonl (resumable;
+                         --agent <name> --dir --timeout <min> --instances a,b --name)
+  swebench collect     Patches of folders another agent worked on → predictions (--dir --name other-agent)
                          Grade with the official harness: swebench eval verified -p <predictions> --run-id <id>
-  jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the GitLab
-                         repository, a branch per issue, run, merge request, MR link as a Jira comment
-                         (--watch: look again every jira.intervalMinutes; --issue ABC-1; --dry-run)
-  jira startup         Start "kurultay jira --watch" when you log in (Windows Startup folder; --remove)
-  rewind [session]     Undo what a task applied to the project (default: last task; --yes, --force)
-  init                 Create kurultay.config.json and rule/skill templates in the project root
-  index                Index the project (symbols, dependency graph, PageRank) – no LLM needed
-                         --embed: also build semantic search vectors with an embedding model
-  analyze              Index + parallel summaries with all models: ARCHITECTURE.md, PROJECT_NOTES.md, flow documents
-                         (--force, --drafts N, --flows N; 0 = no flows)
-  map                  Print the repo map (--tokens N, --focus a,b)
+  init                 Create kurultay.config.json and rule/skill templates for the project
   skills               List and validate skills; "skills new <name> --description ..." creates one
-  search "<query>"     Search the index (BM25; BM25 + embeddings with RRF once vectors exist)
-  status               Models, index and recent sessions
-  stats                Per-model requests/tokens/time of recent tasks and learned success rates (--runs N)
-  trajectories         Collect the verified task conversations into one JSONL file for fine-tuning (--out <file>)
+  status               Models and the bundled agents
   mock                 Start a fake OpenAI-compatible LLM server for testing (--port 9100, --latency <ms>)
 
 Options:
   --root <dir>         Project root (default: current directory)
   --config <file>      Configuration file
-  --ui [--port 7420]   Open the live web dashboard (offline, 127.0.0.1)
-  --verbose            Show every step, tool call and LLM request
   --ascii              Plain ASCII output (for consoles that cannot show symbols)
   --pause              Wait for Enter before the window closes (or KURULTAY_PAUSE=1)
 `;
@@ -186,162 +167,37 @@ async function cmdProbe(app: App, flags: Args['flags']) {
   }
 }
 
-async function cmdIndex(app: App, flags: Args['flags']) {
-  const { index, stats } = loadOrBuildIndex(app);
-  const s = index.stats();
-  out(`${color.green('✓')} index: ${plural(s.files, 'file')}, ${s.lines.toLocaleString('en')} lines, ${plural(s.defs, 'definition')}, ${s.edges} dependency edges`);
-  if (stats) out(color.dim(`  added ${stats.added}, changed ${stats.changed}, removed ${stats.removed}`));
-  out(color.dim(`  languages: ${Object.entries(s.langs).map(([l, n]) => `${l}:${n}`).join(' ')}`));
-  if (flags.embed) await reportRetrieval(app, index);
-}
-
-/** Build/refresh the embedding vectors and print one line about it. */
-async function reportRetrieval(app: App, index: ProjectIndex): Promise<void> {
-  const r = await prepareRetrieval(app, index);
-  if (!r.model) out(color.dim('  semantic search: no embedding model (BM25 only). Set one with config.embeddings.model.'));
-  else if (r.error) out(color.yellow(`  semantic search: ${r.model} unavailable – ${r.error}`));
-  else out(`${color.green('✓')} semantic search: ${r.model} · ${plural(r.vectors, 'chunk')} embedded (${r.embedded} new)`);
-}
-
-async function cmdAnalyze(app: App, flags: Args['flags']) {
-  requireModels(app);
-  const stop = await withUi(app, flags);
-  try {
-    const sm = submoduleLine(await prepareSubmodules(app.root, app.stateDir, { fetch: true }));
-    if (sm) out(color.yellow(sm));
-    const { index } = loadOrBuildIndex(app);
-    const s = index.stats();
-    out(`${color.bold('Analysis')}: ${plural(s.files, 'file')}, ${plural(app.router.size, 'model')}, ${app.router.totalCapacity()} parallel slots`);
-    const analyzer = new ProjectAnalyzer(index, app.router, app.config, app.bus);
-    const r = await analyzer.run({
-      force: !!flags.force,
-      architectureDrafts: flags.drafts !== undefined ? Number(flags.drafts) : undefined,
-      flows: flags.flows !== undefined ? Number(flags.flows) : undefined,
-    });
-    out(`\n${color.green('✓')} ${plural(r.filesSummarized, 'file')} summarised, ${plural(r.modules, 'module')}, ${plural(r.flowPaths.length, 'flow document')}, ${plural(r.failures, 'failure')}`);
-    out(`${color.green('✓')} ${r.architecturePath}`);
-    if (r.notesPath) out(`${color.green('✓')} ${r.notesPath}`);
-    for (const f of r.flowPaths) out(`${color.green('✓')} ${f}`);
-    out(color.dim(`  model usage: ${Object.entries(r.modelsUsed).map(([m, n]) => `${m}×${n}`).join(', ')}`));
-    await reportRetrieval(app, index);
-  } finally {
-    stop();
-  }
-}
-
-/** Gather sessions/<id>/trajectories.jsonl (verified runs) into one fine-tuning file. */
-function cmdTrajectories(stateDir: string, flags: Args['flags']) {
-  const sessions = join(stateDir, 'sessions');
-  const target = typeof flags.out === 'string' ? flags.out : join(stateDir, 'trajectories.jsonl');
-  const lines: string[] = [];
-  const byModel = new Map<string, number>();
-  for (const id of existsSync(sessions) ? readdirSync(sessions).sort() : []) {
-    const f = join(sessions, id, 'trajectories.jsonl');
-    if (!existsSync(f)) continue;
-    for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
-      lines.push(l);
-      const m = (tryExtractJson<{ meta?: { model?: string } }>(l)?.meta?.model ?? '?').toString();
-      byModel.set(m, (byModel.get(m) ?? 0) + 1);
-    }
-  }
-  if (!lines.length) return out('No verified task runs yet. Every task that passes the build/test check saves its conversation; run some tasks first.');
-  writeFileSync(target, lines.join('\n') + '\n');
-  out(`${color.green('✓')} ${plural(lines.length, 'conversation')} → ${target}`);
-  out(color.dim(`  ${[...byModel].map(([m, n]) => `${m} ${n}`).join(' · ')}`));
-  out(color.dim('  OpenAI chat format ({"messages", "tools"}): LLaMA-Factory, axolotl and Unsloth read it for LoRA fine-tuning.'));
-}
-
-async function confirmPrompt(question: string): Promise<boolean> {
-  if (!process.stdin.isTTY) return false;
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const a = await rl.question(`${question} [y/N] `);
-  rl.close();
-  return /^(y|yes)$/i.test(a.trim());
-}
-
-/** Plan approval on the terminal: Enter/e = go, h = cancel, any other text = feedback for a revised plan. */
-async function approvePlanPrompt(plan: Plan): Promise<boolean | string> {
-  out('\n' + renderPlan(plan) + '\n');
-  if (!process.stdin.isTTY) {
-    out(color.yellow('Not an interactive terminal; the plan is approved automatically.'));
-    return true;
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const a = (await rl.question(`Approve the plan? [Y]es / [n]o / or type the changes you want: `)).trim();
-  rl.close();
-  if (!a || /^(y|yes)$/i.test(a)) return true;
-  if (/^(n|no)$/i.test(a)) return false;
-  return a;
-}
-
-function numFlag(v: string | boolean | undefined, name: string): number | undefined {
-  if (v === undefined) return undefined;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0) throw new ConfigError(`--${name} must be a number`);
-  return n;
-}
-
 async function cmdRun(app: App, args: Args) {
   const task = args.positional.join(' ').trim();
-  const resume = args.flags.resume;
-  if (!task && !resume) throw new ConfigError('A task is required: kurultay run "..." (to continue an interrupted task: kurultay run --resume [session])');
+  const resume = !!(args.flags.continue || args.flags.c || args.flags.resume);
+  if (!task) throw new ConfigError('A task is required: kurultay run "..." (--continue goes on with the last conversation of this project)');
   requireModels(app);
-  const stop = await withUi(app, args.flags);
   const ctrl = new AbortController();
   const onSig = () => {
-    out(color.yellow('\nStopping… (unfinished changes are rolled back; continue later with "kurultay run --resume")'));
+    out(color.yellow('\nStopping the agent… (what it changed stays in the folder)'));
     ctrl.abort(new Error('cancelled by the user'));
   };
   process.once('SIGINT', onSig);
-  let mcp: Awaited<ReturnType<typeof startMcp>>;
   try {
-    const sm = submoduleLine(await prepareSubmodules(app.root, app.stateDir, { fetch: true, signal: ctrl.signal }));
-    if (sm) out(color.yellow(sm));
-    const { index } = loadOrBuildIndex(app);
-    await prepareRetrieval(app, index, { signal: ctrl.signal });
-    if (!existsSync(join(app.stateDir, 'ARCHITECTURE.md'))) out(color.yellow('Tip: run "kurultay analyze" once so the models know the project architecture.'));
-    // the modes with several models at once are gone: an older script that still names one is told so, and runs
-    if (typeof args.flags.mode === 'string' && !['auto', 'single'].includes(args.flags.mode)) out(color.yellow(`--mode ${args.flags.mode} is gone: one agent works on a task, on one model at a time (the others are its backups).`));
-    const reqFile = typeof args.flags.req === 'string' ? args.flags.req : undefined;
-    const requirements = reqFile ? readFileSync(resolve(reqFile), 'utf8') : undefined;
-    const orch = new Orchestrator(app.root, app.config, app.router, app.materializer, index, app.bus);
-    mcp = await startMcp(app);
-    orch.external = mcp;
-    if (args.flags.yes || args.flags.y) app.config.orchestrator.confirmMerge = false;
-    const opts = {
-      skills: typeof args.flags.skill === 'string' ? args.flags.skill.split(',').map((x) => x.trim()).filter(Boolean) : undefined,
-      requirements,
-      dryRun: args.flags['dry-run'] ? true : undefined,
-      confirm: confirmPrompt,
-      signal: ctrl.signal,
-      approvePlan: args.flags['approve-plan'] || app.config.orchestrator.approvePlan ? approvePlanPrompt : undefined,
-      budget: { tokens: numFlag(args.flags['max-tokens'], 'max-tokens'), minutes: numFlag(args.flags['max-minutes'], 'max-minutes') },
-    };
-    if (resume) {
-      const list = Orchestrator.resumable(app.root, app.config.stateDir);
-      if (resume === true && !list.length) throw new ConfigError('There is no interrupted task to continue.');
-      const id = typeof resume === 'string' ? resume : list[0].id;
-      out(`${color.bold('Resuming')}: ${id}`);
-    }
-    const report = resume ? await orch.resume(typeof resume === 'string' ? resume : undefined, opts) : await orch.run(task, opts);
-    out('');
-    const st = report.status === 'completed' ? color.green(report.status) : color.yellow(report.status);
-    out(`\n${color.bold('Result')}: ${st} · ${plural(report.changedFiles.length, 'file')} changed · ${report.iterations} iteration${report.iterations === 1 ? '' : 's'}`);
-    out(color.dim(`  models: ${report.modelsUsed.join(', ') || '-'}`));
-    for (const f of report.changedFiles) out(`  ${f}`);
-    if (report.merge?.conflicts.length) out(color.yellow(`Conflicts: ${report.merge.conflicts.join(', ')}`));
-    out(`${color.bold('Report')}: ${report.reportPath}`);
-    out(`${color.bold('Diff')}:  ${report.diffPath}`);
-    if (report.usage) out(`${color.bold('Usage')}: ${plural(report.usage.requests, 'request')} · ${fmtTokens(report.usage.tokensIn + report.usage.tokensOut)} tokens · ${fmtDuration(report.usage.seconds)}`);
-    const mm = report.timing && multiModelNote(report.timing);
-    if (mm) out(color.yellow(`⚠ ${mm} (REPORT.md "Time")`));
-    if (report.stopReason && report.status === 'incomplete') out(color.yellow(`Stopped: ${report.stopReason}. Continue with: kurultay run --resume ${report.sessionId}`));
-    if (report.status !== 'completed') process.exitCode = 2;
+    const r = await cliRun(app, task, { agent: typeof args.flags.agent === 'string' ? args.flags.agent : undefined, permissions: args.flags.yes || args.flags.y ? 'auto' : undefined, resume, signal: ctrl.signal });
+    const ok = r.stop === 'end_turn';
+    out(`${color.bold('Result')}: ${ok ? color.green('done') : color.yellow(r.stop)} · ${r.agent} · go on with: kurultay run --continue "..."`);
+    if (!ok) process.exitCode = 2;
   } finally {
     process.off('SIGINT', onSig);
-    mcp?.close();
-    await closeLspServers();
-    stop();
+  }
+}
+
+/** the agent's own terminal interface (OpenCode's, Qwen Code's…) on Kurultay's gateway: model fallback works there too */
+async function cmdTui(app: App, args: Args) {
+  requireModels(app);
+  const cfg = app.config as typeof app.config & { agentCore?: Record<string, Record<string, unknown>> };
+  const agent = cliAgent(app, typeof args.flags.agent === 'string' ? args.flags.agent : undefined);
+  const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
+  try {
+    process.exitCode = await host.interactive(agent, app.root, userMcpServers(app.config.mcp?.servers as never));
+  } finally {
+    await host.close().catch(() => undefined);
   }
 }
 
@@ -349,16 +205,9 @@ async function cmdAsk(app: App, args: Args) {
   const q = args.positional.join(' ').trim();
   if (!q) throw new ConfigError('A question is required: kurultay ask "..."');
   requireModels(app);
-  const stop = attachTerminal(app.bus, { verbose: !!args.flags.verbose });
-  try {
-    const { index } = loadOrBuildIndex(app);
-    await prepareRetrieval(app, index);
-    const r = await askProject(app, index, q, { members: args.flags.members !== undefined ? Number(args.flags.members) : undefined });
-    out('\n' + r.answer.trim());
-    out(color.dim(`\n– council: ${r.members.join(', ')}${r.chair ? ` · chair: ${r.chair}` : ''}`));
-  } finally {
-    stop();
-  }
+  // read only: the agent reads the project and answers, nothing changes and nothing is asked
+  const r = await cliRun(app, q, { agent: typeof args.flags.agent === 'string' ? args.flags.agent : undefined, ask: true });
+  if (r.stop !== 'end_turn') process.exitCode = 2;
 }
 
 async function cmdSkills(root: string, args: Args, cfgSkills?: { paths: string[]; disabled: string[]; includeUser: boolean }) {
@@ -409,6 +258,7 @@ async function cmdEval(args: Args) {
     config: typeof args.flags.config === 'string' ? args.flags.config : undefined,
     keepWork: !!args.flags.keep,
     onProgress: (l: string) => out(l),
+    agent: typeof args.flags.agent === 'string' ? args.flags.agent : undefined,
   };
   try {
     if (typeof args.flags.score === 'string') {
@@ -449,8 +299,27 @@ async function cmdJira(args: Args) {
   const ctrl = new AbortController();
   process.once('SIGINT', () => ctrl.abort(new Error('stopped')));
   const { formatJiraLine, formatDone: formatJiraDone } = await import('./integrations/jira-progress.js');
+  // the work of an issue is the bundled agent's (agents.jira of the settings, or --agent), as in the desktop app
   const worker = new jw.JiraWorker({
     config,
+    run: async (root, task, rctx) => {
+      const app = await createApp({ root, config, bus: new EventBus(), requireModels: true });
+      const cfg = app.config as typeof app.config & { agents?: Record<string, unknown>; agentCore?: Record<string, Record<string, unknown>> };
+      const agent = agentFor(typeof args.flags.agent === 'string' ? args.flags.agent : typeof cfg.agents?.jira === 'string' ? cfg.agents.jira : undefined);
+      const model = jiraModel(app.router, typeof cfg.agents?.jiraModel === 'string' && cfg.agents.jiraModel ? cfg.agents.jiraModel : undefined);
+      if (!model) throw new Error('no model can work with an agent (a model needs native tool calls and a window of 16K tokens)');
+      const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
+      try {
+        return await jiraAgentRun({
+          host, agent, root, task, label: 'jira', model, signal: rctx.signal, mcpServers: userMcpServers(cfg.mcp?.servers as never),
+          guidance: agentGuidance(root, app.stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify }),
+          onStart: (title, version) => out(color.dim(`  ${title} ${version} works on it, on ${model.model}`)),
+          onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },
+        });
+      } finally {
+        await host.close().catch(() => undefined);
+      }
+    },
     dryRun: !!args.flags['dry-run'],
     issue: typeof args.flags.issue === 'string' ? args.flags.issue : undefined,
     intervalMinutes: args.flags.interval !== undefined ? Number(args.flags.interval) : undefined,
@@ -479,7 +348,7 @@ async function cmdSwebench(args: Args) {
     }
     if (sub === 'run') {
       const name = typeof args.flags.name === 'string' ? args.flags.name : `kurultay-${VERSION}`;
-      const r = await sw.runAll({ dir, name, config: typeof args.flags.config === 'string' ? args.flags.config : undefined, instances: list(args.flags.instances), timeoutMin: args.flags.timeout !== undefined ? Number(args.flags.timeout) : undefined, keepTests: !!args.flags['keep-tests'], onProgress: progress });
+      const r = await sw.runAll({ dir, name, config: typeof args.flags.config === 'string' ? args.flags.config : undefined, instances: list(args.flags.instances), timeoutMin: args.flags.timeout !== undefined ? Number(args.flags.timeout) : undefined, keepTests: !!args.flags['keep-tests'], onProgress: progress, agent: typeof args.flags.agent === 'string' ? args.flags.agent : undefined });
       out(`${color.bold('Predictions')}: ${r.out} (${r.done} new, ${r.skipped} already done)\nGrade: swebench eval verified -p ${r.out} --run-id ${name} -j 6`);
       return;
     }
@@ -496,36 +365,6 @@ async function cmdSwebench(args: Args) {
   }
 }
 
-/** Undo what a run applied to the project, using its checkpoint (last applied run by default). */
-async function cmdRewind(root: string, args: Args) {
-  const sessions = join(stateDirFor(root), 'sessions');
-  const ref = args.positional[0];
-  const candidates = existsSync(sessions)
-    ? readdirSync(sessions)
-        .sort()
-        .reverse()
-        .filter((s) => (!ref || s === ref || s.startsWith(ref)) && existsSync(join(sessions, s, 'checkpoint.json')))
-    : [];
-  const id = candidates.find((s) => !readCheckpoint(join(sessions, s, 'checkpoint.json'))?.rewoundAt) ?? candidates[0];
-  if (!id) throw new ConfigError(ref ? `No session to rewind: ${ref}` : 'No applied task that can be rewound.');
-  const file = join(sessions, id, 'checkpoint.json');
-  const cp = readCheckpoint(file)!;
-  if (cp.rewoundAt) throw new ConfigError(`${id} was already rewound (${cp.rewoundAt}).`);
-  const files = Object.keys(cp.files);
-  out(`${color.bold(id)} — ${cp.label}`);
-  out(`${plural(files.length, 'file')} will be restored: ${files.join(', ')}`);
-  const touched = modifiedSince(root, cp);
-  if (touched.length) out(color.yellow(`Warning: changed after the task was applied: ${touched.join(', ')}${args.flags.force ? ' (--force: will be overwritten)' : ' (skipped; --force overwrites them)'}`));
-  if (!(args.flags.yes || args.flags.y) && !(await confirmPrompt('Rewind?'))) {
-    out('Cancelled.');
-    process.exitCode = 1;
-    return;
-  }
-  const r = rewindCheckpoint(root, file, { force: !!args.flags.force });
-  out(`${color.green('✓')} ${plural(r.restored.length, 'file')} restored${r.skipped.length ? color.yellow(`, ${r.skipped.length} skipped: ${r.skipped.join(', ')}`) : ''}`);
-  if (r.skipped.length) process.exitCode = 2;
-}
-
 async function cmdStatus(app: App) {
   out(`${color.bold('Project')}: ${app.root}`);
   out(`${color.bold('Config')}:  ${app.configPath}`);
@@ -535,67 +374,41 @@ async function cmdStatus(app: App) {
     const best = Object.entries(c.roleScores).sort((a, b) => b[1] - a[1])[0];
     out(`  ${c.key.padEnd(40)} context ${String(c.contextWindow).padStart(7)} · ${c.nativeTools ? 'native tools' : 'prompt tools'} · ${c.tokensPerSec} tok/s · best role ${best[0]} (${best[1]})`);
   }
-  const idx = ProjectIndex.load(app.root, app.stateDir);
-  if (idx) {
-    const s = idx.stats();
-    out(`${color.bold('Index')}:   ${plural(s.files, 'file')}, ${plural(s.defs, 'definition')}, ${idx.files.filter((f) => f.summary).length} summarised (${idx.data.builtAt})`);
-  } else out(`${color.bold('Index')}:   none – "kurultay index" or "kurultay analyze"`);
-  const sessions = join(app.stateDir, 'sessions');
-  if (existsSync(sessions)) {
-    const list = readdirSync(sessions).sort().slice(-5);
-    out(`${color.bold('Recent runs')}:`);
-    for (const s of list) out(`  ${s}  →  ${join(sessions, s, 'REPORT.md')}`);
+  // the bundled agents: their pinned versions, whether they are in this package, what the settings choose
+  const cfg = app.config as typeof app.config & { agents?: Record<string, unknown> };
+  out(`${color.bold('Agents')}:`);
+  for (const id of AGENT_IDS) {
+    const uses = (['session', 'jira', 'review'] as const).filter((k) => agentFor(typeof cfg.agents?.[k] === 'string' ? (cfg.agents[k] as string) : undefined) === id);
+    out(`  ${AGENTS[id].title.padEnd(10)} ${AGENTS[id].version.padEnd(9)} ${agentInstalled(id) ? 'in the package' : color.yellow('not installed (node scripts/fetch-agents.mjs)')}${uses.length ? ` · ${uses.join(', ')}` : ''}`);
   }
-}
-
-/** Per-run and per-model consumption across the last task runs (observability). */
-function cmdStats(stateDir: string, flags: Args['flags']) {
-  const n = numFlag(flags.runs, 'runs') ?? 10;
-  const runs = loadRunUsage(stateDir, n);
-  if (!runs.length) return out('No task runs recorded yet.');
-  const total: RunUsage = { requests: 0, tokensIn: 0, tokensOut: 0, seconds: 0, byModel: {} };
-  out(color.bold(`Last ${runs.length} task${runs.length === 1 ? '' : 's'}:`));
-  for (const r of runs) {
-    out(`  ${r.id}  ${r.status.padEnd(10)} ${String(r.usage.requests).padStart(5)} req · ${fmtTokens(r.usage.tokensIn + r.usage.tokensOut).padStart(6)} tokens · ${fmtDuration(r.usage.seconds).padStart(10)}  ${r.task.split('\n')[0].slice(0, 60)}`);
-    mergeUsage(total, r.usage);
-  }
-  out('');
-  out(color.bold(`Total: ${plural(total.requests, 'request')} · ${fmtTokens(total.tokensIn)} in / ${fmtTokens(total.tokensOut)} out tokens · ${fmtDuration(total.seconds)}`));
-  out(renderUsageTable(total).join('\n'));
-  const learned = new ModelStats(join(kurultayHome(), 'model-stats.json'));
-  const rates = Object.keys(total.byModel)
-    .map((k) => [k, learned.summary(k)] as const)
-    .filter((x): x is readonly [string, { n: number; rate: number }] => !!x[1]);
-  if (rates.length) out(`\n${color.bold('Learned success rate')}: ${rates.map(([k, s]) => `${k} ${Math.round(s.rate * 100)}% (${s.n})`).join(' · ')}`);
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const args = parseArgs(argv);
   if (args.flags.ascii) setUnicode(false);
   if (args.flags.version || args.flags.v) return out(VERSION);
-  if (args.cmd === '' && !args.flags.help && !args.flags.h && process.stdin.isTTY && process.stdout.isTTY) args.cmd = 'console';
+  // with no command in a terminal: the agent's own terminal interface, on Kurultay's gateway
+  if (args.cmd === '' && !args.flags.help && !args.flags.h && process.stdin.isTTY && process.stdout.isTTY) args.cmd = 'tui';
   if (args.cmd === '' || args.cmd === 'help' || args.flags.help || args.flags.h) return out(HELP);
   // the settings with their defaults, written once so they can be found and changed
   ensureSettingsFile();
-  if (args.cmd === 'console' || args.cmd === 'tui' || args.cmd === 'chat') {
-    const { KurultayConsole } = await import('./tui/console.js');
-    const c = new KurultayConsole(
-      { input: process.stdin, output: process.stdout },
-      {
-        version: VERSION,
-        workspace: typeof args.flags.workspace === 'string' ? args.flags.workspace : args.positional[0],
-        config: typeof args.flags.config === 'string' ? args.flags.config : undefined,
-        autoIndex: !args.flags['no-index'],
-        autoProbe: !args.flags['no-probe'],
-        autoAnalyze: !args.flags['no-analyze'],
-        resume: args.flags.continue || args.flags.c ? true : typeof args.flags.resume === 'string' ? args.flags.resume : args.flags.resume ? true : undefined,
-        worktree: typeof args.flags.worktree === 'string' ? args.flags.worktree : undefined,
-      },
-    );
-    process.exitCode = await c.run();
+  const GONE: Record<string, string> = {
+    console: 'kurultay tui opens the agent\'s own terminal interface',
+    chat: 'kurultay tui opens the agent\'s own terminal interface',
+    analyze: 'the bundled agent reads the project itself',
+    index: 'the bundled agent reads the project itself',
+    map: 'the bundled agent reads the project itself',
+    search: 'the bundled agent searches the project itself',
+    rewind: 'the agent works in the project folder; git puts its changes back',
+    trajectories: 'the conversations are the agent\'s own',
+    stats: 'the desktop app shows what each model works on',
+  };
+  if (GONE[args.cmd]) {
+    out(`"kurultay ${args.cmd}" is gone in this version: ${GONE[args.cmd]}.`);
+    process.exitCode = 1;
     return;
   }
-  const KNOWN = ['init', 'mock', 'probe', 'index', 'analyze', 'run', 'ask', 'status', 'map', 'search', 'skills', 'rewind', 'eval', 'swebench', 'jira', 'stats', 'trajectories'];
+  const KNOWN = ['init', 'mock', 'probe', 'run', 'ask', 'tui', 'status', 'skills', 'eval', 'swebench', 'jira'];
   if (!KNOWN.includes(args.cmd)) {
     out(`Unknown command: ${args.cmd}\n`);
     out(HELP);
@@ -617,18 +430,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         }
         return await cmdSkills(root, args, cfgSkills);
       }
-      case 'rewind':
-        return await cmdRewind(root, args);
-      case 'stats':
-      case 'trajectories': {
-        let stateDir = projectStateDir(root);
-        try {
-          stateDir = loadConfig(root, configPath).config.stateDir;
-        } catch {
-          /* statistics need no endpoints */
-        }
-        return args.cmd === 'stats' ? cmdStats(resolve(root, stateDir), args.flags) : cmdTrajectories(resolve(root, stateDir), args.flags);
-      }
       case 'eval':
         return await cmdEval(args);
       case 'swebench':
@@ -646,33 +447,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       }
     }
     const bus = new EventBus();
-    const needsModels = !['index', 'map', 'search'].includes(args.cmd);
-    const app = await createApp({ root, config: configPath, bus, requireModels: needsModels });
+    const app = await createApp({ root, config: configPath, bus, requireModels: true });
     switch (args.cmd) {
       case 'probe':
         return await cmdProbe(app, args.flags);
-      case 'index':
-        return await cmdIndex(app, args.flags);
-      case 'analyze':
-        return await cmdAnalyze(app, args.flags);
       case 'run':
         return await cmdRun(app, args);
       case 'ask':
         return await cmdAsk(app, args);
+      case 'tui':
+        return await cmdTui(app, args);
       case 'status':
         return await cmdStatus(app);
-      case 'map': {
-        const { index } = loadOrBuildIndex(app);
-        const focus = typeof args.flags.focus === 'string' ? args.flags.focus.split(',') : [];
-        return out(index.repoMap(Number(args.flags.tokens ?? 2048), { identifiers: focus, files: focus }));
-      }
-      case 'search': {
-        const { index } = loadOrBuildIndex(app);
-        // hybrid (BM25 + embeddings) once vectors exist; plain BM25 otherwise – no network needed
-        if (existsSync(VectorStore.pathFor(app.stateDir))) await prepareRetrieval(app, index);
-        for (const h of await index.hybridSearch(args.positional.join(' '), Number(args.flags.limit ?? 10))) out(`${h.path}:${h.startLine}-${h.endLine}  (${h.score.toFixed(index.embedder ? 4 : 2)})`);
-        return;
-      }
       default:
         out(`Unknown command: ${args.cmd}\n`);
         out(HELP);

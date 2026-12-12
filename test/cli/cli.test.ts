@@ -5,10 +5,27 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { parseArgs } from '../../src/cli.js';
-import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 
 const BIN = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..', 'bin', 'kurultay.js');
+const TEST_AGENT = fileURLToPath(new URL('../scripted-acp-agent.js', import.meta.url));
+const DONE = 'export function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
+
+/** what the test agent's "model" does for each message of these tests */
+function agentScript(r: MockRequest): MockReply | undefined {
+  if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+  const at = r.messages.map((m) => m.role).lastIndexOf('user');
+  const user = String(r.messages[at]?.content ?? '');
+  const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+  const last = String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
+  const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+  if (/Implement clamp/.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE })][step] ?? { content: 'clamp is implemented.' };
+  if (/Run the check/.test(user)) return [call('run_command', { command: 'node -e "require(\'fs\').writeFileSync(\'ran.txt\',\'1\')"' })][step] ?? { content: `the command: ${last}` };
+  if (/Try to change/.test(user)) return [call('write_file', { path: 'notes.txt', content: 'x' })][step] ?? { content: `clamp is in src/mathutil.js (writing: ${last})` };
+  if (/What did I ask before/.test(user)) return { content: r.messages.filter((m) => m.role === 'user').length > 1 ? 'You asked: Implement clamp' : 'nothing' };
+  return { content: `told: ${user.includes('log-format') ? 'log-format' : '-'}` };
+}
 
 interface Result {
   code: number;
@@ -19,7 +36,7 @@ interface Result {
 /** Run the real CLI asynchronously (the mock server lives in this process). */
 function cli(args: string[], cwd: string, env: Record<string, string> = {}): Promise<Result> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [BIN, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', HOME: cwd, USERPROFILE: cwd, ...env }, timeout: 120_000 }, (err, stdout, stderr) => {
+    execFile(process.execPath, [BIN, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', HOME: cwd, USERPROFILE: cwd, KURULTAY_TEST_AGENT: TEST_AGENT, ...env }, timeout: 120_000 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
       resolve({ code, stdout, stderr });
     });
@@ -44,8 +61,9 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
   let root: string;
 
   before(async () => {
+    // the bundled agent's stand-in (test/scripted-acp-agent.ts) asks this "model" what to do
     mock = await startMockServer([
-      { id: 'cli-strong', quality: 'good', tools: true, ctx: 65536 },
+      { id: 'cli-strong', quality: 'good', tools: true, ctx: 65536, handler: agentScript },
       { id: 'cli-weak', quality: 'bad', tools: false, ctx: 16384 },
     ]);
     root = tmpProject(CLAMP_PROJECT, { git: true });
@@ -58,7 +76,14 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const help = await cli(['--help'], root);
     assert.equal(help.code, 0);
     assert.match(help.stdout, /Commands:/);
-    for (const c of ['init', 'probe', 'index', 'analyze', 'run', 'ask', 'map', 'search', 'status', 'mock']) assert.match(help.stdout, new RegExp(`\\n  ${c}\\b`));
+    for (const c of ['tui', 'run', 'ask', 'probe', 'jira', 'eval', 'swebench', 'init', 'skills', 'status', 'mock']) assert.match(help.stdout, new RegExp(`\\n  ${c}\\b`));
+    assert.doesNotMatch(help.stdout, /Qwen/, 'the agents are named in THIRD-PARTY-AGENTS.md');
+    // what Kurultay's own agent did is the bundled agent's now: the old commands say so
+    for (const c of ['index', 'analyze', 'map', 'search', 'rewind', 'console', 'trajectories', 'stats']) {
+      const gone = await cli([c], root);
+      assert.equal(gone.code, 1, c);
+      assert.match(gone.stdout, new RegExp(`"kurultay ${c}" is gone in this version`), c);
+    }
     const v = await cli(['--version'], root);
     assert.equal(v.code, 0);
     assert.match(v.stdout.trim(), /^\d+\.\d+\.\d+$/);
@@ -95,34 +120,12 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
   });
 
-  it('index, map and search work without any model', async () => {
-    const idx = await cli(['index'], root);
-    assert.equal(idx.code, 0, idx.stdout + idx.stderr);
-    assert.match(idx.stdout, /index: 3 files/);
-    const map = await cli(['map', '--tokens', '200'], root);
-    assert.match(map.stdout, /src\/mathutil\.js/);
-    assert.match(map.stdout, /clamp/);
-    const search = await cli(['search', 'clamp'], root);
-    assert.match(search.stdout, /src\/mathutil\.js:1-/);
-  });
-
   it('probe writes the capability report', async () => {
     const r = await cli(['probe', '--quick'], root);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /cli-strong@mock/);
     assert.ok(existsSync(join(stateOf(root), 'capabilities.json')));
     assert.ok(existsSync(join(stateOf(root), 'CAPABILITIES.md')));
-  });
-
-  it('analyze produces the architecture document', async () => {
-    const r = await cli(['analyze', '--drafts', '2'], root);
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /files summarised/);
-    assert.ok(existsSync(join(stateOf(root), 'ARCHITECTURE.md')));
-    assert.ok(existsSync(join(stateOf(root), 'PROJECT_NOTES.md')));
-    assert.match(r.stdout, /1 flow document\b/);
-    assert.ok(existsSync(join(stateOf(root), 'flows', '01-main-flow.md')));
-    assert.match(readFileSync(join(stateOf(root), 'ARCHITECTURE.md'), 'utf8'), /## Flow Documents/);
   });
 
   it('skills lists, validates and scaffolds skills', async () => {
@@ -143,11 +146,11 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     writeFileSync(join(stateOf(root), 'skills', 'log-format', 'SKILL.md'), '---\nname: log-format\ndescription: Log line format\n---\nKULLAN-LOG-777');
   });
 
-  it('status shows models, index and sessions', async () => {
+  it('status shows the models and the bundled agents', async () => {
     const r = await cli(['status'], root);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /Models \(2, capability profile\)/);
-    assert.match(r.stdout, /Index: +3 files/);
+    assert.match(r.stdout, /Agents:\n {2}OpenCode +\d+\.\d+\.\d+ +in the package · session, jira, review/);
   });
 
   it('run requires a task', async () => {
@@ -156,92 +159,47 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.match(r.stderr, /A task is required/);
   });
 
-  it('run --dry-run leaves the project untouched; run --yes applies and exits 0', async () => {
-    const dry = await cli(['run', 'Implement clamp in src/mathutil.js', '--dry-run', '--mode', 'single'], root);
-    assert.ok(!/is gone/.test(dry.stdout), '--mode single still means what it meant');
-    assert.equal(dry.code, 2, 'dry-run is not "completed"');
-    assert.match(dry.stdout, /Result: dry-run/);
-    assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /TODO/);
-    const real = await cli(['run', 'Implement clamp in src/mathutil.js', '--yes'], root);
-    assert.equal(real.code, 0, real.stdout + real.stderr);
-    assert.match(real.stdout, /Result: completed/);
-    assert.match(real.stdout, /Report: .*REPORT\.md/);
-    assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max/, real.stdout + real.stderr);
-    assert.match(real.stderr, /\d+ models · session/, 'live log on stderr');
-  });
-
-  it('run --req injects a requirements file', async () => {
-    writeFileSync(join(root, 'req.md'), 'REQ-CLI-777 clamp must handle both bounds');
-    const before = mock.log.length;
-    // --mode is from earlier versions: a script that still names a mode with several models is told, and the task runs
-    const old = await cli(['run', 'Implement clamp', '--req', 'req.md', '--dry-run', '--mode', 'race'], root);
-    assert.match(old.stdout, /--mode race is gone: one agent works on a task, on one model at a time/);
-    assert.match(old.stdout, /Result: dry-run/);
-    assert.ok(mock.log.slice(before).some((l) => JSON.stringify(l.body).includes('REQ-CLI-777')));
-  });
-
-  it('run --skill preloads the named skill into the worker prompt', async () => {
-    const before = mock.log.length;
-    const r = await cli(['run', 'Implement clamp in src/mathutil.js', '--skill', 'log-format,olmayan', '--dry-run', '--mode', 'single'], root);
-    assert.match(r.stderr + r.stdout, /olmayan/);
-    assert.ok(mock.log.slice(before).some((l) => JSON.stringify(l.body).includes('KULLAN-LOG-777')));
-  });
-
-  it('ask answers through the council', async () => {
-    const r = await cli(['ask', 'clamp nerede?'], root);
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /src\/mathutil\.js/);
-    assert.match(r.stdout, /council:/);
-  });
-
-  it('console: interactive mode over a pipe (workspace, question, exit)', async () => {
-    const kh = tmpProject({ 'config.json': JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], skills: { includeUser: false } }) });
-    const r = await new Promise<Result>((resolve) => {
-      const child = execFile(process.execPath, [BIN, 'console', '--workspace', root, '--no-probe', '--no-analyze'], { cwd: root, env: { ...process.env, NO_COLOR: '1', KURULTAY_HOME: kh, HOME: kh }, timeout: 60_000 }, (err, stdout, stderr) =>
-        resolve({ code: err ? Number((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
-      );
-      child.stdin!.end('/status\nclamp nerede?\n/exit\n');
-    });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /LLM settings/);
-    assert.match(r.stdout, /Workspace: /);
-    assert.match(r.stdout, /→ question/);
-    assert.match(r.stdout, /– council: /);
-    const noTty = await cli([], root);
-    assert.match(noTty.stdout, /Commands:/, 'without a terminal the bare command prints help');
-  });
-
-  it('rewind undoes what the last applied run changed', async () => {
-    assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /Math\.min/);
-    const r = await cli(['rewind', '--yes'], root);
+  it('run: the agent does the task in the folder, its steps on stderr; it is told the project\'s skills', async () => {
+    const r = await cli(['run', 'Implement clamp in src/mathutil.js'], root);
     assert.equal(r.code, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /1 file will be restored: src\/mathutil\.js/);
-    assert.match(r.stdout, /✓ 1 file restored/);
-    assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /TODO/);
-    const again = await cli(['rewind', '--yes'], root);
-    assert.equal(again.code, 1);
-    assert.match(again.stderr, /already rewound/);
-    const none = await cli(['rewind', 'nope'], root);
-    assert.match(none.stderr, /No session to rewind: nope/);
-    const noTty = await cli(['rewind'], tmpProject({ 'a.c': '' }));
-    assert.match(noTty.stderr, /No applied task that can be rewound/);
+    assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max/);
+    assert.match(r.stdout, /clamp is implemented\.\n[\s\S]*Result: done · Test agent \(OpenCode\) 1\.0\.0/);
+    assert.match(r.stderr, /Test agent \(OpenCode\) 1\.0\.0 · /);
+    assert.match(r.stderr, /· write src\/mathutil\.js/);
+    const first = mock.log.filter((l) => JSON.stringify(l.body).includes('Implement clamp')).at(0)!;
+    assert.match(JSON.stringify(first.body), /log-format/, 'the skill written for the project is told to the new agent session');
   });
 
-  it('run --approve-plan / --max-tokens stop the run; run --resume continues it', async () => {
-    const none = await cli(['run', '--resume'], root);
-    assert.equal(none.code, 1);
-    assert.match(none.stderr, /no interrupted task to continue/);
-    const bad = await cli(['run', 'x', '--max-tokens', 'many'], root);
-    assert.match(bad.stderr, /--max-tokens must be a number/);
-    const stopped = await cli(['run', 'Implement clamp in src/mathutil.js', '--approve-plan', '--max-tokens', '1', '--mode', 'single'], root);
-    assert.equal(stopped.code, 2, stopped.stdout + stopped.stderr);
-    assert.match(stopped.stdout, /Plan \(1 subtask;/);
-    assert.match(stopped.stdout, /Not an interactive terminal; the plan is approved automatically/);
-    assert.match(stopped.stdout, /Stopped: token budget used up.*kurultay run --resume/);
-    const resumed = await cli(['run', '--resume', '--yes'], root);
-    assert.match(resumed.stdout, /Resuming: /);
-    assert.equal(resumed.code, 0, resumed.stdout + resumed.stderr);
-    assert.match(resumed.stdout, /Result: completed[\s\S]*Usage: \d+ requests/);
+  it('run --continue goes on with the last conversation; --agent picks another agent', async () => {
+    const r = await cli(['run', 'What did I ask before?', '--continue'], root);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /You asked: Implement clamp/);
+    const g = await cli(['run', 'What did I ask before?', '--agent', 'goose'], root);
+    assert.match(g.stdout, /nothing\n[\s\S]*Test agent \(Goose\)/, 'another agent: a conversation of its own');
+    const bad = await cli(['run', 'x', '--agent', 'openhands'], root);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr + bad.stdout, /no such agent: openhands/);
+  });
+
+  it('run asks before a command (no terminal: refused); --yes asks nothing', async () => {
+    const asked = await cli(['run', 'Run the check'], root);
+    assert.match(asked.stdout, /the command: the user refused to run it/);
+    assert.ok(!existsSync(join(root, 'ran.txt')));
+    const yes = await cli(['run', 'Run the check', '--yes'], root);
+    assert.equal(yes.code, 0, yes.stdout + yes.stderr);
+    assert.ok(existsSync(join(root, 'ran.txt')));
+  });
+
+  it('ask: the agent reads and answers, nothing changes', async () => {
+    const r = await cli(['ask', 'Where is clamp? Try to change something'], root);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /clamp is in src\/mathutil\.js \(writing: the user refused\)/);
+    assert.ok(!existsSync(join(root, 'notes.txt')));
+  });
+
+  it('without a terminal the bare command prints help', async () => {
+    const noTty = await cli([], root);
+    assert.match(noTty.stdout, /Commands:/);
   });
 
   it('eval --score grades another agent\'s folder; eval --history lists earlier runs', async () => {
@@ -287,29 +245,6 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.match(c.stderr, /tasks\.jsonl not found/);
     const r = await cli(['swebench', 'run', '--dir', empty], root);
     assert.match(r.stderr, /tasks\.jsonl not found/);
-  });
-
-  it('stats shows per-run and per-model usage; index --embed reports the retrieval mode', async () => {
-    const r = await cli(['stats', '--runs', '3'], root);
-    assert.equal(r.code, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /Last \d+ tasks?:/);
-    assert.match(r.stdout, /\| Model \| Requests \| Tokens in/);
-    assert.match(r.stdout, /\| cli-\w+@mock \| \d+ \|/);
-    assert.match(r.stdout, /Learned success rate: cli-/);
-    // the verified run above left its conversation as fine-tuning data
-    const tj = await cli(['trajectories', '--out', join(root, 'ft.jsonl')], root);
-    assert.equal(tj.code, 0, tj.stdout + tj.stderr);
-    assert.match(tj.stdout, /✓ \d+ conversations? → /);
-    const first = JSON.parse(readFileSync(join(root, 'ft.jsonl'), 'utf8').split('\n')[0]);
-    assert.equal(first.messages[0].role, 'system');
-    assert.ok(first.messages.some((m: { role: string }) => m.role === 'tool'));
-    assert.ok(Array.isArray(first.tools) && first.meta.model.endsWith('@mock'));
-    assert.match((await cli(['trajectories'], tmpProject({}))).stdout, /No verified task runs yet/);
-    const empty = await cli(['stats'], tmpProject({}));
-    assert.match(empty.stdout, /No task runs recorded yet/);
-    const idx = await cli(['index', '--embed'], root);
-    assert.equal(idx.code, 0, idx.stdout + idx.stderr);
-    assert.match(idx.stdout, /semantic search: no embedding model/);
   });
 
   it('reports unreachable endpoints clearly', async () => {

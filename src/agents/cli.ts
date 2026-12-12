@@ -1,0 +1,116 @@
+/**
+ * The command line on the bundled agents: `kurultay run` (a task), `kurultay ask` (a question,
+ * nothing changes) and the agent of `kurultay jira`. One agent process per command, on Kurultay's
+ * gateway (model fallback, the models of the configuration), in the project folder; the agent's
+ * steps are shown as it works, its questions are asked in the terminal.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import type { App } from '../app.js';
+import { projectStateDir } from '../config.js';
+import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
+import { agentGuidance } from './guidance.js';
+import { AgentHost, agentFor, userMcpServers } from './host.js';
+import { isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+
+export interface CliRunOptions {
+  /** the agent (else agents.session of the settings, else OpenCode) */
+  agent?: string;
+  /** read only: a question, nothing changes */
+  ask?: boolean;
+  /** what is asked before: the settings' agents.permissions unless --yes (nothing) */
+  permissions?: PermissionPolicy;
+  /** go on with the last conversation of this project (the agent resumes its session) */
+  resume?: boolean;
+  signal?: AbortSignal;
+  /** where the agent's text goes (stdout) and its steps (stderr) */
+  write?: (s: string) => void;
+  note?: (s: string) => void;
+  /** answers the agent's questions; default: the terminal (stdin) */
+  answer?: (a: PermissionAsk) => Promise<PermissionAnswer>;
+}
+
+export interface CliRunResult { stop: string; answer: string; agent: string; sessionId: string }
+
+/** the agent of a command: --agent, else the settings, else OpenCode */
+export function cliAgent(app: App, name?: string): AgentId {
+  if (name !== undefined) {
+    if (!isAgentId(name)) throw new Error(`no such agent: ${name} (opencode, qwen, goose, cline)`);
+    return name;
+  }
+  const a = (app.config as { agents?: Record<string, unknown> }).agents;
+  return agentFor(typeof a?.session === 'string' ? a.session : undefined);
+}
+
+/** the terminal answers an agent's question */
+async function terminalAsk(a: PermissionAsk): Promise<PermissionAnswer> {
+  if (!process.stdin.isTTY) return 'reject';
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = (await rl.question(`\n? The agent wants to: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}\n  [y] allow  [a] always  [n] reject > `)).trim().toLowerCase();
+    return answer === 'a' ? 'always' : answer === 'y' || answer === 'yes' ? 'allow' : 'reject';
+  } finally {
+    rl.close();
+  }
+}
+
+const lastFile = (root: string, agent: AgentId) => join(projectStateDir(root), 'agents', agent, 'cli-session.json');
+
+/** one command's work by the agent: the message, the agent's steps, its last answer */
+export async function cliRun(app: App, message: string, o: CliRunOptions = {}): Promise<CliRunResult> {
+  const agent = cliAgent(app, o.agent);
+  const write = o.write ?? ((s: string) => process.stdout.write(s));
+  const note = o.note ?? ((s: string) => process.stderr.write(`${s}\n`));
+  const settings = (app.config as { agentCore?: Record<string, Record<string, unknown>>; agents?: Record<string, unknown> });
+  const permissions: PermissionPolicy = o.ask ? 'read-only' : o.permissions ?? ((v) => (v === 'ask-all' || v === 'auto' ? v : 'ask-commands'))(settings.agents?.permissions);
+  const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => settings.agentCore?.[a] });
+  const label = o.ask ? 'cli-ask' : 'cli';
+  const steps = new Set<string>();
+  let answer = '';
+  try {
+    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? terminalAsk, mcpServers: userMcpServers(app.config.mcp?.servers as never) });
+    const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
+    note(`${title} · ${app.root}`);
+    // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
+    let sid: string | undefined;
+    const file = lastFile(app.root, agent);
+    if (o.resume && existsSync(file) && h.rt.canLoad) {
+      const last = (JSON.parse(readFileSync(file, 'utf8')) as { sessionId?: string }).sessionId;
+      if (last) sid = await h.rt.loadSession(last, app.root, h.mcp).then(() => last, () => undefined);
+      if (!sid) note('the last conversation could not be resumed – a new one starts');
+    }
+    let told = '';
+    if (!sid) {
+      sid = (await h.rt.newSession(app.root, h.mcp)).sessionId;
+      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify });
+      h.rt.opts.readRoots = g.readRoots;
+      told = g.text;
+    }
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ sessionId: sid, at: new Date().toISOString() }));
+    const mine = sid;
+    // replayed history of a resumed session is not shown again
+    let live = false;
+    h.rt.on('event', (id: string, e: AgentEvent) => {
+      if (id !== mine || !live) return;
+      if (e.type === 'text') {
+        answer += e.text;
+        write(e.text);
+      } else if (e.type === 'tool' && !steps.has(e.step.id)) {
+        steps.add(e.step.id);
+        answer = '';
+        note(`\n  · ${e.step.title.slice(0, 200)}`);
+      } else if (e.type === 'plan') note(`\n  todo: ${e.entries.map((x) => `${x.status === 'completed' ? '✓' : x.status === 'in_progress' ? '▸' : '·'} ${x.content}`).join('  ')}`);
+    });
+    live = true;
+    const cancel = () => h.rt.cancel(mine);
+    o.signal?.addEventListener('abort', cancel, { once: true });
+    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'));
+    o.signal?.removeEventListener('abort', cancel);
+    write('\n');
+    return { stop, answer: answer.trim(), agent: title, sessionId: sid };
+  } finally {
+    await host.close().catch(() => undefined);
+  }
+}

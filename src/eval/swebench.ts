@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createApp, loadOrBuildIndex } from '../app.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
+import { cliRun } from '../agents/cli.js';
+import { createApp } from '../app.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 
@@ -179,6 +179,8 @@ export interface RunOptions {
   keepTests?: boolean;
   onProgress?: (l: string) => void;
   signal?: AbortSignal;
+  /** the bundled agent (default: agents.session of the settings, else OpenCode) */
+  agent?: string;
 }
 
 /**
@@ -217,10 +219,9 @@ export async function runAll(o: RunOptions): Promise<{ out: string; done: number
     let error: string | undefined;
     try {
       const app = await createApp({ root: work, config: o.config, bus, ownFolder: true, requireModels: true, discoverTimeoutMs: 10_000 });
-      app.config.orchestrator.confirmMerge = false;
-      const { index } = loadOrBuildIndex(app);
-      const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(sweprompt(i), { signal: ctrl.signal });
-      status = report.status;
+      // the bundled agent works on the instance with nobody watching
+      const r = await cliRun(app, sweprompt(i), { agent: o.agent, permissions: 'auto', signal: ctrl.signal, write: () => {}, note: () => {} });
+      status = ctrl.signal.aborted ? 'timeout' : r.stop === 'end_turn' ? 'completed' : 'failed';
     } catch (e) {
       error = errorMessage(e).slice(0, 300);
       status = ctrl.signal.aborted ? 'timeout' : 'error';

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
 import { LlmGateway, MIN_AGENT_WINDOW, UsageScanner } from '../../src/agents/gateway.js';
-import { KURULTAY_MCP } from '../../src/desktop/agent-host.js';
+import { KURULTAY_MCP } from '../../src/agents/host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 

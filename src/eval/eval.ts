@@ -3,8 +3,9 @@ import { copyTree } from '../util/fs-copy.js';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { runShell } from '../agent/tools.js';
-import { createApp, loadOrBuildIndex } from '../app.js';
-import { Orchestrator } from '../orchestrator/orchestrator.js';
+import { cliRun } from '../agents/cli.js';
+import { changedIn } from '../agents/jira-run.js';
+import { createApp } from '../app.js';
 import { TimingTracker, type RunTiming } from '../orchestrator/timing.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
@@ -48,6 +49,8 @@ export interface EvalSuite {
 export interface EvalAttempt {
   task: string;
   mode: string;
+  /** the bundled agent that did it (its name and version) */
+  agent?: string;
   repeat: number;
   /** hidden tests passed after the agent's change */
   passed: boolean;
@@ -178,6 +181,8 @@ export interface EvalOptions {
   keepFailed?: boolean;
   onProgress?: (line: string) => void;
   signal?: AbortSignal;
+  /** the bundled agent that does the tasks (default: agents.session of the settings, else OpenCode) */
+  agent?: string;
   /** Kurultay version, recorded with the results */
   version?: string;
   /** JSONL file every run appends its per-mode numbers to (compare versions over time) */
@@ -366,15 +371,16 @@ async function runAttempt(opts: EvalOptions, suite: EvalSuite, task: EvalTask, m
   try {
     const app = await createApp({ root: work, config: opts.config, bus, ownFolder: true, requireModels: true, discoverTimeoutMs: 10_000 });
     if (!app.router.size) throw new Error('no usable model');
-    app.config.orchestrator.confirmMerge = false;
-    const { index } = loadOrBuildIndex(app);
-    const report = await new Orchestrator(work, app.config, app.router, app.materializer, index, bus).run(task.prompt, { signal: ctrl.signal });
-    a.status = report.status;
-    a.models = report.modelsUsed;
-    a.changedFiles = report.changedFiles.length;
-    a.iterations = report.iterations;
-    a.ownChecks = !report.finalVerify || report.finalVerify.skipped ? 'none' : report.finalVerify.ok ? 'passed' : 'failed';
-    a.files = report.changedFiles;
+    // the bundled agent does the task with nobody watching: it edits and runs commands in the work copy, nothing is asked
+    const r = await cliRun(app, task.prompt, { agent: opts.agent, permissions: 'auto', signal: ctrl.signal, write: () => {}, note: () => {} });
+    if (ctrl.signal.aborted) throw ctrl.signal.reason ?? new Error('timed out');
+    const files = await changedIn(work);
+    a.status = r.stop === 'end_turn' ? 'completed' : 'failed';
+    a.changedFiles = files.length;
+    a.iterations = 1;
+    a.ownChecks = 'none';
+    a.files = files;
+    a.agent = r.agent;
   } catch (e) {
     a.error = errorMessage(e).slice(0, 300);
     a.status = ctrl.signal.aborted ? 'timeout' : 'error';

@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { collect, loadInstances, patchOf, prepare, readPredictions, runAll, sampleInstances, sweprompt } from '../../src/eval/swebench.js';
-import { DEFAULT_MOCK_MODELS, startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { DEFAULT_MOCK_MODELS, startMockServer, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { TEST_AGENT } from '../desktop-agent.js';
 import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -12,10 +13,18 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd,
 let mock: MockServerHandle;
 const prevHome = process.env.KURULTAY_HOME;
 before(async () => {
-  mock = await startMockServer(DEFAULT_MOCK_MODELS);
+  // the bundled agent's stand-in: it implements clamp when asked, and nothing else
+  process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r: MockRequest) => {
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    const at = r.messages.map((x) => x.role).lastIndexOf('user');
+    const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
+    return /Implement clamp/.test(String(r.messages[at]?.content ?? '')) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/mathutil.js', content: 'export function clamp(v, a, b) {\n  return Math.min(Math.max(v, a), b);\n}\n' } } } : { content: 'Done.' };
+  } })));
   process.env.KURULTAY_HOME = tmpProject({});
 });
 after(() => {
+  delete process.env.KURULTAY_TEST_AGENT;
   if (prevHome === undefined) delete process.env.KURULTAY_HOME;
   else process.env.KURULTAY_HOME = prevHome;
   return mock.close();

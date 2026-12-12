@@ -1,5 +1,4 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -38,7 +37,8 @@ import { FolderSnapshot } from '../agents/snapshot.js';
 import { agentGuidance, type Guidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
-import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from './agent-host.js';
+import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
+import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -388,8 +388,6 @@ function conversationFile(s: SessionData): string {
 }
 
 /** what a Jira run's agent is told on top of the issue: nobody watches, it decides by itself */
-const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message.';
-
 /**
  * A folder of Kurultay's, deleted. Git keeps its objects read-only, and on Windows a read-only file
  * may refuse to go: when the first try fails, every file is made writable and it is tried again.
@@ -409,23 +407,6 @@ export function removeTree(target: string): void {
     }
   }
   rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}
-
-/** files changed in a work tree (not committed yet), as git status lists them */
-async function changedIn(root: string): Promise<string[]> {
-  try {
-    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
-    const parts = out.split('\0').filter(Boolean);
-    const files: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      files.push(p.slice(3));
-      if (/^R|^C/.test(p)) i++; // a rename's second name
-    }
-    return files.filter((f) => !f.startsWith('.kurultay/'));
-  } catch {
-    return [];
-  }
 }
 
 export class DesktopService extends EventEmitter {
@@ -2237,12 +2218,9 @@ export class DesktopService extends EventEmitter {
   private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<Pick<RunReport, 'status' | 'changedFiles' | 'finalVerify' | 'reportPath' | 'noChange'>> {
     const agent = agentFor(run.agent ?? this.agentChoice('jira'));
     const host = await this.agentHost();
-    const router = this.agentRouter();
-    const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
-    const chosen = this.jiraModelChoice();
-    const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? router.rank('coder', { ignoreReserved: true }).find(fit);
+    const pick = jiraModel(this.agentRouter(), this.jiraModelChoice());
     if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
-    run.model = pick.caps.model;
+    run.model = pick.model;
     this.changed('usage', '', 0);
     const label = `jira:${run.key ?? ''}`;
     this.runEvents.set(label, (e) => {
@@ -2255,44 +2233,15 @@ export class DesktopService extends EventEmitter {
         }
       }
     });
-    let h: RunHandle | undefined;
-    let sid: string | undefined;
-    let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
-    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
-    ctx.signal.addEventListener('abort', cancel, { once: true });
     try {
-      h = await host.run(agent, label, { cwd: root, purpose: 'jira', label, unattendedRoot: root, ownsReserved: true, mcpServers: this.userMcp() });
-      host.pin(h, pick.caps.key);
-      const title = h.rt.spec.title;
-      run.log?.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it, on ${pick.caps.model} (kept for this issue)`, [], { stage: 'agent' });
-      sid = (await h.rt.newSession(root, h.mcp)).sessionId;
-      const guide = this.guidance(root, stateDirFor(root));
-      h.rt.opts.readRoots = guide.readRoots;
-      let answer = '';
-      const mine = sid;
-      onEvent = (id, e) => {
-        if (id !== mine) return;
-        run.log?.onAgentEvent(e, title, root);
-        if (e.type === 'text') answer += e.text;
-      };
-      h.rt.on('event', onEvent);
-      const message = [guide.text, task, UNATTENDED].filter(Boolean).join('\n\n');
-      const stop = await h.rt.prompt(sid, message);
-      if (stop === 'cancelled' || ctx.signal.aborted) throw ctx.signal.reason ?? new Error('stopped');
-      const changed = await changedIn(root);
-      return {
-        status: stop === 'end_turn' ? 'completed' : 'failed',
-        changedFiles: changed,
-        finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
-        reportPath: '',
-        ...(!changed.length ? { noChange: answer.trim().slice(0, 1500) || `${title} made no change` } : {}),
-      };
+      return await jiraAgentRun({
+        host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(),
+        guidance: this.guidance(root, stateDirFor(root)),
+        onStart: (title, version) => run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' }),
+        onEvent: (e, title) => run.log?.onAgentEvent(e, title, root),
+      });
     } finally {
-      ctx.signal.removeEventListener('abort', cancel);
-      if (h && onEvent) h.rt.off('event', onEvent);
       this.runEvents.delete(label);
-      // the agent's process of this issue ends with the run: the next run of the issue starts it again
-      await host.end(agent, label).catch(() => undefined);
     }
   }
 

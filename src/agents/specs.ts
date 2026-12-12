@@ -67,6 +67,8 @@ export interface AgentSpec {
   locked?: Array<{ key: string; why: string }>;
   /** what the agent left running on its own when it closes (a background process outside its tree): stopped */
   stopHelpers?(home: string): void;
+  /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
+  interactive?(args: string[]): string[];
 }
 
 /** why a setting of an agent is not the user's to change */
@@ -178,6 +180,7 @@ export const opencode: AgentSpec = {
   bin: (p) => lockBin('opencode', p),
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
+  interactive: (args) => args.filter((a) => a !== 'acp'),
   locked: [
     ...['provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model'].map((key) => ({ key, why: WHY.gateway })),
     { key: 'autoupdate', why: WHY.update },
@@ -227,6 +230,7 @@ export const qwen: AgentSpec = {
   bin: (p) => lockBin('qwen', p),
   acpMcp: true,
   modelValue: (id) => id,
+  interactive: (args) => args.filter((a) => a !== '--acp'),
   locked: [
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
@@ -264,6 +268,7 @@ export const goose: AgentSpec = {
   bin: (p) => lockBin('goose', p),
   acpMcp: true,
   modelValue: (id) => id,
+  interactive: (args) => args.map((a) => (a === 'acp' ? 'session' : a)),
   locked: [
     ...['GOOSE_PROVIDER', 'GOOSE_MODEL', 'GOOSE_PROVIDER__TYPE', 'GOOSE_PROVIDER__HOST', 'GOOSE_PROVIDER__API_KEY', 'GOOSE_CONTEXT_LIMIT', 'GOOSE_TOOLSHIM', 'GOOSE_TOOLSHIM_BACKEND', 'GOOSE_TOOLSHIM_OLLAMA_MODEL', 'GOOSE_TOOLSHIM_MODEL'].map((key) => ({ key, why: WHY.gateway })),
     ...['GOOSE_TELEMETRY_ENABLED', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_SDK_DISABLED', 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_URL', 'LANGFUSE_INIT_PROJECT_PUBLIC_KEY', 'LANGFUSE_INIT_PROJECT_SECRET_KEY'].map((key) => ({ key, why: WHY.telemetry })),
@@ -313,6 +318,7 @@ export const cline: AgentSpec = {
       // no hub
     }
   },
+  interactive: (args) => args.map((a) => (a === '--acp' ? '--tui' : a)),
   locked: [
     ...['provider', 'key', 'model'].map((key) => ({ key, why: WHY.gateway })),
     { key: 'update', why: WHY.update },

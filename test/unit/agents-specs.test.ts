@@ -113,6 +113,14 @@ describe('bundled agents', () => {
     assert.ok(existsSync(c.home));
   });
 
+  it('kurultay tui: each agent\'s own terminal interface instead of its ACP mode, with the same settings', () => {
+    const args = (id: (typeof AGENT_IDS)[number]) => AGENTS[id].interactive!(AGENTS[id].prepare(ctx({ node: { command: '/n' } })).args);
+    assert.deepEqual(args('opencode'), []);
+    assert.equal(args('qwen').includes('--acp'), false);
+    assert.deepEqual(args('goose'), ['session', '--with-builtin', 'developer']);
+    assert.ok(args('cline').includes('--tui') && !args('cline').includes('--acp'));
+  });
+
   it('merge: nested objects merge, the second wins, arrays are replaced', () => {
     assert.deepEqual(merge({ a: { b: 1, c: [1, 2] }, d: 1 }, { a: { c: [3] }, e: 2 }), { a: { b: 1, c: [3] }, d: 1, e: 2 });
   });
