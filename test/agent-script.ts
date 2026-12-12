@@ -63,5 +63,5 @@ export function agentScript(req: MockRequest): MockReply {
   return { content: 'PONG' };
 }
 
-/** the mock models an agent may ask for: the gateway names, and Cline's built-in default until the gateway maps every name */
-export const SCRIPTED_MODELS: MockModel[] = ['auto', 'fast', 'gpt-4o'].map((id) => ({ id, quality: 'good', tools: true, ctx: 200_000, handler: agentScript }));
+/** two scripted models behind the gateway: the router's pick and the fastest */
+export const SCRIPTED_MODELS: MockModel[] = ['m-strong', 'm-quick'].map((id) => ({ id, quality: 'good', tools: true, ctx: 200_000, handler: agentScript }));

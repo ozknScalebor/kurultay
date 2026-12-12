@@ -17,6 +17,11 @@ export function clientFor(ep: EndpointConfig, override?: { apiKey?: string }): O
 export class OpenAICompatClient {
   constructor(readonly endpoint: EndpointConfig) {}
 
+  /** a raw POST to the endpoint (the LLM gateway passes agents' requests through as they are) */
+  post(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+    return fetch(`${this.endpoint.baseUrl}${path}`, { method: 'POST', headers: this.headers(), body: JSON.stringify(body), signal });
+  }
+
   private headers(): Record<string, string> {
     const h: Record<string, string> = { 'content-type': 'application/json', ...(this.endpoint.headers ?? {}) };
     if (this.endpoint.apiKey && this.endpoint.apiKey !== 'none') h.authorization = `Bearer ${this.endpoint.apiKey}`;

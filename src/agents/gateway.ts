@@ -1,0 +1,285 @@
+/**
+ * The Kurultay LLM gateway: a local OpenAI-compatible endpoint (127.0.0.1 only) every bundled agent
+ * talks to instead of the company's model servers. The agent asks for a virtual model
+ * (`auto`, `fast`, or a pinned model key); the gateway picks a real model with the router, passes the
+ * request through unchanged (only `model` and the credentials are replaced) and streams the answer back.
+ *
+ * Fallback: a model that does not start answering in time (the router's first-token limit, 30 s by
+ * default) or fails with 429 / 5xx / a connection error is reported to the router (quarantine, circuit
+ * breaker, fewer slots) and the same request goes to the next model – the agent never notices.
+ * Once tokens have reached the agent a failure ends the stream; the agent retries and the gateway
+ * sends that retry to a healthy model. The real API keys never leave Kurultay: each agent run gets a
+ * local key of its own, which also tells the gateway what the request is for (session, Jira, review).
+ */
+import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { type AddressInfo } from 'node:net';
+import { classifyHttp, toLlmError } from '../llm/client.js';
+import type { ModelHandle, Router } from '../llm/router.js';
+import { LlmError } from '../llm/types.js';
+import { estimateTokens } from '../util/text.js';
+import type { EventBus } from '../util/events.js';
+import type { GatewayModel } from './specs.js';
+
+/** what an agent run is for: the gateway names it in the events (usage bars, logs) */
+export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
+
+/** models below this window cannot hold a ready-made agent's own prompt and tools: never given agent work */
+export const MIN_AGENT_WINDOW = 16_384;
+
+export interface GatewayKey { purpose: GatewayPurpose; label?: string; /** the model the user pinned for this run (a router key) */ pinned?: string }
+
+export interface GatewayRequestInfo { key: GatewayKey; asked: string; model: string; promptTokens: number; tools: boolean }
+
+export interface GatewayOptions {
+  /** wait this long for the first byte of an answer before moving on (default: the router's first-token limit for the model) */
+  firstByteMs?: number;
+  /** longest gap between two chunks once an answer streams (default: the router's idle limit) */
+  idleMs?: number;
+}
+
+interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
+
+export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fallback: [{ from: string; reason: string; key: GatewayKey }] }> {
+  private server?: Server;
+  private readonly keys = new Map<string, GatewayKey>();
+  port = 0;
+
+  constructor(private readonly router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
+    super();
+  }
+
+  get baseUrl(): string {
+    return `http://127.0.0.1:${this.port}/v1`;
+  }
+
+  /** a local key for one agent run; revoke it when the run ends */
+  issueKey(k: GatewayKey): string {
+    const key = `kurultay-${k.purpose}-${randomBytes(18).toString('hex')}`;
+    this.keys.set(key, k);
+    return key;
+  }
+
+  revokeKey(key: string): void {
+    this.keys.delete(key);
+  }
+
+  /** change the pinned model of a run (the Model button) */
+  pin(key: string, model: string | undefined): void {
+    const k = this.keys.get(key);
+    if (k) k.pinned = model;
+  }
+
+  /** models that may take agent work: they call tools natively and their window holds an agent's prompt */
+  agentModels(): ModelHandle[] {
+    return this.router.list().filter((h) => h.caps.reachable && h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+  }
+
+  /**
+   * The virtual models every agent is configured with. `auto` reports the smallest window of the
+   * models it may route to, so an agent compacts its history before any of them would overflow;
+   * `fast` is the fastest model's; every agent model is also offered by its key (a pinned session).
+   */
+  models(): GatewayModel[] {
+    const list = this.agentModels();
+    const all = list.length ? list : this.router.list();
+    const minWindow = all.length ? Math.min(...all.map((h) => h.caps.contextWindow)) : 32_768;
+    const fastest = this.fastOrder(all)[0];
+    const out = (h: ModelHandle | undefined, ctx: number): number => Math.min(h?.caps.maxOutputTokens || 8192, Math.max(1024, Math.floor(ctx / 4)));
+    return [
+      { id: 'auto', name: 'Kurultay (best available)', context: minWindow, output: out(all[0], minWindow), tools: true },
+      { id: 'fast', name: 'Kurultay (fastest)', context: fastest?.caps.contextWindow ?? minWindow, output: out(fastest, fastest?.caps.contextWindow ?? minWindow), tools: true },
+      ...list.map((h) => ({ id: h.caps.key, name: h.caps.key, context: h.caps.contextWindow, output: out(h, h.caps.contextWindow), tools: true })),
+    ];
+  }
+
+  private fastOrder(list: ModelHandle[]): ModelHandle[] {
+    const ms = (h: ModelHandle): number => this.router.msPerToken(h) ?? Number.POSITIVE_INFINITY;
+    return [...list].sort((a, b) => ms(a) - ms(b));
+  }
+
+  /** the models to try for a request, in order */
+  candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): ModelHandle[] {
+    const fits = (h: ModelHandle): boolean => h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools);
+    const ranked = this.router.rank('coder').filter(fits);
+    const ordered = asked === 'fast' ? this.fastOrder(ranked) : ranked;
+    const pinnedKey = this.router.get(asked) ? asked : key.pinned;
+    const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
+    if (!pinned) return ordered;
+    // a pinned model goes first; the others stay as backups so the work does not stop when it does
+    const rest = ordered.filter((h) => h !== pinned);
+    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() ? [pinned, ...rest] : rest;
+  }
+
+  async start(): Promise<number> {
+    if (this.server) return this.port;
+    const srv = createServer((req, res) => { void this.handle(req, res); });
+    srv.keepAliveTimeout = 65_000;
+    await new Promise<void>((resolve, reject) => {
+      srv.once('error', reject);
+      srv.listen(0, '127.0.0.1', () => resolve());
+    });
+    this.server = srv;
+    this.port = (srv.address() as AddressInfo).port;
+    return this.port;
+  }
+
+  async close(): Promise<void> {
+    const s = this.server;
+    this.server = undefined;
+    if (!s) return;
+    s.closeAllConnections?.();
+    await new Promise<void>((r) => s.close(() => r()));
+  }
+
+  private auth(req: IncomingMessage): GatewayKey | undefined {
+    const h = req.headers.authorization ?? '';
+    const k = h.startsWith('Bearer ') ? h.slice(7).trim() : String(req.headers['x-api-key'] ?? '');
+    return this.keys.get(k);
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = (req.url ?? '').split('?')[0];
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}): void => {
+      if (res.headersSent) { res.end(); return; }
+      res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
+    };
+    const key = this.auth(req);
+    if (!key) { req.resume(); return json(401, { error: { message: 'Unknown key: this endpoint only serves agents started by Kurultay', type: 'invalid_api_key' } }); }
+    if (req.method === 'GET' && /\/models\/?$/.test(url)) {
+      return json(200, { object: 'list', data: this.models().map((m) => ({ id: m.id, object: 'model', owned_by: 'kurultay', name: m.name, context_length: m.context, max_model_len: m.context, max_output_tokens: m.output })) });
+    }
+    if (req.method !== 'POST' || !/\/chat\/completions\/?$/.test(url)) { req.resume(); return json(404, { error: { message: `Not served by the Kurultay gateway: ${req.method} ${url}` } }); }
+    let raw = '';
+    for await (const c of req) raw += c;
+    let body: ChatBody;
+    try { body = JSON.parse(raw) as ChatBody; } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
+    const asked = String(body.model ?? 'auto').replace(/^kurultay\//, '');
+    const tools = Array.isArray(body.tools) && body.tools.length > 0;
+    const promptTokens = estimateTokens(JSON.stringify(body.messages ?? []) + (tools ? JSON.stringify(body.tools) : ''));
+    const ctrl = new AbortController();
+    // the agent hung up (Stop, or it gave up): stop the model too
+    res.on('close', () => { if (!res.writableFinished) ctrl.abort(new Error('the agent closed the request')); });
+    const list = this.candidates(asked, key, promptTokens, tools);
+    if (!list.length) return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused, busy elsewhere or too small`, type: 'server_error' } }, { 'retry-after': '10' });
+    const errors: string[] = [];
+    for (const h of list) {
+      if (ctrl.signal.aborted) return;
+      const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
+      if (r === 'done') return;
+      errors.push(r.message);
+      if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
+      this.emit('fallback', { from: h.caps.key, reason: r.message, key });
+    }
+    json(503, { error: { message: `No model answered: ${errors.join(' | ').slice(0, 1500)}`, type: 'server_error' } }, { 'retry-after': '10' });
+  }
+
+  /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse): Promise<'done' | LlmError> {
+    const slots = this.router.slotsFor(h.caps.endpoint);
+    if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
+    try { await slots.acquire(outer.signal); } catch { return 'done'; }
+    const ctrl = new AbortController();
+    const onOuter = (): void => ctrl.abort(outer.signal.reason);
+    outer.signal.addEventListener('abort', onOuter, { once: true });
+    const limits = this.router.timeoutsFor(h, promptTokens);
+    const firstMs = this.opts.firstByteMs ?? limits.firstTokenTimeoutMs ?? 120_000;
+    const idleMs = this.opts.idleMs ?? limits.idleTimeoutMs ?? 120_000;
+    let timer: NodeJS.Timeout | undefined;
+    let fired = '';
+    const arm = (ms: number, why: string): void => { clearTimeout(timer); timer = setTimeout(() => { fired = why; ctrl.abort(new Error(why)); }, ms); };
+    const started = Date.now();
+    const stream = body.stream === true;
+    const upstream: ChatBody = { ...body, model: h.caps.model, ...(stream ? { stream_options: { ...(body.stream_options ?? {}), include_usage: true } } : {}), ...(h.override.extraBody ?? {}) };
+    this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
+    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
+    let sent = false;
+    try {
+      arm(firstMs, `no answer in ${Math.round(firstMs / 1000)} s`);
+      const up = await h.client.post('/chat/completions', upstream, ctrl.signal);
+      if (!up.ok) {
+        clearTimeout(timer);
+        const text = (await up.text().catch(() => '')).slice(0, 2000);
+        const err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
+        this.fail(h, err, key);
+        return err;
+      }
+      const ctype = up.headers.get('content-type') ?? 'application/json';
+      if (!up.body) throw new LlmError(`${h.caps.key} sent an empty answer`, 'server', undefined, h.caps.key);
+      const reader = up.body.getReader();
+      // wait for the first chunk before answering the agent: until then another model can still take over
+      let first = await reader.read();
+      while (!first.done && !first.value?.length) first = await reader.read();
+      arm(idleMs, `the answer stopped for ${Math.round(idleMs / 1000)} s`);
+      res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
+      sent = true;
+      const usage = new UsageScanner();
+      const pump = (chunk: Uint8Array): void => { usage.feed(chunk); res.write(chunk); };
+      if (!first.done && first.value) pump(first.value);
+      while (!first.done) {
+        const r = await reader.read();
+        if (r.done) break;
+        arm(idleMs, `the answer stopped for ${Math.round(idleMs / 1000)} s`);
+        if (r.value) pump(r.value);
+      }
+      clearTimeout(timer);
+      res.end();
+      const u = usage.result(stream);
+      const durationMs = Date.now() - started;
+      this.router.noteSuccess(h, { durationMs, usage: { promptTokens: u.prompt ?? promptTokens, completionTokens: u.completion ?? 0 } });
+      this.bus?.emitEvent('llm.response', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, ms: durationMs, in: u.prompt ?? promptTokens, out: u.completion ?? 0, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
+      return 'done';
+    } catch (e) {
+      clearTimeout(timer);
+      if (outer.signal.aborted) { if (!res.writableEnded) res.end(); return 'done'; }
+      const err = fired ? new LlmError(`timeout (${h.caps.key}): ${fired}`, 'timeout', undefined, h.caps.key) : toLlmError(e, h.caps.key);
+      this.fail(h, err, key);
+      if (sent) { res.destroy(err); return 'done'; } // tokens already reached the agent: it sees a broken stream and retries
+      return err;
+    } finally {
+      clearTimeout(timer);
+      outer.signal.removeEventListener('abort', onOuter);
+      slots.release();
+    }
+  }
+
+  private fail(h: ModelHandle, err: LlmError, key: GatewayKey): void {
+    if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
+    this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, purpose: `agent.${key.purpose}`, via: 'gateway' } });
+  }
+}
+
+/** reads the token counts out of an OpenAI answer (the last `usage` of a stream, or of a JSON body) */
+export class UsageScanner {
+  private tail = '';
+  private whole = '';
+  prompt?: number;
+  completion?: number;
+
+  feed(chunk: Uint8Array): void {
+    const s = Buffer.from(chunk).toString('utf8');
+    if (this.whole.length < 4_000_000) this.whole += s;
+    const text = this.tail + s;
+    const lines = text.split('\n');
+    this.tail = lines.pop() ?? '';
+    for (const l of lines) this.line(l);
+  }
+
+  private line(l: string): void {
+    if (!l.startsWith('data:') || !l.includes('"usage"')) return;
+    try { this.take((JSON.parse(l.slice(5).trim()) as { usage?: { prompt_tokens?: number; completion_tokens?: number } }).usage); } catch { /* partial or not JSON */ }
+  }
+
+  private take(u: { prompt_tokens?: number; completion_tokens?: number } | undefined | null): void {
+    if (!u) return;
+    if (typeof u.prompt_tokens === 'number') this.prompt = u.prompt_tokens;
+    if (typeof u.completion_tokens === 'number') this.completion = u.completion_tokens;
+  }
+
+  result(stream: boolean): { prompt?: number; completion?: number } {
+    if (this.tail) this.line(this.tail);
+    if (!stream && this.prompt === undefined) { try { this.take((JSON.parse(this.whole) as { usage?: { prompt_tokens?: number; completion_tokens?: number } }).usage); } catch { /* not JSON */ } }
+    return { prompt: this.prompt, completion: this.completion };
+  }
+}

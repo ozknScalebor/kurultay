@@ -13,8 +13,10 @@ import type { AcpMcpServerStdio } from '../../src/agents/acp.js';
 import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
+import { LlmGateway } from '../../src/agents/gateway.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
+import { caps, config, routerFor } from '../helpers.js';
 
 export interface ContractExpect {
   /** the agent calls an MCP tool Kurultay gives it (true), or why not yet */
@@ -37,6 +39,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
   describe(`${spec.title} ${spec.version}: contract`, { skip, timeout: 600_000 }, () => {
     let mock: MockServerHandle;
+    let gateway: LlmGateway;
+    let localKey = '';
     let fence: NetworkFence;
     // the long form of the path (Windows' temp folder is often an 8.3 short name, which agents see as another folder)
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-agent-${id}-`)));
@@ -53,8 +57,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
     const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
     const make = (permissions: PermissionPolicy = 'ask-commands'): AgentRuntime => new AgentRuntime({
-      agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: mock.url, apiKey: 'local-test-key',
-      models: [{ id: 'auto', context: 200_000, output: 8192, tools: true }, { id: 'fast', context: 200_000, output: 8192, tools: true }],
+      agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: gateway.baseUrl, apiKey: localKey,
+      models: gateway.models(),
       fenceEnv: fence.env(), permissions,
       mcpServers: mcpServers.map((s) => ({ name: s.name, command: s.command, args: s.args, env: Object.fromEntries(s.env.map((e) => [e.name, e.value])) })),
       askPermission: async (a) => { asked.push(a); return answers.shift() ?? 'reject'; },
@@ -73,7 +77,17 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       // the agent must not write into the user's home: give the whole test a fresh one and look at it afterwards
       process.env.HOME = userHome;
       process.env.USERPROFILE = userHome;
+      // agent → Kurultay's gateway → two scripted "models": m-strong (the router's pick) and m-quick (the fastest)
       mock = await startMockServer(SCRIPTED_MODELS);
+      const cfg = config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'REAL-MOCK-KEY' }] });
+      const router = routerFor(cfg, [
+        caps('m-strong', 'mock', { contextWindow: 200_000, tokensPerSec: 20, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } }),
+        caps('m-quick', 'mock', { contextWindow: 200_000, tokensPerSec: 200, roleScores: { planner: 0.5, coder: 0.5, summarizer: 0.5, reviewer: 0.5, judge: 0.5, fast: 0.5 } }),
+      ]);
+      router.speedBand = 0;
+      gateway = new LlmGateway(router);
+      await gateway.start();
+      localKey = gateway.issueKey({ purpose: 'test', label: id });
       fence = new NetworkFence();
       await fence.start();
       rt = make();
@@ -83,6 +97,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     after(async () => {
       await rt?.close();
       await fence?.close();
+      await gateway?.close();
       await mock?.close();
       process.env.HOME = homeBefore.HOME;
       process.env.USERPROFILE = homeBefore.USERPROFILE;
@@ -101,7 +116,11 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.equal(r.stop, 'end_turn');
       assert.match(r.said, /PONG/);
       const auths = new Set(mock.log.map((l) => l.auth));
-      assert.deepEqual([...auths], ['Bearer local-test-key']);
+      assert.deepEqual([...auths], ['Bearer REAL-MOCK-KEY'], 'the model server gets the real key from the gateway');
+      const used = new Set(mock.log.filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
+      assert.deepEqual([...used], ['m-strong'], 'the router\'s pick');
+      const leaked = readdirSync(home, { recursive: true }).map(String).filter((f) => { const p = join(home, f); return statSync(p).isFile() && statSync(p).size < 5_000_000 && readFileSync(p, 'utf8').includes('REAL-MOCK-KEY'); });
+      assert.deepEqual(leaked, [], 'the real key is in none of the agent\'s files');
     });
 
     it('writes a file with its own tool and reports the step with the file', async () => {
@@ -138,13 +157,13 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.ok(Date.now() - t0 < 15_000, 'promptly');
     });
 
-    it('switches the session to another gateway model', { skip: expect.modelSwitch === true ? false : expect.modelSwitch }, async () => {
-      await rt.setModel(sessionId, 'fast');
+    it('switches the session to another model (the Model button pins one)', { skip: expect.modelSwitch === true ? false : expect.modelSwitch }, async () => {
+      await rt.setModel(sessionId, 'm-quick@mock');
       const n = mock.log.length;
       const r = await turn('ping after switch');
       assert.equal(r.stop, 'end_turn');
       const models = new Set(mock.log.slice(n).filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
-      assert.deepEqual([...models], ['fast']);
+      assert.deepEqual([...models], ['m-quick'], 'the pinned model');
     });
 
     it('calls the review_comment tool of the Kurultay MCP server', { skip: expect.mcp === true ? false : expect.mcp }, async () => {
@@ -175,7 +194,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       // empty folders do not count (a runtime may create %APPDATA% under the home it is given); files do
       const homeFiles = readdirSync(userHome, { recursive: true }).map(String).filter((f) => statSync(join(userHome, f)).isFile())
         // PowerShell's own caches when the agent's command runs in it on Windows: the command's, not the agent's
-        .filter((f) => !/^AppData[\\/]Local[\\/]Microsoft[\\/]Windows[\\/]PowerShell[\\/]/.test(f));
+        .filter((f) => !/^AppData[\\/]Local[\\/]Microsoft[\\/](Windows[\\/])?PowerShell[\\/]/.test(f));
       assert.deepEqual(homeFiles, [], `the user's home got: ${homeFiles.slice(0, 10).join(', ')}`);
     });
 

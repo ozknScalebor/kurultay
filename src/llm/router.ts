@@ -480,7 +480,19 @@ export class Router {
     s.setLimit(s.limit + 1);
   }
 
-  private onSuccess(h: ModelHandle, r: ChatResult): void {
+  /** a request that did not go through callModel (the LLM gateway) succeeded: health, speed, slots */
+  noteSuccess(h: ModelHandle, r: Pick<ChatResult, 'durationMs' | 'usage'>): void {
+    this.onSuccess(h, r);
+    this.learnWindow(h, r.usage.promptTokens + r.usage.completionTokens);
+  }
+
+  /** a request that did not go through callModel failed: quarantine on timeouts, circuit breaker, fewer slots on 429 */
+  noteFailure(h: ModelHandle, e: LlmError): void {
+    if (e.kind === 'rate_limit') this.fewerSlots(h.caps.endpoint);
+    this.onFailure(h, e);
+  }
+
+  private onSuccess(h: ModelHandle, r: Pick<ChatResult, 'durationMs' | 'usage'>): void {
     this.moreSlots(h.caps.endpoint);
     h.health.consecutiveFailures = 0;
     h.health.consecutiveTimeouts = 0;
