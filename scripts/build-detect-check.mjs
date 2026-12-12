@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // On demand (GitHub Actions: "Build commands found by themselves", or `node scripts/build-detect-check.mjs`
 // after `npm run build`): sample projects without any build command – C++ with CMake, Java with
-// Maven, each also with a CI pipeline whose command needs a value from outside – must have their
-// build found by Kurultay (the build system, the pipeline, the build files) and must build and
-// pass their tests with it. Needs cmake + a C++ compiler, a JDK and Maven.
+// Maven, each also with a CI pipeline whose command needs a value from outside (it then waits for
+// verify.variables and the build system decides) – must have their build found by Kurultay and must
+// build and pass their tests with it. The commands are what the bundled agent is told. Needs cmake +
+// a C++ compiler, a JDK and Maven.
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -12,8 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const load = (p) => import(pathToFileURL(join(repo, 'dist', 'src', p)).href);
 const { createApp } = await load('app.js');
-const { resolvePipelineVars } = await load('analyze/pipeline-vars.js');
-const { runShell } = await load('agent/tools.js');
+const { runShell } = await load('util/shell.js');
 
 const home = mkdtempSync(join(tmpdir(), 'k-detect-home-'));
 process.env.KURULTAY_HOME = home;
@@ -32,7 +32,7 @@ const cases = [
     test: /^ctest --test-dir build/,
   },
   {
-    name: 'C++ / CMake presets, a pipeline with --preset $PRESET',
+    name: 'C++ / CMake presets, a pipeline with --preset $PRESET: the preset for this OS',
     from: 'samples/cpp-telemetry',
     drop: ['kurultay.config.json'],
     files: {
@@ -49,10 +49,9 @@ const cases = [
       // the pipeline passes the preset from outside (a CI/CD variable)
       '.gitlab-ci.yml': 'build:\n  stage: build\n  script:\n    - cmake --preset $PRESET\n    - cmake --build --preset $PRESET-build\ntest:\n  stage: test\n  script:\n    - ctest --preset $PRESET-test\n',
     },
-    pipeline: true,
-    source: '.gitlab-ci.yml',
+    source: 'CMakePresets.json',
     build: win ? /^cmake --preset ci-windows && cmake --build --preset ci-windows-build$/ : /^cmake --preset ci-linux && cmake --build --preset ci-linux-build$/,
-    test: win ? /^ctest --preset ci-windows-test$/ : /^ctest --preset ci-linux-test$/,
+    test: win ? /^ctest --preset ci-windows-test/ : /^ctest --preset ci-linux-test/,
   },
   {
     name: 'C++ / CMake presets, nothing configured: the preset for this OS',
@@ -78,12 +77,11 @@ const cases = [
     test: /^mvn -B -q test$/,
   },
   {
-    name: 'Java / Maven, a pipeline with -P%PLATFORM%',
+    name: 'Java / Maven, a pipeline with -P%PLATFORM%: the build system',
     from: 'samples/java-maven',
     files: { '.gitlab-ci.yml': 'build:\n  script:\n    - mvn -B clean package -P%PLATFORM%\n' },
-    pipeline: true,
-    source: '.gitlab-ci.yml',
-    build: win ? /^mvn -B clean package -Pwin64$/ : /^mvn -B clean package -Plinux64$/,
+    source: 'pom.xml',
+    build: /^mvn -B -q -DskipTests package$/,
   },
 ];
 
@@ -96,12 +94,7 @@ for (const c of cases.filter((x) => !only || only.test(x.name))) {
   const lines = [];
   const say = (l) => lines.push(`  ${l}`);
   try {
-    let app = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
-    if (c.pipeline) {
-      const r = await resolvePipelineVars({ root, stateDir: app.stateDir, config: app.config, log: (l) => say(`· ${l}`) });
-      say(`values: ${JSON.stringify(Object.fromEntries(Object.entries(r?.vars ?? {}).map(([k, v]) => [k, `${v.value} (${v.from})`])))}`);
-      app = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
-    }
+    const app = await createApp({ root, config: cfgFile, requireModels: false, learn: false });
     const v = app.config.verify;
     say(`from:  ${app.verifyFrom}`);
     say(`build: ${v.build}`);

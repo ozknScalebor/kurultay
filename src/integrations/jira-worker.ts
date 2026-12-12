@@ -13,7 +13,6 @@ import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
-import type { KEvent } from '../util/events.js';
 import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
@@ -75,8 +74,6 @@ export interface JiraRunOptions {
   issue?: string;
   /** every line of progress, with its kind (heading, step, warning…) for the display */
   onProgress?: (line: string, kind: JiraLineKind) => void;
-  /** the events of the run (the console shows them in its live activity block) */
-  events?: (e: KEvent) => void;
   signal?: AbortSignal;
   /**
    * the repository and target branch come from the issue (@kurultay{repo:<url>, target_branch:<b>})

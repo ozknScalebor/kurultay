@@ -2153,15 +2153,6 @@ export class DesktopService extends EventEmitter {
         if (line.startsWith('pipeline\t')) return;
         run.log?.onJiraLine(line, kind);
       },
-      events: (e) => {
-        run.log?.onEvent(e);
-        trackJira(e);
-        // the model the agent works on: the project sessions keep off it
-        if (e.type === 'worker.start' || e.type === 'worker.failover') {
-          run.model = short(String((e.type === 'worker.start' ? e.data?.model : e.data?.to) ?? ''));
-          this.changed('usage', '', 0);
-        }
-      },
     });
     run.worker = worker;
     const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);

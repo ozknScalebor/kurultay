@@ -336,3 +336,33 @@ jobs:
     assert.deepEqual([own.config.verify.build, own.verifyFrom], ['make', undefined]);
   });
 });
+
+describe('GitHub workflows: expressions and matrices', () => {
+  it('fallbacks in expressions, a matrix include for this host, a folder next to the checkout; broken YAML gives nothing', () => {
+    const wf = [
+      'jobs:',
+      '  build:',
+      '    runs-on: ${{ matrix.os }}',
+      '    strategy:',
+      '      matrix:',
+      '        include:',
+      '          - os: ubuntu-latest',
+      '            cc: gcc',
+      '          - os: windows-latest',
+      '            cc: cl',
+      '            extra: x',
+      '    steps:',
+      "      - run: cmake -S . -B ${{ runner.workspace }}/out -DEX=${{ matrix.examples || 'ON' }} -DCC=${{ matrix.cc }}",
+      '      - run: cmake --build ${{ runner.workspace }}/out',
+      '      - run: ctest --test-dir ${{ runner.workspace }}/out',
+    ].join('\n');
+    const linux = verifyFromPipeline(wf, 'ci.yml', 'linux')!;
+    assert.match(linux.build!, /-DEX=ON -DCC=gcc/);
+    assert.match(linux.build!, /cmake -S \. -B \.\/out /, 'a folder next to the checkout is one inside the project here');
+    assert.match(linux.test!, /^ctest --test-dir \.\/out$/);
+    assert.match(verifyFromPipeline(wf, 'ci.yml', 'win32')!.build!, /-DCC=cl/);
+    assert.equal(verifyFromPipeline('jobs: [unclosed', 'ci.yml', 'linux'), undefined);
+    const env = 'env:\n  EX: OFF\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cmake -S . -B b -DEX=${{ env.EX || \'ON\' }} && cmake --build b\n';
+    assert.match(verifyFromPipeline(env, 'ci.yml', 'linux')!.build!, /-DEX=OFF/);
+  });
+});

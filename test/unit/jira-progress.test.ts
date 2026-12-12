@@ -23,3 +23,21 @@ describe('Jira progress lines', () => {
   });
 
 });
+
+describe('the Done list of kurultay jira', () => {
+  it('one line per issue: a mark by its end, the merge request, the first line of an error', async () => {
+    const { formatDone } = await import('../../src/integrations/jira-progress.js');
+    const text = formatDone([
+      { key: 'ABC-1', status: 'merge-request', mr: 'https://g/mr/1', error: 'ignored' },
+      { key: 'ABC-2', status: 'failed', error: 'push refused\nmore' },
+      { key: 'ABC-3', status: 'no-repo' },
+      { key: 'ABC-4', status: 'waiting' },
+    ], 60);
+    const lines = text.trimStart().split('\n');
+    assert.match(lines[0], /── Done ─+/);
+    assert.match(lines[1], /ABC-1 +merge-request {2}https:\/\/g\/mr\/1$/);
+    assert.match(lines[2], /ABC-2 +failed {2}push refused$/);
+    assert.match(lines[3], /ABC-3 +no-repo$/);
+    assert.match(lines[4], /ABC-4 +waiting$/);
+  });
+});
