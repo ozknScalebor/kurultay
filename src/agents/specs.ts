@@ -56,7 +56,7 @@ export interface AgentSpec {
   acpMcp: boolean;
 }
 
-interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; node?: boolean }
+interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; node?: boolean; extras?: Array<{ name: string; download: Record<string, { bin: string }> }> }
 let lockCache: Record<string, LockEntry> | undefined;
 /** agents.lock.json (shipped next to package.json) */
 export function agentLock(): Record<string, LockEntry> {
@@ -76,6 +76,19 @@ function lockBin(id: AgentId, platform?: string): string {
   const art = (e.npm ?? e.download)?.[platformKey(platform)];
   if (!art) throw new Error(`${e.title} is not available for ${platformKey(platform)}`);
   return art.bin;
+}
+
+/** folders of the helper programs shipped with an agent (put first on its PATH) */
+export function extraBinDirs(id: AgentId, installDir: string, platform?: string): string[] {
+  return (agentLock()[id].extras ?? []).map((x) => x.download[platformKey(platform)]?.bin).filter((b): b is string => !!b).map((b) => dirname(join(installDir, b)));
+}
+
+/** PATH with the given folders first (the right spelling of the variable on Windows) */
+export function pathWith(dirs: string[], env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  if (!dirs.length) return {};
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const sep = process.platform === 'win32' ? ';' : ':';
+  return { [key]: [...dirs, env[key] ?? ''].filter(Boolean).join(sep) };
 }
 
 function ensure(dir: string): string {
@@ -135,6 +148,7 @@ export const opencode: AgentSpec = {
     const env: Record<string, string> = {
       ...xdg(ctx.home),
       ...ctx.fenceEnv,
+      ...pathWith(extraBinDirs('opencode', ctx.installDir)),
       OPENCODE_CONFIG: file,
       OPENCODE_DISABLE_AUTOUPDATE: '1',
       OPENCODE_DISABLE_LSP_DOWNLOAD: '1',

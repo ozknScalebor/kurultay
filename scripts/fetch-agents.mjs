@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, cpSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,7 +35,7 @@ for (const id of want) {
   const stamp = join(dir, '.kurultay-agent.json');
   if (existsSync(stamp)) {
     const s = JSON.parse(readFileSync(stamp, 'utf8'));
-    if (s.version === a.version && s.platform === platform && existsSync(join(dir, s.bin))) { console.log(`${id} ${a.version} (${platform}) already installed`); continue; }
+    if (s.version === a.version && s.platform === platform && existsSync(join(dir, s.bin)) && (a.extras ?? []).length === (s.extras ?? []).length) { console.log(`${id} ${a.version} (${platform}) already installed`); continue; }
   }
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -61,9 +61,35 @@ for (const id of want) {
     rmSync(file, { force: true });
     bin = d.bin;
   }
+  // helper programs the agent would otherwise download from the internet (OpenCode: ripgrep)
+  const extras = [];
+  for (const x of a.extras ?? []) {
+    const d = x.download[platform];
+    if (!d) throw new Error(`${id}: ${x.name} has no download for ${platform}`);
+    const into = join(dir, 'extras');
+    mkdirSync(into, { recursive: true });
+    const file = join(into, d.url.split('/').pop());
+    run('curl', ['-fsSL', '-o', file, d.url], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const sum = createHash('sha256').update(readFileSync(file)).digest('hex');
+    if (sum !== d.sha256) throw new Error(`${id}: ${d.url} sha256 ${sum} does not match the pinned ${d.sha256}`);
+    if (file.endsWith('.zip') && process.platform !== 'win32') run('unzip', ['-q', '-o', file, '-d', into], { stdio: ['ignore', 'inherit', 'inherit'] });
+    else run('tar', ['-xf', file, '-C', into], { stdio: ['ignore', 'inherit', 'inherit'] });
+    rmSync(file, { force: true });
+    if (!existsSync(join(dir, d.bin))) throw new Error(`${id}: ${d.bin} is missing after install`);
+    if (!platform.startsWith('win32')) chmodSync(join(dir, d.bin), 0o755);
+    extras.push({ name: x.name, bin: d.bin });
+  }
   const binPath = join(dir, bin);
   if (!existsSync(binPath)) throw new Error(`${id}: ${bin} is missing after install`);
   if (!platform.startsWith('win32') && !bin.endsWith('.js')) chmodSync(binPath, 0o755);
-  writeFileSync(stamp, JSON.stringify({ id, version: a.version, platform, bin }, null, 2));
+  // the license texts travel with the agent (THIRD-PARTY-AGENTS.md); helper programs' licenses too
+  const lic = join(dir, 'LICENSES');
+  for (const name of [id, ...(a.extras ?? []).map((x) => x.name)]) {
+    const src = join(root, 'licenses', 'agents', name);
+    if (!existsSync(src)) throw new Error(`${id}: licenses/agents/${name} is missing`);
+    cpSync(src, join(lic, name), { recursive: true });
+  }
+  cpSync(join(root, 'THIRD-PARTY-AGENTS.md'), join(lic, 'THIRD-PARTY-AGENTS.md'));
+  writeFileSync(stamp, JSON.stringify({ id, version: a.version, platform, bin, extras }, null, 2));
   console.log(`${id} ${a.version} (${platform}) installed: ${bin}`);
 }

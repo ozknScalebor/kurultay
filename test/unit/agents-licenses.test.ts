@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { AGENT_IDS, agentLock } from '../../src/agents/specs.js';
+
+/** Every bundled agent and helper program carries its license, and THIRD-PARTY-AGENTS.md names what is really bundled. */
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const notices = readFileSync(join(ROOT, 'THIRD-PARTY-AGENTS.md'), 'utf8');
+
+describe('third-party agent licenses', () => {
+  for (const id of AGENT_IDS) {
+    const a = agentLock()[id] as { title: string; version: string; license?: string; extras?: Array<{ name: string; version: string; license: string }> };
+    it(`${a.title}: license text, and the notices file names version ${a.version} and the license`, () => {
+      const text = readFileSync(join(ROOT, 'licenses', 'agents', id, 'LICENSE'), 'utf8');
+      assert.match(text, a.license === 'MIT' ? /MIT License/ : /Apache License\s+Version 2\.0/);
+      const row = notices.split('\n').find((l) => l.startsWith(`| ${a.title} |`));
+      assert.ok(row, `${a.title} has a row in THIRD-PARTY-AGENTS.md`);
+      assert.ok(row!.includes(`| ${a.version} |`), `the row names ${a.version}: ${row}`);
+      assert.ok(row!.includes(a.license === 'MIT' ? '| MIT |' : 'Apache License 2.0'), row);
+      for (const x of a.extras ?? []) {
+        assert.ok(existsSync(join(ROOT, 'licenses', 'agents', x.name)), `licenses/agents/${x.name}`);
+        const r = notices.split('\n').find((l) => l.startsWith(`| ${x.name} |`));
+        assert.ok(r?.includes(`| ${x.version} |`), `${x.name} ${x.version} in THIRD-PARTY-AGENTS.md`);
+      }
+    });
+  }
+});

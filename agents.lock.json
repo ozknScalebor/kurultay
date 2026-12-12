@@ -7,9 +7,37 @@
       "license": "MIT",
       "homepage": "https://opencode.ai",
       "npm": {
-        "linux-x64": { "package": "opencode-linux-x64", "integrity": "sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==", "bin": "node_modules/opencode-linux-x64/bin/opencode" },
-        "win32-x64": { "package": "opencode-windows-x64", "integrity": "sha512-qCh34hNhX4yaNmOfXZXjxbai5Y/HXgTgWKaTk/5TfDEAs+0QWr9OFiebJU/J3tvZnCLktjsEMAXJsoYwKI2mxg==", "bin": "node_modules/opencode-windows-x64/bin/opencode.exe" }
-      }
+        "linux-x64": {
+          "package": "opencode-linux-x64",
+          "integrity": "sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==",
+          "bin": "node_modules/opencode-linux-x64/bin/opencode"
+        },
+        "win32-x64": {
+          "package": "opencode-windows-x64",
+          "integrity": "sha512-qCh34hNhX4yaNmOfXZXjxbai5Y/HXgTgWKaTk/5TfDEAs+0QWr9OFiebJU/J3tvZnCLktjsEMAXJsoYwKI2mxg==",
+          "bin": "node_modules/opencode-windows-x64/bin/opencode.exe"
+        }
+      },
+      "extras": [
+        {
+          "name": "ripgrep",
+          "version": "15.1.0",
+          "license": "MIT OR Unlicense",
+          "why": "OpenCode downloads ripgrep from GitHub when it is not on PATH; offline it must be there",
+          "download": {
+            "linux-x64": {
+              "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz",
+              "sha256": "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599",
+              "bin": "extras/ripgrep-15.1.0-x86_64-unknown-linux-musl/rg"
+            },
+            "win32-x64": {
+              "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-pc-windows-msvc.zip",
+              "sha256": "124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a",
+              "bin": "extras/ripgrep-15.1.0-x86_64-pc-windows-msvc/rg.exe"
+            }
+          }
+        }
+      ]
     },
     "qwen": {
       "title": "Qwen Code",
@@ -18,8 +46,16 @@
       "homepage": "https://github.com/QwenLM/qwen-code",
       "node": true,
       "npm": {
-        "linux-x64": { "package": "@qwen-code/qwen-code", "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==", "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js" },
-        "win32-x64": { "package": "@qwen-code/qwen-code", "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==", "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js" }
+        "linux-x64": {
+          "package": "@qwen-code/qwen-code",
+          "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==",
+          "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js"
+        },
+        "win32-x64": {
+          "package": "@qwen-code/qwen-code",
+          "integrity": "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ==",
+          "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js"
+        }
       }
     },
     "goose": {
@@ -28,8 +64,16 @@
       "license": "Apache-2.0",
       "homepage": "https://github.com/aaif-goose/goose",
       "download": {
-        "linux-x64": { "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.bz2", "sha256": "0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e", "bin": "goose" },
-        "win32-x64": { "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-pc-windows-msvc.zip", "sha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f", "bin": "goose-package/goose.exe" }
+        "linux-x64": {
+          "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.bz2",
+          "sha256": "0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e",
+          "bin": "goose"
+        },
+        "win32-x64": {
+          "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-pc-windows-msvc.zip",
+          "sha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f",
+          "bin": "goose-package/goose.exe"
+        }
       }
     },
     "cline": {
@@ -38,8 +82,16 @@
       "license": "Apache-2.0",
       "homepage": "https://cline.bot",
       "npm": {
-        "linux-x64": { "package": "@cline/cli-linux-x64", "integrity": "sha512-BsRfpyiViEkw/Q3CvxjfS5gzEi1Yf11jZYOQFt7GArvk0WSyd2ufL2SX28C4mnqyR7n7RsBSoNqyyJrqnpla7A==", "bin": "node_modules/@cline/cli-linux-x64/bin/cline" },
-        "win32-x64": { "package": "@cline/cli-windows-x64", "integrity": "sha512-FgrljK97kMhEcikU9Jyvd3NasmLAxZ6Bn0W03applOijXROBvdfDYoHInV3kdOgZzzlhXYn77lY2e4ZmCZXzww==", "bin": "node_modules/@cline/cli-windows-x64/bin/cline.exe" }
+        "linux-x64": {
+          "package": "@cline/cli-linux-x64",
+          "integrity": "sha512-BsRfpyiViEkw/Q3CvxjfS5gzEi1Yf11jZYOQFt7GArvk0WSyd2ufL2SX28C4mnqyR7n7RsBSoNqyyJrqnpla7A==",
+          "bin": "node_modules/@cline/cli-linux-x64/bin/cline"
+        },
+        "win32-x64": {
+          "package": "@cline/cli-windows-x64",
+          "integrity": "sha512-FgrljK97kMhEcikU9Jyvd3NasmLAxZ6Bn0W03applOijXROBvdfDYoHInV3kdOgZzzlhXYn77lY2e4ZmCZXzww==",
+          "bin": "node_modules/@cline/cli-windows-x64/bin/cline.exe"
+        }
       }
     }
   }

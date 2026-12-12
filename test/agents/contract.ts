@@ -4,7 +4,7 @@
  * The agents come from `node scripts/fetch-agents.mjs`; without them the tests are skipped.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -38,7 +38,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
   describe(`${spec.title} ${spec.version}: contract`, { skip, timeout: 600_000 }, () => {
     let mock: MockServerHandle;
     let fence: NetworkFence;
-    const base = mkdtempSync(join(tmpdir(), `k-agent-${id}-`));
+    // the long form of the path (Windows' temp folder is often an 8.3 short name, which agents see as another folder)
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-agent-${id}-`)));
     const home = join(base, 'agent-home');
     const userHome = join(base, 'user-home');
     const work = join(base, 'project');
@@ -107,11 +108,11 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const target = join(work, 'hello.txt');
       const r = await turn(`WRITE_FILE ${target}`);
       assert.equal(r.stop, 'end_turn');
-      assert.ok(existsSync(target), 'the file is there');
+      assert.ok(existsSync(target), `the file is there (asked: ${JSON.stringify(asked.map((a) => [a.step.kind, a.step.title, a.step.paths]))}; said: ${r.said.slice(0, 300)})`);
       assert.match(readFileSync(target, 'utf8'), /hello from the model/);
       const steps = r.evs.filter((e) => e.type === 'tool').map((e) => (e as Extract<AgentEvent, { type: 'tool' }>).step);
       assert.ok(steps.some((s) => s.kind === 'edit'), `an edit step: ${JSON.stringify(steps.map((s) => [s.title, s.kind]))}`);
-      assert.equal(asked.length, 0, 'an edit in the folder is not asked under "ask before commands"');
+      assert.deepEqual(asked.map((a) => `${a.step.kind}: ${a.step.title}`), [], 'an edit in the folder is not asked under "ask before commands"');
     });
 
     it('asks before a command: refused, nothing runs; allowed, it runs', async () => {
@@ -171,7 +172,10 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     it('writes nothing of its own into the project or the user\'s home', () => {
       const proj = readdirSync(work).sort();
       assert.deepEqual(proj, ['README.md', 'hello.txt', 'ran.txt']);
-      const homeFiles = readdirSync(userHome, { recursive: true }).map(String);
+      // empty folders do not count (a runtime may create %APPDATA% under the home it is given); files do
+      const homeFiles = readdirSync(userHome, { recursive: true }).map(String).filter((f) => statSync(join(userHome, f)).isFile())
+        // PowerShell's own caches when the agent's command runs in it on Windows: the command's, not the agent's
+        .filter((f) => !/^AppData[\\/]Local[\\/]Microsoft[\\/]Windows[\\/]PowerShell[\\/]/.test(f));
       assert.deepEqual(homeFiles, [], `the user's home got: ${homeFiles.slice(0, 10).join(', ')}`);
     });
 

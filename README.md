@@ -114,6 +114,16 @@ Several models are still used in parallel where it costs the user no waiting tim
 
 ---
 
+## Ready-made agents (0.5, in progress)
+
+From 0.5 the work in a session, on a Jira issue and in a review is done by a **ready-made coding agent bundled with Kurultay** instead of Kurultay's own agent: OpenCode (the default), Goose, Cline and one more – the full list, with versions and licenses, is in [THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md). The screens, Jira, GitLab, reviews and the model speed check stay as they are.
+
+- **Inside Kurultay, offline.** The agents are the publishers' own released builds, pinned by version and checksum in `agents.lock.json` and shipped in the packages – nothing is installed or downloaded on the user's machine. `node scripts/fetch-agents.mjs [agent] [--platform=linux-x64|win32-x64]` puts them into `vendor/agents/` on a connected machine.
+- **Over the Agent Client Protocol.** Kurultay starts the chosen agent as a separate program and talks to it over ACP (JSON-RPC on stdio): sessions, the agent's steps and plan, permission requests, Stop, resuming a session after a restart.
+- **Through Kurultay's LLM gateway.** Agents never see the real endpoints or API keys: they talk to a local OpenAI-compatible endpoint on `127.0.0.1` with a key of their own run. The gateway picks the model with Kurultay's router and moves a request to another model when one stops answering.
+- **Nothing leaves the machine.** Every agent runs behind a local proxy that refuses all outgoing connections and records what was tried (telemetry, update checks, model catalogs, web tools); the machine's own proxy settings are not passed on. The agents keep their settings, sessions and caches in `~/.kurultay/agents/<agent>/` and write nothing of their own into the project or the user's home.
+- **Licenses.** The agents keep their own licenses (MIT and Apache License 2.0); Kurultay does not modify them and ships each license text with the agent (`licenses/agents/`). See [THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md).
+
 ## Installation (air-gapped)
 
 On a machine with internet access:
@@ -820,6 +830,7 @@ npm run test:integration  # integration against mock multi-model LLM servers
 npm run test:cli          # runs the real CLI end to end as a child process
 npm run test:package      # offline packaging + install without internet + portable launcher
 npm run test:coverage     # coverage thresholds: lines ≥ 96%, branches ≥ 88%, functions ≥ 94%
+node scripts/fetch-agents.mjs && npm run test:agents   # each bundled agent's contract tests
 ```
 
 | Layer | What is tested |
@@ -827,6 +838,7 @@ npm run test:coverage     # coverage thresholds: lines ≥ 96%, branches ≥ 88%
 | `test/unit` | Work in the project folder (files on disk at once, what commands change, the journal and the checkpoint, one task per folder), compiler check (gcc/clang/javac, compile_commands, Windows paths), command policy and environment scrubbing, learned model statistics and the json_schema fallback, console usage meter; checkpoints, conversation storage, Markdown renderer, status line and activity indicator, git helpers; console plumbing (key parsing, bracketed paste, line editor, history, suggestion menu, line wrapping, screen), router (selection, retry, circuit breaker, first-token / silence timeouts and quarantine, auth/context errors, recovery wait, timeouts, cancellation, concurrency limit), OpenAI client (SSE, reasoning, tool-call deltas, error classification, headers), tools and security (path escapes, denied commands, read-only), overlay / 3-way merge / crash recovery, edit parsers, symbol extraction for 9 languages, import resolution, scanner, index, council (anonymity, independent reviewer, no self-votes, test evidence first, P0–P3 priority, text ranking fallback), planner, verification, configuration, skill discovery/validation/selection, front matter, loop guard, syntax check, read-before-write guard, CRLF/Unicode editing, Retry-After, folder-scoped rules |
 | `test/integration` | Evaluation harness, plan approval / budget / resume, MCP and LSP (with fake servers), semantic search (fake embeddings), context budget and truncation recovery; interactive console (session storage, resume, branching, rewind, git worktree; LLM panel, start without a workspace and `/workspace`, automatic index/probe/analysis, the Jira display, question vs. task, confirmation, settings and endpoint editing, completion, Ctrl+C, token/context display), agent loop (native/text/XML tool calls, rejected tools, toolshim, permanent failover from a hung model with history conversion, idling, step limit, loop/error stop, skill preloading and tool loading, condenser and its fallback, model dropouts), orchestrator (split + dependencies, iterations, build fixing, independent re-review of fixes, conflicts, confirmation, rules, crash recovery, cancellation), probe (ladder, embedding filter, unreachable endpoints), analysis (batches, fault tolerance, incrementality), dashboard and terminal |
 | `test/cli` | console (over a pipe), `init`, `probe`, `index`, `analyze` (flow documents, project notes), `skills`, `run` (`--skill`, `--req`, `--approve-plan`, `--max-tokens`, `--resume`), `ask`, `map`, `search`, `status`, `stats`; exit codes and error messages |
+| `test/agents` | One contract per bundled agent, against the real agent program and a scripted model: the ACP handshake and the pinned version, an answer through the gateway with the local key only, a file written with the agent's own tool, a command asked first (refused: it does not run; allowed: it runs), Stop, switching the model, the Kurultay MCP tool, resuming the session after a restart, nothing written into the project or the user's home, every outgoing connection refused by the fence. In CI each agent runs on Linux and Windows |
 | `test/package` | `npm pack` contents, installation without a registry, portable bundle with an embedded Node |
 | `desktop/test` | The desktop app in its real window (Electron, Playwright): every screen and button against mock models, a fake Jira and GitLab and a local repository – settings and their tests, theme, sessions (a conversation: question, plan, "do it"; diff, Discard – also after an edit by hand –, stop, model choice), status marks and usage bars, Jira issues run to the merge request, the Jira work keeping its model, skills, merge request reviews and local reviews (Apply, Discard, Fix with the agent). In CI it runs on the packaged app on Linux and Windows |
 
@@ -844,6 +856,7 @@ static checks (types, ESLint, package contents) ─┬─ unit         (Linux/Wi
                                                  ├─ CLI          (Linux/Windows)
                                                  ├─ sample projects (JDK 8 + GCC: 20 tasks --validate)
                                                  ├─ build detection (Linux/Windows)
+                                                 ├─ bundled agents (each agent × Linux/Windows: contract tests)
                                                  ├─ desktop app (Linux/Windows: package, window tests on the packaged app,
                                                  │  portable exe / AppImage)
                                                         └─┬─ coverage gate
