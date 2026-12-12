@@ -1926,7 +1926,9 @@ export class DesktopService extends EventEmitter {
     const known = new Set(profile.map((m) => m.key));
     // a model the full probe never measured: what the quick test found (tools, window, speed) over the defaults
     const quick = this.checks().models;
-    const fresh = eps.flatMap((e) => (e.models ?? []).map((m) => defaultCapabilities(m, e.name)).filter((x) => !known.has(x.key))).map((c) => {
+    // an endpoint that lists no models: the ones its server named in the quick test
+    const ids = (e: (typeof eps)[number]): string[] => (e.models?.length ? e.models : (quick?.rows ?? []).filter((r) => r.key.endsWith(`@${e.name}`)).map((r) => r.key.slice(0, -(e.name.length + 1))));
+    const fresh = eps.flatMap((e) => ids(e).map((m) => defaultCapabilities(m, e.name)).filter((x) => !known.has(x.key))).map((c) => {
       const r = quick?.rows.find((x) => x.key === c.key);
       if (!r?.reachable) return c;
       return { ...c, ...(r.nativeTools !== undefined ? { nativeTools: r.nativeTools } : {}), ...(r.contextWindow ? { contextWindow: r.contextWindow } : {}), ...(r.tokensPerSec ? { tokensPerSec: r.tokensPerSec, ttftMs: r.ttftMs ?? 0 } : {}) };

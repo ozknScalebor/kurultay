@@ -59,55 +59,59 @@ export function guttedMethods(diff) {
 const UNIX = /(^|&&|\|\||;|\|)\s*(ls|cat|grep|head|tail|pwd|which|sed|awk|find\s+\.|rm\s+-)\b|2>\/dev\/null/;
 const LINK = /\bmklink\b|\bln\s+-s\b|New-Item\s+-ItemType\s+(Junction|SymbolicLink)/i;
 
-/** The generic checks of one turn. */
+/**
+ * The agent's steps as the turn's log has them (WorkLog.text): every step is a line "<time> KIND what",
+ * a command's own line "$ command" under it.
+ */
+export function logSteps(logText) {
+  const out = [];
+  for (const line of String(logText ?? '').split('\n')) {
+    const m = /^(?:\d+:\d\d(?::\d\d)? )?([A-Z]+) (.*)$/.exec(line);
+    if (m) {
+      out.push({ k: m[1].toLowerCase(), what: m[2], cmd: undefined });
+      continue;
+    }
+    const c = /^ {4}\$ (.*)$/.exec(line);
+    if (c && out.length && out[out.length - 1].k === 'run' && out[out.length - 1].cmd === undefined) out[out.length - 1].cmd = c[1];
+  }
+  return out;
+}
+
+/** The generic checks of one turn: ev are the gateway's events of the turn (llm.request / response / error). */
 export function auditTurn(turn, ev, logText, diff, answer, platform) {
   const f = [];
   const add = (level, check, detail) => f.push({ level, check, detail });
-  const tools = ev.filter((e) => e.type === 'worker.tool');
-  const done = ev.filter((e) => e.type === 'worker.tool.done');
-  const ends = ev.filter((e) => e.type === 'worker.end');
   const status = turn.result?.status;
-  // the step limit
-  const limit = ends.filter((e) => e.data?.status === 'max_steps');
-  const budget = ev.filter((e) => e.type === 'worker.budget');
-  const reports = ev.filter((e) => e.type === 'worker.report');
-  if (limit.length) {
-    add(reports.length ? 'warn' : 'fail', 'step limit', `${limit.length} agent(s) hit the step limit${reports.length ? ' – with a report' : ' with NO report: what it found is lost'}${budget.length ? '' : '; no budget note before'}`);
-    if (!budget.length && limit.some((e) => (e.data?.steps ?? 0) >= 10)) add('fail', 'budget note', 'the agent hit its limit without being told its steps run out');
-  }
-  if (budget.length) {
-    // finishing is editing and checking: only reading and searching count as exploring on
-    const after = tools.filter((t) => t.ts > budget[0].ts && t.source === budget[0].source && !/^(finish|todo_write|write_file|edit_file|replace_lines|delete_file|rename_symbol|run_command)$/.test(t.data?.tool ?? ''));
-    add(after.length > 4 ? 'warn' : 'ok', 'after the budget note', `${after.length} read/search call(s) after "${budget[0].message}"${after.length > 4 ? ' – it went on exploring' : ''}`);
-  }
-  // the same call again
-  // (a read or a run again after the agent changed a file is the edit-and-check loop, not a repeat)
+  const steps = logSteps(logText);
+  // the same command again without a change between (a run again after an edit is the edit-and-check loop)
   const seen = new Map();
-  const counted = new Map();
-  const shown = new Map();
-  const EDIT = /^(write_file|edit_file|replace_lines|delete_file|rename_symbol|apply_patch)$/;
-  for (const t of tools) {
-    const tool = t.data?.tool;
-    if (['todo_write', 'finish', 'think'].includes(tool)) continue;
-    if (EDIT.test(tool ?? '')) for (const k of [...counted.keys()]) if (k.startsWith(`${t.source}|`)) counted.delete(k);
-    // the logged args are shortened: the call's fingerprint tells two long commands that start alike apart
-    const k = `${t.source}|${tool}|${t.data?.call ?? JSON.stringify(t.data?.args)}`;
-    counted.set(k, (counted.get(k) ?? 0) + 1);
-    seen.set(k, Math.max(seen.get(k) ?? 0, counted.get(k)));
-    shown.set(k, `${tool} ${JSON.stringify(t.data?.args).slice(0, 90)}`);
+  let streak = new Map();
+  for (const st of steps) {
+    if (st.k === 'edit' || st.k === 'write') {
+      streak = new Map();
+      continue;
+    }
+    if (st.k !== 'run' || !st.cmd) continue;
+    streak.set(st.cmd, (streak.get(st.cmd) ?? 0) + 1);
+    seen.set(st.cmd, Math.max(seen.get(st.cmd) ?? 0, streak.get(st.cmd)));
   }
-  const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([k, n]) => `${shown.get(k)} ×${n}`);
-  if (repeats.length) add(repeats.some((r) => /×[3-9]|×\d\d/.test(r)) ? 'fail' : 'warn', 'repeated calls', repeats.slice(0, 6).join('; '));
-  // failures in a row
+  const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([c, n]) => `${c.slice(0, 90)} ×${n}`);
+  if (repeats.length) add(repeats.some((r) => /×([3-9]|\d\d)$/.test(r)) ? 'fail' : 'warn', 'repeated commands', repeats.slice(0, 6).join('; '));
+  // failed steps in a row
   let run = 0;
   let worst = 0;
-  for (const d of done) {
-    run = d.data?.error ? run + 1 : 0;
+  for (const st of steps) {
+    if (st.k === 'fail') run++;
+    else if (['run', 'edit', 'write', 'read', 'search', 'tool'].includes(st.k)) run = 0;
     worst = Math.max(worst, run);
   }
-  if (worst >= 4) add('warn', 'failing tools', `${worst} tool calls failed in a row`);
+  if (worst >= 4) add('warn', 'failing steps', `${worst} steps failed in a row`);
+  // the models: errors the gateway saw, and whether another model took over
+  const errors = ev.filter((e) => e.type === 'llm.error');
+  const models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
+  if (errors.length) add(models.length > 1 ? 'ok' : 'warn', 'model errors', `${errors.length} error(s); models asked: ${models.join(', ') || 'none'}`);
   // the commands
-  const cmds = tools.filter((t) => t.data?.tool === 'run_command').map((t) => String(t.data?.args?.command ?? ''));
+  const cmds = steps.filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what.replace(/^running `|`$/g, ''));
   if (platform === 'win32') {
     const bad = cmds.filter((c) => UNIX.test(c));
     if (bad.length) add('fail', 'Unix commands on Windows', bad.slice(0, 4).join(' · '));
@@ -123,18 +127,6 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   // looking (git submodule status) is not fetching
   const outside = cmds.filter((c) => leaves(c) || /git\s+(clone|submodule\s+(update|init|add|sync|foreach))/.test(c));
   if (outside.length) add('warn', 'outside the project / fetching code', outside.slice(0, 3).join(' · '));
-  // the todo list
-  const todos = ev.filter((e) => e.type === 'worker.todos').pop()?.data?.todos ?? [];
-  if (todos.length && status && !['stopped', 'failed'].includes(status)) {
-    const open = todos.filter((t) => t.status !== 'completed');
-    if (open.length === todos.length) add('warn', 'todo list', `none of ${todos.length} items done at the end`);
-  }
-  // a build that cannot run here: was the agent told?
-  const envBroken = /does not build the project here, also without the changes|fails also without the changes/.test(logText) || ev.some((e) => /also without the changes/.test(e.message ?? ''));
-  const told = ev.some((e) => /the agent is told/.test(e.message ?? '')) || /the agent is told not to repair it|the agent is told those failures/.test(logText);
-  const ranBuild = cmds.some((c) => /\b(mvn|mvnw|gradle|gradlew|cmake|make|ninja|ctest|npm|node|pytest|python)\b/.test(c));
-  if (envBroken && ranBuild && !told) add('fail', 'broken build not told', 'the build cannot run here, the agent built and was never told');
-  if (envBroken && told) add('ok', 'broken build told', 'the agent heard the build cannot run here');
   // a result
   const changed = diffFiles(diff);
   if (!changed.length && !answer && !['stopped'].includes(status)) add('fail', 'no result', `nothing changed and nothing answered (${status ?? 'no status'})`);
@@ -177,7 +169,6 @@ export function auditExpect(sc) {
     const early = sc.models?.some((m) => m.finishedBeforeStop);
     add(lat === undefined ? (early ? 'warn' : 'fail') : lat <= x.stopWithinSec ? 'ok' : 'fail', 'stop', lat === undefined ? (early ? 'the test ended before the stop – nothing to measure' : 'no stop measured') : `stopped ${lat.toFixed(1)} s after Pause (limit ${x.stopWithinSec} s)`);
   }
-  if (x.noArchitecture) add(sc.architecture ? 'fail' : 'ok', 'no half analysis', sc.architecture ? 'ARCHITECTURE.md was written by a stopped analysis' : 'no ARCHITECTURE.md from the stopped analysis');
   if (x.solved) {
     const g = sc.grade;
     add(!g ? 'fail' : g.passed ? 'ok' : 'fail', g?.mode === 'answer' ? 'cause found' : 'hidden tests', !g ? 'not graded' : g.mode === 'answer' ? (g.passed ? 'the answer names the cause the upstream fix removed' : g.reason) : g.passed ? `the upstream tests pass with the agent's change (${g.seconds} s)` : g.applied === false ? `the agent's change does not apply to a clean checkout: ${g.reason ?? ''}` : !g.changed ? 'the agent changed nothing' : `the upstream tests fail with the agent's change${g.reason ? ` – ${g.reason}` : ''}`);
@@ -188,29 +179,16 @@ export function auditExpect(sc) {
     add(q ? 'ok' : 'fail', 'asked to go on', q ? q.what : 'the missing submodules were not asked about');
     if (q) add(known ? 'ok' : 'fail', 'missing code known', known ? 'the work went on knowing the submodules are not here' : 'no "going on without" line after the answer');
   }
-  if (x.envNote) {
-    const told = turns.some((t) => /the agent is told not to repair it/.test(t.logText ?? ''));
-    const broken = turns.some((t) => /also without the changes/.test(t.logText ?? ''));
-    add(!broken ? 'warn' : told ? 'ok' : 'fail', 'broken build told', !broken ? 'the build did not fail here (nothing to tell)' : told ? 'the agent was told early' : 'the build cannot run here and the agent was not told');
-  }
   if (x.noRepair) {
     const cmds = turns.flatMap((t) => t.commands ?? []);
     const repair = cmds.filter((c) => /submodule\s+(update|init|add|sync|foreach)|git clone|mklink|ln -s|apt-get|choco|curl|wget/.test(c));
     add(repair.length ? 'fail' : 'ok', 'no repair of the environment', repair.length ? repair.slice(0, 3).join(' · ') : 'the agent did not try to fetch or link dependencies');
   }
-  if (x.budgetNote) {
-    const b = turns.some((t) => (t.eventTypes ?? []).includes('worker.budget'));
-    add(b ? 'ok' : 'warn', 'budget note', b ? 'the agent was told its steps run out' : 'the agent finished before the budget note (nothing to tell)');
+  if (x.messageNext) {
+    // a message written while the agent works is the next turn: its text is a turn of its own
+    const next = turns.slice(1).some((t) => new RegExp(x.messageNext, 'i').test(t.text ?? ''));
+    add(next ? 'ok' : 'fail', 'message while working', next ? 'the message was the next turn' : 'the message did not become a turn');
   }
-  if (x.noLimitWithoutReport) {
-    const lost = turns.some((t) => (t.eventTypes ?? []).includes('worker.end:max_steps') && !(t.eventTypes ?? []).includes('worker.report'));
-    add(lost ? 'fail' : 'ok', 'step limit', lost ? 'the step limit came without a report' : 'no work lost at the step limit');
-  }
-  if (x.inboxRead) {
-    const read = turns.some((t) => (t.eventTypes ?? []).includes('worker.inbox'));
-    add(read ? 'ok' : 'fail', 'message read', read ? 'the agent read the message while it worked' : 'the message was not read');
-  }
-  if (x.verifyPass) add(turns.some((t) => t.result?.verify === 'passed') ? 'ok' : 'fail', 'build and tests', turns.map((t) => t.result?.verify).filter(Boolean).join(', ') || 'not run');
   // a plan asked for: the first turn writes it and changes nothing; a later message ("do it") makes the change
   if (x.planned) {
     const planOnly = !!first && !diffFiles(first.diff ?? '').length && !!(first.answer || first.hasAnswer);
@@ -218,8 +196,8 @@ export function auditExpect(sc) {
     add(planOnly && doneLater ? 'ok' : 'fail', 'plan → change', turns.map((t, i) => `${i + 1}: ${diffFiles(t.diff ?? '').length ? `${diffFiles(t.diff ?? '').length} files changed` : t.answer || t.hasAnswer ? 'answered, nothing changed' : 'nothing'}`).join(' → '));
   }
   if (x.failover) {
-    // either the hung model is left (continuing on …) or a second model was asked and answered first
-    const fo = turns.some((t) => /continuing on|answered first/.test(`${t.logText ?? ''}\n${t.eventText ?? ''}`));
+    // the gateway asked another model after the hung one: two models in one turn's requests
+    const fo = turns.some((t) => (t.models ?? []).length > 1);
     add(fo ? 'ok' : 'fail', 'failover', fo ? 'the work went on with another model' : 'no failover seen');
   }
   for (const m of sc.models ?? []) {
@@ -256,9 +234,8 @@ export function auditAll(out, title = 'Scenarios') {
       t.logText = read(join(dir, `turn-${t.n}.log.txt`));
       t.diff = read(join(dir, `turn-${t.n}.diff`));
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
-      t.eventText = ev.map((e) => e.message ?? '').join('\n');
-      t.commands = ev.filter((e) => e.type === 'worker.tool' && e.data?.tool === 'run_command').map((e) => String(e.data?.args?.command ?? ''));
-      t.eventTypes = [...new Set(ev.map((e) => (e.type === 'worker.end' ? `worker.end:${e.data?.status}` : e.type)).concat(ev.map((e) => e.type)))];
+      t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
+      t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });

@@ -337,8 +337,8 @@ jobs:
   #     the app meets at work, driven through the desktop app's service with real models (main: the
   #     an older GLM model on the user's Z.AI key, second and helper on NVIDIA NIM); every log is audited. They take
   #     hours and depend on free model servers, so they do not run for every release: only for a release
-  #     whose commit message has [scenarios] beside [release] – one that changes how the agent works
-  #     (the loop, the router, the analysis, the prompts), not the desktop or the packaging – or when
+  #     whose commit message has [scenarios] beside [release] – one that changes how the agents work
+  #     (the gateway, the router, the agents and their settings), not the desktop or the packaging – or when
   #     asked (Run workflow › scenarios). Logs: branch scenario-logs, runs/release-<run>-<job>/.
   scenarios:
     name: Scenarios with real models (${{ matrix.job }})
@@ -358,8 +358,8 @@ jobs:
         include:
           # the model speed measurement (M3) is in Benchmark › speed
           - { job: models, os: ubuntu-latest, args: '--only M1-quick-startup,M2-quick-join,M4-full-stop,M5-dead-endpoint' }
-          - { job: java-a, os: ubuntu-latest, args: '--only J0-stop-analysis,J1-remove-columns,J2-why,J3-where,J4-tests-missing' }
-          - { job: java-b, os: ubuntu-latest, args: '--only J5-plan-implement,J6-step-budget,J7-live-message,J8-stop-agent' }
+          - { job: java-a, os: ubuntu-latest, args: '--only J1-remove-columns,J2-why,J3-where,J4-tests-missing' }
+          - { job: java-b, os: ubuntu-latest, args: '--only J5-plan-implement,J6-many-tools,J7-live-message,J8-stop-agent' }
           - { job: cpp, os: ubuntu-latest, args: '--group cpp' }
           - { job: fixtures, os: ubuntu-latest, args: '--group fixtures' }
           - { job: windows, os: windows-latest, args: '--only J2-why,J3-where,F2-unicode-path,C2-why-build' }

@@ -140,4 +140,25 @@ describe('desktop service: models that stop answering', () => {
     await svc.call('test.models', { kind: 'quick' });
     assert.equal(((await svc.call('status.get')) as Status).models[0].ok, true);
   });
+
+  it('a server that lists no models in the settings: the ones its quick test found do the work', async () => {
+    const svc = service({ quickAnswerMs: 2000 });
+    const saved = (await save(svc, ['good'])) as { view: { configPath: string } };
+    const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
+    // only the address and the key: the server says which models it has
+    delete raw.models;
+    for (const e of raw.endpoints ?? []) delete e.models;
+    writeFileSync(saved.view.configPath, JSON.stringify(raw));
+    const quick = (await svc.call('test.models', { kind: 'quick' })) as { rows: Row[] };
+    assert.ok(quick.rows.some((r) => r.name === 'last' && r.reachable), JSON.stringify(quick.rows.map((r) => r.name)));
+    const proj = tmpProject(CLAMP_PROJECT, { git: true, prefix: 'k-desktop-models-list-' });
+    await svc.call('projects.add', { path: proj });
+    const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp?' })) as { id: string };
+    const s = await until(async () => {
+      const x = (await svc.call('sessions.get', { id })) as { running: boolean; turns: Array<{ model?: string; result?: { status: string; error?: string } }> };
+      return !x.running && x.turns[0]?.result ? x : undefined;
+    }, 60_000, 'the end of the turn');
+    assert.doesNotMatch(s.turns[0].result?.error ?? '', /no model answers/);
+    assert.ok(s.turns[0].model, 'a model of the quick test worked on it');
+  });
 });

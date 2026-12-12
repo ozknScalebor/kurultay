@@ -2,7 +2,7 @@ name: Real-world problems
 
 # Real bugs from public repositories (samples/real-world/problems.json), each checked out at the
 # parent of its upstream fix. Kurultay works on each like a user asks it at work: a Task through the
-# desktop app's service, with the first analysis, the build it finds itself and real models (main:
+# desktop app's service, with the bundled agent, the build it finds itself and real models (main:
 # an older GLM model on the user's Z.AI key; second and helper on NVIDIA NIM). Its change is then graded on a clean copy with
 # the upstream fix's own tests, which the agent never sees, and its log is audited.
 #
@@ -91,4 +91,3 @@ jobs:
           validate: ${{ inputs.validate && 'true' || 'false' }}
           # a full part is compared with its last full run (TREND.md, the job summary)
           compare: ${{ !inputs.validate && !inputs.only && format('-{0}', matrix.part) || '' }}
-          analysis-cache: real-world-${{ matrix.part }}

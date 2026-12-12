@@ -9,8 +9,11 @@ type Audit = {
   auditExpect: (sc: unknown) => Finding[];
 };
 const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
-const ev = (type: string, data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ ts: Date.now(), type, source: 'T1', data, ...extra });
-const tool = (name: string, args: Record<string, unknown>) => ev('worker.tool', { tool: name, args });
+const ev = (type: string, source: string, data: Record<string, unknown> = {}) => ({ ts: Date.now(), type, source, data });
+/** a turn's log as WorkLog.text writes it: one line per step, a command's own line under it */
+const log = (...steps: Array<[string, string, string?]>) => ['## Agent [done]', ...steps.flatMap(([k, what, cmd], i) => [`0:${String(10 + i).padStart(2, '0')} ${k.toUpperCase()} ${what}`, ...(cmd ? [`    $ ${cmd}`] : [])])].join('\n');
+const run = (cmd: string): [string, string, string] => ['run', `running \`${cmd}\``, cmd];
+const edit: [string, string] = ['edit', 'editing a.c'];
 const levels = (f: Finding[], check: string) => f.filter((x) => x.check === check).map((x) => x.level);
 
 describe('scenario audit: how the agent worked', () => {
@@ -43,30 +46,30 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(a.diffFiles(atTheCall), ['src/MergeSelectionPane.java']);
   });
 
-  it('a step limit without a report, without a budget note, the same search three times, ls on Windows, a link', async () => {
+  it('the same command three times, ls on Windows, a link, no result; model errors with and without another model', async () => {
     const a = await load();
-    const evs = [
-      ...Array.from({ length: 3 }, () => tool('grep', { pattern: 'opacity' })),
-      tool('run_command', { command: 'ls -la && pwd' }),
-      tool('run_command', { command: 'mklink /J external D:\\other\\external' }),
-      ev('worker.end', { status: 'max_steps', steps: 40 }),
-    ];
-    const f = a.auditTurn({ mode: 'task', text: 'neden kararıyor', result: { status: 'failed' } }, evs, '', '', '', 'win32');
-    assert.deepEqual(levels(f, 'step limit'), ['fail']);
-    assert.deepEqual(levels(f, 'budget note'), ['fail']);
-    assert.deepEqual(levels(f, 'repeated calls'), ['fail']);
+    const text = log(run('grep -rn opacity .'), run('grep -rn opacity .'), run('grep -rn opacity .'), run('ls -la && pwd'), run('mklink /J external D:\\other\\external'), ['fail', 'the step failed']);
+    const f = a.auditTurn({ text: 'neden kararıyor', result: { status: 'failed' } }, [ev('llm.request', 'glm@zai'), ev('llm.error', 'glm@zai')], text, '', '', 'win32');
+    assert.deepEqual(levels(f, 'repeated commands'), ['fail']);
     assert.deepEqual(levels(f, 'Unix commands on Windows'), ['fail']);
     assert.deepEqual(levels(f, 'links made'), ['fail']);
     assert.deepEqual(levels(f, 'no result'), ['fail']);
+    assert.deepEqual(levels(f, 'model errors'), ['warn'], 'nobody took over');
+    const over = a.auditTurn({ text: 'x', result: { status: 'done' } }, [ev('llm.request', 'glm@zai'), ev('llm.error', 'glm@zai'), ev('llm.request', 'nim@nvidia')], '', '', 'r', 'linux');
+    assert.deepEqual(levels(over, 'model errors'), ['ok']);
   });
 
-  it('a good turn: the budget note heard, a report, the broken build told – nothing to fail', async () => {
+  it('a good turn: steps that read, edit and test once, an answer in Turkish – nothing to fail', async () => {
     const a = await load();
-    const evs = [tool('read_file', { path: 'a.java' }), ev('worker.budget', { left: 8, maxSteps: 40 }, { message: '8 steps left' }), tool('finish', { summary: 'x' }), ev('worker.end', { status: 'done', steps: 33 })];
-    const log = '`mvn package` does not build the project here, also without the changes – the agent is told not to repair it';
-    const f = a.auditTurn({ mode: 'plan', text: 'neden kararıyor', result: { status: 'planned' } }, evs, log, '', 'Bulgu: HMIPresentationHandler.java:214 – ekran bu yüzden kararıyor', 'win32');
-    assert.deepEqual(f.filter((x) => x.level === 'fail'), []);
-    assert.deepEqual(levels(f, 'broken build told'), ['ok']);
+    const text = log(['read', 'reading a.java'], edit, run('mvn -q test'));
+    const f = a.auditTurn({ text: 'neden kararıyor', result: { status: 'done' } }, [], text, '', 'Bulgu: HMIPresentationHandler.java:214 – ekran bu yüzden kararıyor', 'win32');
+    assert.deepEqual(f.filter((x) => x.level !== 'ok'), []);
+  });
+
+  it('four failed steps in a row are worth a look', async () => {
+    const a = await load();
+    const f = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(['fail', '1'], ['fail', '2'], ['fail', '3'], ['fail', '4']), '', 'r', 'linux');
+    assert.deepEqual(levels(f, 'failing steps'), ['warn']);
   });
 
   it('the expectations: where the change is, the stop, the dead endpoint', async () => {
@@ -110,22 +113,19 @@ describe('scenario audit: how the agent worked', () => {
 
   it('a run again after an edit is the edit-and-check loop, not a repeat', async () => {
     const a = await load();
-    const run = () => tool('run_command', { command: 'python3 check.py' });
-    const edit = () => tool('edit_file', { path: 'a.c', old_text: 'a', new_text: 'b' });
-    const loop = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [run(), edit(), run(), edit(), run(), edit(), run()], '', '', 'r', 'linux');
-    assert.deepEqual(levels(loop, 'repeated calls'), []);
-    const stuck = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [run(), run(), edit(), run()], '', '', 'r', 'linux');
-    assert.deepEqual(levels(stuck, 'repeated calls'), ['warn'], 'twice in a row without a change');
+    const check = run('python3 check.py');
+    const loop = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(check, edit, check, edit, check, edit, check), '', 'r', 'linux');
+    assert.deepEqual(levels(loop, 'repeated commands'), []);
+    const stuck = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(check, check, edit, check), '', 'r', 'linux');
+    assert.deepEqual(levels(stuck, 'repeated commands'), ['warn'], 'twice in a row without a change');
   });
 
-  it('long commands that start alike are told apart by the call fingerprint, the same one is still a repeat', async () => {
+  it('a message while the agent works is the next turn; the failover is two models in a turn', async () => {
     const a = await load();
-    const long = (call: string) => ev('worker.tool', { tool: 'run_command', args: { command: './autogen.sh > /tmp/a.log 2>&1 && mkdir -p build && cd build && ../configure > /…' }, call });
-    const differ = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [long('aaa'), long('bbb'), long('ccc')], '', '', 'r', 'linux');
-    assert.deepEqual(levels(differ, 'repeated calls'), []);
-    const same = a.auditTurn({ mode: 'task', text: 'x', result: { status: 'done' } }, [long('aaa'), long('aaa'), long('aaa')], '', '', 'r', 'linux');
-    assert.deepEqual(levels(same, 'repeated calls'), ['fail']);
-    assert.match(same.find((x: { check: string }) => x.check === 'repeated calls')?.detail ?? '', /^run_command .*×3$/);
+    assert.deepEqual(levels(a.auditExpect({ expect: { messageNext: 'Last modified' }, turns: [{ n: 1, text: 'Size' }, { n: 2, text: 'Last modified sütununu da kaldır' }] }), 'message while working'), ['ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect: { messageNext: 'Last modified' }, turns: [{ n: 1, text: 'Size' }] }), 'message while working'), ['fail']);
+    assert.deepEqual(levels(a.auditExpect({ expect: { failover: true }, turns: [{ n: 1, models: ['a@x', 'b@y'] }] }), 'failover'), ['ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect: { failover: true }, turns: [{ n: 1, models: ['a@x'] }] }), 'failover'), ['fail']);
   });
 
   it('real-world problems: the hidden tests, and the catalog check', async () => {

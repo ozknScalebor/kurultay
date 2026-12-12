@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /* global setTimeout, clearTimeout */
-// Head-to-head bench: Kurultay and Qwen Code on the same tasks, scored with the same hidden tests.
+// Head-to-head bench: Kurultay (its bundled agent on all models through the gateway) and a coding
+// agent started on its own, on the same tasks, scored with the same hidden tests.
 //
 //   node scripts/bench.mjs --out bench-out [--suites java-inventory,cpp-telemetry] [--tasks K1-warehouse-transfer,…]
-//                          [--config k.json] [--solo-config k-solo.json] [--qwen "qwen"] [--minutes 30] [--name v0.10.0]
+//                          [--config k.json] [--solo-config k-solo.json] [--agent opencode] [--qwen "qwen"] [--minutes 30] [--name v0.10.0]
 //
-// Per task up to three agents run, in an order rotated per task: Kurultay with all models,
-// Kurultay with the main model only (--solo-config) and Qwen Code (--qwen).
+// Per task up to three runs, in an order rotated per task: Kurultay with all models, Kurultay with
+// the main model only (--solo-config) and the agent on its own (--qwen: its command).
 // Kurultay runs through its own eval harness (fresh copy per task, hidden tests added afterwards).
 // Qwen Code gets a fresh copy of the same project, the same task text, and is run headless
 // (--yolo, a wall-clock budget); its folder is then scored with the same hidden tests.
@@ -229,7 +230,7 @@ async function main() {
           console.log(`\n== ${key === 'solo' ? 'Kurultay (main model only)' : key === 'base' ? 'Kurultay (baseline)' : 'Kurultay'} · ${name}/${t.id}`);
           const config = key === 'solo' ? String(f['solo-config']) : kurultayConfig;
           proxy?.reset?.();
-          const k = await (key === 'base' ? baseMod : evalMod).runEval({ suiteDir, tasks: [t.id], modes: ['auto'], config, runTimeoutSec: minutes * 60, keepFailed: true, outDir: join(out, `${key}-${name}-${tag}`), onProgress: (l) => console.log(l) });
+          const k = await (key === 'base' ? baseMod : evalMod).runEval({ suiteDir, tasks: [t.id], modes: ['auto'], agent: typeof f.agent === 'string' ? f.agent : undefined, config, runTimeoutSec: minutes * 60, keepFailed: true, outDir: join(out, `${key}-${name}-${tag}`), onProgress: (l) => console.log(l) });
           row[key] = kurultayResult(k.summary.attempts.find((x) => x.task === t.id));
           if (row[key]?.timing) console.log(timingLine(row[key].timing));
           const att = k.summary.attempts.find((x) => x.task === t.id);

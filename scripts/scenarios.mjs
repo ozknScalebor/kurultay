@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /* global setTimeout */
 // Real-life scenarios with real models, driven through the desktop app's own service (the same
-// code the app runs: sessions, Task / Plan / Ask, Implement, Pause, the model tests).
+// code the app runs: sessions with the bundled agent, Stop, messages, the model tests).
 //
 //   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
-//     [--analysis-cache <dir>]   a project's first analysis kept between runs, per repository commit
 //
 // $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
@@ -35,35 +34,9 @@ function copyTree(src, dst, skip = []) {
   }
 }
 
-/**
- * The project's first analysis, kept between runs (--analysis-cache): at work a project is analysed
- * once and every later task starts from it, so a problem should not spend its time on it each run.
- * Kept per repository commit; the sessions of a run and its worktrees are not kept.
- */
-export function analysisName(p, key) {
-  return p?.repo && p.commit ? safe(`${key}-${p.commit}`) : undefined;
-}
-
-/** Where Kurultay keeps a project's state: set by main() from the build (~/.kurultay/projects/<project>); a folder in the project otherwise. */
+/** Where Kurultay keeps a project's state: set by main() from the build (~/.kurultay/projects/<project>). */
 let stateDirFor;
 const stateOf = (project) => (stateDirFor ? stateDirFor(project) : join(project, '.kurultay'));
-
-/** A kept analysis into a project that has none yet; true when one was put there. */
-export function restoreAnalysis(cache, project, name, state = stateOf(project)) {
-  const src = join(cache, name);
-  if (!existsSync(join(src, 'ARCHITECTURE.md')) || existsSync(join(state, 'ARCHITECTURE.md'))) return false;
-  copyTree(src, state);
-  return true;
-}
-
-/** The project's analysis kept for the next run; true when there was one to keep. */
-export function keepAnalysis(cache, project, name, state = stateOf(project)) {
-  if (!existsSync(join(state, 'ARCHITECTURE.md'))) return false;
-  const dst = join(cache, name);
-  rmSync(dst, { recursive: true, force: true });
-  copyTree(state, dst, ['sessions', 'worktrees', 'project.json']);
-  return true;
-}
 
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
 export function prepareProject(p, key, work, fresh) {
@@ -198,7 +171,6 @@ async function main() {
   const groups = f.group ? String(f.group).split(',') : undefined;
   const skip = f.skip ? String(f.skip).split(',') : [];
   const validate = !!f.validate;
-  const cache = f['analysis-cache'] ? resolve(String(f['analysis-cache'])) : undefined;
   // a catalog check covers the problems graded by tests (a look into a problem has none)
   const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id) && (!validate || s.grade?.run));
   mkdirSync(out, { recursive: true });
@@ -215,6 +187,9 @@ async function main() {
   const svc = new DesktopService({});
   const changes = [];
   svc.on('change', (c) => changes.push({ at: Date.now(), ...c }));
+  // the gateway's events (requests, answers, errors of every model): kept with each turn
+  gatewayEvents = [];
+  svc.agentBus?.on('event', (e) => gatewayEvents.push(e));
   let proxy;
 
   for (const sc of list) {
@@ -228,11 +203,6 @@ async function main() {
       if (settingsOf(sc)) await svc.call('settings.save', { values: settingsOf(sc) });
       const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
       rec.project = project;
-      const kept = cache && !validate && !sc.fresh ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
-      if (kept && restoreAnalysis(cache, project, kept)) {
-        rec.analysisKept = true;
-        log(`  the project's analysis from an earlier run (${kept})`);
-      }
       // a project "on the closed network": git may not fetch anything over the network (its
       // submodules cannot be fetched, like at work); file:// stays allowed
       const offline = !!catalog.projects[sc.project]?.offline;
@@ -261,7 +231,7 @@ async function main() {
             const c = JSON.parse(cfgSaved);
             const main = c.endpoints[0];
             const key = (v) => (typeof v === 'string' ? v.replace(/\$\{(\w+)\}/g, (_, n) => process.env[n] ?? '') : v);
-            proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: c.orchestrator?.primaryModel ?? main.models[0], mode: 'hang', after });
+            proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: main.models[0], mode: 'hang', after });
             c.endpoints[0] = { ...main, baseUrl: proxy.url, apiKey: 'none' };
             writeFileSync(cfgFile, JSON.stringify(c, null, 2));
             rec.events.push({ at: Date.now() - t0, what: `the main model hangs after ${after} of its requests (fault proxy)` });
@@ -323,14 +293,6 @@ async function main() {
     } finally {
       if (settingsOf(sc)) await svc.call('settings.save', { values: defaults(Object.keys(settingsOf(sc))) }).catch(() => undefined);
       if (!validate) writeFileSync(cfgFile, cfgSaved);
-      const name = cache && !validate && !sc.fresh && rec.project ? analysisName(catalog.projects[sc.project], sc.project) : undefined;
-      if (name) {
-        try {
-          keepAnalysis(cache, rec.project, name);
-        } catch (e) {
-          log(`  the analysis could not be kept: ${e?.message ?? e}`);
-        }
-      }
       await proxy?.close();
       proxy = undefined;
     }
@@ -344,14 +306,9 @@ async function main() {
   process.exit(0);
 }
 
-/**
- * The settings a scenario runs with. A turn limit (maxMinutes) is also the run's time budget, so the
- * agent hears when most of it is gone – the harness still stops the turn at the limit.
- */
+/** The settings a scenario runs with (the turn limit, maxMinutes, is the harness's own). */
 function settingsOf(sc) {
-  const minutes = Math.max(0, ...(sc.steps ?? []).map((st) => st.maxMinutes ?? 0));
-  const values = { ...(minutes > 0 ? { 'orchestrator.maxMinutes': minutes } : {}), ...(sc.settings ?? {}) };
-  return Object.keys(values).length ? values : undefined;
+  return sc.settings && Object.keys(sc.settings).length ? sc.settings : undefined;
 }
 
 /** One turn: wait for it, stop it or write to it when the step says so, answer the apply question (discard), keep its record. */
@@ -367,13 +324,10 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     await sleep(2000);
     s = await svc.call('sessions.get', { id });
     const t = s.turns[s.turns.length - 1];
-    // a turn's log is one list of steps: the agent has started at its "the agent starts" step
+    // a turn's log is one list of steps: the agent has started at its "<agent> works on it" step
     const lines = (t?.log?.stages ?? []).flatMap((x) => x.lines ?? []);
-    if (!agentAt && lines.some((l) => /^the agent starts/.test(l.what ?? ''))) agentAt = Date.now();
-    // the first analysis runs while its step is the last one and the agent has not started
-    const analysing = !agentAt && lines.at(-1)?.k === 'analysis' && !!s.running;
-    const inStage = !step.stopInStage || (step.stopInStage === 'analysis' && analysing);
-    if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000 && inStage) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
+    if (!agentAt && lines.some((l) => / works on it$/.test(l.what ?? ''))) agentAt = Date.now();
+    if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
       stopAt = Date.now();
       rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
       await svc.call('sessions.stop', { id });
@@ -396,13 +350,6 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       await svc.call('sessions.reply', { id, answers });
       continue;
     }
-    if (s.waitingApply) {
-      const { diff } = await svc.call('sessions.diff', { id });
-      rec.events.push({ at: Date.now() - t0, what: 'apply asked – discarded (the project stays as it is)' });
-      writeFileSync(join(dirOut, `turn-${s.turns.length}.diff`), diff);
-      await svc.call('sessions.apply', { id, apply: false });
-      continue;
-    }
     if (!s.running && s.turns.length >= before) break;
     if (Date.now() - start > limit) {
       rec.events.push({ at: Date.now() - t0, what: `turn limit of ${step.maxMinutes ?? 45} min – stopped` });
@@ -413,24 +360,26 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     }
   }
   const stopLatency = stopAt ? (Date.now() - stopAt) / 1000 : undefined;
-  // every turn this step made (Implement adds one)
+  // every turn this step made (a message written while the agent works is a turn of its own)
   for (const t of s.turns.slice(rec.turns.length)) {
     const n = rec.turns.length + 1;
     const { text } = await svc.call('log.text', { log: t.log });
     writeFileSync(join(dirOut, `turn-${n}.log.txt`), text);
     if (t.answer) writeFileSync(join(dirOut, `turn-${n}.answer.md`), t.answer);
     const sdir = join(stateOf(project), 'sessions', `desktop-${safe(t.id)}`);
-    let events = 0;
-    if (existsSync(join(sdir, 'events.jsonl'))) {
-      copyFileSync(join(sdir, 'events.jsonl'), join(dirOut, `turn-${n}.events.jsonl`));
-      events = readFileSync(join(sdir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length;
-    }
+    // the gateway's events of this session (its key's label is the session id)
+    const mine = gatewayEvents.filter((e) => e.data?.label === id);
+    gatewayEvents = gatewayEvents.filter((e) => e.data?.label !== id);
+    writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), mine.map((e) => JSON.stringify(e)).join('\n') + (mine.length ? '\n' : ''));
+    const events = mine.length;
     if (existsSync(join(sdir, 'changes.diff')) && !existsSync(join(dirOut, `turn-${n}.diff`))) copyFileSync(join(sdir, 'changes.diff'), join(dirOut, `turn-${n}.diff`));
     rec.turns.push({ n, id: t.id, text: t.text, model: t.model, result: t.result, hasAnswer: !!t.answer, events, stopLatency: n === rec.turns.length + 1 ? stopLatency : undefined, seconds: (Date.now() - start) / 1000 });
   }
   const last = rec.turns[rec.turns.length - 1];
   if (last && stopLatency !== undefined) last.stopLatency = stopLatency;
-  rec.architecture = existsSync(join(stateOf(project), 'ARCHITECTURE.md'));
 }
+
+/** the gateway's events not yet given to a turn */
+let gatewayEvents = [];
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

@@ -125,10 +125,10 @@ jobs:
       - uses: actions/setup-java@v5
         if: steps.keys.outputs.skip != '1'
         with: { distribution: temurin, java-version: '17' }
-      - name: Build Kurultay, install Qwen Code
+      - name: Build Kurultay with its agents, install Qwen Code
         if: steps.keys.outputs.skip != '1'
         run: |
-          npm ci && npm run build
+          npm ci && npm run build && node scripts/fetch-agents.mjs
           # a registry hiccup on the comparison agent must not stop Kurultay's own bench
           npm install -g @qwen-code/qwen-code@latest || echo "::warning::Qwen Code could not be installed – only Kurultay runs"
           qwen --version || true
