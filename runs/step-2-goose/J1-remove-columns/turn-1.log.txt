@@ -1,0 +1,513 @@
+## Work – 67 steps (1:37) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:04 TOOL tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [1K]
+      doc/  [0]
+        third-party/  [0]
+      src/  [19]
+        assembly/  [0]
+        deb/  [0]
+        dmg/  [0]
+        main/  [0]
+        msi/  [0]
+        msix/  [0]
+        test/  [0]
+        detached-sign.sh  [19]
+      LICENSE.txt  [619]
+      pom.xml  [748]
+    pdfsam-core/  [684]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [65]
+    pdfsam-docs/  [983]
+      development/  [0]
+        eclipse/  [0]
+        idea/  [0]
+      graphics/  [267]
+        LICENSE.txt  [24]
+        PDFsam_basic.icns  [0]
+        PDFsam_basic.ico  [0]
+        basic.png  [0]
+        basic.svg  [93]
+        logo.svg  [47]
+        pdfsam-merge.gif  [0]
+        sansation.zip  [0]
+        splash.png  [0]
+        splash.svg  [103]
+      news-template/  [81]
+        css/  [0]
+        images/  [0]
+        news.html  [81]
+      LICENSE.txt  [619]
+      pom.xml  [16]
+    pdfsam-fonts/  [660]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [41]
+    pdfsam-gui/  [803]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [184]
+    pdfsam-i18n/  [93K]
+      po/  [92K]
+        af.po  [1K]
+        ar.po  [1K]
+        ast.po  [1K]
+        bg.po  [1K]
+        bs.po  [1K]
+0:04 WAIT the agent asks: The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:06 TOOL tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge
+    src/  [45]
+      main/  [40]
+        java/  [39]
+          org/  [0]
+            pdfsam/  [0]
+              tools/  [0]
+                merge/  [0]
+          module-info.java  [39]
+        resources/  [1]
+          META-INF/  [1]
+            services/  [1]
+              org.pdfsam.model.tool.Tool  [1]
+      test/  [5]
+        java/  [0]
+          org/  [0]
+            pdfsam/  [0]
+              tools/  [0]
+                merge/  [0]
+        resources/  [5]
+          tinylog-test.properties  [5]
+    LICENSE.txt  [619]
+    pom.xml  [95]
+    
+0:06 WAIT the agent asks: The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge (D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge (D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge)
+0:07 TOOL tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-...…
+    MergeOptionsPane.java  [211]
+    MergeParametersBuilder.java  [105]
+    MergeSelectionPane.java  [71]
+    MergeTool.java  [111]
+    MergeToolPanel.java  [108]
+    
+0:07 WAIT the agent asks: The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-...… (D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to do this: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-...… (D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge)
+0:09 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+0:09 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+0:14 RUN running `findstr /S /I /N "LongColumn LAST_MODIFIED SIZE" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\*.java"`
+    $ findstr /S /I /N "LongColumn LAST_MODIFIED SIZE" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\*.java"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeOptionsPane.java:85:                "Set whether pages should be resized to all have the same width as the first one");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:25:import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:50:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeSelectionPaneTest.java:109:        assertEquals(2, input.getValue().getPageSelection().size());
+0:14 WAIT the agent asks: The agent wants to run: shell · findstr /S /I /N "LongColumn LAST_MODIFIED SIZE" "D:\a...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /S /I /N "LongColumn LAST_MODIFIED SIZE" "D:\a...…
+0:16 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+0:18 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+0:21 RUN running `cd "D:\a\_temp\run-work\pdfsam\pdfsam" & powershell -Command "$bytes = [System.IO.File]::ReadAllBytes('pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'); Write-Host ('BOM: ' + ($bytes[0..2] -join ',')); $text = [System.Text.Encoding]::UTF8.GetString($bytes); Write-Host ('CRLF count: ' + ([regex]::Matches($text, \"'r'n\")).Count); Write-Host ('LF cou…
+    $ cd "D:\a\_temp\run-work\pdfsam\pdfsam" & powershell -Command "$bytes = [System.IO.File]::ReadAllBytes('pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'); Write-Host ('BOM: ' + ($bytes[0..2] -join ',')); $text = [System.Text.Encoding]::UTF8.GetString($bytes); Write-Host ('CRLF count: ' + ([regex]::Matches($text, \"`r`n\")).Count); Write-Host ('LF count: ' +…
+    The system cannot find the path specified.
+    
+    Command exited with code 1
+    ! failed
+0:21 WAIT the agent asks: The agent wants to run: shell · cd "D:\a\_temp\run-work\pdfsam\pdfsam" & powershell -C...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · cd "D:\a\_temp\run-work\pdfsam\pdfsam" & powershell -C...…
+0:24 RUN running `powershell -Command "$bytes = [System.IO.File]::ReadAllBytes('D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'); Write-Host ('BOM: ' + ($bytes[0..2] -join ',')); $text = [System.Text.Encoding]::UTF8.GetString($bytes); Write-Host ('CRLF count: ' + ([regex]::Matches($text, \"'r'n\")).Count); Write-Host ('LF count: ' +…
+    $ powershell -Command "$bytes = [System.IO.File]::ReadAllBytes('D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'); Write-Host ('BOM: ' + ($bytes[0..2] -join ',')); $text = [System.Text.Encoding]::UTF8.GetString($bytes); Write-Host ('CRLF count: ' + ([regex]::Matches($text, \"`r`n\")).Count); Write-Host ('LF count: ' + ([rege…
+    The system cannot find the path specified.
+    
+    Command exited with code 1
+    ! failed
+0:24 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$bytes = [System.IO.File]::ReadAl...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$bytes = [System.IO.File]::ReadAl...…
+0:25 RUN running `echo %CD% & where powershell`
+    $ echo %CD% & where powershell
+    D:\a\_temp\run-work\pdfsam\pdfsam 
+    C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+0:25 WAIT the agent asks: The agent wants to run: shell · echo %CD% & where powershell
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · echo %CD% & where powershell
+0:29 RUN running `powershell -NoProfile -Command "$b = [IO.File]::ReadAllBytes('D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'); 'BOM: ' + ($b[0..2] -join ','); $t = [Text.Encoding]::UTF8.GetString($b); 'CRLF: ' + ([regex]::Matches($t, \"'r'n\")).Count; 'LF-only: ' + ([regex]::Matches($t, \"(?<!'r)'n\")).Count"`
+    $ powershell -NoProfile -Command "$b = [IO.File]::ReadAllBytes('D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'); 'BOM: ' + ($b[0..2] -join ','); $t = [Text.Encoding]::UTF8.GetString($b); 'CRLF: ' + ([regex]::Matches($t, \"`r`n\")).Count; 'LF-only: ' + ([regex]::Matches($t, \"(?<!`r)`n\")).Count"
+    The system cannot find the path specified.
+    
+    Command exited with code 1
+    ! failed
+0:29 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$b = [IO.File]::ReadAl...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$b = [IO.File]::ReadAl...…
+0:32 RUN running `powershell -NoProfile -Command "Write-Host hello"`
+    $ powershell -NoProfile -Command "Write-Host hello"
+    hello
+0:32 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "Write-Host hello"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "Write-Host hello"
+0:36 RUN running `powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; Test-Path $p"`
+    $ powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; Test-Path $p"
+    True
+0:36 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+0:39 RUN running `powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; $b=[IO.File]::ReadAllBytes($p); Write-Host ('BOM: '+($b[0..2] -join ',')); Write-Host ('CR count: '+([regex]::Matches([Text.Encoding]::UTF8.GetString($b),[char]13)).Count)"`
+    $ powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; $b=[IO.File]::ReadAllBytes($p); Write-Host ('BOM: '+($b[0..2] -join ',')); Write-Host ('CR count: '+([regex]::Matches([Text.Encoding]::UTF8.GetString($b),[char]13)).Count)"
+    BOM: 47,42,13
+    CR count: 71
+0:39 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+0:48 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+0:51 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+0:52 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+0:55 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java" & findstr /S /I /N "LongColumn Column" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\*.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java" & findstr /S /I /N "LongColumn Column" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\*.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn());
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+    ! failed
+0:55 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+0:59 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+1:03 RUN running `powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace('LoadingColumn;'+[char]13+[char]10+[char]13+[char]10+'import','LoadingColumn;'+[char]13+[char]10+'import'); [IO.File]::WriteAllText($p,$t)"`
+    $ powershell -NoProfile -Command "$p='D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace('LoadingColumn;'+[char]13+[char]10+[char]13+[char]10+'import','LoadingColumn;'+[char]13+[char]10+'import'); [IO.File]::WriteAllText($p,$t)"
+    (no output)
+1:03 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$p='D:/a/_temp/run-wor...…
+1:06 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn());
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+                        .map(i -> new PdfMergeInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()))
+1:06 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+1:09 RUN running `mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests -o`
+    $ mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests -o
+    [ERROR] [ERROR] Some problems were encountered while processing the POMs:
+    [FATAL] Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at wron…
+     @ 
+    [ERROR] The build could not read 1 project -> [Help 1]
+    [ERROR]   
+    [ERROR]   The project org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT (D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml) has 1 error
+    [ERROR]     Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at …
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/ProjectBuildingException
+    [ERROR] [Help 2] http://cwiki.apache.org/confluence/display/MAVEN/UnresolvableModelException
+    
+    Command exited with code 1
+    ! failed
+1:09 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -Dski...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:10 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -Dski...…
+1:17 RUN running `mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests`
+    $ mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+    Command exited with code 1
+    ! failed
+1:17 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:18 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests
+1:27 RUN running `findstr /S /N "public MultipleSelectionPane" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java" & findstr /N "SelectableColumns" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java"`
+    $ findstr /S /N "public MultipleSelectionPane" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java" & findstr /N "SelectableColumns" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:50:public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:56:    public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:65:    public void showTotalPagesLabel() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:96:    public String toolBinding() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:100:    public SelectionTable table() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:105:    public void saveStateTo(Map<String, String> data) {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java:110:    public void restoreStateFrom(Map<String, String> data) {
+    
+    Command exited with code 1
+    ! failed
+1:27 WAIT the agent asks: The agent wants to run: shell · findstr /S /N "public MultipleSelectionPane" "D:\a\_te...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:28 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /S /N "public MultipleSelectionPane" "D:\a\_te...…
+1:30 RUN running `powershell -NoProfile -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java' | Select-Object -Skip 52 -First 12"`
+    $ powershell -NoProfile -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java' | Select-Object -Skip 52 -First 12"
+        private final SelectionTable table;
+        private SimpleIntegerProperty totalValue = new SimpleIntegerProperty(-1);
+    
+        public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+                TableColumnProvider<?>... columns) {
+            requireArg(columns.length > 0, "No column has been selected");
+            this.toolBinding = defaultString(toolBinding);
+            setTop(new SelectionTableToolbar(toolBinding, canMove));
+            table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);
+            setCenter(table);
+        }
+    
+1:30 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "Get-Content 'D:\a\_tem...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "Get-Content 'D:\a\_tem...…
+1:37 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +2/-3
