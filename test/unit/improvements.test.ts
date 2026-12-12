@@ -14,7 +14,7 @@ import { markRepetition, readStream } from '../../src/llm/client.js';
 import { WorkLog } from '../../src/desktop/worklog.js';
 import { applyFields, fromScreen, readSettingsView, saveSettings, toScreen } from '../../src/desktop/settings.js';
 import { ensureSettingsFile, loadConfig } from '../../src/config.js';
-import { getPath, SETTINGS_CATALOG, UPDATE_URL } from '../../src/settings-catalog.js';
+import { getPath, OBSOLETE_SETTINGS, SETTINGS_CATALOG, UPDATE_URL } from '../../src/settings-catalog.js';
 import { config, tmpProject } from '../helpers.js';
 
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -378,10 +378,12 @@ describe('settings: every setting in settings.json and on the screen', () => {
     // the screen shows what a user changes; the rest stays in settings.json
     const shown = SETTINGS_CATALOG.filter((d) => !d.advanced).map((d) => d.path);
     assert.ok(shown.length >= 20 && shown.length <= 40, `a short list on the screen (${shown.length})`);
-    for (const p of ['tools.javaRelease', 'orchestrator.raceWidth', 'tools.osSandbox', 'embeddings.mode']) assert.ok(!shown.includes(p), `${p} is for special cases`);
-    for (const p of ['verify.build', 'verify.test', 'orchestrator.maxStepsPerWorker', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
-    // the new settings of this version are there
-    for (const p of ['tools.syntaxGate', 'orchestrator.subagents', 'orchestrator.subagentSteps', 'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'lsp.servers']) assert.ok(paths.includes(p), p);
+    for (const p of ['llm.hedge', 'update.token', 'jira.describeBranch']) assert.ok(!shown.includes(p), `${p} is for special cases`);
+    for (const p of ['agents.session', 'agents.jira', 'agents.review', 'verify.build', 'verify.test', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
+    // the bundled agents: which one does what, OpenCode by default
+    for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen', 'goose', 'cline']]);
+    // nothing of Kurultay's own agent is offered any more
+    for (const p of paths) assert.ok(!OBSOLETE_SETTINGS.some((o) => p === o || p.startsWith(`${o}.`)), `${p} belonged to Kurultay's own agent`);
   });
 
   it('settings.json with every default changes nothing: the same configuration as without it', () => {
@@ -392,22 +394,18 @@ describe('settings: every setting in settings.json and on the screen', () => {
       const withAll = loadConfig(home).config;
       // what the code does when a setting is left out (its fallbacks)
       const fallback: Record<string, unknown> = {
-        'llm.hedge': true, 'llm.hedgeMinMs': 30_000, 'llm.quickStructured': true, 'llm.microcompactAt': 0.6, 'llm.compactAt': 0.85,
-        'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.analyze': true, 'jira.reanalyzeFiles': 30, 'jira.comment': true, 'jira.describeBranch': true, 'jira.repos': {},
+        'llm.hedge': true, 'llm.hedgeMinMs': 30_000, 'llm.quickStructured': true,
+        'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.comment': true, 'jira.describeBranch': true, 'jira.repos': {},
+        // the desktop app reads these with the same defaults (agentFor, the agent host)
+        'agents.session': 'opencode', 'agents.jira': 'opencode', 'agents.review': 'opencode', 'agents.permissions': 'ask-commands',
         'gitlab.followPipeline': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
-        'orchestrator.subagents': true, 'orchestrator.subagentSteps': 15, 'orchestrator.testFirst': true, 'orchestrator.approvePlan': false, 'orchestrator.maxTokens': 0, 'orchestrator.maxMinutes': 0, 'orchestrator.saveTrajectories': true,
-        'orchestrator.localize': true, 'orchestrator.parallelLocalize': true, 'orchestrator.fastPath': true, 'orchestrator.fastPathMaxFiles': 6, 'orchestrator.planDrafts': 1, 'orchestrator.repeatModels': true, 'orchestrator.cascade': true, 'orchestrator.crossTest': true, 'orchestrator.speedBand': 3,
-        'orchestrator.raceGrace': 0.5, 'orchestrator.raceGraceMinSeconds': 90, 'orchestrator.raceGraceVerified': 0.15, 'orchestrator.raceGraceVerifiedMinSeconds': 15,
-        'tools.syntaxGate': 'reject', 'tools.javaRelease': 0, 'tools.readAhead': true, 'tools.readCache': true, 'tools.maxToolOutputChars': 8000, 'tools.toolOutputPreviewChars': 4000,
-        'tools.commandPolicy': 'deny', 'tools.allowPatterns': [], 'tools.allowNetworkCommands': false, 'tools.scrubEnv': true, 'tools.envPassthrough': [], 'tools.osSandbox': 'off', 'tools.osSandboxNetwork': false, 'tools.osSandboxWritable': [],
-        'verify.fromPipeline': true, 'verify.fromBuildSystem': true, 'verify.fixFailures': true, 'verify.earlyBaseline': true, 'verify.variables': {},
-        'embeddings.mode': 'auto', 'lsp.servers': {}, 'mcp.servers': {}, 'tools.mcpToolBudgetTokens': 1500,
+        'mcp.servers': {},
         // the desktop app reads these from the settings view, with the same defaults
         'update.url': UPDATE_URL, 'update.check': true,
         'review.language': 'Turkish',
       };
       // "Kurultay decides" and empty texts are the same as leaving the setting out
-      const unset = new Set(['tools.editFormat', 'tools.readWindow', 'orchestrator.primaryModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'verify.pipelineFile', 'embeddings.endpoint', 'embeddings.model', 'update.token', 'update.user']);
+      const unset = new Set(['agents.jiraModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'update.token', 'update.user']);
       for (const d of SETTINGS_CATALOG) {
         const a = getPath(without, d.path);
         const b = getPath(withAll, d.path);
@@ -420,15 +418,15 @@ describe('settings: every setting in settings.json and on the screen', () => {
 
   it('settings.json gets the settings of a later version; the values in it stay', () => {
     withHome((home) => {
-      writeFileSync(join(home, 'settings.json'), JSON.stringify({ $comment: 'mine', llm: { idleTimeoutMs: 5000 }, jira: { intervalMinutes: 9 }, tools: 'broken' }));
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ $comment: 'mine', llm: { idleTimeoutMs: 5000 }, jira: { intervalMinutes: 9 }, skills: 'broken' }));
       assert.equal(ensureSettingsFile(), join(home, 'settings.json'));
       const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
       assert.equal(s.$comment, 'mine');
       assert.equal(s.llm.idleTimeoutMs, 5000);
       assert.equal(s.jira.intervalMinutes, 9);
       assert.equal(s.gitlab.followPipeline, true);
-      assert.equal(s.orchestrator.subagents, true);
-      assert.equal(s.tools, 'broken', 'a section that is not an object is left alone');
+      assert.equal(s.agents.session, 'opencode');
+      assert.equal(s.skills, 'broken', 'a section that is not an object is left alone');
       assert.equal(ensureSettingsFile(), undefined, 'nothing missing: not written again');
     });
   });
@@ -437,45 +435,44 @@ describe('settings: every setting in settings.json and on the screen', () => {
     const def = (p: string) => SETTINGS_CATALOG.find((d) => d.path === p)!;
     assert.equal(toScreen(def('llm.firstTokenTimeoutMs'), 180_000), 180);
     assert.deepEqual(fromScreen(def('llm.firstTokenTimeoutMs'), 90), { value: 90_000 });
-    assert.deepEqual(fromScreen(def('index.maxFileBytes'), 256), { value: 262_144 });
-    assert.deepEqual(fromScreen(def('llm.compactAt'), '0.9'), { value: 0.9 });
-    assert.match((fromScreen(def('llm.compactAt'), 2) as { error: string }).error, /at most 1/);
-    assert.match((fromScreen(def('orchestrator.maxStepsPerWorker'), '') as { error: string }).error, /a number is needed/);
-    assert.deepEqual(fromScreen(def('tools.denyPatterns'), [' a ', '', 'b']), { value: ['a', 'b'] });
-    assert.deepEqual(fromScreen(def('lsp.servers'), '{"clangd": {"command": "clangd", "extensions": [".c"]}}'), { value: { clangd: { command: 'clangd', extensions: ['.c'] } } });
-    assert.match((fromScreen(def('lsp.servers'), '{nope') as { error: string }).error, /not valid JSON/);
-    assert.match((fromScreen(def('lsp.servers'), '[1]') as { error: string }).error, /JSON object/);
-    assert.match((fromScreen(def('tools.syntaxGate'), 'maybe') as { error: string }).error, /one of reject, warn/);
-    assert.equal(toScreen(def('tools.syntaxCheck'), { '.py': 'python -m py_compile {file}' }), 'custom');
-    assert.equal(toScreen(def('lsp.servers'), undefined), '{}');
-    const r = applyFields({}, { baseUrl: 'http://x/v1', orchestrator: { maxIterations: 6 } }, { 'orchestrator.maxIterations': 3, 'tools.syntaxGate': 'warn', 'tools.syntaxCheck': 'custom', 'lsp.servers': '{bad', 'unknown.key': 1 });
-    assert.equal(getPath(r.settings, 'orchestrator.maxIterations'), 3);
-    assert.equal(getPath(r.settings, 'tools.syntaxGate'), 'warn');
-    assert.equal(getPath(r.settings, 'tools.syntaxCheck'), 'auto', 'custom: what the file has is kept');
-    assert.deepEqual(getPath(r.settings, 'lsp.servers'), {}, 'a wrong value is not written');
+    assert.deepEqual(fromScreen(def('jira.intervalMinutes'), '7'), { value: 7 });
+    assert.match((fromScreen(def('jira.intervalMinutes'), 0) as { error: string }).error, /at least 1/);
+    assert.match((fromScreen(def('jira.intervalMinutes'), '') as { error: string }).error, /a number is needed/);
+    assert.deepEqual(fromScreen(def('skills.paths'), [' a ', '', 'b']), { value: ['a', 'b'] });
+    assert.deepEqual(fromScreen(def('mcp.servers'), '{"tracker": {"command": "node", "args": ["t.js"]}}'), { value: { tracker: { command: 'node', args: ['t.js'] } } });
+    assert.match((fromScreen(def('mcp.servers'), '{nope') as { error: string }).error, /not valid JSON/);
+    assert.match((fromScreen(def('mcp.servers'), '[1]') as { error: string }).error, /JSON object/);
+    assert.match((fromScreen(def('agents.session'), 'openhands') as { error: string }).error, /one of opencode, qwen, goose, cline/);
+    assert.equal(toScreen(def('agents.session'), 'openhands'), 'custom', 'a value the list does not have');
+    assert.equal(toScreen(def('mcp.servers'), undefined), '{}');
+    const r = applyFields({}, { baseUrl: 'http://x/v1', jira: { intervalMinutes: 6 } }, { 'jira.intervalMinutes': 3, 'agents.session': 'goose', 'agents.permissions': 'custom', 'mcp.servers': '{bad', 'unknown.key': 1 });
+    assert.equal(getPath(r.settings, 'jira.intervalMinutes'), 3);
+    assert.equal(getPath(r.settings, 'agents.session'), 'goose');
+    assert.equal(getPath(r.settings, 'agents.permissions'), 'ask-commands', 'custom: what the file has is kept');
+    assert.deepEqual(getPath(r.settings, 'mcp.servers'), {}, 'a wrong value is not written');
     assert.equal(r.problems.length, 1);
     assert.ok(r.rawChanged);
-    assert.equal(getPath(r.raw, 'orchestrator.maxIterations'), undefined);
+    assert.equal(getPath(r.raw, 'jira.intervalMinutes'), undefined);
     assert.equal(r.raw.baseUrl, 'http://x/v1');
   });
 
   it('the screen reads every setting with where its value comes from, and saves them', () => {
     withHome((home) => {
-      writeFileSync(join(home, 'config.json'), JSON.stringify({ baseUrl: 'http://x/v1', models: ['m'], orchestrator: { maxIterations: 6 } }));
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ baseUrl: 'http://x/v1', models: ['m'], jira: { intervalMinutes: 6 } }));
       const v = readSettingsView();
       assert.equal(v.fields.length, SETTINGS_CATALOG.length);
       assert.ok(existsSync(join(home, 'settings.json')), 'settings.json is completed when the screen opens');
       const f = (p: string) => v.fields.find((x) => x.path === p)!;
-      assert.deepEqual([f('orchestrator.maxIterations').value, f('orchestrator.maxIterations').from], [6, 'config.json']);
+      assert.deepEqual([f('jira.intervalMinutes').value, f('jira.intervalMinutes').from], [6, 'config.json']);
       assert.deepEqual([f('llm.idleTimeoutMs').value, f('llm.idleTimeoutMs').from], [90, 'settings.json']);
-      assert.equal(f('tools.denyPatterns').from, 'settings.json');
-      const r = saveSettings({ values: { 'orchestrator.maxIterations': 2, 'gitlab.pipelineFixRounds': 0, 'jira.transition': 'In Review' } });
+      assert.equal(f('agents.session').from, 'settings.json');
+      const r = saveSettings({ values: { 'jira.intervalMinutes': 2, 'gitlab.pipelineFixRounds': 0, 'jira.transition': 'In Review', 'agents.jira': 'cline' } });
       assert.deepEqual(r.problems, []);
       const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
-      assert.deepEqual([s.orchestrator.maxIterations, s.gitlab.pipelineFixRounds, s.jira.transition], [2, 0, 'In Review']);
-      assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).orchestrator.maxIterations, undefined);
-      const c = loadConfig(home).config;
-      assert.deepEqual([c.orchestrator.maxIterations, c.gitlab?.pipelineFixRounds, c.jira?.transition], [2, 0, 'In Review']);
+      assert.deepEqual([s.jira.intervalMinutes, s.gitlab.pipelineFixRounds, s.jira.transition, s.agents.jira], [2, 0, 'In Review', 'cline']);
+      assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).jira.intervalMinutes, undefined);
+      const c = loadConfig(home).config as ReturnType<typeof loadConfig>['config'] & { agents?: Record<string, string> };
+      assert.deepEqual([c.jira?.intervalMinutes, c.gitlab?.pipelineFixRounds, c.jira?.transition, c.agents?.jira], [2, 0, 'In Review', 'cline']);
     });
   });
 });

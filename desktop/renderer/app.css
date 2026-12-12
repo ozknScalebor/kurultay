@@ -442,6 +442,13 @@ aside.details section { display: flex; flex-direction: column; gap: 7px; }
 .modelgrid .th { background: var(--panel); font-size: 11px; font-weight: 600; letter-spacing: 0.6px; color: var(--muted); border-top: none; padding: 10px 16px; }
 .c-ok { color: var(--green); } .c-warn { color: var(--yellow); } .c-fail { color: var(--red); } .c-dash { color: var(--muted); }
 .modelnames { display: flex; flex-direction: column; gap: 8px; }
+.agentlist { display: flex; flex-direction: column; }
+.agentrow { display: grid; grid-template-columns: minmax(100px, 160px) minmax(70px, 100px) minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.agentrow:first-child { border-top: 0; }
+.agentrow .uses { display: flex; gap: 6px; flex-wrap: wrap; }
+.agentrow .uses .chip { height: 22px; }
+.agentrow .agentstate { overflow-wrap: anywhere; }
+@media (max-width: 720px) { .agentrow { grid-template-columns: 1fr auto; } .agentrow .uses, .agentrow .agentstate { grid-column: 1 / -1; } }
 .modelnames .r { display: flex; gap: 8px; align-items: center; }
 .modelnames .r input { flex: 1; }
 .testpanel { border-radius: var(--rc); background: var(--panel); border: 1px solid var(--line2); font-size: 13px; }

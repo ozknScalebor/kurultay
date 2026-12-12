@@ -5,6 +5,7 @@
  * session runs on another). Every run gets its own gateway key naming what it is for; the gateway's
  * events carry that name, which is how the usage bars know whose request a model works on.
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
@@ -40,22 +41,34 @@ export interface RunOptions {
   ownsReserved?: boolean;
   /** tools of Kurultay's own MCP server for this run (a review's findings): never asked about */
   tools?: KurultayTool[];
+  /** the user's own MCP servers (Settings › Agents), given to the agent next to Kurultay's */
+  mcpServers?: McpStdio[];
+}
+
+/** an MCP server the agent starts (stdio) */
+export interface McpStdio { name: string; command: string; args: string[]; env: Record<string, string> }
+
+/** the user's MCP servers of settings.json (mcp.servers) as the agents take them; switched-off ones are left out */
+export function userMcpServers(servers: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; enabled?: boolean }> | undefined): McpStdio[] {
+  return Object.entries(servers ?? {})
+    .filter(([name, s]) => name !== 'kurultay' && s && typeof s.command === 'string' && s.command.trim() && s.enabled !== false)
+    .map(([name, s]) => ({ name, command: s.command!.trim(), args: Array.isArray(s.args) ? s.args.map(String) : [], env: Object.fromEntries(Object.entries(s.env ?? {}).map(([k, v]) => [k, String(v)])) }));
 }
 
 export interface RunHandle {
   rt: AgentRuntime;
   key: string;
   agent: AgentId;
-  /** Kurultay's MCP server for this run, to give each new session (empty without tools) */
+  /** the MCP servers of this run (Kurultay's, the user's), to give each new or resumed session */
   mcp: AcpMcpServerStdio[];
 }
 
-const PKG_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+export const PKG_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 /** Kurultay's MCP server (compiled next to this file's folder: dist/src/agents/kurultay-mcp.js) */
 export const KURULTAY_MCP = fileURLToPath(new URL('../agents/kurultay-mcp.js', import.meta.url));
 
 /** how an agent starts Kurultay's MCP server for a run: the app's own Node, the gateway's address and the run's key */
-export function kurultayMcpServer(toolsUrl: string, key: string): { name: string; command: string; args: string[]; env: Record<string, string> } {
+export function kurultayMcpServer(toolsUrl: string, key: string): McpStdio {
   return {
     name: 'kurultay',
     command: process.execPath,
@@ -81,6 +94,22 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
   };
 }
 
+/** the spec of an agent as the app runs it (the tests' stand-in under KURULTAY_TEST_AGENT) */
+export function specFor(agent: AgentId): AgentSpec {
+  const script = process.env.KURULTAY_TEST_AGENT;
+  return script ? testAgentSpec(agent, script) : AGENTS[agent];
+}
+
+/** is the agent's program in the package (vendor/agents, or the app's resources)? */
+export function agentInstalled(agent: AgentId): boolean {
+  if (process.env.KURULTAY_TEST_AGENT) return true;
+  try {
+    return existsSync(join(agentsInstallRoot(PKG_ROOT), agent, AGENTS[agent].bin()));
+  } catch {
+    return false;
+  }
+}
+
 export class AgentHost {
   readonly fence = new NetworkFence();
   private gateway?: LlmGateway;
@@ -102,8 +131,7 @@ export class AgentHost {
   }
 
   spec(agent: AgentId): AgentSpec {
-    const script = process.env.KURULTAY_TEST_AGENT;
-    return script ? testAgentSpec(agent, script) : AGENTS[agent];
+    return specFor(agent);
   }
 
   /**
@@ -133,7 +161,7 @@ export class AgentHost {
     const g = await this.gw();
     const spec = this.spec(agent);
     const key = g.issueKey({ purpose: o.purpose, label: o.label, ownsReserved: o.ownsReserved, ...(o.tools?.length ? { tools: o.tools } : {}) });
-    const mcp = o.tools?.length ? [kurultayMcpServer(g.toolsUrl, key)] : [];
+    const mcp = [...(o.tools?.length ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),

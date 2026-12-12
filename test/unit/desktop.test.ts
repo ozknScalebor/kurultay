@@ -288,7 +288,7 @@ describe('desktop: settings', () => {
     assert.equal(empty.configured, false);
     assert.equal(empty.theme, 'dark');
     assert.equal(empty.general.firstTokenSeconds, 180);
-    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, commandMinutes: 3 }, theme: 'light' });
+    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, waitForModelsMinutes: 30 }, theme: 'light' });
     assert.deepEqual(r.problems, []);
     const raw = JSON.parse(readFileSync(r.view.configPath, 'utf8'));
     assert.deepEqual(raw.models, ['a', 'b']);
@@ -298,7 +298,8 @@ describe('desktop: settings', () => {
     const set = JSON.parse(readFileSync(r.view.settingsPath, 'utf8'));
     assert.equal(set.llm.firstTokenTimeoutMs, 60_000);
     assert.equal(set.jira.intervalMinutes, 2);
-    assert.equal(set.tools.commandTimeoutMs, 180_000);
+    assert.equal(set.jira.maxWaitMinutes, 30);
+    assert.equal(set.tools, undefined, 'the settings of Kurultay\'s own agent are not written any more');
     assert.equal(set.ui.theme, 'light');
     const v = readSettingsView();
     assert.equal(v.configured, true);
@@ -324,6 +325,19 @@ describe('desktop: settings', () => {
     assert.equal(readSettingsView().theme, 'dark');
   });
 
+  it('the settings of Kurultay\'s own agent (an earlier version): named once, then taken out of settings.json by the next save', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    const file = join(process.env.KURULTAY_HOME, 'settings.json');
+    writeFileSync(file, JSON.stringify({ orchestrator: { maxIterations: 6 }, tools: { allowCommands: false }, llm: { idleTimeoutMs: 5000, compactAt: 0.9 }, verify: { build: 'make', timeoutMs: 1 }, jira: { analyze: false, intervalMinutes: 9 } }));
+    const v = readSettingsView();
+    assert.deepEqual(v.obsolete, ['orchestrator', 'tools', 'llm.compactAt', 'jira.analyze', 'verify.timeoutMs']);
+    saveSettings({ theme: 'light' });
+    const s = JSON.parse(readFileSync(file, 'utf8'));
+    assert.deepEqual([s.orchestrator, s.tools, s.llm.compactAt, s.jira.analyze, s.verify.timeoutMs], [undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([s.llm.idleTimeoutMs, s.verify.build, s.jira.intervalMinutes, s.ui.theme], [5000, 'make', 9, 'light'], 'everything else stays');
+    assert.deepEqual(readSettingsView().obsolete, []);
+  });
+
   it('keeps what the screen does not show', () => {
     const raw = { endpoints: [{ name: 'gpu', baseUrl: 'http://a/v1', apiKey: 'x', models: [{ id: 'big', contextWindow: 9 }, 'other'] }, { name: 'two', baseUrl: 'http://b/v1' }], mcp: { servers: {} }, jira: { url: 'https://j', repos: { ABC: 'r' } } };
     const out = applyAccess(raw, { ...blank, baseUrl: 'http://c/v1', models: ['big', 'new'], jira: { url: 'https://j2', token: '', username: '', mention: '' } });
@@ -338,9 +352,10 @@ describe('desktop: settings', () => {
     assert.equal(out.helper, undefined);
     const withKey = applyAccess(raw, { ...blank, baseUrl: 'http://c/v1', apiKey: 'k2', models: [] });
     assert.equal((withKey.endpoints as Array<Record<string, unknown>>)[0].apiKey, 'k2');
-    const g = applyGeneral({}, { totalMinutes: 2, stepsPerAgent: -1, fixRounds: Number.NaN });
+    const g = applyGeneral({}, { totalMinutes: 2, jiraEveryMinutes: -1, waitForModelsMinutes: Number.NaN });
     assert.equal((g.llm as Record<string, number>).timeoutMs, 120_000);
-    assert.equal((g.orchestrator as Record<string, number>).maxStepsPerWorker, 0, 'negative or missing numbers keep the old value (no step limit)');
+    assert.equal((g.jira as Record<string, number>).intervalMinutes, 5, 'negative or missing numbers keep the old value');
+    assert.equal((g.jira as Record<string, number>).maxWaitMinutes, 120);
   });
 });
 

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
-import { deletePath, getPath, isUnset, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
+import { deletePath, getPath, isUnset, OBSOLETE_SETTINGS, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
 
 /**
  * Settings screen of the desktop app: ~/.kurultay/config.json holds what has to be entered (the
@@ -29,11 +29,6 @@ export interface GeneralForm {
   jiraEveryMinutes: number;
   jiraReadSeconds: number;
   waitForModelsMinutes: number;
-  reanalyseFiles: number;
-  stepsPerAgent: number;
-  fixRounds: number;
-  commandMinutes: number;
-  buildTestMinutes: number;
 }
 
 export type Theme = 'dark' | 'light';
@@ -62,6 +57,8 @@ export interface SettingsView {
   textSize: number;
   /** every setting with a default (settings.json), described for the screen */
   fields: SettingField[];
+  /** settings of an earlier version that are no longer used (Kurultay's own agent): taken out of settings.json at the next save */
+  obsolete: string[];
 }
 
 export const userConfigPath = () => join(kurultayHome(), 'config.json');
@@ -117,11 +114,6 @@ export function readSettingsView(): SettingsView {
     jiraEveryMinutes: num(settings, raw, 'jira.intervalMinutes', T('jira.intervalMinutes')),
     jiraReadSeconds: num(settings, raw, 'jira.pollSeconds', T('jira.pollSeconds')),
     waitForModelsMinutes: num(settings, raw, 'jira.maxWaitMinutes', T('jira.maxWaitMinutes')),
-    reanalyseFiles: num(settings, raw, 'jira.reanalyzeFiles', T('jira.reanalyzeFiles')),
-    stepsPerAgent: num(settings, raw, 'orchestrator.maxStepsPerWorker', T('orchestrator.maxStepsPerWorker')),
-    fixRounds: num(settings, raw, 'orchestrator.maxIterations', T('orchestrator.maxIterations')),
-    commandMinutes: num(settings, raw, 'tools.commandTimeoutMs', T('tools.commandTimeoutMs')) / 60_000,
-    buildTestMinutes: num(settings, raw, 'verify.timeoutMs', T('verify.timeoutMs')) / 60_000,
   };
   const theme = str(obj(settings.ui).theme) === 'light' ? 'light' : 'dark';
   const textSize = textSizeOf(obj(settings.ui).textSize);
@@ -150,7 +142,28 @@ export function readSettingsView(): SettingsView {
     theme,
     textSize,
     fields,
+    obsolete: obsoleteIn(settings),
   };
+}
+
+/** the settings of an earlier version a settings.json still has (dotted paths) */
+export function obsoleteIn(settings: Record<string, unknown>): string[] {
+  return OBSOLETE_SETTINGS.filter((p) => getPath(settings, p) !== undefined);
+}
+
+/** settings.json without the settings of an earlier version; written only when it had some */
+function dropObsolete(): void {
+  const file = settingsPath();
+  let s: Record<string, unknown>;
+  try {
+    s = readJson(file);
+  } catch {
+    return;
+  }
+  const old = obsoleteIn(s);
+  if (!old.length) return;
+  for (const p of old) deletePath(s, p);
+  writeJson(file, s);
 }
 
 /** the text sizes the Editor tab offers, in percent of the default */
@@ -316,11 +329,6 @@ export function applyGeneral(settings: Record<string, unknown>, g: Partial<Gener
   set('jira.intervalMinutes', g.jiraEveryMinutes);
   set('jira.pollSeconds', g.jiraReadSeconds);
   set('jira.maxWaitMinutes', g.waitForModelsMinutes);
-  set('jira.reanalyzeFiles', g.reanalyseFiles);
-  set('orchestrator.maxStepsPerWorker', g.stepsPerAgent);
-  set('orchestrator.maxIterations', g.fixRounds);
-  set('tools.commandTimeoutMs', g.commandMinutes, 60_000);
-  set('verify.timeoutMs', g.buildTestMinutes, 60_000);
   if (theme) out.ui = { ...obj(out.ui), theme };
   if (textSize !== undefined) out.ui = { ...obj(out.ui), textSize: textSizeOf(textSize) };
   return out;
@@ -382,5 +390,7 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     writeJson(settingsPath(), r.settings);
     if (r.rawChanged) writeJson(userConfigPath(), r.raw);
   }
+  // what belonged to Kurultay's own agent goes with the first save (the screen said so before)
+  dropObsolete();
   return { view: readSettingsView(), problems };
 }

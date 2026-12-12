@@ -35,10 +35,10 @@ import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agent/tools.js';
 import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
-import { agentGuidance } from '../agents/guidance.js';
+import { agentGuidance, type Guidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
-import { isAgentId, type AgentId } from '../agents/specs.js';
-import { AgentHost, agentFor, type RunHandle } from './agent-host.js';
+import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
+import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from './agent-host.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 
@@ -556,6 +556,10 @@ export class DesktopService extends EventEmitter {
         return this.runCheck('jira');
       case 'test.gitlab':
         return this.runCheck('gitlab');
+      case 'agents.list':
+        return this.agentsList();
+      case 'agents.check':
+        return this.agentCheck(s('id'));
       case 'test.models':
         return this.testModels(s('kind') === 'full' ? 'full' : 'quick');
       case 'test.stop':
@@ -1484,22 +1488,22 @@ export class DesktopService extends EventEmitter {
       const agent = agentFor(s.agent?.id ?? this.agentChoice('session'));
       if (s.agent?.id !== agent) s.agent = { id: agent };
       const host = await this.agentHost();
-      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a) });
+      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp() });
       host.pin(h, this.modelKey(router, s.model));
       const title = h.rt.spec.title;
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       if (sid && !h.rt.has(sid)) {
-        if (h.rt.canLoad) await h.rt.loadSession(sid, root).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
+        if (h.rt.canLoad) await h.rt.loadSession(sid, root, h.mcp).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;
       }
       let earlier = '';
       const told: string[] = [];
       // the skills and rules written in Kurultay: told to a new agent session, readable without asking
-      const guide = agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled });
+      const guide = this.guidance(root, stateDir);
       h.rt.opts.readRoots = guide.readRoots;
       if (!sid) {
-        sid = (await h.rt.newSession(root)).sessionId;
+        sid = (await h.rt.newSession(root, h.mcp)).sessionId;
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
         if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1), 6000);
@@ -1911,7 +1915,7 @@ export class DesktopService extends EventEmitter {
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
         if (label) this.runEvents.get(label)?.(e);
       });
-      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a) });
+      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions() });
     }
     return this.host;
   }
@@ -1950,13 +1954,66 @@ export class DesktopService extends EventEmitter {
   }
 
   /** the agent chosen for a kind of work in Settings › Agent */
-  private agentChoice(kind: 'session' | 'jira' | 'review'): string | undefined {
+  private agentChoice(kind: 'session' | 'jira' | 'review' | 'permissions'): string | undefined {
     try {
       const a = (this.userConfig() as KurultayConfig & { agents?: Record<string, unknown> }).agents;
       return typeof a?.[kind] === 'string' ? (a[kind] as string) : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /** the bundled agents (Settings › Agents): name, pinned version, whether it is in the package, what each kind of work uses */
+  private agentsList() {
+    const use = { session: agentFor(this.agentChoice('session')), jira: agentFor(this.agentChoice('jira')), review: agentFor(this.agentChoice('review')) };
+    return {
+      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentInstalled(id), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
+    };
+  }
+
+  /** "Check": the agent is started, answers the ACP handshake, and is stopped again – no model is asked */
+  private async agentCheck(id: string): Promise<{ ok: boolean; version?: string; ms: number; error?: string }> {
+    if (!isAgentId(id)) throw new Error(`no such agent: ${id}`);
+    const t0 = Date.now();
+    const host = await this.agentHost();
+    const label = `check:${id}`;
+    const cwd = join(kurultayHome(), 'agents', id, 'check');
+    mkdirSync(cwd, { recursive: true });
+    try {
+      const h = await host.run(id, label, { cwd, purpose: 'test', label, permissions: 'read-only' });
+      return { ok: true, version: h.rt.init?.agentInfo?.version ?? h.rt.spec.version, ms: Date.now() - t0 };
+    } catch (e) {
+      return { ok: false, ms: Date.now() - t0, error: errorMessage(e) };
+    } finally {
+      await host.end(id, label).catch(() => undefined);
+    }
+  }
+
+  /** what the agent of a project session asks before (Settings › Agents › Ask before) */
+  private agentPermissions(): PermissionPolicy {
+    const v = this.agentChoice('permissions');
+    return v === 'ask-all' || v === 'auto' ? v : 'ask-commands';
+  }
+
+  /** the user's own MCP servers (Settings › Agents), for every agent run */
+  private userMcp(): McpStdio[] {
+    try {
+      return userMcpServers(this.userConfig().mcp?.servers);
+    } catch {
+      return [];
+    }
+  }
+
+  /** what a new agent session is told about the project: the build commands, rules and skills set in Kurultay */
+  private guidance(root: string, stateDir: string): Guidance {
+    let cfg: KurultayConfig;
+    try {
+      // a project's kurultay.config.json may set its own build and test commands
+      cfg = loadConfig(root).config;
+    } catch {
+      cfg = this.userConfig();
+    }
+    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify });
   }
 
   /** an agent's own settings (Settings › Agent Core) */
@@ -2166,13 +2223,12 @@ export class DesktopService extends EventEmitter {
     const cancel = () => { if (h && sid) h.rt.cancel(sid); };
     ctx.signal.addEventListener('abort', cancel, { once: true });
     try {
-      h = await host.run(agent, label, { cwd: root, purpose: 'jira', label, unattendedRoot: root, ownsReserved: true });
+      h = await host.run(agent, label, { cwd: root, purpose: 'jira', label, unattendedRoot: root, ownsReserved: true, mcpServers: this.userMcp() });
       host.pin(h, pick.caps.key);
       const title = h.rt.spec.title;
       run.log?.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it, on ${pick.caps.model} (kept for this issue)`, [], { stage: 'agent' });
-      sid = (await h.rt.newSession(root)).sessionId;
-      const cfg = this.userConfig();
-      const guide = agentGuidance(root, stateDirFor(root), { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled });
+      sid = (await h.rt.newSession(root, h.mcp)).sessionId;
+      const guide = this.guidance(root, stateDirFor(root));
       h.rt.opts.readRoots = guide.readRoots;
       let answer = '';
       const mine = sid;
@@ -2234,7 +2290,7 @@ export class DesktopService extends EventEmitter {
     r.signal.addEventListener('abort', cancel, { once: true });
     let steps = 0;
     try {
-      h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)] });
+      h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)], mcpServers: this.userMcp() });
       r.signal.throwIfAborted();
       sid = (await h.rt.newSession(r.root, h.mcp)).sessionId;
       // the closing word: what the agent wrote after its last step

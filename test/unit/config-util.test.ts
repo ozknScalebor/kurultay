@@ -193,8 +193,10 @@ describe('settings.json: the defaults file next to config.json', () => {
       assert.equal(ensureSettingsFile(), undefined, 'written only once – a changed file stays');
       // the template says what the code does when a setting is left out
       for (const k of ['firstTokenTimeoutMs', 'idleTimeoutMs', 'timeoutMs', 'timeoutRetries', 'timeoutCooldownMs', 'stickyFailover'] as const) assert.equal(SETTINGS_TEMPLATE.llm[k], DEFAULT_CONFIG.llm[k], k);
-      assert.equal(SETTINGS_TEMPLATE.verify.timeoutMs, DEFAULT_CONFIG.verify.timeoutMs);
-      assert.equal(SETTINGS_TEMPLATE.orchestrator.maxIterations, DEFAULT_CONFIG.orchestrator.maxIterations);
+      // what belonged to Kurultay's own agent is not written any more (the bundled agents do that work)
+      const t = SETTINGS_TEMPLATE as unknown as Record<string, Record<string, unknown> | undefined>;
+      assert.deepEqual([t.orchestrator, t.tools, t.index, t.verify?.timeoutMs], [undefined, undefined, undefined, undefined]);
+      assert.equal(t.agents?.session, 'opencode');
       // config.json wins over settings.json, a project file over both
       writeFileSync(settingsPath(), JSON.stringify({ llm: { idleTimeoutMs: 1000, firstTokenTimeoutMs: 2000 }, jira: { pollSeconds: 7 }, orchestrator: { maxIterations: 2 } }));
       writeFileSync(join(home, 'config.json'), JSON.stringify({ baseUrl: 'http://x/v1', models: ['m'], llm: { idleTimeoutMs: 3000 }, jira: { url: 'https://jira.local', token: 't' } }));

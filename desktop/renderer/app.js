@@ -471,7 +471,7 @@ function renderSide() {
       : h('div', { class: 'note' }, 'No skills yet – + writes one.'));
   } else {
     head = panelHead('Settings');
-    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
+    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['agents', 'Agents'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
   }
   const status = S.status ?? { models: [] };
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
@@ -2482,13 +2482,13 @@ function shownDefault(d) {
   const v = d.default;
   if (d.type === 'number') {
     const n = d.scale ? v / d.scale : v;
-    if (d.path === 'tools.readWindow' && n === 0) return '0 (automatic)';
     return `${n}${d.unit ? ` ${d.unit}` : ''}`;
   }
   if (d.type === 'boolean') return v ? 'On' : 'Off';
   if (d.type === 'list') return v.length ? v.join(', ') : '(none)';
   if (d.type === 'json') return Object.keys(v).length ? JSON.stringify(v) : '{} (none)';
   if (d.type === 'text') return v === '' ? '(empty – not set)' : v;
+  if (d.type === 'enum') return d.options?.find((o) => o.value === v)?.label ?? String(v);
   return String(v);
 }
 
@@ -2531,9 +2531,9 @@ function settingControl(d) {
 }
 
 function settingsScreen(tabArg) {
-  let tab = ['models', 'jira', 'gitlab', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
+  let tab = ['models', 'agents', 'jira', 'gitlab', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
   let view;
-  const TAB_NAMES = { models: 'Models', jira: 'Jira', gitlab: 'GitLab', editor: 'Editor', general: 'General' };
+  const TAB_NAMES = { models: 'Models', agents: 'Agents', jira: 'Jira', gitlab: 'GitLab', editor: 'Editor', general: 'General' };
   const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
@@ -2551,7 +2551,7 @@ function settingsScreen(tabArg) {
     for (const c of controls.filter((x) => x.d.tab === tabName)) (sections.get(c.d.section) ?? sections.set(c.d.section, []).get(c.d.section)).push(c);
     return [...sections].map(([title, list]) => h('section', { class: 'card setcard', 'data-section': title }, h('h2', {}, title), list.map((c) => c.row)));
   };
-  const tabFields = { models: h('div', { class: 'setgrid' }), jira: h('div', { class: 'setgrid' }), gitlab: h('div', { class: 'setgrid' }), general: h('div', { class: 'setgrid' }) };
+  const tabFields = { models: h('div', { class: 'setgrid' }), agents: h('div', { class: 'setgrid' }), jira: h('div', { class: 'setgrid' }), gitlab: h('div', { class: 'setgrid' }), general: h('div', { class: 'setgrid' }) };
   const inp = (attrs = {}) => h('input', { class: 'inp', spellcheck: 'false', ...attrs });
   // --- models
   const baseUrl = inp({ placeholder: 'http://10.0.0.5:8000/v1' });
@@ -2623,6 +2623,33 @@ function settingsScreen(tabArg) {
       btn.disabled = false;
     }
   }
+  // --- agents: the bundled agents, which one does what, and what every agent is told
+  const agentRows = h('div', { class: 'agentlist', role: 'list', 'aria-label': 'Bundled agents' });
+  const USE_NAMES = { session: 'Sessions', jira: 'Jira', review: 'Reviews' };
+  async function showAgents() {
+    const { agents } = await call('agents.list');
+    set(agentRows, ...agents.map((a) => {
+      const state = h('span', { class: 'muted agentstate', style: 'font-size:12px' }, a.installed ? '' : 'not in this package');
+      return h('div', { class: 'agentrow', role: 'listitem', 'data-agent': a.id },
+        h('b', {}, a.title), h('span', { class: 'mono muted', style: 'font-size:12px' }, a.version),
+        h('span', { class: 'uses' }, ...a.uses.map((u) => h('span', { class: 'chip' }, USE_NAMES[u]))),
+        state,
+        h('button', { class: 'btn small', 'aria-label': `Check ${a.title}`, disabled: !a.installed, onclick: (e) => act(e.currentTarget, async () => {
+          state.textContent = 'starting…';
+          state.className = 'muted agentstate';
+          const r = await call('agents.check', { id: a.id });
+          state.textContent = r.ok ? `✓ works · ${r.version} · ${(r.ms / 1000).toFixed(1)} s` : `✕ ${r.error}`;
+          state.className = `agentstate ${r.ok ? 'c-ok' : 'c-fail'}`;
+        }) }, 'Check'));
+    }));
+  }
+  panes.agents = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+      h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;color:var(--cyan)' }, 'Bundled agents'), h('span', { class: 'muted', style: 'font-size:12px' }, 'In the package at fixed versions – nothing to install. They reach the models only through Kurultay, and nothing else on the network.')),
+      agentRows),
+    tabFields.agents,
+  );
+  showAgents().catch((e) => toast(e.message, true));
   // --- jira
   const jUrl = inp({ placeholder: 'https://jira.company.local' });
   const jToken = inp({ type: 'password', placeholder: 'personal access token' });
@@ -2730,6 +2757,7 @@ function settingsScreen(tabArg) {
       c.row.dataset.from = field.from;
     }
     showBanner(r.problems);
+    showAgents().catch(() => undefined);
     if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
     await loadSide();
   }
@@ -2741,6 +2769,8 @@ function settingsScreen(tabArg) {
     // the welcome belongs to the Models tab, and only until the model server is entered
     if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
     if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
+    // settings of Kurultay's own agent (an earlier version): said once, gone with the next save
+    if (view?.obsolete?.length) items.push(h('div', { class: 'banner info', 'data-obsolete': '' }, `These settings of an earlier version are no longer used – the bundled agents do that work now: ${view.obsolete.join(', ')}. They are taken out of settings.json when you save.`));
     for (const p of problems) items.push(h('div', { class: 'banner warn' }, p));
     set(banner, ...items);
     banner.style.cssText = items.length ? 'display:flex;flex-direction:column;gap:8px' : 'display:none';

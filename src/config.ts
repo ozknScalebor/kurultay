@@ -578,7 +578,7 @@ export function settingsPath(): string {
 export const SETTINGS_TEMPLATE = buildSettingsTemplate();
 
 type Section = Record<string, number | boolean | string | string[] | Record<string, unknown>>;
-export type SettingsTemplate = Record<string, unknown> & { llm: Section; jira: Section; orchestrator: Section; tools: Section; verify: Section; gitlab: Section; index: Section };
+export type SettingsTemplate = Record<string, unknown> & { llm: Section; jira: Section; agents: Section; verify: Section; gitlab: Section };
 
 function buildSettingsTemplate(): SettingsTemplate {
   const out: Record<string, unknown> = {

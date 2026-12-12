@@ -430,6 +430,12 @@ test('settings: Jira and GitLab with their tests', async () => {
 });
 
 test('settings: every setting with its ⓘ, saved in settings.json; the light theme', async () => {
+  // a setting of Kurultay's own agent (an earlier version) is named once and goes with the next save
+  const old = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ ...old, orchestrator: { maxIterations: 3 } }));
+  await go('#/new');
+  await go('#/settings/jira');
+  await w.locator('[data-obsolete]', { hasText: /no longer used.*: orchestrator\. They are taken out of settings\.json when you save/ }).waitFor();
   // Jira's own settings are on the Jira tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.getByLabel('Look at Jira every', { exact: true }).fill('7');
@@ -459,16 +465,31 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // one column: every card under the one before, the fields in one line
   const lefts = await w.locator('.setcard').evaluateAll((cs) => [...new Set(cs.map((c) => Math.round(c.getBoundingClientRect().left)))]);
   assert.equal(lefts.length, 1);
-  // search, a choice, a switch, a JSON field
-  await w.getByLabel('Find a setting', { exact: true }).fill('build');
-  assert.equal(await w.locator('.setrow[data-path="verify.build"]').isVisible(), true);
-  assert.equal(await w.locator('.setrow[data-path="orchestrator.maxStepsPerWorker"]').isVisible(), false);
+  // search
+  await w.getByLabel('Find a setting', { exact: true }).fill('update');
+  assert.equal(await w.locator('.setrow[data-path="update.url"]').isVisible(), true);
+  await w.getByLabel('Find a setting', { exact: true }).fill('nothing like this');
+  assert.equal(await w.locator('.setrow[data-path="update.url"]').isVisible(), false);
   await w.getByLabel('Find a setting', { exact: true }).fill('');
-  await w.locator('button.info[data-about="Language of the analysis"]').hover();
-  assert.match(await tip.innerText(), /en – English[\s\S]*tr – Turkish/);
-  await w.getByLabel('Language of the analysis', { exact: true }).selectOption('tr');
-  await w.getByLabel('Explore helper', { exact: true }).uncheck();
+  // Agents: the bundled agents, which one does what, what every agent is given
+  await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
+  await w.getByRole('heading', { name: 'Settings · Agents' }).waitFor();
+  const rows = w.getByRole('list', { name: 'Bundled agents' }).getByRole('listitem');
+  await rows.nth(3).waitFor();
+  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  assert.deepEqual(await w.locator('.agentrow[data-agent="opencode"] .uses .chip').allTextContents(), ['Sessions', 'Jira', 'Reviews'], 'OpenCode does everything by default');
+  for (const id of ['qwen', 'goose', 'cline']) assert.equal(await w.locator(`.agentrow[data-agent="${id}"] .uses .chip`).count(), 0, id);
+  // Check starts the agent and stops it again
+  await w.getByRole('button', { name: 'Check Goose' }).click();
+  await w.locator('.agentrow[data-agent="goose"] .agentstate.c-ok', { hasText: /^✓ works · 1\.0\.0 · \d+\.\d s$/ }).waitFor({ timeout: 30_000 });
+  // every choice has its ⓘ with the values and the file
+  for (const label of ['Project sessions', 'Jira issues', 'Reviews', 'Model of the Jira work', 'Ask before']) assert.equal(await w.locator(`button.info[data-about="${label}"]`).count(), 1, label);
+  await w.locator('button.info[data-about="Jira issues"]').hover();
+  assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*goose – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
+  await w.getByLabel('Jira issues', { exact: true }).selectOption('goose');
+  await w.getByLabel('Ask before', { exact: true }).selectOption('ask-all');
   await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
+  await w.getByLabel('Build command (every project)', { exact: true }).fill('make all');
   // Editor: the theme and the size of the work area's text
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: '125 %' }).click();
@@ -488,24 +509,30 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   const settingsFile = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
   for (let i = 0; i < 100 && settingsFile().jira.intervalMinutes !== 7; i++) await w.waitForTimeout(100);
   const s = settingsFile();
+  assert.equal(s.orchestrator, undefined, 'the old setting is gone');
+  assert.equal(await w.locator('[data-obsolete]').count(), 0);
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
-  assert.equal(s.index.summaryLanguage, 'tr');
-  assert.equal(s.orchestrator.subagents, false);
+  assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions, s.verify.build], ['goose', 'opencode', 'ask-all', 'make all']);
   assert.deepEqual(s.mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
+  // the agents' list follows the choice
+  await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
+  await w.locator('.agentrow[data-agent="goose"] .uses .chip', { hasText: 'Jira' }).waitFor();
+  assert.deepEqual(await w.locator('.agentrow[data-agent="opencode"] .uses .chip').allTextContents(), ['Sessions', 'Reviews']);
+  await shot('05b-agents');
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
   await shot('05-general-light');
   // a wrong value is named and not written
-  await w.locator('.side a.q', { hasText: /^General$/ }).click();
   await w.getByLabel('MCP servers', { exact: true }).fill('{ not json');
   await w.getByRole('button', { name: 'Save' }).click();
   await w.locator('.banner.warn', { hasText: 'MCP servers: not valid JSON' }).waitFor();
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   await w.getByLabel('MCP servers', { exact: true }).fill('{}');
-  await w.getByLabel('Explore helper', { exact: true }).check();
-  await w.getByLabel('Language of the analysis', { exact: true }).selectOption('en');
+  await w.getByLabel('Jira issues', { exact: true }).selectOption('opencode');
+  await w.getByLabel('Ask before', { exact: true }).selectOption('ask-commands');
+  await w.getByLabel('Build command (every project)', { exact: true }).fill('');
   await w.getByRole('button', { name: 'Save' }).click();
   await toast(/Saved\.$/);
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
@@ -1551,7 +1578,7 @@ test('a large window: the groups of the settings and the panes of a review fill 
     return { right: p.right - pad, left: p.left, items: [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent).map((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) }; }) };
   }, sel);
   try {
-    for (const [tab, min] of [['general', 4], ['models', 1], ['jira', 1], ['gitlab', 1]]) {
+    for (const [tab, min] of [['agents', 2], ['general', 1], ['models', 1], ['jira', 1], ['gitlab', 1]]) {
       await go(`#/settings/${tab}`);
       await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
       await w.setViewportSize({ width: 2560, height: 1380 });
