@@ -84,6 +84,27 @@ describe('a session while git is in the middle of something', () => {
     assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text), 'Discard: the very bytes of before');
   });
 
+  it('a Turkish file an edit step wrote as UTF-8: put back right after the step, so the agent goes on with the true letters', async () => {
+    const cp = (x: string) => encodeText(x, 'windows-1254');
+    const text = '// Ödenecek tutar: ışık, şeker\nint oran = 1000;\n';
+    const root = kit.project({ 'Fatura.java': 'x' });
+    writeFileSync(join(root, 'Fatura.java'), cp(text));
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'cp1254');
+    // what the agent's edit tool writes: the letters it read as U+FFFD, the change it was asked for
+    const seenAs = text.replace(/[^\x00-\x7f]/g, '\uFFFD').replace('1000', '100');
+    kit.script = ({ step }) => [write('Fatura.java', seenAs), runCmd(nodeCmd("require('fs').copyFileSync('Fatura.java','seen.bin')")), say('done')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'fix the rate' })) as { id: string };
+    // the next step of the agent (a command, here) asks: by then the file is back in its encoding
+    await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    const s = await ended(id);
+    assert.deepEqual(readFileSync(join(root, 'seen.bin')), cp(text.replace('1000', '100')), 'what the agent saw after its edit: the true letters, in windows-1254');
+    assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text.replace('1000', '100')));
+    const lines = s.turns[0].log.stages.flatMap((x) => x.lines).map((l) => l.what);
+    assert.equal(lines.filter((l) => l.startsWith('Fatura.java: the agent wrote it as UTF-8')).length, 1, lines.join(' | '));
+  });
+
   it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {
     const root = kit.project({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
     kit.script = ({ step }) => [write('a.txt', 'A\n'), write('b.txt', 'B\n'), say('done')][step];

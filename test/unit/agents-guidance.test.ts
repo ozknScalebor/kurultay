@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, GUIDANCE_HEAD, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
+import { agentGuidance, ENCODING_NOTE, GUIDANCE_HEAD, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -85,8 +85,9 @@ describe('agents: what a new session is told about the project (skills, rules, c
     made.push(root);
     const state = stateOf(root);
     // nothing written in Kurultay: still the computer the commands run on (the agents did not all take it into account)
-    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.\n\n${LANGUAGE_NOTE}`);
+    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.\n\n${LANGUAGE_NOTE}\n\n${ENCODING_NOTE}`);
     assert.match(LANGUAGE_NOTE, /^## Language\nAnswer in the language the person writes in/);
+    assert.match(ENCODING_NOTE, /Windows-1254[\s\S]*Kurultay puts the file's encoding and its letters back after each edit\. Never write letters you cannot see/);
     assert.match(agentGuidance(root, state, { includeUser: false, platform: 'darwin' }).text, /## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones/);
     // Oh My Pi runs its commands in its own bash, with the Unix tools: not told they are missing
     assert.match(agentGuidance(root, state, { includeUser: false, platform: 'win32', unixShell: true }).text, /## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in/);
@@ -101,7 +102,7 @@ describe('agents: what a new session is told about the project (skills, rules, c
     assert.ok(!t.includes('Lint'));
     assert.match(t, /## Rule: naming\nUse camelCase\./);
     assert.ok(!t.includes('REVIEW-RULE') && !t.includes('Rule: empty'));
-    assert.ok(!t.includes('Windows'), 'no Windows note on Linux');
+    assert.ok(!t.includes('runs Windows'), 'no Windows note on Linux');
   });
 
   it('a long set is cut at its size: what does not fit is left out whole', () => {

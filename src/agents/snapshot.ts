@@ -138,7 +138,7 @@ export class FolderSnapshot {
   }
 
   /** a file's bytes in a record */
-  private async raw(tree: string, path: string): Promise<Buffer | undefined> {
+  async raw(tree: string, path: string): Promise<Buffer | undefined> {
     try {
       const r = await run('git', ['--git-dir', this.gitDir, ...GIT_OPTS, 'cat-file', 'blob', `${tree}:${path}`], { cwd: this.root, maxBuffer: MAX_FILE * 2, windowsHide: true, encoding: 'buffer' });
       return r.stdout.length > MAX_FILE ? undefined : r.stdout;

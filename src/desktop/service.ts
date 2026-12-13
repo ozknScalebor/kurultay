@@ -31,6 +31,7 @@ import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agents/ask.js';
 import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
+import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, type Guidance } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
@@ -1765,11 +1766,33 @@ export class DesktopService extends EventEmitter {
       live.said = said;
       live.refused = undefined;
       const mySid = sid;
+      // a Turkish (Windows-1254) file the agent's edit tool wrote back as UTF-8: put back at once, so that the
+      // agent goes on with the file as it really is (and does not "repair" letters it never saw)
+      let fixing = Promise.resolve();
+      const keep = (paths: string[]) => {
+        fixing = fixing.then(async () => {
+          for (const p of paths) {
+            const rel = relative(root, resolve(root, p)).replace(/\\/g, '/');
+            if (!rel || rel.startsWith('..') || !before || !snap) continue;
+            try {
+              const old = await snap.raw(before, rel);
+              const abs = join(root, rel);
+              const k = old && existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
+              if (!k) continue;
+              writeFileSync(abs, k.buf);
+              log.step(k.lost ? 'warn' : 'info', `${rel}: the agent wrote it as UTF-8 – put back in its encoding (${k.encoding})${k.lost ? `; ${plural(k.lost, 'character')} on the lines it changed could not be known again and are "?" – look at them` : ''}`);
+            } catch {
+              /* as the agent wrote it; the end of the turn looks again */
+            }
+          }
+        });
+      };
       onEvent = (id, e) => {
         if (id !== mySid) return;
         log.onAgentEvent(e, title, root);
         said.add(e);
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
+        if (e.type === 'tool' && e.step.status === 'completed' && e.step.kind === 'edit' && e.step.paths.length) keep(e.step.paths);
       };
       h.rt.on('event', onEvent);
       const notes = s.notes ?? [];
@@ -1784,6 +1807,7 @@ export class DesktopService extends EventEmitter {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
+      await fixing;
       const files = before ? await this.turnChanges(snap, before, t, log) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
       if (files.length) {
