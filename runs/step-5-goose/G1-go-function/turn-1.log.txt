@@ -1,0 +1,765 @@
+## Work – 82 steps (4:16) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\go-humanize\go-humanize
+    english/  [193]
+      words.go  [98]
+      words_test.go  [95]
+    LICENSE  [21]
+    README.markdown  [127]
+    SECURITY.md  [5]
+    big.go  [36]
+    bigbytes.go  [195]
+    bigbytes_test.go  [314]
+    bytes.go  [215]
+    bytes_test.go  [217]
+    comma.go  [169]
+    comma_fuzz_test.go  [58]
+    comma_test.go  [311]
+    commaf.go  [48]
+    commaf_fuzz_test.go  [49]
+    commaf_test.go  [65]
+    common_test.go  [18]
+    flake.lock  [58]
+    flake.nix  [15]
+    ftoa.go  [49]
+    ftoa_precision_test.go  [14]
+    ftoa_test.go  [125]
+    go.mod  [3]
+    humanize.go  [8]
+    number.go  [200]
+    number_test.go  [104]
+    ordinals.go  [34]
+    ordinals_test.go  [42]
+    shell.nix  [11]
+    si.go  [175]
+    si_test.go  [259]
+    times.go  [125]
+    times_test.go  [134]
+    
+0:03 RUN running `findstr /n "func Comma" *.go`
+    $ findstr /n "func Comma" *.go
+    big.go:8:func oomm(n, b *big.Int, maxmag int) (float64, int) {
+    big.go:28:func oom(n, b *big.Int) (float64, int) {
+    bigbytes.go:112:func humanateBigBytes(s, base *big.Int, sizes []string) string {
+    bigbytes.go:139:func BigBytes(s *big.Int) string {
+    bigbytes.go:149:func BigIBytes(s *big.Int) string {
+    bigbytes.go:161:func ParseBigBytes(s string) (*big.Int, error) {
+    bigbytes.go:163:	hasComma := false
+    bigbytes.go:169:			hasComma = true
+    bigbytes.go:175:	if hasComma {
+    bigbytes_test.go:8:func TestBigByteParsing(t *testing.T) {
+    bigbytes_test.go:64:func TestBigByteErrors(t *testing.T) {
+    bigbytes_test.go:79:func TestOommLimit(t *testing.T) {
+    bigbytes_test.go:95:func bbyte(in uint64) string {
+    bigbytes_test.go:99:func bibyte(in uint64) string {
+    bigbytes_test.go:103:func TestBigBytes(t *testing.T) {
+    bigbytes_test.go:159:func TestBigBytesPromoteRoundedUnits(t *testing.T) {
+    bigbytes_test.go:163:		format   func(*big.Int) string
+    bigbytes_test.go:170:		t.Run(tt.name, func(t *testing.T) {
+    bigbytes_test.go:202:func TestVeryBigBytes(t *testing.T) {
+    bigbytes_test.go:224:func TestVeryVeryBigBytes(t *testing.T) {
+    bigbytes_test.go:236:func TestBigBytesBeyondInt64(t *testing.T) {
+    bigbytes_test.go:267:func TestParseVeryBig(t *testing.T) {
+    bigbytes_test.go:304:func BenchmarkParseBigBytes(b *testing.B) {
+    bigbytes_test.go:310:func BenchmarkBigBytes(b *testing.B) {
+    bytes.go:65:func logn(n, b float64) float64 {
+    bytes.go:69:func countDigits(n int64) int {
+    bytes.go:78:func humanateBytes(s uint64, base float64, minDigits int, sizes []string) string {
+    bytes.go:121:func Bytes(s uint64) string {
+    bytes.go:134:func BytesN(s uint64, n int) string {
+    bytes.go:144:func IBytes(s uint64) string {
+    bytes.go:158:func IBytesN(s uint64, n int) string {
+    bytes.go:170:func ParseBytes(s string) (uint64, error) {
+    bytes.go:172:	hasComma := false
+    bytes.go:178:			hasComma = true
+    bytes.go:184:	if hasComma {
+    bytes_test.go:7:func TestByteParsing(t *testing.T) {
+    bytes_test.go:63:func TestByteErrors(t *testing.T) {
+    bytes_test.go:86:func TestParseBytesExactIntegers(t *testing.T) {
+    bytes_test.go:110:func TestBytes(t *testing.T) {
+    bytes_test.go:178:func BenchmarkParseBytes(b *testing.B) {
+    bytes_test.go:184:func TestBytesPromoteRoundedUnits(t *testing.T) {
+    bytes_test.go:205:		t.Run(tt.name, func(t *testing.T) {
+    bytes_test.go:213:func BenchmarkBytes(b *testing.B) {
+    comma.go:11:// Comma produces a string form of the given number in base 10 with
+    comma.go:14:// e.g. Comma(834142) -> 834,142
+    comma.go:15:func Comma(v int64) string {
+    comma.go:60:// Commaf produces a string form of the given number in base 10 with
+    comma.go:63:// e.g. Commaf(834142.32) -> 834,142.32
+    comma.go:64:func Commaf(v float64) string {
+    comma.go:103:// CommafWithDigits works like the Commaf but always formats the
+    comma.go:107:// e.g. CommafWithDigits(834142.32, 1) -> 834,142.3
+    comma.go:108:// e.g. CommafWithDigits(1000, 2) -> 1,000.00
+    comma.go:109:func CommafWithDigits(f float64, decimals int) string {
+    comma.go:110:	s := stripTrailingDigits(Commaf(f), decimals)
+    comma.go:123:// BigComma produces a string form of the given big.Int in base 10
+    comma.go:125:func BigComma(bin *big.Int) string {
+    comma.go:155:// ParseComma parses a string produced by Comma.
+    comma.go:158:func ParseComma(s string) (int64, error) {
+    comma.go:163:// ParseCommaf parses a string produced by Commaf.
+    comma.go:166:func ParseCommaf(s string) (float64, error) {
+0:03 WAIT the agent asks: The agent wants to run: shell · findstr /n "func Comma" *.go
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "func Comma" *.go
+0:06 RUN running `type comma.go`
+    $ type comma.go
+    package humanize
+    
+    import (
+    	"bytes"
+    	"math"
+    	"math/big"
+    	"strconv"
+    	"strings"
+    )
+    
+    // Comma produces a string form of the given number in base 10 with
+    // commas after every three orders of magnitude.
+    //
+    // e.g. Comma(834142) -> 834,142
+    func Comma(v int64) string {
+    	// Shortcut for [0, 7]
+    	if v&^0b111 == 0 {
+    		return string([]byte{byte(v) + 48})
+    	}
+    
+    	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    	if v == math.MinInt64 {
+    		return "-9,223,372,036,854,775,808"
+    	}
+    	// Counting the number of digits.
+    	var count byte = 0
+    	for n := v; n != 0; n = n / 10 {
+    		count++
+    	}
+    
+    	count += (count - 1) / 3
+    	if v < 0 {
+    		v = 0 - v
+    		count++
+    	}
+    	output := make([]byte, count)
+    	j := len(output) - 1
+    
+    	var counter byte = 0
+    	for v > 9 {
+    		output[j] = byte(v%10) + 48
+    		v = v / 10
+    		j--
+    		if counter == 2 {
+    			counter = 0
+    			output[j] = ','
+    			j--
+    		} else {
+    			counter++
+    		}
+    	}
+    
+    	output[j] = byte(v) + 48
+    	if j == 1 {
+    		output[0] = '-'
+    	}
+    	return string(output)
+    }
+    
+    // Commaf produces a string form of the given number in base 10 with
+0:06 WAIT the agent asks: The agent wants to run: shell · type comma.go
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type comma.go
+0:40 WAIT still working
+1:08 RUN running `type comma_test.go | findstr /n "^import" & type comma_test.go | more +0 /e /t1 | findstr /n /c:"\"" | findstr /r "^1[0-9]:" & go version`
+    $ type comma_test.go | findstr /n "^import" & type comma_test.go | more +0 /e /t1 | findstr /n /c:"\"" | findstr /r "^1[0-9]:" & go version
+    3:import (
+    FINDSTR: Cannot open |
+    FINDSTR: Cannot open findstr
+    FINDSTR: Cannot open /r
+    FINDSTR: Cannot open 1[0-9]:
+    FINDSTR: Cannot open &
+    FINDSTR: Cannot open go
+    FINDSTR: Cannot open version
+    
+    Command exited with code 1
+    ! failed
+1:08 WAIT the agent asks: The agent wants to run: shell · type comma_test.go | findstr /n "^import" & type comma...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:10 CHANGE you answered: Allow
+    The agent wants to run: shell · type comma_test.go | findstr /n "^import" & type comma...…
+1:12 RUN running `type comma_test.go | findstr /n "import" `
+    $ type comma_test.go | findstr /n "import" 
+    3:import (
+1:12 RUN running `go version`
+    $ go version
+    go version go1.23.12 windows/amd64
+1:12 WAIT the agent asks: The agent wants to run: shell · type comma_test.go | findstr /n "import" 
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:12 CHANGE you answered: Allow
+    The agent wants to run: shell · type comma_test.go | findstr /n "import" 
+1:12 WAIT the agent asks: The agent wants to run: shell · go version
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:14 CHANGE you answered: Allow
+    The agent wants to run: shell · go version
+1:15 RUN running `powershell -Command "Get-Content comma_test.go -TotalCount 8"`
+    $ powershell -Command "Get-Content comma_test.go -TotalCount 8"
+    package humanize
+    
+    import (
+    	"math"
+    	"math/big"
+    	"testing"
+    )
+    
+1:15 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content comma_test.go -TotalC...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:16 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content comma_test.go -TotalC...…
+1:25 EDIT editing comma.go
+    ! failed
+1:29 RUN running `powershell -Command "Get-Content comma.go | Select-Object -Skip 10 -First 45 | ForEach-Object { $_ -replace \"'t\", '→' }"`
+    $ powershell -Command "Get-Content comma.go | Select-Object -Skip 10 -First 45 | ForEach-Object { $_ -replace \"`t\", '→' }"
+    // Comma produces a string form of the given number in base 10 with
+    // commas after every three orders of magnitude.
+    //
+    // e.g. Comma(834142) -> 834,142
+    func Comma(v int64) string {
+    // Shortcut for [0, 7]
+    if v&^0b111 == 0 {
+    return string([]byte{byte(v) + 48})
+    }
+    
+    // Min int64 can't be negated to a usable value, so it has to be special cased.
+    if v == math.MinInt64 {
+    return "-9,223,372,036,854,775,808"
+    }
+    // Counting the number of digits.
+    var count byte = 0
+    for n := v; n != 0; n = n / 10 {
+    count++
+    }
+    
+    count += (count - 1) / 3
+    if v < 0 {
+    v = 0 - v
+    count++
+    }
+    output := make([]byte, count)
+    j := len(output) - 1
+    
+    var counter byte = 0
+    for v > 9 {
+    output[j] = byte(v%10) + 48
+    v = v / 10
+    j--
+    if counter == 2 {
+    counter = 0
+    output[j] = ','
+    j--
+    } else {
+    counter++
+    }
+    }
+    
+    output[j] = byte(v) + 48
+    if j == 1 {
+    output[0] = '-'
+1:29 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content comma.go | Select-Obj...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content comma.go | Select-Obj...…
+1:39 EDIT editing comma.go
+2:10 WAIT still working
+2:13 EDIT editing comma.go
+    ! failed
+2:15 RUN running `powershell -Command "Get-Content comma.go | Select-Object -Skip 60 -First 65"`
+    $ powershell -Command "Get-Content comma.go | Select-Object -Skip 60 -First 65"
+    			// the leftmost digit has just been written.
+    			if j >= 0 {
+    				copy(output[j+1-sepLen:j+1], sep)
+    				j -= sepLen
+    			}
+    		} else {
+    			counter++
+    		}
+    	}
+    
+    	if neg {
+    		output[0] = '-'
+    	}
+    	return string(output)
+    }
+    	// Shortcut for [0, 7]
+    	if v&^0b111 == 0 {
+    		return string([]byte{byte(v) + 48})
+    	}
+    
+    	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    	if v == math.MinInt64 {
+    		return "-9,223,372,036,854,775,808"
+    	}
+    	// Counting the number of digits.
+    	var count byte = 0
+    	for n := v; n != 0; n = n / 10 {
+    		count++
+    	}
+    
+    	count += (count - 1) / 3
+    	if v < 0 {
+    		v = 0 - v
+    		count++
+    	}
+    	output := make([]byte, count)
+    	j := len(output) - 1
+    
+    	var counter byte = 0
+    	for v > 9 {
+    		output[j] = byte(v%10) + 48
+    		v = v / 10
+    		j--
+    		if counter == 2 {
+    			counter = 0
+    			output[j] = ','
+    			j--
+    		} else {
+    			counter++
+    		}
+    	}
+    
+    	output[j] = byte(v) + 48
+    	if j == 1 {
+    		output[0] = '-'
+    	}
+    	return string(output)
+    }
+    
+    // Commaf produces a string form of the given number in base 10 with
+2:15 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content comma.go | Select-Obj...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:16 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content comma.go | Select-Obj...…
+2:28 RUN running `python -c "
+s = open('comma.go','rb').read()
+marker = s.index(b'// Min int64')
+start = s.rindex(b'\t// Shortcut for [0, 7]', 0, marker)
+tail = s.index(b'return string(output)', marker)
+end = s.index(b'}', tail) + 1
+if s[end:end+2] == b'\r\n': end += 2
+elif s[end:end+1] == b'\n': end += 1
+open('comma.go','wb').write(s[:start] + s[end:])
+print('removed', end-start, 'bytes')
+"`
+    $ python -c "
+    s = open('comma.go','rb').read()
+    marker = s.index(b'// Min int64')
+    start = s.rindex(b'\t// Shortcut for [0, 7]', 0, marker)
+    tail = s.index(b'return string(output)', marker)
+    end = s.index(b'}', tail) + 1
+    if s[end:end+2] == b'\r\n': end += 2
+    elif s[end:end+1] == b'\n': end += 1
+    open('comma.go','wb').write(s[:start] + s[end:])
+    print('removed', end-start, 'bytes')
+    "
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+2:28 WAIT the agent asks: The agent wants to run: shell · python -c "…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:28 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "…
+2:31 WRITE writing _fix_comma.py
+2:32 RUN running `python _fix_comma.py & del _fix_comma.py`
+    $ python _fix_comma.py & del _fix_comma.py
+    removed 758 bytes
+2:32 WAIT the agent asks: The agent wants to run: shell · python _fix_comma.py & del _fix_comma.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:32 CHANGE you answered: Allow
+    The agent wants to run: shell · python _fix_comma.py & del _fix_comma.py
+2:34 RUN running `gofmt -l . & go vet ./... & go build ./...`
+    $ gofmt -l . & go vet ./... & go build ./...
+    big.go
+    bigbytes.go
+    bigbytes_test.go
+    bytes.go
+    bytes_test.go
+    comma.go
+    comma_fuzz_test.go
+    comma_test.go
+    commaf.go
+    commaf_fuzz_test.go
+    commaf_test.go
+    common_test.go
+    english\words.go
+    english\words_test.go
+    ftoa.go
+    ftoa_precision_test.go
+    ftoa_test.go
+    humanize.go
+    number.go
+    number_test.go
+    ordinals.go
+    ordinals_test.go
+    si.go
+    si_test.go
+    times.go
+    times_test.go
+2:34 WAIT the agent asks: The agent wants to run: shell · gofmt -l . & go vet ./... & go build ./...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:34 CHANGE you answered: Allow
+    The agent wants to run: shell · gofmt -l . & go vet ./... & go build ./...
+2:47 RUN running `python -c "for f in ['comma.go','bytes.go','comma_test.go']: s=open(f,'rb').read(); print(f, 'CRLF:', s.count(b'\r\n'), 'lone LF:', s.count(b'\n')-s.count(b'\r\n'))"`
+    $ python -c "for f in ['comma.go','bytes.go','comma_test.go']: s=open(f,'rb').read(); print(f, 'CRLF:', s.count(b'\r\n'), 'lone LF:', s.count(b'\n')-s.count(b'\r\n'))"
+    comma.go CRLF: 126 lone LF: 60
+    bytes.go CRLF: 215 lone LF: 0
+    comma_test.go CRLF: 311 lone LF: 0
+2:47 WAIT the agent asks: The agent wants to run: shell · python -c "for f in ['comma.go','bytes.go','comma_test...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:48 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "for f in ['comma.go','bytes.go','comma_test...…
+2:52 RUN running `python -c "s=open('comma.go','rb').read(); open('comma.go','wb').write(s.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')); s2=open('comma.go','rb').read(); print('CRLF:',s2.count(b'\r\n'),'lone LF:',s2.count(b'\n')-s2.count(b'\r\n'))"`
+    $ python -c "s=open('comma.go','rb').read(); open('comma.go','wb').write(s.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')); s2=open('comma.go','rb').read(); print('CRLF:',s2.count(b'\r\n'),'lone LF:',s2.count(b'\n')-s2.count(b'\r\n'))"
+    CRLF: 186 lone LF: 0
+2:52 WAIT the agent asks: The agent wants to run: shell · python -c "s=open('comma.go','rb').read(); open('comma...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:54 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "s=open('comma.go','rb').read(); open('comma...…
+2:56 RUN running `powershell -Command "Get-Content comma.go -TotalCount 70"`
+    $ powershell -Command "Get-Content comma.go -TotalCount 70"
+    package humanize
+    
+    import (
+    	"bytes"
+    	"math"
+    	"math/big"
+    	"strconv"
+    	"strings"
+    )
+    
+    // Comma produces a string form of the given number in base 10 with
+    // commas after every three orders of magnitude.
+    //
+    // e.g. Comma(834142) -> 834,142
+    func Comma(v int64) string {
+    	return CommaWithSep(v, ",")
+    }
+    
+    // CommaWithSep produces a string form of the given number in base 10 with
+    // the given separator after every three orders of magnitude. It allows
+    // using a thousands separator other than a comma, e.g. a period for
+    // Turkish.
+    //
+    // e.g. CommaWithSep(834142, ",") -> 834,142
+    // e.g. CommaWithSep(834142, ".") -> 834.142
+    func CommaWithSep(v int64, sep string) string {
+    	// Shortcut for [0, 7]
+    	if v&^0b111 == 0 {
+    		return string([]byte{byte(v) + 48})
+    	}
+    
+    	neg := v < 0
+    	// Work with the uint64 magnitude so that MinInt64, which can't be
+    	// negated to a usable int64 value, is handled as well.
+    	u := uint64(v)
+    	if neg {
+    		u = 0 - u
+    	}
+    
+    	// Counting the number of digits.
+    	var count byte = 0
+    	for n := u; n != 0; n = n / 10 {
+    		count++
+    	}
+    
+    	sepLen := len(sep)
+    	total := int(count) + int((count-1)/3)*sepLen
+    	if neg {
+    		total++ // room for the sign
+    	}
+    	output := make([]byte, total)
+    	j := len(output) - 1
+    
+    	var counter byte = 0
+    	for n := u; n != 0; n = n / 10 {
+    		output[j] = byte(n%10) + 48
+    		j--
+    		if counter == 2 {
+    			counter = 0
+    			// Skip the separator when it would be leading, i.e. when
+2:56 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content comma.go -TotalCount 70"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:56 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content comma.go -TotalCount 70"
+3:03 RUN running `type common_test.go`
+    $ type common_test.go
+    package humanize
+    
+    import (
+    	"testing"
+    )
+    
+    type testList []struct {
+    	name, got, exp string
+    }
+    
+    func (tl testList) validate(t *testing.T) {
+    	for _, test := range tl {
+    		if test.got != test.exp {
+    			t.Errorf("On %v, expected '%v', but got '%v'",
+    				test.name, test.exp, test.got)
+    		}
+    	}
+    }
+3:03 RUN running `powershell -Command "Get-Content comma_test.go -TotalCount 40"`
+    $ powershell -Command "Get-Content comma_test.go -TotalCount 40"
+    package humanize
+    
+    import (
+    	"math"
+    	"math/big"
+    	"testing"
+    )
+    
+    func TestCommas(t *testing.T) {
+    	testList{
+    		{"0", Comma(0), "0"},
+    		{"10", Comma(10), "10"},
+    		{"100", Comma(100), "100"},
+    		{"1,000", Comma(1000), "1,000"},
+    		{"10,000", Comma(10000), "10,000"},
+    		{"100,000", Comma(100000), "100,000"},
+    		{"10,000,000", Comma(10000000), "10,000,000"},
+    		{"10,100,000", Comma(10100000), "10,100,000"},
+    		{"10,010,000", Comma(10010000), "10,010,000"},
+    		{"10,001,000", Comma(10001000), "10,001,000"},
+    		{"123,456,789", Comma(123456789), "123,456,789"},
+    		{"maxint", Comma(9.223372e+18), "9,223,372,000,000,000,000"},
+    		{"math.maxint", Comma(math.MaxInt64), "9,223,372,036,854,775,807"},
+    		{"math.minint", Comma(math.MinInt64), "-9,223,372,036,854,775,808"},
+    		{"minint", Comma(-9.223372e+18), "-9,223,372,000,000,000,000"},
+    		{"-123,456,789", Comma(-123456789), "-123,456,789"},
+    		{"-10,100,000", Comma(-10100000), "-10,100,000"},
+    		{"-10,010,000", Comma(-10010000), "-10,010,000"},
+    		{"-10,001,000", Comma(-10001000), "-10,001,000"},
+    		{"-10,000,000", Comma(-10000000), "-10,000,000"},
+    		{"-100,000", Comma(-100000), "-100,000"},
+    		{"-10,000", Comma(-10000), "-10,000"},
+    		{"-1,000", Comma(-1000), "-1,000"},
+    		{"-100", Comma(-100), "-100"},
+    		{"-10", Comma(-10), "-10"},
+    	}.validate(t)
+    }
+    
+    func TestCommafWithDigits(t *testing.T) {
+    	testList{
+3:03 WAIT the agent asks: The agent wants to run: shell · type common_test.go
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:04 CHANGE you answered: Allow
+    The agent wants to run: shell · type common_test.go
+3:04 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content comma_test.go -TotalC...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:06 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content comma_test.go -TotalC...…
+3:18 WRITE writing _add_test.py
+3:20 RUN running `python _add_test.py & del _add_test.py & findstr /n "Comma" README.markdown`
+    $ python _add_test.py & del _add_test.py & findstr /n "Comma" README.markdown
+    inserted test before TestCommafWithDigits
+    57:## Commas
+    70:fmt.Printf("You owe $%s.\n", humanize.Comma(6582491)) // You owe $6,582,491.
+3:20 WAIT the agent asks: The agent wants to run: shell · python _add_test.py & del _add_test.py & findstr /n "C...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:20 CHANGE you answered: Allow
+    The agent wants to run: shell · python _add_test.py & del _add_test.py & findstr /n "C...…
+3:22 RUN running `powershell -Command "Get-Content README.markdown | Select-Object -Skip 55 -First 20"`
+    $ powershell -Command "Get-Content README.markdown | Select-Object -Skip 55 -First 20"
+    
+    ## Commas
+    
+    Want to shove commas into numbers? Be my guest.
+    
+        0 -> 0
+        100 -> 100
+        1000 -> 1,000
+        1000000000 -> 1,000,000,000
+        -100000 -> -100,000
+    
+    Example:
+    
+    ```go
+    fmt.Printf("You owe $%s.\n", humanize.Comma(6582491)) // You owe $6,582,491.
+    ```
+    
+    ## Ftoa
+    
+    Nicer float64 formatter that removes trailing zeros.
+3:22 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content README.markdown | Sel...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:22 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content README.markdown | Sel...…
+3:29 WRITE writing _add_readme.py
+3:30 RUN running `python _add_readme.py & del _add_readme.py & go vet ./... & go test -run "TestComma" -v . 2>&1 | findstr /c:"--- " /c:"ok " /c:"FAIL"`
+    $ python _add_readme.py & del _add_readme.py & go vet ./... & go test -run "TestComma" -v . 2>&1 | findstr /c:"--- " /c:"ok " /c:"FAIL"
+    README updated
+    --- PASS: TestCommas (0.00s)
+    --- PASS: TestCommaWithSep (0.00s)
+    --- PASS: TestCommafWithDigits (0.00s)
+    --- PASS: TestCommafs (0.00s)
+    --- PASS: TestCommafWithDigitsSpecialValues (0.00s)
+    ok  	github.com/dustin/go-humanize	0.013s
+3:30 WAIT the agent asks: The agent wants to run: shell · python _add_readme.py & del _add_readme.py & go vet ./...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:30 CHANGE you answered: Allow
+    The agent wants to run: shell · python _add_readme.py & del _add_readme.py & go vet ./...…
+3:35 RUN running `go test ./...`
+    $ go test ./...
+    ok  	github.com/dustin/go-humanize	0.032s
+    ok  	github.com/dustin/go-humanize/english	0.016s
+3:35 WAIT the agent asks: The agent wants to run: shell · go test ./...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:36 CHANGE you answered: Allow
+    The agent wants to run: shell · go test ./...
+3:39 RUN running `go test -fuzz FuzzComma -fuzztime 15s .`
+    $ go test -fuzz FuzzComma -fuzztime 15s .
+    fuzz: elapsed: 0s, gathering baseline coverage: 0/10 completed
+    fuzz: elapsed: 0s, gathering baseline coverage: 10/10 completed, now fuzzing with 4 workers
+    fuzz: elapsed: 3s, execs: 234102 (77986/sec), new interesting: 0 (total: 10)
+    fuzz: elapsed: 6s, execs: 480957 (82258/sec), new interesting: 0 (total: 10)
+    fuzz: elapsed: 9s, execs: 722470 (80494/sec), new interesting: 0 (total: 10)
+    fuzz: elapsed: 12s, execs: 964550 (80666/sec), new interesting: 0 (total: 10)
+    fuzz: elapsed: 15s, execs: 1208571 (81396/sec), new interesting: 0 (total: 10)
+    fuzz: elapsed: 15s, execs: 1208571 (0/sec), new interesting: 0 (total: 10)
+    PASS
+    ok  	github.com/dustin/go-humanize	15.067s
+3:39 WAIT the agent asks: The agent wants to run: shell · go test -fuzz FuzzComma -fuzztime 15s .
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:40 CHANGE you answered: Allow
+    The agent wants to run: shell · go test -fuzz FuzzComma -fuzztime 15s .
+4:04 RUN running `git status --short & git diff --stat`
+    $ git status --short & git diff --stat
+     M README.markdown
+     M comma.go
+     M comma_test.go
+    warning: in the working copy of 'README.markdown', LF will be replaced by CRLF the next time Git touches it
+     README.markdown |  6 ++++++
+     comma.go        | 49 +++++++++++++++++++++++++++++++++----------------
+     comma_test.go   | 31 +++++++++++++++++++++++++++++++
+     3 files changed, 70 insertions(+), 16 deletions(-)
+4:04 WAIT the agent asks: The agent wants to run: shell · git status --short & git diff --stat
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:05 CHANGE you answered: Allow
+    The agent wants to run: shell · git status --short & git diff --stat
+4:06 RUN running `git diff comma.go`
+    $ git diff comma.go
+    diff --git a/comma.go b/comma.go
+    index 1a0a4f5..8d77245 100644
+    --- a/comma.go
+    +++ b/comma.go
+    @@ -13,45 +13,62 @@ import (
+     //
+     // e.g. Comma(834142) -> 834,142
+     func Comma(v int64) string {
+    +	return CommaWithSep(v, ",")
+    +}
+    +
+    +// CommaWithSep produces a string form of the given number in base 10 with
+    +// the given separator after every three orders of magnitude. It allows
+    +// using a thousands separator other than a comma, e.g. a period for
+    +// Turkish.
+    +//
+    +// e.g. CommaWithSep(834142, ",") -> 834,142
+    +// e.g. CommaWithSep(834142, ".") -> 834.142
+    +func CommaWithSep(v int64, sep string) string {
+     	// Shortcut for [0, 7]
+     	if v&^0b111 == 0 {
+     		return string([]byte{byte(v) + 48})
+     	}
+     
+    -	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    -	if v == math.MinInt64 {
+    -		return "-9,223,372,036,854,775,808"
+    +	neg := v < 0
+    +	// Work with the uint64 magnitude so that MinInt64, which can't be
+    +	// negated to a usable int64 value, is handled as well.
+    +	u := uint64(v)
+    +	if neg {
+    +		u = 0 - u
+     	}
+    +
+     	// Counting the number of digits.
+     	var count byte = 0
+    -	for n := v; n != 0; n = n / 10 {
+    +	for n := u; n != 0; n = n / 10 {
+     		count++
+     	}
+     
+    -	count += (count - 1) / 3
+    -	if v < 0 {
+    -		v = 0 - v
+    -		count++
+    +	sepLen := len(sep)
+    +	total := int(count) + int((count-1)/3)*sepLen
+    +	if neg {
+    +		total++ // room for the sign
+     	}
+    -	output := make([]byte, count)
+    +	output := make([]byte, total)
+     	j := len(output) - 1
+     
+     	var counter byte = 0
+    -	for v > 9 {
+    -		output[j] = byte(v%10) + 48
+    -		v = v / 10
+    +	for n := u; n != 0; n = n / 10 {
+4:06 WAIT the agent asks: The agent wants to run: shell · git diff comma.go
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:07 CHANGE you answered: Allow
+    The agent wants to run: shell · git diff comma.go
+4:16 CHANGE 3 files changed in your folder – Discard puts them back
+    README.markdown +7/-1
+    comma.go +33/-16
+    comma_test.go +31/-0

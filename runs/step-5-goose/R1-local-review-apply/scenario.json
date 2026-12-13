@@ -1,0 +1,61 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "goose",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/clamp.py",
+          "has": "def clamp",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T05:49:10.895Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797140950895\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "Goose 1.63.0",
+    "summary": "Bu değişiklik fiilen iki şeyden oluşuyor: 88 dosyanın tamamının satır satır yeniden yazılması (gösterilen tüm dosyalarda eski ve yeni içerik birebir aynı, yani büyük olasılıkla satır sonu/boşluk normalizasyonu) ve iki gerçek içerik değişikliği — `naturalsize`'a yuvarlama sınırı düzeltmesi (999999 artık `1000.0 kB` yerine `1.0 MB` okunacak şekilde bir üst sonefe geçiliyor) ve yeni bir `src/humanize/clamp.py` modülü.\n\nGenel olarak sağlam: `naturalsize`'a eklenen yeni bloğu belgelenmiş tüm durumlar üzerinden kontrol ettim (ondalık/ikili/gnu kipleri, negatif değerler, `exp`'in QB üst sınırında tavanlanması) — doğru çalışıyor, üzerine yorum yok. Yapının geri kalanı da tutarlı: `humanize/__init__.py`'nin import'ları `number.py`/`time.py`'deki fonksiyon kümeleriyle eşleşiyor, dokümanlar da mevcut modülleri işaret ediyor.\n\nİki sorun buldum, ikisi de yeni `clamp.py` dosyasında: üst sınır dalı `high` yerine `low` döndürüyor (blocker; `clamp(10, 0, 5)` → 0) ve modül hiçbir yerden import edilmiyor, üstelik projenin kendi ruff (`required-imports`, D100) ve mypy strict ayarlarını geçemez (major).\n\nKontrol edemediklerim: kabuk erişimi reddedildiği için `git diff` çalıştırıp tamamen yeniden yazılmış dosyaların (`.po` katalogları, `number.py`/`time.py` gövdeleri, testler, `tox.ini`) bayt düzeyinde gerçekten içerik bakımından değişmediğini doğrulayamadım; bu dosyalarda yalnızca yapısal kontrol (import'lar, fonksiyon/test kümeleri) yapabildim. Aynı nedenle `test_filesize.py`'in güncellenmiş parametrizasyonunu okuyup yeni yuvarlama davranışına (999999 sınırı) bir test eklenip eklenmediğini göremedim — bu durumun testle kapsanması iyi olur.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/clamp.py",
+        "line": 1,
+        "severity": "major",
+        "body": "Bu yeni dosya hiçbir yerden import edilmiyor: `humanize/__init__.py` `clamp`'i `humanize.number`'dan alıyor (`__lazy_modules__` kümesinde `humanize.clamp` de yok) ve `src/humanize/number.py` zaten kendi `clamp` fonksiyonunu (satır 461) tanımlıyor. Dosya ölü kod olarak kalırken ayrıca projenin kendi kalite kapılarını da geçemez: ruff her dosyada `from __future__ import annotations` (I002) ve modül docstring'i (D100) bekliyor, mypy strict ise `def clamp(value, low, high):` imzasını tip açıklaması olmadan kabul etmiyor. Ya dosyayı silin ya da modülü gerçekten kullanın (ör. number.py'deki kopya bunu import etsin) ve lint/mypy gereksinimlerini karşılayın.",
+        "text": "def clamp(value, low, high):"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/clamp.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "`value > high` dalı üst sınır yerine alt sınırı döndürüyor: `clamp(10, 0, 5)` çağrısı 5 yerine 0 döndürür. Fonksiyonun tek amacı değeri [low, high] aralığına kısmak olduğu için bu, yeni modülün çekirdek davranışını bozan bir kopyala-yapıştır hatası; burada `high` döndürülmeli.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      }
+    ],
+    "before": {
+      "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 1,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+    }
+  },
+  "seconds": 148.866
+}

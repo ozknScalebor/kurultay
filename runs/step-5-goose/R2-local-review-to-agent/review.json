@@ -1,0 +1,34 @@
+{
+  "status": "done",
+  "agent": "Goose 1.63.0",
+  "summary": "## Kapanış\n\nBu değişken büyük ölçüde depo çapında bir yeniden biçimlendirme: 88 dosyanın neredeyse tamamında aynı sayıda satır silinip eklenmiş ve içerik satır satır özdeş (satır sonu/boşluk normalizasyonu). Tek gerçek içerik eklemesi, yeni dosya `src/humanize/clamp.py`.\n\n**Bulunan sorunlar (2):**\n\n1. **Blocker** – `src/humanize/clamp.py:6`: Yeni `clamp` fonksiyonu `value > high` durumunda `low` döndürüyor; `high` döndürmeli. Örneğin `clamp(5, 0, 3)` → `0`.\n2. **Minor** – `src/humanize/clamp.py:1`: Bu modül hiçbir yerden import edilmiyor; `clamp` zaten `number.py:461` içinde tanımlı, `__init__.py` o tanımı dışa aktarıyor ve testler de onu kullanıyor. Modül adı dışa aktarılan `humanize.clamp` fonksiyonuyla çakışıyor; dosya silinmeli ya da tanım gerçekten buraya taşınmalı.\n\n**Kontrol ettiklerim:** `analyze` ile `__init__.py`'nin importları, `number.py`'nin fonksiyon/import kümesi, test dosyalarının kullandığı semboller ve `clamp` sembolünün tüm referanslarını inceledim; `filesize.py`, `i18n.py`, `lists.py`, workflow/config dosyalarının değişikliklerini diff üzerinde karşılaştırarak özdeş olduklarını doğruladım.\n\n**Kontrol edemediklerim:** Kabuk erişimi reddedildiği için büyük dosyaların (`number.py`, `time.py`, `.po` katalogları, `tests/test_time.py`, `tox.ini`) bayt düzeyinde diff'ini çıkaramadım. Satır sayıları, fonksiyon kümesi ve eşit +/− oranları bunların da saf yeniden biçimlendirme olduğunu güçlü şekilde destekliyor; ancak bu dosyaların içinde gizli bir içerik değişikliği olup olmadığını bayt düzeyinde dışlayamadım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Bu yeni modül hiçbir yerden import edilmiyor: `clamp` zaten `src/humanize/number.py` (satır 461) içinde tanımlı, `__init__.py` o tanımı dışa aktarıyor ve `tests/test_number.py::test_clamp` de onu test ediyor. Ayrıca modül adı `humanize.clamp`, dışa aktarılan `clamp` fonksiyonuyla çakışıyor: `import humanize.clamp` yapan biri paket niteliğini modülle ezer, `from humanize.clamp import clamp` çağıran ise bu bozuk kopyayı alır. Dosya silinmeli ya da `number.py` tanımı gerçekten buraya taşınmalı.",
+      "text": "def clamp(value, low, high):"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` durumunda `low` döndürülüyor; fonksiyon değeri [low, high] aralığına sabitlemeli, yani burada `high` döndürülmeli. Örneğin `clamp(5, 0, 3)` çağrısı beklenen `3` yerine `0` döndürüyor.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f2",
+    "session": "2026-12-13T05-53-28-723482"
+  },
+  "final": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

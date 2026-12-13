@@ -1,0 +1,138 @@
+--- a/README.markdown
++++ b/README.markdown
+@@ -67,7 +67,13 @@
+ Example:
+ 
+ ```go
+-fmt.Printf("You owe $%s.\n", humanize.Comma(6582491)) // You owe $6,582,491.
++fmt.Printf("You owe $%s.\n", humanize.Comma(6582491)) // You owe $6,582,491.
++
++A custom thousands separator can be used with `CommaWithSep`:
++
++```go
++fmt.Printf("%s TL.\n", humanize.CommaWithSep(6582491, ".")) // 6.582.491 TL.
++```
+ ```
+ 
+ ## Ftoa
+--- a/comma.go
++++ b/comma.go
+@@ -13,45 +13,62 @@
+ //
+ // e.g. Comma(834142) -> 834,142
+ func Comma(v int64) string {
++	return CommaWithSep(v, ",")
++}
++
++// CommaWithSep produces a string form of the given number in base 10 with
++// the given separator after every three orders of magnitude. It allows
++// using a thousands separator other than a comma, e.g. a period for
++// Turkish.
++//
++// e.g. CommaWithSep(834142, ",") -> 834,142
++// e.g. CommaWithSep(834142, ".") -> 834.142
++func CommaWithSep(v int64, sep string) string {
+ 	// Shortcut for [0, 7]
+ 	if v&^0b111 == 0 {
+ 		return string([]byte{byte(v) + 48})
+ 	}
+ 
+-	// Min int64 can't be negated to a usable value, so it has to be special cased.
+-	if v == math.MinInt64 {
+-		return "-9,223,372,036,854,775,808"
++	neg := v < 0
++	// Work with the uint64 magnitude so that MinInt64, which can't be
++	// negated to a usable int64 value, is handled as well.
++	u := uint64(v)
++	if neg {
++		u = 0 - u
+ 	}
++
+ 	// Counting the number of digits.
+ 	var count byte = 0
+-	for n := v; n != 0; n = n / 10 {
++	for n := u; n != 0; n = n / 10 {
+ 		count++
+ 	}
+ 
+-	count += (count - 1) / 3
+-	if v < 0 {
+-		v = 0 - v
+-		count++
++	sepLen := len(sep)
++	total := int(count) + int((count-1)/3)*sepLen
++	if neg {
++		total++ // room for the sign
+ 	}
+-	output := make([]byte, count)
++	output := make([]byte, total)
+ 	j := len(output) - 1
+ 
+ 	var counter byte = 0
+-	for v > 9 {
+-		output[j] = byte(v%10) + 48
+-		v = v / 10
++	for n := u; n != 0; n = n / 10 {
++		output[j] = byte(n%10) + 48
+ 		j--
+ 		if counter == 2 {
+ 			counter = 0
+-			output[j] = ','
+-			j--
++			// Skip the separator when it would be leading, i.e. when
++			// the leftmost digit has just been written.
++			if j >= 0 {
++				copy(output[j+1-sepLen:j+1], sep)
++				j -= sepLen
++			}
+ 		} else {
+ 			counter++
+ 		}
+ 	}
+ 
+-	output[j] = byte(v) + 48
+-	if j == 1 {
++	if neg {
+ 		output[0] = '-'
+ 	}
+ 	return string(output)
+--- a/comma_test.go
++++ b/comma_test.go
+@@ -36,6 +36,37 @@
+ 	}.validate(t)
+ }
+ 
++func TestCommaWithSep(t *testing.T) {
++	// With the default separator, CommaWithSep must agree with Comma.
++	for _, n := range []int64{
++		0, 7, 8, 9, 10, 99, 100, 999, 1000, 1001, 834142,
++		123456789, -123456789, -1000,
++		math.MaxInt64, math.MinInt64,
++	} {
++		if got := CommaWithSep(n, ","); got != Comma(n) {
++			t.Errorf("CommaWithSep(%d, %q) = %q, want %q",
++				n, ",", got, Comma(n))
++		}
++	}
++
++	testList{
++		{"0", CommaWithSep(0, "."), "0"},
++		{"834.142", CommaWithSep(834142, "."), "834.142"},
++		{"1.000", CommaWithSep(1000, "."), "1.000"},
++		{"10.000", CommaWithSep(10000, "."), "10.000"},
++		{"100.000", CommaWithSep(100000, "."), "100.000"},
++		{"123.456.789", CommaWithSep(123456789, "."), "123.456.789"},
++		{"math.maxint", CommaWithSep(math.MaxInt64, "."), "9.223.372.036.854.775.807"},
++		{"math.minint", CommaWithSep(math.MinInt64, "."), "-9.223.372.036.854.775.808"},
++		{"-1.000", CommaWithSep(-1000, "."), "-1.000"},
++		{"-123.456.789", CommaWithSep(-123456789, "."), "-123.456.789"},
++		{"1 234 567", CommaWithSep(1234567, " "), "1 234 567"},
++		{"-12 345", CommaWithSep(-12345, " "), "-12 345"},
++		{"empty sep", CommaWithSep(1234567, ""), "1234567"},
++		{"multi-byte sep", CommaWithSep(834142, "\u00b7"), "834\u00b7142"},
++	}.validate(t)
++}
++
+ func TestCommafWithDigits(t *testing.T) {
+ 	testList{
+ 		{"1.23, 0", CommafWithDigits(1.23, 0), "1"},
