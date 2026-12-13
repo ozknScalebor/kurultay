@@ -1,0 +1,1 @@
+{ "verify": { "build": "javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java", "test": "javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest" } }

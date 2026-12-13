@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
@@ -351,5 +351,44 @@ describe('desktop service: a local review', () => {
     svc = service();
     const r = ((await svc.call('local.get', { root: proj })) as Get).review!;
     assert.deepEqual([r.status, r.findings.length], ['stopped', 1]);
+  });
+
+  it('Apply and Discard keep a file in its own encoding: Windows-1254 (Turkish) with CRLF, UTF-8 with a BOM – every other byte as it was', async () => {
+    // Windows-1254 written by hand: ü=0xFC ş=0xFE ı=0xFD ğ=0xF0 İ=0xDD Ş=0xDE ç=0xE7 ö=0xF6
+    const enc = (t: string) => Buffer.from([...t].map((ch) => ({ ü: 0xfc, ş: 0xfe, ı: 0xfd, ğ: 0xf0, İ: 0xdd, Ş: 0xde, ç: 0xe7, ö: 0xf6 } as Record<string, number>)[ch] ?? ch.charCodeAt(0)));
+    const legacy = enc('// Müşteri toplamı hesaplanır\r\npublic class Hesap {\r\n  int toplam(int a, int b) { return a - b; }\r\n  String ad() { return "Ödeme"; }\r\n}\r\n'
+      .replace('Ö', 'O'));
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# Notlar\nİşlem sayısı: 3\nyanlış satır\n', 'utf8')]);
+    writeFileSync(join(proj, 'src/Hesap.java'), legacy);
+    writeFileSync(join(proj, 'NOTLAR.md'), bom);
+    script = (step) =>
+      [
+        comment('src/Hesap.java', 3, 'major', 'Toplam çıkarıyor.', { suggestion: '  int toplam(int a, int b) { return a + b; } // düzeltildi: şimdi toplar' }),
+        comment('NOTLAR.md', 3, 'minor', 'Yazım.', { suggestion: 'doğru satır' }),
+        comment('src/Hesap.java', 4, 'nit', 'Euro işareti.', { suggestion: '  String ad() { return "€ Ödeme ☃"; }' }),
+        call('finish', { summary: 'üç' }),
+      ][step];
+    await svc.call('local.start', { root: proj });
+    const r = await ended();
+    // the reviewer saw the Turkish letters, not U+FFFD
+    assert.equal(r.findings.find((f) => f.path === 'src/Hesap.java' && f.line === 3)?.text.replace(/\r$/, ''), '  int toplam(int a, int b) { return a - b; }');
+    assert.ok(briefs.at(-1)!.task.includes('// Müşteri toplamı hesaplanır'), 'the change is shown with its Turkish letters');
+    const f1 = r.findings.find((f) => f.path === 'src/Hesap.java' && f.line === 3)!.id;
+    const f2 = r.findings.find((f) => f.path === 'NOTLAR.md')!.id;
+    const f3 = r.findings.find((f) => f.path === 'src/Hesap.java' && f.line === 4)!.id;
+    await svc.call('local.apply', { root: proj, finding: f1 });
+    const after1 = readFileSync(join(proj, 'src/Hesap.java'));
+    assert.deepEqual(after1, enc('// Müşteri toplamı hesaplanır\r\npublic class Hesap {\r\n  int toplam(int a, int b) { return a + b; } // düzeltildi: şimdi toplar\r\n  String ad() { return "Odeme"; }\r\n}\r\n'), 'the fix in Windows-1254, CRLF kept, the other lines byte for byte');
+    await svc.call('local.apply', { root: proj, finding: f2 });
+    assert.deepEqual(readFileSync(join(proj, 'NOTLAR.md')), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# Notlar\nİşlem sayısı: 3\ndoğru satır\n', 'utf8')]), 'the BOM stays');
+    // a character Windows-1254 has no byte for: said, and the file is left alone
+    await assert.rejects(svc.call('local.apply', { root: proj, finding: f3 }), /"☃" cannot be written in this file: it is Windows-1254/);
+    assert.deepEqual(readFileSync(join(proj, 'src/Hesap.java')), after1);
+    // Discard: the bytes as they were
+    await svc.call('local.discard', { root: proj });
+    assert.deepEqual(readFileSync(join(proj, 'src/Hesap.java')), legacy);
+    assert.deepEqual(readFileSync(join(proj, 'NOTLAR.md')), bom);
+    rmSync(join(proj, 'src/Hesap.java'));
+    rmSync(join(proj, 'NOTLAR.md'));
   });
 });

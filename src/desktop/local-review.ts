@@ -5,6 +5,7 @@ import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
+import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../util/encoding.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
@@ -89,8 +90,8 @@ export interface LocalReviewState {
   findings: LocalFinding[];
   summary?: string;
   error?: string;
-  /** what the applied fixes changed, file by file: the content before the first fix and after the last */
-  applied?: Record<string, { before: string; after: string }>;
+  /** what the applied fixes changed, file by file: the content before the first fix and after the last (and the file's encoding) */
+  applied?: Record<string, { before: string; after: string; encoding?: TextEncodingName }>;
   /** the session the findings without a fix went to */
   session?: string;
 }
@@ -132,9 +133,10 @@ const MAX_ROWS = 6000;
 
 export function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8', signal, windowsHide: true }, (err, stdout, stderr) => {
+    // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
+    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-      done({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? err?.message ?? '') });
+      done({ code, stdout: stdout ? decodeLines(stdout) : '', stderr: stderr?.length ? decodeLines(stderr) : String(err?.message ?? '') });
     });
   });
 }
@@ -508,17 +510,19 @@ export class LocalReviews {
     const file = resolve(st.root, f.path);
     if (!inside(st.root, file)) throw new Error(`${f.path} is not in the project`);
     let content: string;
+    let encoding: TextEncodingName;
     try {
-      content = readFileSync(file, 'utf8');
+      // the file's own encoding (an older Turkish file may be Windows-1254): its other lines keep their bytes
+      ({ text: content, encoding } = decodeText(readFileSync(file)));
     } catch {
       throw new Error(`${f.path} is not there any more`);
     }
     const next = replaceLine(content, f.line, f.text, f.suggestion);
     if (next === undefined) throw new Error(`line ${f.line} of ${f.path} changed since the review – review again`);
-    writeFileSync(file, next);
+    writeFileSync(file, encodeText(next, encoding));
     st.applied ??= {};
     const was = st.applied[f.path];
-    st.applied[f.path] = { before: was ? was.before : content, after: next };
+    st.applied[f.path] = { before: was ? was.before : content, after: next, encoding };
     const delta = fixLines(f.suggestion) - 1;
     if (delta) for (const g of st.findings) if (g !== f && g.path === f.path && g.line > f.line) g.line += delta;
     f.state = 'applied';
@@ -530,11 +534,11 @@ export class LocalReviews {
     if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – discard when it is done');
     const restored: string[] = [];
     const kept: string[] = [];
-    for (const [path, { before, after }] of Object.entries(st.applied ?? {})) {
+    for (const [path, { before, after, encoding }] of Object.entries(st.applied ?? {})) {
       const file = resolve(st.root, path);
       let now: string | undefined;
       try {
-        now = readFileSync(file, 'utf8');
+        now = decodeText(readFileSync(file)).text;
       } catch {
         now = undefined;
       }
@@ -542,7 +546,7 @@ export class LocalReviews {
         kept.push(path);
         continue;
       }
-      writeFileSync(file, before);
+      writeFileSync(file, encodeText(before, encoding ?? 'utf8'));
       restored.push(path);
       for (const g of st.findings.filter((x) => x.path === path)) {
         g.line = g.reviewedLine;
