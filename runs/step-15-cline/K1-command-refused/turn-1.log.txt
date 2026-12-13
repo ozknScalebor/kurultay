@@ -1,0 +1,22 @@
+## Work – 9 steps (0:13) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:04 RUN running `Get-ChildItem -Recurse -File | Select-Object FullName`
+    $ Get-ChildItem -Recurse -File | Select-Object FullName
+    ! failed
+0:04 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -File | Select-Object FullName
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Reject
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -File | Select-Object FullName
+0:04 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ! failed
+0:04 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Reject
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest

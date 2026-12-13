@@ -1,0 +1,75 @@
+## Work – 32 steps (1:56) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 RUN running `Get-ChildItem -Recurse -File | Select-Object FullName, Length`
+    $ Get-ChildItem -Recurse -File | Select-Object FullName, Length
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -File | Select-Object FullName, Length
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -File | Select-Object FullName, Length
+0:13 READ reading src/fatura/Fatura.java, test/fatura/FaturaTest.java, README.md
+0:45 WAIT still working
+0:55 RUN running `javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest } && $b1=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'); $b2=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'); Write-Output ('Fatura.java 0xC3 sayisi: ' + (@($b1…
+    $ javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest } && $b1=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'); $b2=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'); Write-Output ('Fatura.java 0xC3 sayisi: ' + (@($b1 | Wher…
+0:55 WAIT the agent asks: The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+1:04 RUN running `enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[IO.File]::ReadAllText($p,$enc); if(-not $t.Contains('net * kdvYuzde / 1000')){throw 'beklenen satir bulunamadi'}; $t=$t.Replace('net * kdvYuzde / 1000','net * kdvYuzde / 100'); [IO.File]::WriteAllText($p,$t,$enc); Write-Output 'Fatura.java duzeltildi' && $enc=[Text.Encodin…
+    $ enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[IO.File]::ReadAllText($p,$enc); if(-not $t.Contains('net * kdvYuzde / 1000')){throw 'beklenen satir bulunamadi'}; $t=$t.Replace('net * kdvYuzde / 1000','net * kdvYuzde / 100'); [IO.File]::WriteAllText($p,$t,$enc); Write-Output 'Fatura.java duzeltildi' && $enc=[Text.Encoding]::Get…
+1:04 WAIT the agent asks: The agent wants to run: run_commands: enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[...
+1:10 RUN running `$enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[IO.File]::ReadAllText($p,$enc); if(-not $t.Contains('net * kdvYuzde / 1000')){throw 'beklenen satir bulunamadi'}; $t=$t.Replace('net * kdvYuzde / 1000','net * kdvYuzde / 100'); [IO.File]::WriteAllText($p,$t,$enc); Write-Output 'Fatura.java duzeltildi'`
+    $ $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=[IO.File]::ReadAllText($p,$enc); if(-not $t.Contains('net * kdvYuzde / 1000')){throw 'beklenen satir bulunamadi'}; $t=$t.Replace('net * kdvYuzde / 1000','net * kdvYuzde / 100'); [IO.File]::WriteAllText($p,$t,$enc); Write-Output 'Fatura.java duzeltildi'
+1:10 WAIT the agent asks: The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:10 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'; $t=...
+1:17 READ reading src/fatura/Fatura.java, test/fatura/FaturaTest.java
+1:17 RUN running `javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest } else { Write-Output 'DERLEME HATASI' } && $b1=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'); $b2=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'); Write-Outpu…
+    $ javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest } else { Write-Output 'DERLEME HATASI' } && $b1=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\src\fatura\Fatura.java'); $b2=[IO.File]::ReadAllBytes('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'); Write-Output ('Fat…
+1:17 WAIT the agent asks: The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:18 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+1:30 RUN running `$enc=[Text.Encoding]::GetEncoding(1254); $lines=[IO.File]::ReadAllLines('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java',$enc); for($i=0;$i -lt $lines.Count;$i++){ $l=$lines[$i]; $lead=$l.Length - $l.TrimStart(' ').Length; Write-Output ('satir ' + ($i+1) + ' girinti=' + $lead) }`
+    $ $enc=[Text.Encoding]::GetEncoding(1254); $lines=[IO.File]::ReadAllLines('D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java',$enc); for($i=0;$i -lt $lines.Count;$i++){ $l=$lines[$i]; $lead=$l.Length - $l.TrimStart(' ').Length; Write-Output ('satir ' + ($i+1) + ' girinti=' + $lead) }
+1:30 WAIT the agent asks: The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $lines=[IO.File]::ReadAllLines('D:\a\_temp\run-work\java-cp1254\java-cp1254\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $lines=[IO.File]::ReadAllLines('D:\a\_temp\run-work\java-cp1254\java-cp1254\...
+1:34 RUN running `$enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'; $t=[IO.File]::ReadAllText($p,$enc); $t=$t.Replace('                if (f.kdv(1000)','        if (f.kdv(1000)'); $t=$t.Replace("'nSystem.out.println","'n        System.out.println"); [IO.File]::WriteAllText($p,$t,$enc); $lines=[IO.File]::ReadAllLines($p,$enc); for($i=0;…
+    $ $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'; $t=[IO.File]::ReadAllText($p,$enc); $t=$t.Replace('                if (f.kdv(1000)','        if (f.kdv(1000)'); $t=$t.Replace("`nSystem.out.println","`n        System.out.println"); [IO.File]::WriteAllText($p,$t,$enc); $lines=[IO.File]::ReadAllLines($p,$enc); for($i=0;$i -lt …
+1:34 WAIT the agent asks: The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $enc=[Text.Encoding]::GetEncoding(1254); $p='D:\a\_temp\run-work\java-cp1254\java-cp1254\test\fatura\FaturaTest.java'...
+1:44 RUN running `javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest; Write-Output ('cikis kodu: ' + $LASTEXITCODE) } else { Write-Output 'DERLEME HATASI' } && $tmp=Join-Path $env:TEMP 'fatura_bugcheck'; if(Test-Path $tmp){Remove-Item -Recurse -Force $tmp}; New-Item -ItemType Directory -Path (Join-Path $tmp 'src\fatura') -For…
+    $ javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fatura.FaturaTest; Write-Output ('cikis kodu: ' + $LASTEXITCODE) } else { Write-Output 'DERLEME HATASI' } && $tmp=Join-Path $env:TEMP 'fatura_bugcheck'; if(Test-Path $tmp){Remove-Item -Recurse -Force $tmp}; New-Item -ItemType Directory -Path (Join-Path $tmp 'src\fatura') -Force | Ou…
+1:44 WAIT the agent asks: The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:44 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java; if ($LASTEXITCODE -eq 0) { java -cp out fat...
+1:44 READ reading test/fatura/FaturaTest.java, src/fatura/Fatura.java
+1:56 CHANGE 2 files changed in your folder – Discard puts them back
+    src/fatura/Fatura.java +1/-1
+    test/fatura/FaturaTest.java +2/-0
