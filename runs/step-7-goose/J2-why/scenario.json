@@ -1,0 +1,153 @@
+{
+  "id": "J2-why",
+  "group": "java",
+  "title": "A question about a problem",
+  "agent": "goose",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:08:23.804Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-08-25-1",
+      "text": "Merge aracında bir PDF ekledikten sonra Pages sütunu bir süre boş kalıyor, sonra doluyor. Bunun nedeni ne olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 287020,
+        "requests": 20
+      },
+      "hasAnswer": true,
+      "events": 44,
+      "seconds": 118.213
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 13263,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 15272,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 17278,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 19285,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 23300,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 25304,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 27306,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 29307,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 33310,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 35311,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 37312,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 39313,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 43320,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 47339,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 49346,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 51348,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 57364,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 59365,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 63374,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 65376,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 67377,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 69379,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 71380,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 73381,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 75382,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 85389,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 87402,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 95412,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 99426,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 119.458
+}

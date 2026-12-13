@@ -1,0 +1,53 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail?",
+  "agent": "goose",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:11:35.411Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-11-35-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 25798,
+        "requests": 3
+      },
+      "hasAnswer": true,
+      "events": 7,
+      "seconds": 38.065
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2427,
+      "what": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+    },
+    {
+      "at": 6439,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12451,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22474,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 38.492
+}

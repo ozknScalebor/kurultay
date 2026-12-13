@@ -1,0 +1,64 @@
+{
+  "id": "C3-how",
+  "group": "cpp",
+  "title": "How does something work",
+  "agent": "goose",
+  "expect": {
+    "answer": [
+      "draw|nvg"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:12:13.903Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-12-13-1",
+      "text": "TextBox sınıfında metin nasıl çiziliyor, hangi fonksiyonlar kullanılıyor?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 10068,
+        "requests": 2
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 46.092
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4009,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 6009,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12025,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 14027,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 18030,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22036,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 26042,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 46.097
+}

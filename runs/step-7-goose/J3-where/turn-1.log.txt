@@ -1,0 +1,557 @@
+## Work – 52 steps (1:10) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:05 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [1K]
+      doc/  [0]
+        third-party/  [0]
+      src/  [19]
+        assembly/  [0]
+        deb/  [0]
+        dmg/  [0]
+        main/  [0]
+        msi/  [0]
+        msix/  [0]
+        test/  [0]
+        detached-sign.sh  [19]
+      LICENSE.txt  [619]
+      pom.xml  [748]
+    pdfsam-core/  [684]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [65]
+    pdfsam-docs/  [983]
+      development/  [0]
+        eclipse/  [0]
+        idea/  [0]
+      graphics/  [267]
+        LICENSE.txt  [24]
+        PDFsam_basic.icns  [0]
+        PDFsam_basic.ico  [0]
+        basic.png  [0]
+        basic.svg  [93]
+        logo.svg  [47]
+        pdfsam-merge.gif  [0]
+        sansation.zip  [0]
+        splash.png  [0]
+        splash.svg  [103]
+      news-template/  [81]
+        css/  [0]
+        images/  [0]
+        news.html  [81]
+      LICENSE.txt  [619]
+      pom.xml  [16]
+    pdfsam-fonts/  [660]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [41]
+    pdfsam-gui/  [803]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [184]
+    pdfsam-i18n/  [93K]
+      po/  [92K]
+        af.po  [1K]
+        ar.po  [1K]
+        ast.po  [1K]
+        bg.po  [1K]
+        bs.po  [1K]
+0:05 RUN running `dir /b "D:\a\_temp\run-work\pdfsam\pdfsam"`
+    $ dir /b "D:\a\_temp\run-work\pdfsam\pdfsam"
+    .github
+    .gitignore
+    CONTRIBUTING.md
+    LICENSE
+    pdfsam-basic
+    pdfsam-core
+    pdfsam-docs
+    pdfsam-fonts
+    pdfsam-gui
+    pdfsam-i18n
+    pdfsam-model
+    pdfsam-persistence
+    pdfsam-service
+    pdfsam-test
+    pdfsam-themes
+    pdfsam-tools
+    pdfsam-ui-components
+    pom.xml
+    publiccode.yml
+    README.md
+0:05 WAIT the agent asks: The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam"
+0:09 RUN running `findstr /s /n /i "numberOfPages NumberOfPages pageCount" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java" | findstr /i ".java:" | more`
+    $ findstr /s /n /i "numberOfPages NumberOfPages pageCount" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java" | findstr /i ".java:" | more
+    (no output)
+0:09 RUN running `dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\selection" 2>nul | more`
+    $ dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\selection" 2>nul | more
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection
+    
+0:09 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /i "numberOfPages NumberOfPages pageCoun...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /i "numberOfPages NumberOfPages pageCoun...…
+0:10 WAIT the agent asks: The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui...…
+0:14 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components...…
+    multiple/  [2K]
+      move/  [379]
+        MoveSelectedRequest.java  [34]
+        MoveType.java  [151]
+        MultipleSelectionAndFocus.java  [86]
+        SelectionAndFocus.java  [61]
+        SingleSelectionAndFocus.java  [47]
+      DuplicateSelectedEvent.java  [30]
+      DuplicateType.java  [29]
+      FileColumn.java  [92]
+      IndexColumn.java  [65]
+      IntColumn.java  [82]
+      LoadingColumn.java  [127]
+      LongColumn.java  [133]
+      MultipleSelectionPane.java  [114]
+      PaceColumn.java  [83]
+      PageRangesColumn.java  [84]
+      ReverseColumn.java  [52]
+      SelectedPagesColumn.java  [88]
+      SelectionChangedEvent.java  [116]
+      SelectionTable.java  [767]
+      SelectionTableColumn.java  [109]
+      SelectionTableRowData.java  [105]
+      SelectionTableToolbar.java  [231]
+      TableColumnProvider.java  [32]
+      TooltippedTableCell.java  [56]
+      TooltippedTextFieldTableCell.java  [101]
+    single/  [509]
+      SingleSelectionPane.java  [345]
+      SingleSelectionPaneToolbar.java  [107]
+      TaskParametersBuilderSingleSelectionPane.java  [57]
+    LoadingStatusIndicatorUpdater.java  [74]
+    PasswordFieldPopup.java  [119]
+    PasswordFieldPopupSkin.java  [58]
+    RemoveSelectedEvent.java  [29]
+    SetPaceRequest.java  [35]
+    SetPageRangesRequest.java  [35]
+    ShowPasswordFieldPopupRequest.java  [39]
+    ToolbarButton.java  [34]
+    
+0:18 RUN running `findstr /s /n /i "numberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" 2>nul & echo ---- & findstr /s /m /n /i "numberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java" 2>nul & echo ---- & dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java\org\pdfsam\pdf" 2>nul`
+    $ findstr /s /n /i "numberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" 2>nul & echo ---- & findstr /s /m /n /i "numberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java" 2>nul & echo ---- & dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java\org\pdfsam\pdf" 2>nul
+    ---- 
+    ---- 
+    
+    Command exited with code 1
+    ! failed
+0:18 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /i "numberOfPages" "D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /i "numberOfPages" "D:\a\_temp\run-work\...…
+0:21 RUN running `findstr /s /n /i "pages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SelectionTable.java" & echo === & findstr /s /n "Page" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SelectionTable.java" | findstr /i "import"`
+    $ findstr /s /n /i "pages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SelectionTable.java" & echo === & findstr /s /n "Page" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SelectionTable.java" | findstr /i "import"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:194:                    new SetPageRangesRequest(getSelectionModel().getSelectedItem().pageSelection.get()),
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:611:        getItems().forEach(i -> i.pageSelection.set(event.range()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:644:                        + ", " + item.descriptor().pages().getValue()).collect(Collectors.toList())).to(content);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:658:            data.put(id + "input.range." + i, defaultString(current.pageSelection.get()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:679:                    row.pageSelection.set(data.get(id + "input.range." + i));
+    === 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:79:import org.pdfsam.ui.components.selection.SetPageRangesRequest;
+0:21 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /i "pages" "D:\a\_temp\run-work\pdfsam\p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /i "pages" "D:\a\_temp\run-work\pdfsam\p...…
+0:25 RUN running `dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java" | findstr /i "Pdf" & echo === & dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" | findstr /i "PdfDescriptor\|PdfLoad\|Loader"`
+    $ dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java" | findstr /i "Pdf" & echo === & dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" | findstr /i "PdfDescriptor\|PdfLoad\|Loader"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\module-info.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\io
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\lifecycle
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\log
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ObservableAtomicReference.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\premium
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\task
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\update
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\io\FileType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\io\NativeOpenFileRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\io\NativeOpenUrlRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\io\OpenType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\lifecycle\CleanupRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\lifecycle\ShutdownEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\lifecycle\StartupEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\log\ClearLogRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\log\SaveLogRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\FetchLatestNewsRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\HideNewsPanelRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\LatestNewsResponse.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\NewImportantNewsEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\NewsData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\news\ToggleNewsPanelRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDescriptorLoadingStatus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptorProvider.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfFilesListLoadRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfLoadRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\premium\FetchPremiumModulesRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\premium\PremiumProduct.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\premium\PremiumTool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\premium\PremiumToolsResponse.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\task\BulkRotateParameters.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\task\PdfRotationInput.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\BaseToolBound.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ClearToolRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\RequiredPdfData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\TaskExecutionRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\Tool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolBound.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolCategory.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolDescriptor.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolDescriptorBuilder.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolIdNamePair.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolInputOutputType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\tool\ToolPriority.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\AddPdfVersionConstraintEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\ChangedSelectedPdfVersionEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\ComboItem.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\ContentItem.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\DefaultPdfVersionComboItem.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\dnd
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\HideStageRequest.java
+    ! failed
+0:25 WAIT the agent asks: The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-mo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-mo...…
+0:29 RUN running `findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java" & echo === & findstr /s /n "class\|getNumberOfPages\|pages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java" | findstr /i "page class"`
+    $ findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java" & echo === & findstr /s /n "class\|getNumberOfPages\|pages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java" | findstr /i "page class"
+    === 
+    
+    Command exited with code 1
+    ! failed
+0:29 RUN running `findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java" 2>nul`
+    $ findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\main\java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java" 2>nul
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+0:29 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-wo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-wo...…
+0:30 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-wo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /m "getNumberOfPages" "D:\a\_temp\run-wo...…
+0:36 RUN running `powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java' | Select-String -Pattern 'pages|Page|class |Loader' | Select-Object -First 40"`
+    $ powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java' | Select-String -Pattern 'pages|Page|class |Loader' | Select-Object -First 40"
+    
+    public class PdfDocumentDescriptor {
+        private final ObservableAtomicReference<Integer> pages = new ObservableAtomicReference<>(0);
+        public void pages(int newValue) {
+            this.pages.set(newValue);
+        public ObservableValue<Integer> pages() {
+            return pages;
+    
+    
+0:36 RUN running `dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java" 2>nul | findstr /i "load\|pdf"`
+    $ dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java" 2>nul | findstr /i "load\|pdf"
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+0:36 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+0:36 WAIT the agent asks: The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-se...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-se...…
+0:44 RUN running `powershell -Command "Get-ChildItem -Recurse -Filter '*.java' -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Exclude 'target' | Where-Object { $_.FullName -notmatch 'target' } | Select-String -Pattern '\.pages\(' | Select-Object -First 30 | ForEach-Object { \"$($_.Path):$($_.LineNumber): $($_.Line.Trim())\" }"`
+    $ powershell -Command "Get-ChildItem -Recurse -Filter '*.java' -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Exclude 'target' | Where-Object { $_.FullName -notmatch 'target' } | Select-String -Pattern '\.pages\(' | Select-Object -First 30 | ForEach-Object { \"$($_.Path):$($_.LineNumber): $($_.Line.Trim())\" }"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\main\java\org\pdfsam\gui\components\info\SummaryTab.java:111: pages.setText(Integer.toString(current.pages().getValue()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\info\SummaryTabTest.java:107: descriptor.pages(2);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java:43: descriptor.pages(document.getNumberOfPages());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\test\java\org\pdfsam\service\pdf\DefaultSAMBoxLoaderTest.java:64: assertEquals(2, descriptor.pages().getValue().intValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\test\java\org\pdfsam\service\pdf\SAMBoxPdfLoadServiceTest.java:64: assertEquals(2, item.pages().getValue().intValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-simple-split\src\main\java\org\pdfsam\tools\split\SplitToolPanel.java:68: this.selectionPane.addOnLoaded(d -> splitOptions.setMaxPages(d.pages().getValue()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java:45: return data.descriptor().pages();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:644: + ", " + item.descriptor().pages().getValue()).collect(Collectors.toList())).to(content);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java:51: descriptor.pages().addListener(v -> selectedPages.set(calculateSelectedPages()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java:66: return descriptor.pages().getValue();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java:76: int nPages = descriptor.pages().getValue();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPane.java:114: details.setText(i18n().tr("Pages: {0}, PDF Version: {1}", Integer.toString(d.pages().getValue()),
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java:61: descriptor.pages(10);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:89: descriptors.forEach(d -> d.pages(5));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:54: when(descriptor.pages()).thenReturn(new SimpleIntegerProperty().asObject());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:63: when(descriptor.pages()).thenReturn(new SimpleIntegerProperty().asObject());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:85: descriptor.pages(15);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:93: descriptor.pages(15);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:103: descriptor.pages(15);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:113: descriptor.pages(15);
+0:44 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-ChildItem -Recurse -Filter '*...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-ChildItem -Recurse -Filter '*...…
+0:50 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 04/feb/2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.service.pdf;
+    
+    import org.apache.commons.lang3.time.FastDateFormat;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.tool.RequiredPdfData;
+    import org.sejda.model.pdf.PdfMetadataFields;
+    import org.sejda.model.pdf.PdfVersion;
+    import org.sejda.sambox.pdmodel.PDDocument;
+    import org.sejda.sambox.pdmodel.PDDocumentInformation;
+    
+    import java.text.DateFormat;
+    import java.util.Optional;
+    
+    /**
+     * Consumer taking a {@link PDDocument} and populating an {@link PdfDocumentDescriptor} with data coming from the info dictionary of the {@link PDDocument}.
+     *
+     * @author Andrea Vacondio
+     */
+    public class DefaultSAMBoxLoader implements PdfLoader<PDDocument> {
+    
+        private static final FastDateFormat FORMATTER = FastDateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.MEDIUM);
+    
+        @Override
+        public void accept(PDDocument document, PdfDocumentDescriptor descriptor) {
+            descriptor.pages(document.getNumberOfPages());
+            descriptor.setVersion(getVersion(document.getVersion()));
+            PDDocumentInformation info = document.getDocumentInformation();
+            descriptor.putInformation(PdfMetadataFields.TITLE, info.getTitle());
+            descriptor.putInformation(PdfMetadataFields.AUTHOR, info.getAuthor());
+            descriptor.putInformation(PdfMetadataFields.CREATOR, info.getCreator());
+            descriptor.putInformation(PdfMetadataFields.SUBJECT, info.getSubject());
+            descriptor.putInformation(PdfMetadataFields.KEYWORDS, info.getKeywords());
+            descriptor.putInformation("Producer", info.getProducer());
+            Optional.ofNullable(info.getCreationDate()).map(FORMATTER::format)
+                    .ifPresent(c -> descriptor.putInformation("FormattedCreationDate", c));
+        }
+    
+        @Override
+        public RequiredPdfData key() {
+            return RequiredPdfData.DEFAULT;
+        }
+    
+0:50 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 13/ott/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    import org.apache.commons.lang3.StringUtils;
+    
+    import java.util.Comparator;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Definition of the {@link Integer} columns of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public enum IntColumn implements SelectionTableColumn<Integer> {
+        PAGES {
+            @Override
+            public String getColumnTitle() {
+                return i18n().tr("Pages");
+            }
+    
+            @Override
+            public ObservableValue<Integer> getObservableValue(SelectionTableRowData data) {
+                return data.descriptor().pages();
+            }
+    
+            @Override
+            public String getTextValue(Integer item) {
+                if (item != null && item > 0) {
+                    return item.toString();
+                }
+                return StringUtils.EMPTY;
+            }
+    
+            @Override
+            public Comparator<Integer> comparator() {
+                return Comparator.naturalOrder();
+            }
+    
+0:50 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service...…
+0:50 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:54 RUN running `powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\SAMBoxPdfLoadService.java' | Select-String -Pattern 'class |Loader|PDDocument|load' | Select-Object -First 25"`
+    $ powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\SAMBoxPdfLoadService.java' | Select-String -Pattern 'class |Loader|PDDocument|load' | Select-Object -First 25"
+    Get-Content : Cannot find path 
+    'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\SAMBoxPdfLoadService.java' 
+    because it does not exist.
+    At line:1 char:1
+    + Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\mai ...
+    + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        + CategoryInfo          : ObjectNotFound: (D:\a\_temp\run-...oadService.java:String) [Get-Content], ItemNotFoundEx 
+       ception
+        + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand
+     
+    
+    Command exited with code 1
+    ! failed
+0:54 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+0:58 RUN running `dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf" & powershell -Command "Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf' -Filter '*LoadService*' | ForEach-Object { $_.Name }"`
+    $ dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf" & powershell -Command "Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf' -Filter '*LoadService*' | ForEach-Object { $_.Name }"
+    BookmarksLevelSAMBoxLoader.java
+    DefaultPdfLoadService.java
+    DefaultSAMBoxLoader.java
+    PdfListParser.java
+    PdfLoadController.java
+    PdfLoader.java
+    PdfLoadService.java
+    DefaultPdfLoadService.java
+    PdfLoadService.java
+0:58 WAIT the agent asks: The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-servi...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-servi...…
+1:03 RUN running `powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultPdfLoadService.java' | Select-String -Pattern 'class |Loader|PDDocument|Loader|load' | Select-Object -First 20; echo '====='; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\PdfLoadController.java' | Select-Strin…
+    $ powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultPdfLoadService.java' | Select-String -Pattern 'class |Loader|PDDocument|Loader|load' | Select-Object -First 20; echo '====='; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\PdfLoadController.java' | Select-String -Patt…
+    
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.sejda.sambox.pdmodel.PDDocument;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.ENCRYPTED;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADED;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADED_WITH_USER_PWD_DECRYPTION;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADING;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.WITH_ERRORS;
+    public class DefaultPdfLoadService implements PdfLoadService {
+        private static final Logger LOG = LoggerFactory.getLogger(DefaultPdfLoadService.class);
+        private final Map<RequiredPdfData, BiConsumer<PDDocument, PdfDocumentDescriptor>> consumers = new HashMap<>();
+        private static final BiConsumer<PDDocument, PdfDocumentDescriptor> STARTER = (r, descriptor) -> {
+        private static final BiConsumer<PDDocument, PdfDocumentDescriptor> FINISHER = (r, descriptor) -> {
+                fxMoveStatusTo(descriptor, LOADED_WITH_USER_PWD_DECRYPTION);
+                fxMoveStatusTo(descriptor, LOADED);
+        public DefaultPdfLoadService(List<PdfLoader<PDDocument>> loaders) {
+            loaders.forEach(l -> consumers.put(l.key(), l));
+        public void load(Collection<? extends PdfDocumentDescriptor> toLoad, RequiredPdfData... requires) {
+            LOG.debug(i18n().tr("Loading pdf documents"));
+            BiConsumer<PDDocument, PdfDocumentDescriptor> consumer = Arrays.stream(requires).map(consumers::get)
+            for (PdfDocumentDescriptor current : toLoad) {
+    =====
+    package org.pdfsam.service.pdf;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfFilesListLoadRequest;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import java.util.concurrent.ExecutorService;
+     * Component listening for {@link PdfLoadRequest}, triggering the actual pdf load and sending out a response with the 
+    result of the loading
+    public class PdfLoadController {
+        private static final Logger LOG = LoggerFactory.getLogger(PdfLoadController.class);
+        private final PdfLoadService loadService;
+        private final ExecutorService executor = Executors.newSingleThreadExecutor();
+        private final Map<String, RequiredPdfData[]> requiredLoadData = new HashMap<>();
+        public PdfLoadController(PdfLoadService loadService) {
+            this(app().runtimeState().tools().values(), loadService);
+        PdfLoadController(Collection<Tool> tools, PdfLoadService loadService) {
+            this.loadService = loadService;
+            tools.forEach(m -> requiredLoadData.put(m.id(), m.requires()));
+         * Request to load a collection of documents
+        public void request(PdfLoadRequest event) {
+            LOG.trace("PDF load request received");
+            event.getDocuments().forEach(i -> i.moveStatusTo(PdfDescriptorLoadingStatus.REQUESTED));
+    
+    
+1:03 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
