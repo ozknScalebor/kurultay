@@ -190,3 +190,16 @@ describe('scenario audit: how the agent worked', () => {
     assert.match(md, /\| R4 \| – \| ✅ solved \|/);
   });
 });
+
+describe('scenario audit: a check with tests the agent did not see', () => {
+  it('passes only when the hidden tests pass with the agent\'s change, and says why not', async () => {
+    const a = await load();
+    const at = (verify: unknown) => a.auditExpect({ expect: { verified: true }, turns: [], verify }).filter((x) => x.check === 'hidden check');
+    assert.deepEqual(at({ passed: true, seconds: 3, tail: 'hidden tests passed' }).map((x) => x.level), ['ok']);
+    const fail = at({ passed: false, reason: 'exit 1', tail: 'ok   one sample\nFAIL three samples after the start: expected 20, got 7.5\n' });
+    assert.equal(fail[0].level, 'fail');
+    assert.match(fail[0].detail, /exit 1: ok {3}one sample \| FAIL three samples after the start: expected 20, got 7\.5$/);
+    assert.deepEqual(at(undefined).map((x) => [x.level, x.detail]), [['fail', 'not checked']], 'a run that never got to the check');
+    assert.deepEqual(a.auditExpect({ expect: {}, turns: [], verify: { passed: false } }).filter((x) => x.check === 'hidden check'), [], 'only when the scenario asks for it');
+  });
+});

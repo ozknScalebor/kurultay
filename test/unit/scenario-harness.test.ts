@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 type Harness = {
+  verifyAfter: (v: { files?: Record<string, string>; run: string; timeoutMin?: number }, project: string, work: string, id: string) => { passed: boolean; reason?: string; tail: string; seconds: number };
   answerIfAsked: (svc: { call: (m: string, a: unknown) => Promise<unknown> }, method: string, args: unknown) => Promise<boolean>;
   messageDue: (step: { messageAfterAgentSec?: [number, string] }, agentAt: number | undefined, now: number, lines: Array<{ k: string; what?: string }>, running: boolean) => boolean;
   suggestedAnswers: (q: Array<{ question: string; multiSelect?: boolean; options?: Array<{ label: string; recommended?: boolean }> }>) => string[];
@@ -52,5 +56,28 @@ describe('scenario harness: a question that is gone before the answer', () => {
     assert.equal(await h.answerIfAsked(svc(new Error('nothing waits for an answer')), 'sessions.reply', {}), false);
     await assert.rejects(h.answerIfAsked(svc(new Error('answer every question (2)')), 'sessions.reply', {}), /answer every question/);
     assert.deepEqual(asked, ['sessions.reply', 'sessions.reply', 'sessions.reply']);
+  });
+});
+
+describe('scenario harness: the project checked with tests the agent did not see', () => {
+  it('writes the hidden files to a folder of their own (HIDDEN) and runs the check in the project as the agent left it', async () => {
+    const h = await load();
+    const work = mkdtempSync(join(tmpdir(), 'k-verify-'));
+    try {
+      const project = join(work, 'proje klasörü');
+      mkdirSync(project);
+      writeFileSync(join(project, 'avg.js'), 'module.exports = (xs) => xs.reduce((a, b) => a + b, 0) / 8;\n');
+      const v = { files: { 'gizli.js': `const avg = require(process.cwd() + '/avg.js');\nif (avg([10, 20, 30]) !== 20) { console.log('FAIL got ' + avg([10, 20, 30])); process.exit(1); }\nconsole.log('hidden tests passed');\n` }, run: 'node "$HIDDEN/gizli.js"' };
+      const before = h.verifyAfter(v, project, work, 'X9');
+      assert.equal(before.passed, false);
+      assert.equal(before.reason, 'exit 1');
+      assert.match(before.tail, /FAIL got 7\.5/);
+      writeFileSync(join(project, 'avg.js'), 'module.exports = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;\n');
+      const after = h.verifyAfter(v, project, work, 'X9');
+      assert.equal(after.passed, true, after.tail);
+      assert.match(after.tail, /hidden tests passed/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 });

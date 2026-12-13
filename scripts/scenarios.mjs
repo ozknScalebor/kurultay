@@ -147,6 +147,29 @@ export function grade(g, project, work, id, mode, diff = '') {
   return r;
 }
 
+/**
+ * The project as the agent left it, checked with tests it did not see: the check's files are written
+ * to a folder of their own (HIDDEN, with forward slashes) and its command runs in the project.
+ */
+export function verifyAfter(v, project, work, id) {
+  const t0 = Date.now();
+  const dir = join(work, `verify-${id}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(v.files ?? {})) writeFileSync(join(dir, name), text);
+  const r = { passed: false, reason: undefined, tail: '', seconds: 0 };
+  try {
+    const out = execFileSync('bash', ['-lc', v.run], { cwd: project, encoding: 'utf8', env: { ...process.env, HIDDEN: dir.replace(/\\/g, '/') }, stdio: ['ignore', 'pipe', 'pipe'], timeout: (v.timeoutMin ?? 5) * 60_000, maxBuffer: 64 << 20 });
+    r.passed = true;
+    r.tail = out.split('\n').slice(-40).join('\n');
+  } catch (e) {
+    r.tail = `${String(e.stdout ?? '')}\n${String(e.stderr ?? '')}`.split('\n').slice(-60).join('\n');
+    r.reason = e.signal === 'SIGTERM' ? `did not finish in ${v.timeoutMin ?? 5} min` : `exit ${e.status ?? e.signal}`;
+  }
+  r.seconds = Math.round((Date.now() - t0) / 1000);
+  return r;
+}
+
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
 
 /**
@@ -318,6 +341,12 @@ async function main() {
           else await svc.call('sessions.send', { id, text: step.send });
         }
         await drive(svc, id, step, rec, dirOut, project, t0);
+      }
+      // a check of the project as the agent left it, with tests the agent did not see
+      if (sc.verify && !validate) {
+        rec.verify = verifyAfter(sc.verify, project, work, sc.id);
+        writeFileSync(join(dirOut, 'verify.txt'), `${JSON.stringify({ ...rec.verify, tail: undefined }, null, 2)}\n\n${rec.verify.tail}`);
+        log(`  ${rec.verify.passed ? '✔ the hidden check passes' : `✖ the hidden check fails (${rec.verify.reason})`}`);
       }
       // a problem with upstream tests: the agent's last change, graded on a clean copy
       if (sc.grade?.answer && !validate) {

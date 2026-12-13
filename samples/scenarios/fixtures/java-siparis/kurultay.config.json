@@ -1,0 +1,1 @@
+{ "verify": { "build": "javac -d out src/siparis/*.java test/siparis/*.java", "test": "javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest" } }

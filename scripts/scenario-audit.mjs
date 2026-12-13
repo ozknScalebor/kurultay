@@ -175,6 +175,10 @@ export function auditExpect(sc) {
     const g = sc.grade;
     add(!g ? 'fail' : g.passed ? 'ok' : 'fail', g?.mode === 'answer' ? 'cause found' : 'hidden tests', !g ? 'not graded' : g.mode === 'answer' ? (g.passed ? 'the answer names the cause the upstream fix removed' : g.reason) : g.passed ? `the upstream tests pass with the agent's change (${g.seconds} s)` : g.applied === false ? `the agent's change does not apply to a clean checkout: ${g.reason ?? ''}` : !g.changed ? 'the agent changed nothing' : `the upstream tests fail with the agent's change${g.reason ? ` – ${g.reason}` : ''}`);
   }
+  if (x.verified) {
+    const v = sc.verify;
+    add(!v ? 'fail' : v.passed ? 'ok' : 'fail', 'hidden check', !v ? 'not checked' : v.passed ? `tests the agent did not see pass with its change (${v.seconds} s)` : `tests the agent did not see fail with its change – ${v.reason}${v.tail ? `: ${v.tail.trim().split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 300)}` : ''}`);
+  }
   if (x.asked) {
     const q = (sc.events ?? []).find((e) => /^asked: /.test(e.what ?? ''));
     const known = turns.some((t) => /going on without/.test(t.logText ?? ''));
