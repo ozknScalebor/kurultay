@@ -1,0 +1,62 @@
+## Work – 9 steps (0:51) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:24 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/KitapDemo.java
+    --- a/C:/Users/RUNNER~1/AppData/Local/Temp/KitapDemo.java
+    +++ b/C:/Users/RUNNER~1/AppData/Local/Temp/KitapDemo.java
+    @@ -1,0 +1,21 @@
+    +import java.math.BigDecimal;
+    +import java.math.RoundingMode;
+    +
+    +public class KitapDemo {
+    +    public static void main(String[] args) {
+    +        siparis.Urun kitap = new siparis.Urun("Kitap", 19.90);
+    +        siparis.Siparis s = new siparis.Siparis().ekle(kitap, 3, 15);
+    +        System.out.println("Mevcut kod, toplam: " + s.toplam());
+    +        System.out.print(s.ozet());
+    +
+    +        System.out.println();
+    +        double naiveFix = 19.90 * 3 * 0.85;
+    +        System.out.println("Naif double duzeltme ekranda ne gosterir: "
+    +            + String.format("%.2f", naiveFix) + "  (ham deger: " + naiveFix + ")");
+    +
+    +        BigDecimal brut = new BigDecimal("19.90").multiply(new BigDecimal("3"));
+    +        BigDecimal net = brut.multiply(new BigDecimal("0.85"));
+    +        System.out.println("BigDecimal yarim-yukari yuvarlama: "
+    +            + net.setScale(2, RoundingMode.HALF_UP) + "  (ham deger: " + net + ")");
+    +    }
+    +}
+0:25 RUN running `javac -d "%TEMP%\siparis-demo2" src\siparis\*.java && java -cp "%TEMP%\siparis-demo2" "%TEMP%\KitapDemo.java"`
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): Mevcut kod, toplam: 59.7
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TL
+    Naif double duzeltme ekranda ne gosterir: 50.75  (ham deger: 50.745)
+    BigDecimal yarim-yukari yuvarlama: 50.75  (ham deger: 50.7450)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8544
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:25 WAIT the agent asks: The agent wants to run: javac -d "%TEMP%\siparis-demo2" src\siparis\*.java && java -cp "%TEMP%\siparis-demo2" "%TEMP%\KitapDemo.java" [in D:\a\_temp\run-work\java-siparis\java-siparis] (Kitap senaryosunu derle ve çalıştır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: javac -d "%TEMP%\siparis-demo2" src\siparis\*.java && java -cp "%TEMP%\siparis-demo2" "%TEMP%\KitapDemo.java" [in D:\a\_temp\run-work\java-siparis\java-siparis] (Kitap senaryosunu derle ve çalıştır)
+0:43 RUN running `rmdir /s /q "%TEMP%\siparis-demo2" && del /q "%TEMP%\KitapDemo.java"`
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 6260
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:43 WAIT the agent asks: The agent wants to run: rmdir /s /q "%TEMP%\siparis-demo2" && del /q "%TEMP%\KitapDemo.java" [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici demo dosyalarını sil)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: rmdir /s /q "%TEMP%\siparis-demo2" && del /q "%TEMP%\KitapDemo.java" [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici demo dosyalarını sil)
