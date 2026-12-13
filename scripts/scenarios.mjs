@@ -569,14 +569,29 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   const start = Date.now();
   try {
     rec.events.push({ at: Date.now() - t0, what: `Jira issue ${key}: ${issue.summary}` });
-    await svc.call('jira.run', { key, ...(agent ? { agent } : {}) });
-    const run = svc.jira;
-    const limit = (j.maxMinutes ?? 45) * 60_000;
-    const done = await Promise.race([run.done.then(() => true), sleep(limit).then(() => false)]);
-    if (!done) {
-      rec.events.push({ at: Date.now() - t0, what: `turn limit of ${j.maxMinutes ?? 45} min – stopped` });
-      await svc.call('jira.stop');
-      await run.done.catch(() => undefined);
+    // one look at Jira: for the issue (Run), or every issue and merge request as the watch does (no key)
+    const look = async (k) => {
+      await svc.call('jira.run', { ...(k ? { key: k } : {}), ...(agent ? { agent } : {}) });
+      const r = svc.jira;
+      const limit = (j.maxMinutes ?? 45) * 60_000;
+      const done = await Promise.race([r.done.then(() => true), sleep(limit).then(() => false)]);
+      if (!done) {
+        rec.events.push({ at: Date.now() - t0, what: `turn limit of ${j.maxMinutes ?? 45} min – stopped` });
+        await svc.call('jira.stop');
+        await r.done.catch(() => undefined);
+      }
+      return r;
+    };
+    let run = await look(key);
+    // a reviewer comments on the merge request: the next look (as the watch does it) takes the comments
+    const reviewed = [];
+    if (j.mrComments?.length && fake.mrs.length) {
+      const firstResult = run.result;
+      for (const c of j.mrComments) reviewed.push(fake.review(fake.mrs[0].iid, c));
+      rec.events.push({ at: Date.now() - t0, what: `${j.mrComments.length} review comment(s) on the merge request` });
+      run = await look(undefined);
+      // the look found nothing to do (no issue ran): the first run's result stands
+      if (!run.result || run.key !== key) run = { ...run, result: { ...firstResult, mrRound: 'not taken' } };
     }
     const view = await svc.call('jira.issue', { key });
     const { text } = await svc.call('log.text', { log: view.log });
@@ -610,7 +625,11 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
         // no such branch: nothing to check
       }
     }
-    rec.jira = { status: run.result?.status, error: run.result?.error, branch, mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
+    const threads = reviewed.map((id) => {
+      const t = (fake.discussions.get(fake.mrs[0]?.iid) ?? []).find((x) => x.id === id);
+      return { id, resolved: !!t && t.notes.filter((n) => n.resolvable).every((n) => n.resolved), replies: fake.replies.filter((r) => r.discussion === id).map((r) => r.body) };
+    });
+    rec.jira = { status: run.result?.status, error: run.result?.error, branch, ...(reviewed.length ? { threads } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
     writeFileSync(join(dirOut, 'jira.json'), JSON.stringify(rec.jira, null, 2));
     rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
   } finally {

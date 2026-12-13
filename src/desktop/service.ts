@@ -190,7 +190,7 @@ export interface JiraRow {
 }
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number }>;
+  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; mrRound?: unknown[] }>;
 }
 
 export interface ModelTestResult {
@@ -2174,6 +2174,7 @@ export class DesktopService extends EventEmitter {
     if (st.status === 'cleaned') return { ...base, state: 'waiting', detail: 'cleaned – Run starts it again from the start' };
     if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
     if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
+    if (st.status === 'working' && st.mrRound?.length) return { ...base, state: 'paused', detail: `comments on the merge request – goes on with the next look` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
     if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
@@ -2228,7 +2229,7 @@ export class DesktopService extends EventEmitter {
         }
         // the pipelines of earlier merge requests are looked at in the same pass: their lines are
         // not this issue's work (the issue's row shows the pipeline, the outcome is a Jira comment)
-        if (line.startsWith('pipeline\t')) return;
+        if (line.startsWith('pipeline\t') || line.startsWith('mr\t')) return;
         run.log?.onJiraLine(line, kind);
       },
     });

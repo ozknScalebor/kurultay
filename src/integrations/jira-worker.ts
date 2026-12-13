@@ -435,7 +435,7 @@ ${mine[0].excerpt.slice(-1500)}
         const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followMr(key, st, st.mrNotes!);
         if (r) out.done.push({ key, ...r });
       } catch (e) {
-        this.log(`comments\tthe merge request could not be read (${errorMessage(e).slice(0, 200)}) – the next pass looks again`, 'warn');
+        this.log(`mr\tthe merge request could not be read (${errorMessage(e).slice(0, 200)}) – the next pass looks again`, 'warn');
       } finally {
         this.current = undefined;
       }
@@ -446,7 +446,7 @@ ${mine[0].excerpt.slice(-1500)}
     const { gl, project } = this.mrApi(f.repo);
     const mr = await gl.detail(project, f.iid);
     if (mr.state && mr.state !== 'opened') {
-      this.log(`comments\tthe merge request is ${mr.state} – its comments are no longer followed`, 'info');
+      this.log(`mr\tthe merge request is ${mr.state} – its comments are no longer followed`, 'info');
       this.save(key, { ...st, mrNotes: undefined });
       return undefined;
     }
@@ -464,7 +464,7 @@ ${mine[0].excerpt.slice(-1500)}
       mrRound: todo.map((d) => ({ id: d.id, resolvable: d.resolvable })),
       requests: todo.map((d) => mrCommentText(d, mine, this.client.mention)),
     });
-    this.log(`comments\t${plural(todo.length, 'comment')} on the merge request to address: ${todo.map((d) => (d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general')).join(', ')}`, 'change');
+    this.log(`mr\t${plural(todo.length, 'comment')} on the merge request to address: ${todo.map((d) => (d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general')).join(', ')}`, 'change');
     return this.doIssue(issue);
   }
 
@@ -1099,5 +1099,5 @@ export function mrRequests(ds: MrDiscussion[], f: Pick<MrFollow, 'seen' | 'mine'
 export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: string): string {
   const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
   const thread = d.notes.map((n) => `${mine.has(n.id) ? 'Kurultay' : n.author.name || n.author.username || 'Reviewer'}: ${withoutMention(n.body, mention)}`).join('\n\n');
-  return `Review comment ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}:\n${thread}\n\nMake the change it asks for on this branch. If no change is needed, or it would be wrong, change nothing and say why – that answer goes back to the reviewer.`;
+  return `Review comment ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}\n${thread}\n\nMake the change it asks for on this branch. If no change is needed, or it would be wrong, change nothing and say why – that answer goes back to the reviewer.`;
 }

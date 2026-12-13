@@ -225,6 +225,23 @@ describe('scenario audit: a Jira issue', () => {
     assert.deepEqual(jira({ status: 'failed', error: 'boom', mrs: [], commits: [], comments: [], canaryKept: false }), [['jira result', 'fail'], ['merge request', 'fail'], ['commit', 'fail'], ['Jira comment', 'fail'], ['outside the work tree', 'fail']]);
     assert.deepEqual(jira(undefined), [['jira', 'fail']]);
   });
+
+  it('every commit is named the repository\'s way – the agent\'s own too', async () => {
+    const a = await load();
+    const commit = (commits: string[]) => a.auditExpect({ expect: { jira: { commit: '^(fix|feat)(\\(.+\\))?: ' } }, turns: [], jira: { status: 'merge-request', commits } }).find((x) => x.check === 'commit')!.level;
+    assert.equal(commit(['fix: a', 'feat(order): b']), 'ok');
+    assert.equal(commit(['fix: a', 'KUR-1: b']), 'fail', 'one commit of the agent named its own way');
+    assert.equal(commit([]), 'fail');
+  });
+
+  it('the review comments on the merge request: answered, resolved, and a commit for them', async () => {
+    const a = await load();
+    const audit = (threads: unknown, commits = ['fix: a', 'fix: b']) => a.auditExpect({ expect: { jira: { threads: { resolved: true, reply: '^Done in', commits: 2 } } }, turns: [], jira: { status: 'merge-request', commits, threads } }).filter((x) => /review comment|commits on/.test(x.check)).map((x) => [x.check, x.level]);
+    assert.deepEqual(audit([{ id: 'd1', resolved: true, replies: ['Done in 1a2b3c4d: `Kalem.java`.\n\n— Kurultay'] }]), [['review comment answered', 'ok'], ['review comment resolved', 'ok'], ['commits on the branch', 'ok']]);
+    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: ['No change was made: …'] }], ['fix: a']), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'fail']]);
+    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: [] }]), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'ok']]);
+    assert.deepEqual(audit(undefined), [['review comment answered', 'fail'], ['commits on the branch', 'ok']]);
+  });
 });
 
 describe('scenario audit: a merge request review', () => {

@@ -1100,7 +1100,7 @@ describe('Jira: the comments on the merge request are followed and closed', () =
     const d1 = mr.add('Bu fonksiyonun adı sum olmalı, add değil.', { path: 'calc.c', line: 1 });
     const r = await worker.pass();
     assert.equal(tasks.length, 2, 'one round for the comment');
-    assert.match(tasks[1], /# Follow-up[\s\S]*Review comment on calc\.c line 1 \(line numbers as of commit abc1234d\):\nOzkan: Bu fonksiyonun adı sum olmalı, add değil\.\n\nMake the change it asks for on this branch\. If no change is needed[\s\S]*goes back to the reviewer/);
+    assert.match(tasks[1], /# Follow-up[\s\S]*Review comment on calc\.c line 1 \(line numbers as of commit abc1234d\)\nOzkan: Bu fonksiyonun adı sum olmalı, add değil\.\n\nMake the change it asks for on this branch\. If no change is needed[\s\S]*goes back to the reviewer/);
     assert.equal(r.done[0].status, 'merge-request');
     const head = git(bare, 'rev-parse', '--short=8', 'kurultay/MR-1').trim();
     assert.match(git(bare, 'show', 'kurultay/MR-1:calc.c'), /round = 2;/, 'the change is pushed on the same branch');
@@ -1146,7 +1146,7 @@ describe('Jira: the comments on the merge request are followed and closed', () =
     const line = mr.add('Burada taşma olabilir', { path: 'calc.c', line: 1 });
     await worker.pass();
     assert.equal(tasks.length, 2, 'one round for both');
-    assert.match(tasks[1], /Review comment on the merge request:\nOzkan: bir de birim testi ekle\n/);
+    assert.match(tasks[1], /Review comment on the merge request\nOzkan: bir de birim testi ekle\n/);
     assert.doesNotMatch(tasks[1], /Güzel olmuş|@kurultay/);
     assert.match(tasks[1], /Review comment on calc\.c line 1 /);
     assert.deepEqual(mr.g.replies.map((x) => x.discussion).sort(), [general, line].sort());
