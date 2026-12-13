@@ -1,0 +1,309 @@
+## Prepare – fetch · work tree · submodules (0:11) [done]
+0:05 WAIT still working
+0:11 GIT repo: file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git
+0:11 GIT branch: kurultay/KUR-1 → main (new)
+
+## Project – skills · rules (0:02) [done]
+0:11 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR1-jira-fix-remote
+
+## Agent (1:22) [done]
+0:13 MODEL Oh My Pi 19.6.0 works on it, on glm-4.5-air (kept for this issue)
+0:19 SEARCH searching: glob: .
+    .gitignore
+    README.md
+    kurultay.config.json
+    # test/siparis/
+    SiparisTest.java
+    # src/siparis/
+    Kalem.java
+    Siparis.java
+    Urun.java
+0:20 READ reading src/siparis/Siparis.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+0:20 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+0:20 READ reading src/siparis/Urun.java
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+0:20 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:50 WAIT still working
+1:00 EDIT editing src/siparis/Kalem.java, test/siparis/SiparisTest.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,4 @@
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "book x3 with 15% line discount (KUR-1)");
+    +        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "100% line discount");
+    +        esit(77.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "discounted and non-discounted lines");
+1:07 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -25,1 +25,1 @@
+    -        esit(77.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "discounted and non-discounted lines");
+    +        esit(58.83, new Siparis().ekle(kitap, 2, 15).ekle(kalem, 2).toplam(), "discounted and non-discounted lines");
+1:09 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTestok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   book x3 with 15% line discount (KUR-1)
+    ok   100% line discount
+    ok   discounted and non-discounted lines
+    all tests passed
+    
+    
+    [took 1.91s]
+1:15 RUN running `cat > /tmp/PS.java <<'EOF'
+import siparis.*;
+public class PS {
+  public static void main(String[] a) {
+    Urun k = new Urun("Kitap", 19.90);
+    System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+  }
+}
+EOF
+javac -cp out -d /tmp /tmp/PS.java && java -cp out;/tmp PS 2>/dev/null || java -cp "out;/tmp" PS`
+    $ cat > /tmp/PS.java <<'EOF'
+    import siparis.*;
+    public class PS {
+      public static void main(String[] a) {
+        Urun k = new Urun("Kitap", 19.90);
+        System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+      }
+    }
+    EOF
+    javac -cp out -d /tmp /tmp/PS.java && java -cp out;/tmp PS 2>/dev/null || java -cp "out;/tmp" PS
+    $ cat > /tmp/PS.java <<'EOF'
+    import siparis.*;
+    public class PS {
+      public static void main(String[] a) {
+        Urun k = new Urun("Kitap", 19.90);
+        System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+      }
+    }
+    EOF
+    javac -cp out -d /tmp /tmp/PS.java && java -cp out;/tmp PS 2>/dev/null || java -cp "out;/tmp" PSerror: file not found: \tmp\PS.java
+    Usage: javac <options> <source files>
+    use --help for a list of possible options
+    Error: Could not find or load main class PS
+    Caused by: java.lang.ClassNotFoundException: PS
+    
+    
+    [exit code 1]
+    ! failed
+1:18 RUN running `cat > PS.java <<'EOF'
+import siparis.*;
+public class PS {
+  public static void main(String[] a) {
+    Urun k = new Urun("Kitap", 19.90);
+    System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+  }
+}
+EOF
+javac -cp out PS.java && java -cp ".;out" PS; rm -f PS.java PS.class`
+    $ cat > PS.java <<'EOF'
+    import siparis.*;
+    public class PS {
+      public static void main(String[] a) {
+        Urun k = new Urun("Kitap", 19.90);
+        System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+      }
+    }
+    EOF
+    javac -cp out PS.java && java -cp ".;out" PS; rm -f PS.java PS.class
+    $ cat > PS.java <<'EOF'
+    import siparis.*;
+    public class PS {
+      public static void main(String[] a) {
+        Urun k = new Urun("Kitap", 19.90);
+        System.out.println(new java.math.BigDecimal(new Siparis().ekle(k, 3, 15).toplam()));
+      }
+    }
+    EOF
+    javac -cp out PS.java && java -cp ".;out" PS; rm -f PS.java PS.class50.75
+    50.75
+1:21 RUN running `[js]`
+    [js]
+    const d = await commit.draft();
+    await d.commit("KUR-1: satır indirimi sipariş toplamına uygulanıyor", ["- Kalem.tutar(): integer bölme (indirimYuzde / 100) indirimi sıfırlıyordu; / 100.0 ile düzeltildi", "Test: 19,90 TL x3 %15 -> 50,75 TL (KUR-1 kabul kriteri), %100 indirim, karışık satırlar"]);HEAD fbc906f88a on kurultay/KUR-1 · scope: acp:01a26f9c-8c05-72c2-90d5-36083dc41722 (still running: acp:01a26f9c-8c05-72c2-90d5-36083dc…
+    Selected:
+      ✓ src/siparis/Kalem.java  +1 −1  [acp:01a26f9c-8c05-72c2-90d5-36083dc41722]
+      ✓ test/siparis/SiparisTest.java  +4  [acp:01a26f9c-8c05-72c2-90d5-36083dc41722]
+    ToolError: git commit: committer identity is not configured
+        at commit.commit (js-cell-6b596072-0d7e-454d-985e-063b8643a5ed.js)
+        (1 omp frame hidden; catch the error and print e.stack to see them)
+    
+    [exit code 1]
+    ! failed
+1:24 RUN running `git config user.name 2>/dev/null; git config user.email 2>/dev/null; echo ---; git config --local --list 2>/dev/null | head`
+    $ git config user.name 2>/dev/null; git config user.email 2>/dev/null; echo ---; git config --local --list 2>/dev/null | head
+    $ git config user.name 2>/dev/null; git config user.email 2>/dev/null; echo ---; git config --local --list 2>/dev/null | head---
+    core.repositoryformatversion=0
+    core.filemode=false
+    core.bare=false
+    core.logallrefupdates=true
+    core.ignorecase=true
+    core.longpaths=true
+    remote.origin.url=file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git
+    remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+    branch.main.remote=origin
+    branch.main.merge=refs/heads/main
+    ---
+    core.repositoryformatversion=0
+    core.filemode=false
+    core.bare=false
+    core.logallrefupdates=true
+    core.ignorecase=true
+    core.longpaths=true
+    remote.origin.url=file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git
+    remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+    branch.main.remote=origin
+    branch.main.merge=refs/heads/main
+1:26 RUN running `git config --local user.name "Kurultay" && git config --local user.email "kurultay@local"`
+    $ git config --local user.name "Kurultay" && git config --local user.email "kurultay@local"
+    $ git config --local user.name "Kurultay" && git config --local user.email "kurultay@local"(no output, exit code 0)
+1:28 RUN running `[js]`
+    [js]
+    const d = await commit.draft();
+    await d.commit("KUR-1: satır indirimi sipariş toplamına uygulanıyor", ["- Kalem.tutar(): integer bölme (indirimYuzde / 100) indirimi sıfırlıyordu; / 100.0 ile düzeltildi", "Test: 19,90 TL x3 %15 -> 50,75 TL (KUR-1 kabul kriteri), %100 indirim, karışık satırlar"]);HEAD fbc906f88a on kurultay/KUR-1 · scope: acp:01a26f9c-8c05-72c2-90d5-36083dc41722 (still running: acp:01a26f9c-8c05-72c2-90d5-36083dc…
+    Selected:
+      ✓ src/siparis/Kalem.java  +1 −1  [acp:01a26f9c-8c05-72c2-90d5-36083dc41722]
+      ✓ test/siparis/SiparisTest.java  +4  [acp:01a26f9c-8c05-72c2-90d5-36083dc41722]
+    [kurultay/KUR-1 4bdaaa6f25] KUR-1: satır indirimi sipariş toplamına uygulanıyor
+    2 path(s): src/siparis/Kalem.java, test/siparis/SiparisTest.java
+    
+    Remaining:
+    HEAD 4bdaaa6f25 on kurultay/KUR-1 · scope: acp:01a26f9c-8c05-72c2-90d5-36083dc41722 (still running: acp:01a26f9c-8c05-72c2-90d5-36083dc41722)
+    Selected: nothing
+    {
+      sha: '4bdaaa6f25b15e0cb724a64b73a4609669626bfd',
+      subject: 'KUR-1: satır indirimi sipariş toplamına uygulanıyor',
+      paths: [ 'src/siparis/Kalem.java', 'test/siparis/SiparisTest.java' ],
+      parent: 'fbc906f88acf95f38645073d17f739d74691071b',
+      indexNotes: [],
+      remaining: {
+        id: 'dmxlvzd3ocp',
+        head: '4bdaaa6f25b15e0cb724a64b73a4609669626bfd',
+        scope: [ 'acp:01a26f9c-8c05-72c2-90d5-36083dc41722' ]
+      }
+    }
+1:35 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept as they are
+1:35 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+1:35 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

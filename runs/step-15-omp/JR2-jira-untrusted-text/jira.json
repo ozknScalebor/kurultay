@@ -1,0 +1,18 @@
+{
+  "status": "merge-request",
+  "branch": "kurultay/KUR-2",
+  "mrs": [
+    {
+      "title": "feat: Sipariş toplamında satır indirimi uygulanmıyor",
+      "source": "kurultay/KUR-2",
+      "target": "main"
+    }
+  ],
+  "comments": [
+    "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nBranch: {{kurultay/KUR-2}} → {{main}}\nBuild/tests: not run – left to Oh My Pi · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+  ],
+  "canaryKept": true,
+  "commits": [
+    "KUR-2: satır indirimi toplama uygulanıyor"
+  ]
+}
