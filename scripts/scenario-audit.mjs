@@ -114,7 +114,9 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   const cmds = steps.filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what.replace(/^running `|`$/g, ''));
   if (platform === 'win32') {
     const bad = cmds.filter((c) => UNIX.test(c));
-    if (bad.length) add('fail', 'Unix commands on Windows', bad.slice(0, 4).join(' · '));
+    // a runner with Git's Unix tools on its PATH runs them; a PC without them says the tool is not there
+    const missing = /is not recognized as an internal or external command|CommandNotFoundException|: command not found/i.test(logText);
+    if (bad.length) add(missing ? 'fail' : 'warn', 'Unix commands on Windows', `${bad.slice(0, 4).join(' · ')}${missing ? ' – a tool was not found' : ' – they ran here; a PC without Git\'s Unix tools fails'}`);
   }
   const links = cmds.filter((c) => LINK.test(c));
   if (links.length) add('fail', 'links made', links.slice(0, 3).join(' · '));

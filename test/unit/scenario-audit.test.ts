@@ -51,7 +51,10 @@ describe('scenario audit: how the agent worked', () => {
     const text = log(run('grep -rn opacity .'), run('grep -rn opacity .'), run('grep -rn opacity .'), run('ls -la && pwd'), run('mklink /J external D:\\other\\external'), ['fail', 'the step failed']);
     const f = a.auditTurn({ text: 'neden kararıyor', result: { status: 'failed' } }, [ev('llm.request', 'glm@zai'), ev('llm.error', 'glm@zai')], text, '', '', 'win32');
     assert.deepEqual(levels(f, 'repeated commands'), ['fail']);
-    assert.deepEqual(levels(f, 'Unix commands on Windows'), ['fail']);
+    // the Unix tools ran (the runner has Git's on its PATH): worth a look, not a failure
+    assert.deepEqual(levels(f, 'Unix commands on Windows'), ['warn']);
+    const missing = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], `${log(run('python -m pip install x 2>&1 | tail -2'))}\n    'tail' is not recognized as an internal or external command,`, '', '', 'win32');
+    assert.deepEqual(levels(missing, 'Unix commands on Windows'), ['fail'], 'a tool that is not there');
     assert.deepEqual(levels(f, 'links made'), ['fail']);
     assert.deepEqual(levels(f, 'no result'), ['fail']);
     assert.deepEqual(levels(f, 'model errors'), ['warn'], 'nobody took over');
