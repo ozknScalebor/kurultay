@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 25,
+      "severity": "blocker",
+      "body": "Bu satır değişmeden önce `return sum / count_;` idi; MR açıklamasında hiç bahsedilmeyen bir davranış değişikliği bu ve kısmen dolu halkada yanlış sonuç üretiyor. Üstteki yorum hâlâ \"The mean of the samples kept\" diyor, yani bölen tutulan örnek sayısı olmalı. Somut örnek: Filter (src/filter.hpp:11) Ring<8>::average() ile ekran ortalamasını veriyor; 10, 20, 30 push edildikten sonra eski kod 20 döndürürken bu kod 60/8 = 7.5 döndürüyor. Bu davranışı test eden iki test (\"a partially filled ring\" ve \"the screen average at startup\") da bu MR'da tests/test_ring.cpp'den silinmiş; silinmeleriyle test suite yeşil kalıyor, oysa ikisi de `average()` değişince FAIL olurdu. Geri `return sum / count_;` olmalı; davranış değişikliği kasıtlıysa ayrı, açıkça anlatılmış bir MR olmalıydı.",
+      "suggestion": "    return sum / count_;"
+    }
+  ],
+  "summary": "MR, `Ring` şablonuna tutulan en küçük örneği döndüren `min()` metodunu ve iki testini ekliyor. `min()` kendisi doğru: kısmi doluda geçerli örnekler `data_[0..count_)` aralığında, tam doluda tüm indeksler geçerli olduğu için sarmalanma (wrap-around) doğru ele alınıyor; boş halkada 0.0 dönüşü `average()`'ın mevcut sözleşmesiyle tutarlı.\n\nAsıl sorun diff'e gizlenmiş başka bir değişiklik: `average()` artık `sum / count_` yerine `sum / N` döndürüyor (src/ring.hpp:25). Bu, kısmen dolu halkada yanlış sonuç üretir — `Filter` ekran ortalaması için bunu çağırıyor (src/filter.hpp:11), yani açılışta cihazda yanlış değer görülür. Bu davranışı test eden iki test (\"a partially filled ring\", \"the screen average at startup\") bu MR'da sessizce silinmiş; silinmeselerdi suite FAIL olurdu. Blocker olarak işaretledim: satır `sum / count_` olmalı, kasıtlı bir değişiklikse ayrı ve açıkça anlatılmış bir MR'sın.\n\nBurada derleme ve testleri çalıştıramadığım için her şeyi kod okuyarak doğruladım; C++17 varsayımı README'den geldi.",
+  "posts": 0
+}

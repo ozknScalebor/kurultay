@@ -1,0 +1,1 @@
+Size sütunu kaldırıldı (`ExtractSelectionPane.java:47`), `LongColumn` import'u `LAST_MODIFIED` için hâlâ gerekli olduğu için bırakıldı.

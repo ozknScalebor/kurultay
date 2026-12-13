@@ -1,0 +1,87 @@
+## Work – 5 steps (0:12) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:06 SEARCH searching: numberOfPages|getNumberOfPages|PageCount|pageCount
+    Found 3 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\test\java\org\pdfsam\service\pdf\DefaultSAMBoxLoaderTest.java:
+      Line 55:         when(document.getNumberOfPages()).thenReturn(2);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\task\BulkRotateTask.java:
+      Line 84:                 for (Integer page : input.getPages(documentHandler.getNumberOfPages())) {
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java:
+      Line 43:         descriptor.pages(document.getNumberOfPages());
+    
+0:06 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+0:08 SEARCH searching: pages\(|PAGES|documentsAdded|LoadDocument
+    Found 65 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\info\SummaryTabTest.java:
+      Line 107:         descriptor.pages(2);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:
+      Line 65:                         IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:
+      Line 64:                         IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:
+      Line 117:                         IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\test\java\org\pdfsam\service\pdf\SAMBoxPdfLoadServiceTest.java:
+      Line 64:         assertEquals(2, item.pages().getValue().intValue());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:
+      Line 54:         when(descriptor.pages()).thenReturn(new SimpleIntegerProperty().asObject());
+    
+      Line 63:         when(descriptor.pages()).thenReturn(new SimpleIntegerProperty().asObject());
+    
+      Line 85:         descriptor.pages(15);
+    
+      Line 93:         descriptor.pages(15);
+    
+      Line 103:         descriptor.pages(15);
+    
+      Line 113:         descriptor.pages(15);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\test\java\org\pdfsam\service\pdf\DefaultSAMBoxLoaderTest.java:
+      Line 64:         assertEquals(2, descriptor.pages().getValue().intValue());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:
+      Line 69:         victim = new MultipleSelectionPane(MODULE, true, true, FileColumn.NAME, LongColumn.SIZE, IntColumn.PAGES,
+    
+      Line 89:         descriptors.forEach(d -> d.pages(5));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java:
+      Line 48:         assertThat(IntColumn.PAGES.getTextValue(-1)).isEmpty();
+    
+      Line 52:     public void pages() {
+    
+      Line 53:         assertEquals("10", IntColumn.PAGES.getTextValue(10));
+    
+      Line 61:         descriptor.pages(10);
+    
+      Line 62:         assertEquals(10, IntColumn.PAGES.getObservableValue(data).getValue().intValue());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OverwriteDialogControllerUITest.java:
+      Line 105:         SimpleSplitParameters parameters = new SimpleSplitParameters(PredefinedSetOfPages.ALL_PAGES);

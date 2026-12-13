@@ -1,0 +1,34 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "**Özet:** Değişiklik, depodaki 87 dosyayı satır sonları/biçim normalizasyonuyla baştan yazıyor; gösterilen hunk'larda eski ve yeni içerik birebir aynı ve yeniden yazılan modüller (`number.py`, `time.py`, `i18n.py`, `filesize.py`, `lists.py`) testleriyle tutarlı — bu kısımda sorun görmüyorum. Tek gerçek içerik eklemesi, hiçbir yerden import edilmeyen yeni `src/humanize/clamp.py` modülü: üst sınır aşımında `low` döndüren bariz bir hata içeriyor (blocker) ve kullanılmadığı halde CI'daki lint/mypy kontrollerini düşüreceği için silinmesi ya da tamamlanması gerekiyor (major). Bayt düzeyinde diff çalıştıramadığım için, yeniden yazılan dosyalarda görünmeyen bir içerik farkı kalmadığını yalnızca hunk'ların birebir aynı olması ve mevcut dosyaların testlerle tutarlılığı üzerinden doğrulayabildim.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "Değer üst sınırdan büyüdüğünde `low` (alt sınır) döndürülüyor: `clamp(15, 0, 10)` çağrısı 10 yerine 0 döner. Üst sınır aşımında `high` dönmeli.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "major",
+      "body": "Bu yeni modül hiçbir yerden import edilmiyor; paketin dışa aktardığı `humanize.clamp`, farklı imzalı `humanize.number.clamp` fonksiyonu (`__init__.py:19`). Ayrıca CI tüm depoyu taradığından bu dosya `tox -e lint` (modül docstring'i yok, zorunlu `from __future__ import annotations` eksik) ve `tox -e mypy` (strict modda tiplenmemiş fonksiyon) kontrollerini düşürür. Dosya silinmeli; gerçekten kullanılacaksa önce o bağlama bağlanmalı.",
+      "text": "def clamp(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2026-12-13T19-52-45-06775d"
+  },
+  "final": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

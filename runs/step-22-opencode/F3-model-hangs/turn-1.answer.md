@@ -1,0 +1,1 @@
+`median` eklendi (stats.js:14) ve test.js'e tek/çift sayılı dizi ile boş dizi testleri yazıldı; `node test.js` başarılı (`ok`).

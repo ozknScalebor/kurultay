@@ -1,0 +1,9 @@
+{
+  "status": "no-change",
+  "branch": "kurultay/KUR-1",
+  "mrs": [],
+  "comments": [
+    "Kurultay checked this issue and found nothing to change:\nKod ilk bakışta doğru görünüyor; gerçek davranışı görmek için derleyip testleri çalıştırıyorum.\n\nTestler geçti ama beklenenin tam nasıl hesaplandığını doğrulamak için küçük bir kontrol yapıyorum:\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+  ],
+  "commits": []
+}

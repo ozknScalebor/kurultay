@@ -1,0 +1,13 @@
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index ba9f1d4..1ef7419 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -20,6 +20,8 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "book x3 with 15% discount");
++        esit(75.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "mixed discounted and full-price lines");
++        esit(0.00, new Siparis().ekle(kitap, 2, 100).toplam(), "book x2 with 100% discount");
+         esit(0.00, new Siparis().toplam(), "an empty order");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");

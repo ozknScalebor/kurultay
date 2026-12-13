@@ -1,0 +1,1 @@
+Last modified sütunu da kaldırıldı (`ExtractSelectionPane.java:45-46`), kullanılmayan `LongColumn` import'u temizlendi ve modülde bu sütunlara başka referans kalmadı.

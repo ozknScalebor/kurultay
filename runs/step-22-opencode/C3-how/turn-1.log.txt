@@ -1,0 +1,102 @@
+## Work – 5 steps (0:17) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:05 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\python\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h
+0:05 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\src\window.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\widget.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\vscrollpanel.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\theme.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\tabwidget.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\tabheader.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\stackedwidget.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\slider.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\serializer.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\screen.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\progressbar.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\popupbutton.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\popup.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\messagedialog.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\layout.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\label.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\imageview.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\imagepanel.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\graph.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\glutil.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\glcanvas.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\example_icons.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\example4.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\example3.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\example2.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\example1.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\common.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\combobox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\colorwheel.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\colorpicker.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\checkbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\src\button.cpp
+0:07 READ reading src/textbox.cpp
+    /*
+        src/textbox.cpp -- Fancy text box with builtin regular
+        expression-based validation
+    
+        The text box widget was contributed by Christian Schueller.
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    
+    #include <nanogui/window.h>
+    #include <nanogui/screen.h>
+    #include <nanogui/textbox.h>
+    #include <nanogui/opengl.h>
+    #include <nanogui/theme.h>
+    #include <nanogui/serializer/core.h>
+    #include <regex>
+    #include <iostream>
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    TextBox::TextBox(Widget *parent,const std::string &value)
+        : Widget(parent),
+          mEditable(false),
+          mSpinnable(false),
+          mCommitted(true),
+          mValue(value),
+          mDefaultValue(""),
+          mAlignment(Alignment::Center),
+          mUnits(""),
+          mFormat(""),
+          mUnitsImage(-1),
+          mValidFormat(true),
+          mValueTemp(value),
+          mCursorPos(-1),
+          mSelectionPos(-1),
+          mMousePos(Vector2i(-1,-1)),
+          mMouseDownPos(Vector2i(-1,-1)),
+          mMouseDragPos(Vector2i(-1,-1)),
+          mMouseDownModifier(0),
+          mTextOffset(0),
+          mLastClick(0) {
+        if (mTheme) mFontSize = mTheme->mTextBoxFontSize;
+        mIconExtraScale = 0.8f;// widget override
+    }
+    
+    void TextBox::setEditable(bool editable) {
+        mEditable = editable;
+        setCursor(editable ? Cursor::IBeam : Cursor::Arrow);
+    }
+    
+    void TextBox::setTheme(Theme *theme) {
+        Widget::setTheme(theme);
+        if (mTheme)
+            mFontSize = mTheme->mTextBoxFontSize;
+    }

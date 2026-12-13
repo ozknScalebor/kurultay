@@ -1,0 +1,34 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "Değişiklik, 88 dosyadaki içeriği birebir koruyan satır-bazlı bir yeniden yazımdan (neredeyse kesin satır sonu/kodlama normalizasyonu) ve tek gerçek kod eklemesi olan `src/humanize/clamp.py`'den oluşuyor. Yeniden yazım kısmı sağlam: gösterilen tüm diff'lerde eski/yeni satırlar birebir eşleşti; `number.py`, `time.py`, `tox.ini`, `__init__.py` ve testleri okuyarak paketin iç tutarlılığını (`__init__` dışa aktarımlarının gerçek tanımlarla örtüştüğünü) doğruladım. Asıl sorun yeni `clamp.py`: hiçbir yerden import edilmiyor, adı `humanize.clamp` genel fonksiyonuyla çakışıyor ve projenin kendi lint/mypy ortamlarını kıracak durumda; ayrıca `value > high` durumunda `low` döndüren açık bir mantık hatası var. Doğrulayamadıklarım: yeniden yazımın bayt düzeyinde EOL etkilerini (özellikle CI'da çalıştırılan `scripts/update-translations.sh` ve workflow dosyalarına CRLF sızıp sızmadığını) ve 37 `.po` kataloğunun satır satır içeriğini inceleyemedim — bu düzeyde bir sorun işareti de görmedim.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "blocker",
+      "body": "Bu yeni modül hiçbir yerden import edilmiyor ve adı, `humanize/number.py:461`'deki genel `clamp` fonksiyonuyla (paket içinde `humanize.clamp` olarak dışa açılıyor) çakışıyor. Projenin kendi CI kapıları bu haliyle geçmez: (1) `tox -e lint` (prek/ruff) — dosyada pyproject'taki `lint.isort.required-imports`'un şart koştuğu `from __future__ import annotations` yok, ruff \"I\" kuralı I002 hatası verir; (2) `tox -e mypy` (`mypy .`, `strict = true`) — tiplendirilmemiş `def clamp(value, low, high):` tanımı `disallow_untyped_defs` hatası verir. Ayrıca isim çakışması tehlikeli: `import humanize.clamp` yapan herkes (ör. pytest `--doctest-modules` ile modül toplama, ya da `from humanize.clamp import clamp` çeken bir kullanıcı) import sistemi modülü `humanize` paketinin `clamp` niteliğine yazacağı için, paket niteliğindeki `clamp` fonksiyonunu gölgeler. Dosya eklenmemeli; ortak yardımcı amaçlandıysa çakışmayan bir adla açılıp açıkça bağlanmalı.",
+      "text": "def clamp(value, low, high):"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "major",
+      "body": "`value > high` durumunda fonksiyon üst sınırı değil `low` değerini döndürüyor; docstring'deki \"Return value limited to the range [low, high]\" ile çelişiyor: `clamp(5, 0, 3)` çağrısı `3` yerine `0` döndürür. Üst sınır döndürülmeli.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

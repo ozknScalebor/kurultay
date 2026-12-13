@@ -1,0 +1,1 @@
+`DefaultSAMBoxLoader` (pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java:43). PDF yüklenirken `document.getNumberOfPages()` ile sayfa sayısı okunup `descriptor.pages(...)` ile `PdfDocumentDescriptor`'a yazılıyor; seçim tablosu da bunu `IntColumn.PAGES` sütunuyla görüntülüyor.

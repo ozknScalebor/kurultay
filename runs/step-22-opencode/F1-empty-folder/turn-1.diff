@@ -1,0 +1,91 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,35 @@
++import argparse
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("En az bir sayı verilmeli")
++    return sum(sayilar) / len(sayilar)
++
++
++def sayiya_cevir(metinler):
++    return [float(m) for m in metinler]
++
++
++def main(argv=None):
++    cozumle = argparse.ArgumentParser(
++        prog="ortalama",
++        description="Komut satırından verilen sayıların ortalamasını yazar.",
++    )
++    cozumle.add_argument("sayilar", nargs="+", help="Sayılar (örn: 1 2 3.5)")
++    args = cozumle.parse_args(argv)
++
++    try:
++        sayilar = sayiya_cevir(args.sayilar)
++        sonuc = ortalama(sayilar)
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++
++    print(f"{sonuc:g}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,50 @@
++import unittest
++
++from ortalama import ortalama, sayiya_cevir, main
++
++
++class OrtalamaTestleri(unittest.TestCase):
++    def test_tam_sayilar(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_kusuratli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 3.0]), 2.3333333, places=6)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-4, 4]), 0.0)
++
++    def test_bos_liste(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++    def test_sayiya_cevirme(self):
++        self.assertEqual(sayiya_cevir(["1", "2.5", "-3"]), [1.0, 2.5, -3.0])
++
++    def test_gecersiz_girdi(self):
++        with self.assertRaises(ValueError):
++            sayiya_cevir(["abc"])
++
++    def test_main_ortalamayi_yazar(self):
++        import io
++        import contextlib
++
++        tampon = io.StringIO()
++        with contextlib.redirect_stdout(tampon):
++            kod = main(["1", "2", "3", "4"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(tampon.getvalue().strip(), "2.5")
++
++    def test_main_hatali_girdide_1_doner(self):
++        import io
++        import contextlib
++
++        with contextlib.redirect_stderr(io.StringIO()):
++            kod = main(["x"])
++        self.assertEqual(kod, 1)
++
++
++if __name__ == "__main__":
++    unittest.main()

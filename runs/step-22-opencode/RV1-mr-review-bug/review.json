@@ -1,0 +1,21 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`head_` artık 0..N arasında N+1 değer dolaşıyor, ama `data_` yalnızca N elemanlı. N kez push'tan sonra `head_ == N` olur ve bir sonraki push `data_[N]`'e yazar; bu `std::array` için tanımsız davranış (her (N+1). push'ta bir örnek dizi dışına taşar ve o örnek kaybolur). `tests/test_ring.cpp:23`'teki 5. push zaten bu yola düşüyor. Eski `% N` doğruydu.",
+      "suggestion": "    head_ = (head_ + 1) % N;"
+    },
+    {
+      "path": "src/ring.hpp",
+      "line": 25,
+      "severity": "major",
+      "body": "Döngü `count_` örnek topluyor ama sonuç `N`'e bölünüyor; ring dolmadan önce `average()` artık tutulan örneklerin ortalamasını vermez ve doccomment ile çelişir. Örn. N=4 ile 10,20,30 örneklerinde 15 döner (20 değil); `tests/test_ring.cpp:30` bu durumu zaten kapsıyor, `src/filter.hpp:11` ise ekran ortalamasını ilk 7 örnekte yanlış gösterir. Eski `sum / count_` doğruydu.",
+      "suggestion": "  return sum / count_;"
+    }
+  ],
+  "summary": "Bu MR, `Ring`'in indeks ilerletmesini \"% (N + 1)\" ile sadeleştirdiğini iddia ediyor ama iki gerçek geri adım getiriyor: (1) `head_` artık N+1 durum alabildiği için dolu ring'te her (N+1). push `data_[N]`'e yazıyor — tanımsız davranış ve bellek aşımı (src/ring.hpp:13); (2) `average()` `count_` yerine `N`'e böldüğü için ring dolmadan önceki ortalamalar yanlış ve mevcut testler (tests/test_ring.cpp:30, 34) ile `Filter`'ın ekran ortalaması (src/filter.hpp:11) bozuluyor (src/ring.hpp:25). `last()` ve diğer kısımlar doğru; her iki satırın eski hâli zaten doğruydu, yani değişikliğin geri alınması yeterli.",
+  "posts": 0
+}

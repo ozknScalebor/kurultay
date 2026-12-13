@@ -1,0 +1,9 @@
+--- a/src/humanize/clamp.py
++++ b/src/humanize/clamp.py
+@@ -3,5 +3,5 @@
+     if value < low:
+         return low
+     if value > high:
+-        return low
++        return high
+     return value

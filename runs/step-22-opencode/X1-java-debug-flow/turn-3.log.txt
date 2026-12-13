@@ -1,0 +1,101 @@
+## Work – 13 steps (0:37) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:16 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,1 +1,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+0:19 RUN running `@'
+import siparis.*;
+
+public class Deneme2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.println("satir tutari = " + new Kalem(kitap, 3, 15).tutar());
+        System.out.println("siparis toplam = " + new Siparis().ekle(kitap, 3, 15).toplam());
+    }
+}
+'@ | Set-Content -LiteralPath "$env:TEMP\opencode\Deneme2.java" -Encodi…
+    satir tutari = 50.745
+    siparis toplam = 50.75
+    
+0:19 WAIT the agent asks: The agent wants to do this: @'
+import siparis.*;
+
+public class Deneme2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.println("satir tutari = " + new Kalem(kitap, 3, 15).tutar());
+        System.out.println("siparis toplam = " + new Siparis().ekle(kitap, 3, 15).toplam());
+    }
+}
+'@ | Set-Content -LiteralPath "$env:…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to do this: @'
+    import siparis.*;
+    
+    public class Deneme2 {
+        public static void main(String[] args) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            System.out.println("satir tutari = " + new Kalem(kitap, 3, 15).tutar());
+            System.out.println("siparis toplam = " + new Siparis().ekle(kitap, 3, 15).toplam());
+        }
+    }
+    '@ | Set-Content -LiteralPath "$env:TEMP\opencode\Deneme2.java" -Encoding utf8; javac -d out src/siparis/*.java test/siparis/*.java && javac -cp out -d out "$env:TEMP\opencode\Deneme2.java" && java -cp out Deneme2 (C:\Users\RUNNER~1\AppData\Local\Temp\opencode, D:\a\_temp\run-work\java-siparis\java-siparis)
+0:20 WAIT the agent asks: The agent wants to run: @'
+import siparis.*;
+
+public class Deneme2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.println("satir tutari = " + new Kalem(kitap, 3, 15).tutar());
+        System.out.println("siparis toplam = " + new Siparis().ekle(kitap, 3, 15).toplam());
+    }
+}
+'@ | Set-Content -LiteralPath "$env:TEMP…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: @'
+    import siparis.*;
+    
+    public class Deneme2 {
+        public static void main(String[] args) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            System.out.println("satir tutari = " + new Kalem(kitap, 3, 15).tutar());
+            System.out.println("siparis toplam = " + new Siparis().ekle(kitap, 3, 15).toplam());
+        }
+    }
+    '@ | Set-Content -LiteralPath "$env:TEMP\opencode\Deneme2.java" -Encoding utf8; javac -d out src/siparis/*.java test/siparis/*.java && javac -cp out -d out "$env:TEMP\opencode\Deneme2.java" && java -cp out Deneme2 (D:\a\_temp\run-work\java-siparis\java-siparis)
+0:30 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -3,2 +3,4 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "book x3 with 15% discount");
+0:32 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   book x3 with 15% discount
+    ok   an empty order
+    all tests passed
+    
+0:32 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+0:37 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +2/-0

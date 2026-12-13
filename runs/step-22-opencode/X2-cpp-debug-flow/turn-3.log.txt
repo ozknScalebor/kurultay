@@ -1,0 +1,123 @@
+## Work – 15 steps (0:35) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:14 TOOL 3 todos
+    [
+      {
+        "content": "Fix average() in ring.hpp (sum / count_)",
+        "status": "in_progress",
+        "priority": "high"
+      },
+      {
+        "content": "Add partially-filled ring / startup filter test",
+        "status": "pending",
+        "priority": "high"
+      },
+      {
+        "content": "Compile and run tests, report result",
+        "status": "pending",
+        "priority": "high"
+      }
+    ]
+0:15 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -1,1 +1,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:15 RUN running `$cmds = "g++", "clang++", "cl"; foreach ($c in $cmds) { if (Get-Command $c -ErrorAction SilentlyContinue) { "$c FOUND" } else { "$c not found" } }`
+    g++ FOUND
+    clang++ FOUND
+    cl not found
+    
+0:15 WAIT the agent asks: The agent wants to run: $cmds = "g++", "clang++", "cl"; foreach ($c in $cmds) { if (Get-Command $c -ErrorAction SilentlyContinue) { "$c FOUND" } else { "$c not found" } } (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: $cmds = "g++", "clang++", "cl"; foreach ($c in $cmds) { if (Get-Command $c -ErrorAction SilentlyContinue) { "$c FOUND" } else { "$c not found" } } (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:19 TOOL 2 todos
+    [
+      {
+        "content": "Fix average() in ring.hpp (sum / count_)",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Add partially-filled ring / startup filter test",
+        "status": "in_progress",
+        "priority": "high"
+      },
+      {
+        "content": "Compile and run tests, report result",
+        "status": "pending",
+        "priority": "high"
+      }
+    ]
+0:21 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -2,0 +2,9 @@
+    +  olcum::Ring<4> partial;
+    +  partial.push(10.0);
+    +  partial.push(20.0);
+    +  partial.push(30.0);
+    +  eq(20.0, partial.average(), "a partially filled ring");
+    +  olcum::Filter f;
+    +  f.add(10.0);
+    +  f.add(20.0);
+    +  eq(20.0, f.add(30.0), "the screen average at startup");
+0:22 TOOL 1 todos
+    [
+      {
+        "content": "Fix average() in ring.hpp (sum / count_)",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Add partially-filled ring / startup filter test",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Compile and run tests, report result",
+        "status": "in_progress",
+        "priority": "high"
+      }
+    ]
+0:24 RUN running `$exe = Join-Path $env:TEMP "opencode\test_ring.exe"; g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o $exe && & $exe`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring
+    ok   the screen average at startup
+    ok   an empty ring
+    all tests passed
+    
+0:24 WAIT the agent asks: The agent wants to run: $exe = Join-Path $env:TEMP "opencode\test_ring.exe"; g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o $exe && & $exe (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: $exe = Join-Path $env:TEMP "opencode\test_ring.exe"; g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o $exe && & $exe (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:31 TOOL 0 todos
+    [
+      {
+        "content": "Fix average() in ring.hpp (sum / count_)",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Add partially-filled ring / startup filter test",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Compile and run tests, report result",
+        "status": "completed",
+        "priority": "high"
+      }
+    ]
+0:35 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +9/-0

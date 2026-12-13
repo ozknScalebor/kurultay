@@ -1,0 +1,1 @@
+Düzeltildi: src\humanize\clamp.py:6 artık üst sınır aşımında `high` değerini döndürüyor; böylece `clamp(15, 0, 10)` doğru şekilde 10 döner.
