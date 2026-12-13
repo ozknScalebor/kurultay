@@ -808,3 +808,74 @@ select.lrtarget:disabled { opacity: 0.55; }
 .sessionhead { padding-right: max(16px, calc(var(--wco) + 12px)); }
 .issuehead { padding-right: max(28px, calc(var(--wco) + 12px)); }
 .page > .pagehead:first-child { padding-right: max(28px, calc(var(--wco) + 12px)); }
+
+/* ---------- a plan with comments on its steps ---------- */
+.plancard { border: 1px solid var(--line); border-radius: var(--rc); background: var(--panel); overflow: hidden; }
+.plancard .phead { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--line2); }
+.plancard .phead .muted { font-size: 12px; }
+.plancard .pchip { font-size: 11.5px; background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow-line); border-radius: 999px; padding: 2px 9px; }
+.plancard .answer { padding: 6px 16px 10px; }
+.plancard li.pstep { padding: 3px 0; }
+.plancard .pcadd { margin-left: 10px; font-size: 12px; color: var(--dim); }
+.plancard li.pstep:hover .pcadd, .plancard .pcadd:focus-visible { color: var(--cyan); }
+.plancard .pcomment { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 4px; padding: 8px 11px; border-radius: var(--r); background: var(--yellow-bg); border: 1px solid var(--yellow-line); font-size: 13px; }
+.plancard .pcomment b { color: var(--yellow); font-size: 12px; flex: none; }
+.plancard .pcomment .txt { flex: 1; white-space: pre-wrap; }
+.plancard .pcedit { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
+.plancard .pcedit textarea { min-height: 52px; resize: vertical; font: inherit; font-size: 13.5px; }
+.plancard .pcbtns { display: flex; justify-content: flex-end; gap: 8px; }
+.plancard .pfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--line2); background: var(--log); }
+.plancard .pfoot .muted { font-size: 12.5px; }
+.todo.commented i { border-color: var(--yellow); }
+.todo .pcount { color: var(--yellow); }
+
+/* ---------- View diff with comments on its lines ---------- */
+.modal.diffview { width: min(1240px, 94vw); height: 86vh; }
+.diffview .dvbody { flex: 1; display: flex; min-height: 0; }
+.diffview nav { flex: 0 0 230px; border-right: 1px solid var(--line); padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.diffview nav button { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: var(--r); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.diffview nav button:hover, .diffview nav button:focus-visible { background: var(--chip); color: var(--text); }
+.diffview nav .ncount { color: var(--yellow); flex: none; }
+.diffview .dvfiles { flex: 1; overflow: auto; min-width: 0; }
+.diffview .dvfile + .dvfile { border-top: 1px solid var(--line); }
+.diffview .dvfh { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--line2); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text2); }
+.diffview .dvl { display: grid; grid-template-columns: 26px 46px 46px minmax(0, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 22px; white-space: pre; }
+.diffview .dvl .n { color: var(--faint); text-align: right; padding-right: 10px; user-select: none; }
+.diffview .dvl.add { background: var(--add-bg); }
+.diffview .dvl.del { background: var(--del-bg); }
+.diffview .dvl.hunk { color: var(--cyan); }
+.diffview .dvl.note { color: var(--dim); }
+.diffview .dvl.hascomment { box-shadow: inset 3px 0 0 var(--yellow); }
+.diffview .dvl .code { overflow: hidden; text-overflow: ellipsis; }
+.diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: 0 auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
+.diffview .dvl:hover .lc, .diffview .dvl .lc:focus-visible { opacity: 1; }
+.diffview .dvc { margin: 6px 14px 10px 118px; padding: 9px 12px; border-radius: var(--rc); background: var(--yellow-bg); border: 1px solid var(--yellow-line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.diffview .dvc b { color: var(--yellow); font-size: 12px; flex: none; }
+.diffview .dvc .txt { flex: 1; white-space: pre-wrap; }
+.diffview .dvc.edit { flex-direction: column; align-items: stretch; background: var(--panel2); }
+.diffview .dvc.edit textarea { min-height: 48px; resize: vertical; font: inherit; font-size: 13.5px; }
+.diffview .dvc .pcbtns { display: flex; justify-content: flex-end; gap: 8px; }
+.diffview footer { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.diffview footer .muted { font-size: 12.5px; }
+.diffview .dvgone { margin: 10px 14px; }
+
+/* ---------- the Git panel ---------- */
+aside.details .stabs { display: flex; border-bottom: 1px solid var(--line2); margin: -16px -16px 0; }
+aside.details .stabs button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 11px 0; font-size: 13.5px; color: var(--muted); border-bottom: 2px solid transparent; }
+aside.details .stabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
+aside.details .stabs button:focus-visible { outline: 2px solid var(--ring); }
+.gitp { display: flex; flex-direction: column; gap: 18px; }
+.gitp section { display: flex; flex-direction: column; gap: 6px; }
+.gitp .gbranch { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gitp .gwarn { font-size: 12px; color: var(--yellow); }
+.gitp .gerr { font-size: 12px; color: var(--red); white-space: pre-wrap; }
+.gitp .gfile { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; cursor: pointer; }
+.gitp .gfile:hover { background: var(--chip); }
+.gitp .gfile .st { width: 14px; flex: none; text-align: center; }
+.gitp .gfile .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.gitp .st.M { color: var(--yellow); } .gitp .st.A { color: var(--green); } .gitp .st.D { color: var(--red); } .gitp .st.R { color: var(--cyan); } .gitp .st.U { color: var(--red); } .gitp .st.Q { color: var(--muted); }
+.gitp textarea { width: 100%; box-sizing: border-box; min-height: 60px; resize: vertical; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+.gitp .gcommit { display: flex; gap: 10px; font-size: 12.5px; }
+.gitp .gcommit .sha { font-family: 'JetBrains Mono', monospace; color: var(--cyan); flex: none; }
+.gitp .gcommit .subj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.gitp .gcreds { display: flex; flex-direction: column; gap: 6px; }

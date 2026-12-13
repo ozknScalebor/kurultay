@@ -88,7 +88,9 @@ function agentScript(r) {
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
   if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
-  if (/Implement clamp once more|^Do it$/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
+  if (/^My comments on your changes/.test(user)) return say('Kept as it is: the throw is gone on purpose.');
+  if (/^Revise your plan/.test(user)) return say('## Steps\n1. Write a test for `clamp(42, 0, 10)` first.\n2. Return `Math.min(Math.max(value, min), max)`.\n3. Run `node test.js`.');
+  if (/Implement clamp once more|^Do it$|^Do the plan/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
   if (/Make a plan/.test(user)) return say('## Steps\n1. In `src/mathutil.js` return `Math.min(Math.max(value, min), max)` instead of throwing.\n2. Run `node test.js`.');
   if (/Which file has clamp/.test(user)) return say(`clamp is in src/mathutil.js (answered by ${r.model})`);
   if (/Where is clamp/.test(user)) return say('clamp is defined in src/mathutil.js');
@@ -290,6 +292,8 @@ before(async () => {
       if (/You review a merge request/.test(brief)) return asAgent(reviewScript(brief, step));
       return agentScript(r);
     }
+    // the Git panel's commit message: written by a model from what is staged
+    if (/Write the git commit message/.test(String(r.messages.at(-1)?.content ?? ''))) return { content: '```\ndocs: add the notes\n```' };
     return undefined;
   } })));
   fake = await fakeServers();
@@ -776,31 +780,192 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
 });
 
-test('a plan when asked for one: nothing changed; "do it" goes on from the plan in the same conversation', async () => {
+test('a plan when asked for one: nothing changed; comments on its steps, Revise the plan, Do it; comments on lines of the change go to the agent', async () => {
   const before = readFileSync(join(project, 'src/mathutil.js'), 'utf8');
   await w.getByLabel('Message').fill('Make a plan to fix clamp so it keeps the value within min and max');
   await w.getByRole('button', { name: 'Send' }).click();
-  // the plan's Markdown is formatted: its headings and numbered steps
+  // the plan's Markdown is formatted: its headings and numbered steps – in a card of its own
   const turn = w.locator('.turn').last();
   await turn.locator('.answer h4', { hasText: 'Steps' }).waitFor({ timeout: 60_000 });
   assert.equal(await turn.locator('.answer ol li').count(), 2);
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'a plan changes nothing');
   assert.equal(await turn.locator('.result').count(), 0, 'nothing to discard, nothing to implement by a button');
   assert.equal(await w.getByRole('button', { name: 'Implement' }).count(), 0);
+  const planId = await turn.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan');
+  const card = w.locator(`[data-plan="${planId}"]`);
+  assert.match(await card.locator('.phead').textContent(), /^Plan2 steps$/);
+  assert.equal(await card.getByRole('button', { name: /^Comment on step \d$/ }).count(), 2);
+  assert.equal(await card.getByRole('button', { name: 'Revise the plan' }).isDisabled(), true, 'nothing to revise without a comment');
+  // the side card shows the plan's steps (no todo list in a plan)
+  assert.match(await w.locator('aside.details [data-plan-steps]').textContent(), /^Plan · 2 steps/i);
+  // a comment on step 2: written, saved, shown under the step and counted
+  await card.getByRole('button', { name: 'Comment on step 2' }).click();
+  await card.getByLabel('Your comment on step 2').fill('Run it with node --test too');
+  await card.getByRole('button', { name: 'Save comment' }).click();
+  const c2 = card.locator('.pcomment[data-step="2"]');
+  await c2.getByText('Run it with node --test too').waitFor();
+  assert.equal(await card.locator('.pchip').textContent(), '1 comment');
+  await w.locator('aside.details [data-plan-steps]', { hasText: '1 comment' }).waitFor();
+  // edited (Escape leaves it as it was), then deleted, then written again on step 1
+  await c2.getByRole('button', { name: 'Edit the comment on step 2' }).click();
+  await card.getByLabel('Your comment on step 2').fill('changed, then left');
+  await card.getByLabel('Your comment on step 2').press('Escape');
+  await c2.getByText('Run it with node --test too').waitFor();
+  await c2.getByRole('button', { name: 'Edit the comment on step 2' }).click();
+  await card.getByLabel('Your comment on step 2').fill('Run only test.js');
+  await card.getByRole('button', { name: 'Save comment' }).click();
+  await c2.getByText('Run only test.js').waitFor();
+  await c2.getByRole('button', { name: 'Delete the comment on step 2' }).click();
+  await w.waitForFunction(() => !document.querySelector('.plancard .pcomment'));
+  await card.getByRole('button', { name: 'Comment on step 1' }).click();
+  await card.getByLabel('Your comment on step 1').fill('Write the test first');
+  await card.getByLabel('Your comment on step 1').press('Control+Enter');
+  await card.locator('.pcomment[data-step="1"]').getByText('Write the test first').waitFor();
   await shot('09c-plan');
-  // the next message goes on from the plan
+  // Revise the plan (1): the agent writes it again; the first plan says it was handed on and takes no more comments
   const turns = await w.locator('.turn').count();
-  await w.getByLabel('Message').fill('Do it');
-  await w.getByRole('button', { name: 'Send' }).click();
-  const task = w.locator('.turn').nth(turns);
+  await card.getByRole('button', { name: 'Revise the plan (1)' }).click();
+  const revised = w.locator('.turn').nth(turns);
+  await revised.getByRole('region', { name: "The agent's plan" }).waitFor({ timeout: 60_000 });
+  const card2 = w.locator(`[data-plan="${await revised.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan')}"]`);
+  assert.match(await revised.locator('.bubble').textContent(), /^Revise your plan with my comments on its steps\./);
+  await card.getByText('Sent to the agent to revise the plan with 1 comment.').waitFor();
+  assert.equal(await card.getByRole('button').count(), 0, 'the first plan has no buttons any more');
+  assert.equal(await card2.getByRole('button', { name: /^Comment on step \d$/ }).count(), 3);
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'revising changes nothing');
+  // Do it: the agent does the plan
+  await card2.getByRole('button', { name: 'Do it' }).click();
+  const task = w.locator('.turn').nth(turns + 1);
   await task.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
+  assert.equal(await task.locator('.bubble').textContent(), 'Do the plan.');
+  await card2.getByText('Sent to the agent to do the plan.').waitFor();
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max\(value, min\), max\)/);
+
+  // View diff: a comment on a new line and one on a removed line, edited and deleted, then sent together
+  await task.getByRole('button', { name: 'View diff' }).click();
+  const dv = w.getByRole('dialog', { name: 'Changes' });
+  await dv.locator('.dvfh', { hasText: 'src/mathutil.js' }).waitFor();
+  assert.equal(await dv.getByRole('button', { name: /^Send/ }).isDisabled(), true);
+  await dv.getByRole('button', { name: 'Comment on line 3 of src/mathutil.js' }).click();
+  await dv.getByLabel('Comment on line 3', { exact: true }).fill('Keep a NaN check');
+  await dv.getByRole('button', { name: 'Add comment' }).click();
+  await dv.locator('.dvc', { hasText: 'Keep a NaN check' }).waitFor();
+  assert.equal(await dv.locator('.dvl.hascomment').count(), 1);
+  await dv.getByRole('button', { name: 'Comment on removed line 3 of src/mathutil.js' }).click();
+  await dv.getByLabel('Comment on removed line 3', { exact: true }).fill('Why did the throw go?');
+  await dv.getByLabel('Comment on removed line 3', { exact: true }).press('Control+Enter');
+  await dv.locator('.dvc', { hasText: 'Why did the throw go?' }).waitFor();
+  await dv.getByRole('button', { name: 'Send 2 comments to the agent' }).waitFor();
+  await shot('07b-diff-comments');
+  await dv.locator('.dvc', { hasText: 'Keep a NaN check' }).getByRole('button', { name: 'Edit' }).click();
+  await dv.getByLabel('Comment on line 3', { exact: true }).fill('Keep a check for NaN');
+  await dv.getByRole('button', { name: 'Save comment' }).click();
+  await dv.locator('.dvc', { hasText: 'Keep a check for NaN' }).waitFor();
+  await dv.locator('.dvc', { hasText: 'Why did the throw go?' }).getByRole('button', { name: 'Delete' }).click();
+  await dv.getByRole('button', { name: 'Send 1 comment to the agent' }).waitFor();
+  // closed and opened again: the comment is kept with the session
+  await dv.getByRole('button', { name: 'Close' }).click();
+  await task.getByRole('button', { name: 'View diff' }).click();
+  await dv.locator('.dvc', { hasText: 'Keep a check for NaN' }).waitFor();
+  await dv.getByRole('button', { name: 'Send 1 comment to the agent' }).click();
+  await toast(/^1 comment sent to the agent\.$/);
+  const reply = w.locator('.turn').nth(turns + 2);
+  await reply.locator('.answer', { hasText: 'Kept as it is' }).waitFor({ timeout: 60_000 });
+  // (the message as the bubble shows it: its Markdown formatted)
+  assert.match(await reply.locator('.bubble').textContent(), /^My comments on your changes \(from View diff\).*src\/mathutil\.js:line 3 return Math\.min\(Math\.max\(value, min\), max\);: Keep a check for NaN$/);
   await discardLast(task);
   await task.locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before);
+  // the changes are gone: View diff says the comments cannot be sent, and has no + any more
+  await task.getByRole('button', { name: 'View diff' }).click();
+  await dv.getByText('These changes were discarded').waitFor();
+  assert.equal(await dv.locator('.lc').count(), 0);
+  await dv.getByRole('button', { name: 'Close' }).click();
   // the session's screen does not scroll as a whole: its turns and its side bar scroll on their own
   const page = await w.locator('main.screen').evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight, below: [...e.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().bottom > window.innerHeight + 1 && !c.closest('.turns, .details, .log')).map((c) => `${c.tagName}.${c.className}`).slice(0, 8) }));
   assert.deepEqual([page.top, page.over <= 0], [0, true], JSON.stringify(page));
+});
+
+test('the Git panel beside a session: the branch against its server, stage, a message by the model, commit, push, switch branch', async () => {
+  // a project of its own with a server (a bare repository) its main tracks
+  const server = join(tmp('k-ui-gitp-srv-'), 'srv.git');
+  git(dirname(server), 'init', '-q', '--bare', '-b', 'main', server);
+  const gproj = write(tmp('k-ui-gitp-'), { 'README.md': '# app\n', 'src/app.js': 'export const x = 1;\n' });
+  git(gproj, 'init', '-q', '-b', 'main');
+  git(gproj, 'config', 'user.name', 'Dev');
+  git(gproj, 'config', 'user.email', 'dev@example.com');
+  git(gproj, 'add', '-A');
+  git(gproj, 'commit', '-qm', 'feat: the app');
+  git(gproj, 'remote', 'add', 'origin', server);
+  git(gproj, 'push', '-q', '-u', 'origin', 'main');
+  git(gproj, 'branch', 'feature/y');
+  await pick(gproj);
+  await go('#/new');
+  await w.locator('.where').getByRole('button', { name: 'Open project folder' }).click();
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, gproj);
+  await w.getByLabel('Message').fill('Look at the app');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.turn .answer', { hasText: 'OK' }).waitFor({ timeout: 60_000 });
+  // the side card: Session | Git
+  const side = w.locator('aside.details');
+  await side.getByRole('tab', { name: 'Git' }).click();
+  const gp = side.locator('[data-git]');
+  await gp.locator('.gbranch', { hasText: 'main' }).first().waitFor();
+  assert.match(await gp.locator('.gbranch').first().textContent(), /main↑0 ↓0 origin\/main/);
+  await gp.getByText('nothing to commit – the work tree is clean').waitFor();
+  assert.equal(await gp.getByRole('button', { name: 'Commit' }).isDisabled(), true);
+  // a change made outside: Refresh shows it; ticked, it is staged
+  writeFileSync(join(gproj, 'NOTES.md'), 'notes\n');
+  writeFileSync(join(gproj, 'src/app.js'), 'export const x = 2;\n');
+  await gp.getByRole('button', { name: 'Refresh' }).click();
+  await gp.locator('.gfile[data-path="NOTES.md"]').waitFor();
+  assert.match(await gp.locator('.gfile[data-path="src/app.js"]').textContent(), /Msrc\/app\.js\+1 −1/);
+  await gp.getByLabel('Stage NOTES.md').check();
+  await w.waitForFunction(() => document.querySelector('[data-git] .btn.primary')?.textContent === 'Commit 1 file');
+  assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'NOTES.md');
+  // the model writes the message from what is staged; the commit takes only that file
+  await gp.getByRole('button', { name: 'Write it with the agent' }).click();
+  await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
+  await shot('09f-git-panel');
+  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+\.$/ }).waitFor();
+  assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'docs: add the notes');
+  assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
+  await gp.locator('.gcommit', { hasText: 'docs: add the notes' }).waitFor();
+  assert.match(await gp.locator('.gbranch').first().textContent(), /↑1 ↓0 origin\/main/);
+  // Push to a server that asks for a sign-in: the panel asks (in memory only), a wrong password again, then the server has it
+  const { gitHttpServer } = await import(pathToFileURL(join(repo, 'dist', 'test', 'git-http-server.js')).href);
+  const srv = await gitHttpServer(dirname(server), 'dev', 's3cret');
+  try {
+    git(gproj, 'remote', 'set-url', 'origin', `${srv.url}/srv.git`);
+    await gp.getByRole('button', { name: 'Push' }).click();
+    const creds = gp.getByRole('group', { name: 'Git credentials' });
+    await creds.waitFor();
+    await creds.getByLabel('Git user name').fill('dev');
+    await creds.getByLabel('Git password or token').fill('wrong');
+    await creds.getByRole('button', { name: 'Push' }).click();
+    await w.waitForFunction(() => !document.querySelector('[data-git] .gcreds button:disabled'));
+    await creds.waitFor();
+    await creds.getByLabel('Git password or token').fill('s3cret');
+    await creds.getByRole('button', { name: 'Push' }).click();
+    await gp.getByRole('status').filter({ hasText: 'pushed main to origin/main' }).waitFor();
+    assert.equal(await creds.count(), 0);
+  } finally {
+    await srv.close();
+  }
+  assert.equal(git(server, 'log', '-1', '--format=%s', 'main').trim(), 'docs: add the notes');
+  // the tab is remembered: Session and back
+  await side.getByRole('tab', { name: 'Session' }).click();
+  await side.getByText('Context').waitFor();
+  await side.getByRole('tab', { name: 'Git' }).click();
+  // switch branch: refused while a change would be lost? (src/app.js is the same on both: git takes it along)
+  await gp.getByRole('button', { name: 'Branch ▾' }).click();
+  await gp.getByLabel('Switch to branch').selectOption('feature/y');
+  await w.waitForFunction(() => /feature\/y/.test(document.querySelector('[data-git] .gbranch')?.textContent ?? ''));
+  assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/y');
+  // Pull without an upstream: the button is off; an error of git is shown in the panel
+  assert.equal(await gp.getByRole('button', { name: 'Pull' }).isDisabled(), true);
+  await side.getByRole('tab', { name: 'Session' }).click();
 });
 
 test('the agent asks before it acts; the question is a message of the session and the answer lets the work go on', async () => {

@@ -1,7 +1,7 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
-import { highlight, inline, langLabel, langOfPath, parseJira, parseMarkdown } from './markup.js';
+import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
 
@@ -925,13 +925,14 @@ function inlineEl(text, mention) {
 
 /** Blocks of parseMarkdown / parseJira as elements. */
 function blocksEl(blocks, mention) {
-  return blocks.map((b) => {
+  return blocks.map((b, bi) => {
     if (b.k === 'h') return h(`h${Math.min(6, b.level + 2)}`, { class: 'mdh' }, inlineEl(b.text, mention));
     if (b.k === 'p') return h('p', {}, inlineEl(b.text, mention));
     if (b.k === 'code') return codeBlock(b.code, b.lang);
     if (b.k === 'quote') return h('blockquote', {}, inlineEl(b.text, mention));
     if (b.k === 'hr') return h('hr');
-    if (b.k === 'ul' || b.k === 'ol') return h(b.k, {}, b.items.map((it) => h('li', { style: it.depth ? `margin-left:${it.depth * 18}px` : undefined }, inlineEl(it.text, mention))));
+    // (each item names its block and place: a plan's comments stand beside its steps)
+    if (b.k === 'ul' || b.k === 'ol') return h(b.k, { ...(b.k === 'ol' && b.items[0]?.n > 1 ? { start: String(b.items[0].n) } : {}) }, b.items.map((it, ii) => h('li', { 'data-b': String(bi), 'data-i': String(ii), style: it.depth ? `margin-left:${it.depth * 18}px` : undefined }, inlineEl(it.text, mention))));
     if (b.k === 'table') return h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, b.head.map((c) => h('th', {}, inlineEl(c, mention))))), h('tbody', {}, b.rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, inlineEl(c, mention))))))));
     if (b.k === 'meta') return b.rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'meta' }, h('tbody', {}, b.rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))))) : null;
     return null;
@@ -952,16 +953,6 @@ function diffLine(line, lang) {
   const kind = line.startsWith('+++') || line.startsWith('---') ? 'file' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : 'ctx';
   if (kind === 'file' || kind === 'hunk' || !lang || !line) return h('div', { class: `dl ${kind}` }, line || ' ');
   return h('div', { class: `dl ${kind}` }, h('span', { class: 'dm' }, line.slice(0, 1)), tokensEl(highlight(line.slice(1), lang)));
-}
-
-/** A whole diff: the language of each file from its +++ line. */
-function diffEl(diff) {
-  let lang = '';
-  return diff.split('\n').map((l) => {
-    const f = /^\+\+\+ (?:b\/)?(\S+)/.exec(l) ?? /^diff --git a\/\S+ b\/(\S+)/.exec(l);
-    if (f) lang = langOfPath(f[1]);
-    return diffLine(l, lang);
-  });
 }
 
 function sessionScreen(id, projectArg, opts = {}) {
@@ -1353,15 +1344,94 @@ function sessionScreen(id, projectArg, opts = {}) {
     });
   }
 
+  /**
+   * View diff: the changes file by file with the numbers of their lines. A + beside a line opens a
+   * comment on it; the comments stay under their lines and go to the agent as one message
+   * (Send … to the agent) – the next turn while it works.
+   */
   async function showDiff() {
-    const { diff } = await call('sessions.diff', { id });
-    const close = () => back.remove();
+    const [{ diff }, s0] = await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
+    const files = parseDiff(diff);
+    const turn = s0.turns.find((t) => t.id === s0.diffTurn);
+    const gone = !!turn && (turn.result?.discarded || !turn.result?.applied);
+    let comments = s0.diffComments ?? [];
+    let editing = null; // { path, line, side, code, draft }
+    const key = (c) => `${c.path}\u0000${c.side}\u0000${c.line}`;
+    const prev = document.activeElement;
+    const close = () => {
+      back.remove();
+      document.removeEventListener('keydown', esc, true);
+      prev?.focus?.();
+    };
+    const esc = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (editing) { editing = null; paint(); } else close();
+    };
+    const body = h('div', { class: 'dvfiles' });
+    const nav = h('nav', { 'aria-label': 'Files' });
+    const foot = h('footer');
+    const save = (c, text) => act(null, async () => {
+      const r = await call('sessions.diffComment', { id, path: c.path, line: c.line, side: c.side, code: c.code, text });
+      comments = r.comments;
+      editing = null;
+      paint();
+    });
+    const lineEl = (f, l) => {
+      if (l.kind === 'hunk' || l.kind === 'note') return h('div', { class: `dvl ${l.kind}` }, h('span'), h('span', { class: 'n' }), h('span', { class: 'n' }), h('span', { class: 'code' }, l.text));
+      const side = l.kind === 'del' ? 'old' : 'new';
+      const line = side === 'old' ? l.old : l.new;
+      const here = comments.find((c) => c.path === f.path && c.side === side && c.line === line);
+      const c = { path: f.path, line, side, code: l.text };
+      const plus = gone ? h('span') : h('button', { class: 'lc', type: 'button', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} of ${f.path}`, onclick: () => { editing = { ...c, draft: here?.text ?? '' }; paint(); } }, '+');
+      const row = h('div', { class: `dvl ${l.kind}${here ? ' hascomment' : ''}`, 'data-line': `${f.path}:${side}:${line}` }, plus, h('span', { class: 'n' }, l.old ?? ''), h('span', { class: 'n' }, l.new ?? ''), h('span', { class: 'code' }, `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`));
+      const out = [row];
+      if (editing && key(editing) === key(c)) {
+        const ta = h('textarea', { class: 'inp', rows: '2', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line}`, placeholder: 'What should the agent change here?' });
+        ta.value = editing.draft;
+        ta.addEventListener('input', () => (editing.draft = ta.value));
+        ta.addEventListener('keydown', (e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && save(c, ta.value));
+        out.push(h('div', { class: 'dvc edit' }, h('span', { class: 'muted', style: 'font-size:12px' }, `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} – goes to the agent`), ta,
+          h('div', { class: 'pcbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { editing = null; paint(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', onclick: () => save(c, ta.value) }, here ? 'Save comment' : 'Add comment'))));
+        window.queueMicrotask(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+      } else if (here) {
+        out.push(h('div', { class: 'dvc', 'data-comment': `${f.path}:${side}:${line}` }, h('b', {}, `You · ${side === 'old' ? 'removed ' : ''}line ${line}`), h('span', { class: 'txt' }, here.text),
+          gone ? null : h('button', { class: 'linkbtn', type: 'button', onclick: () => { editing = { ...c, draft: here.text }; paint(); } }, 'Edit'),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => save(c, '') }, 'Delete')));
+      }
+      return out;
+    };
+    function paint() {
+      const n = comments.length;
+      set(nav, ...files.map((f) => {
+        const k = comments.filter((c) => c.path === f.path).length;
+        const add = f.lines.filter((l) => l.kind === 'add').length;
+        const del = f.lines.filter((l) => l.kind === 'del').length;
+        return h('button', { type: 'button', onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
+      }));
+      const top = body.scrollTop;
+      set(body, gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
+        files.length ? files.map((f) => h('div', { class: 'dvfile', 'data-file': f.path },
+          h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.lines.filter((l) => l.kind === 'add').length}`), ' ', h('span', { class: 'minus' }, `−${f.lines.filter((l) => l.kind === 'del').length}`))),
+          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.'));
+      body.scrollTop = top;
+      const files1 = new Set(comments.map((c) => c.path)).size;
+      set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : gone ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
+        h('span', { class: 'grow' }),
+        n ? h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.diffComments.clear', { id }); comments = []; paint(); }) }, 'Clear comments') : null,
+        h('button', { class: 'btn small primary', type: 'button', disabled: !n || gone, onclick: (e) => act(e.currentTarget, async () => {
+          const r = await call('sessions.diffComments.send', { id });
+          toast(r.queued ? `${plural(r.sent, 'comment')} – the agent reads them in its next turn.` : `${plural(r.sent, 'comment')} sent to the agent.`);
+          close();
+          await refresh();
+        }) }, n ? `Send ${plural(n, 'comment')} to the agent` : 'Send to the agent'));
+    }
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
-      h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Changes' },
-        h('header', {}, h('b', {}, 'Changes'), h('button', { class: 'btn small', onclick: close }, 'Close')),
-        h('pre', { class: 'mono diff' }, diff ? diffEl(diff) : 'No changes.'),
-      ),
-    );
+      h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': 'Changes' },
+        h('header', {}, h('b', {}, 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), h('button', { class: 'btn small', onclick: close }, 'Close')),
+        h('div', { class: 'dvbody' }, files.length > 1 ? nav : null, body), foot));
+    paint();
+    document.addEventListener('keydown', esc, true);
     document.body.append(back);
   }
 
@@ -1383,19 +1453,147 @@ function sessionScreen(id, projectArg, opts = {}) {
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
     const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
-    set(aside, h('div', { class: 'scard' },
-      h('section', { class: 'ctx' }, h('b', { class: 'stitle' }, 'Session'),
+    const tabs = id ? sideTabs() : null;
+    if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, gitPanel()));
+    set(aside, h('div', { class: 'scard' }, tabs,
+      h('section', { class: 'ctx' }, id ? null : h('b', { class: 'stitle' }, 'Session'),
         h('div', { class: 'srow' }, h('span', {}, 'Context'), h('span', { class: 'mono sval' }, ctx ? `${k(ctx.used)} / ${k(ctx.window)} · ${pct}%` : '–')),
         h('div', { class: 'meter', role: 'meter', 'aria-label': 'Context of the last request', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('div', { style: `width:${pct}%;background:${usageColor(pct)}` })),
         h('span', { class: 'muted sfoot' }, tokens ? `${k(tokens)} tokens · ${plural(requests, 'request')}` : 'no requests yet')),
       h('section', {}, h('div', {}, h('b', { class: 'stitle' }, 'Project'), ' ', h('span', { class: 'sval', title: data?.project }, data?.name ?? '')),
         p?.branch ? h('div', { class: 'mono sval' }, p.branch) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
-      todoSection(todos, last?.todoOwner),
+      !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null));
+  }
+
+  // ---------- the Git panel beside a session ----------
+
+  let sideTab = (() => {
+    try {
+      return window.localStorage.getItem('kurultay.sideTab') === 'git' ? 'git' : 'session';
+    } catch {
+      return 'session';
+    }
+  })();
+  /** what the panel shows: the last status, a message, credentials being asked, the commit message typed */
+  const G = { status: null, loading: false, error: '', note: '', creds: null, message: '', branches: null, wasRunning: false };
+  function sideTabs() {
+    const tab = (k, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(sideTab === k), onclick: () => {
+      sideTab = k;
+      try { window.localStorage.setItem('kurultay.sideTab', k); } catch { /* per viewer only */ }
+      if (k === 'git') void loadGit();
+      renderAside();
+    } }, label);
+    return h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git'));
+  }
+  async function loadGit() {
+    if (!data?.project) return;
+    G.loading = true;
+    try {
+      G.status = await call('git.status', { project: data.project });
+      G.error = '';
+    } catch (e) {
+      G.error = e.message || String(e);
+    } finally {
+      G.loading = false;
+      if (sideTab === 'git') renderAside();
+    }
+  }
+  /** a change of the repository: the panel shows what came of it (and the status after) */
+  async function gitAct(btn, method, args = {}) {
+    await act(btn, async () => {
+      G.note = '';
+      try {
+        const r = await call(method, { project: data.project, ...args });
+        if (r.status) G.status = r.status;
+        if (r.ok === false && r.auth) {
+          G.creds = { op: method, kind: r.auth, host: r.host, user: r.user ?? '' };
+          G.error = r.error;
+        } else if (r.ok === false) {
+          G.error = r.error;
+          G.creds = null;
+        } else {
+          G.error = '';
+          G.creds = null;
+          G.note = r.text ?? (method === 'git.commit' ? `Committed ${r.sha}.` : '');
+          if (method === 'git.commit') G.message = '';
+        }
+      } catch (e) {
+        G.error = e.message || String(e);
+        throw e;
+      } finally {
+        renderAside();
+      }
+    }).catch(() => undefined);
+  }
+  const ST = (f) => (f.conflict ? 'U' : f.untracked ? '?' : f.index !== '.' ? f.index : f.work);
+  function gitPanel() {
+    const st = G.status;
+    const busy = !!data?.running;
+    if (!st) {
+      if (!G.loading && !G.error) void loadGit();
+      return h('div', { class: 'gitp' }, h('span', { class: 'dim' }, G.error || 'Reading the repository …'));
+    }
+    if (!st.repo) return h('div', { class: 'gitp' }, h('span', { class: 'dim' }, `No git here: ${st.why}.`), h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => loadGit() }, 'Look again')));
+    const staged = st.files.filter((f) => f.staged);
+    const lock = busy ? 'A session works in this folder – wait until it is done.' : '';
+    const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
+      h('input', { type: 'checkbox', checked: f.staged && !f.unstaged ? true : undefined, disabled: busy || f.conflict ? true : undefined, 'aria-label': `Stage ${f.path}`, onchange: (e) => gitAct(e.currentTarget, 'git.stage', { paths: [f.path], on: e.currentTarget.checked }) }),
+      h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
+      h('span', { class: 'p' }, f.path),
+      f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
+    const credBox = G.creds ? (() => {
+      const user = G.creds.kind === 'ssh' ? null : h('input', { class: 'inp', type: 'text', value: G.creds.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off' });
+      const pass = h('input', { class: 'inp', type: 'password', 'aria-label': G.creds.kind === 'ssh' ? 'SSH key passphrase' : 'Git password or token', placeholder: G.creds.kind === 'ssh' ? 'passphrase of your SSH key' : 'password or access token', autocomplete: 'off' });
+      const go = (e) => gitAct(e.currentTarget, G.creds.op, { user: user?.value.trim() ?? '', pass: pass.value });
+      pass.addEventListener('keydown', (e) => e.key === 'Enter' && go(e));
+      return h('div', { class: 'gcreds', role: 'group', 'aria-label': 'Git credentials' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${G.creds.host || 'The server'} asks for ${G.creds.kind === 'ssh' ? 'the passphrase of your SSH key' : 'a user name and password or token'} – kept in memory only.`), user, pass,
+        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.creds = null; G.error = ''; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', onclick: go }, G.creds.op === 'git.push' ? 'Push' : 'Pull')));
+    })() : null;
+    const msg = h('textarea', { class: 'inp', 'aria-label': 'Commit text', placeholder: 'fix: what changed', disabled: busy ? true : undefined });
+    msg.value = G.message;
+    msg.addEventListener('input', () => (G.message = msg.value));
+    const branchSel = G.branches ? h('select', { class: 'inp', 'aria-label': 'Switch to branch', disabled: busy ? true : undefined, onchange: (e) => { const b = e.currentTarget.value; G.branches = null; if (b && b !== st.branch) void gitAct(null, 'git.checkout', { branch: b }); else renderAside(); } },
+      G.branches.branches.map((b) => h('option', { value: b, selected: b === st.branch ? true : undefined }, b))) : null;
+    return h('div', { class: 'gitp', 'data-git': '' },
+      h('section', {},
+        h('div', { class: 'gbranch' }, h('span', { class: 'mono sval' }, st.branch ?? `detached at ${st.detached ?? '?'}`), h('span', { class: 'mono muted', style: 'font-size:12px', title: st.upstream ? `against ${st.upstream} (as last fetched)` : 'no upstream branch' }, st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream')),
+        st.behind && !st.ahead ? h('div', { class: 'gwarn' }, `${plural(st.behind, 'commit')} on the server you do not have`) : st.behind && st.ahead ? h('div', { class: 'gwarn' }, 'your branch and the server\'s have diverged – merge or rebase them yourself') : null,
+        st.inProgress ? h('div', { class: 'gwarn' }, `a ${st.inProgress} is not finished`) : null,
+        h('div', { class: 'sbtns' },
+          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.upstream ? true : undefined, title: st.upstream ? 'Fetch and bring the branch up to the server (fast-forward only)' : 'the branch has no upstream', onclick: (e) => gitAct(e.currentTarget, 'git.pull') }, 'Pull'),
+          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.push') }, 'Push'),
+          branchSel ?? h('button', { class: 'btn small', type: 'button', disabled: busy || st.empty ? true : undefined, onclick: (e) => act(e.currentTarget, async () => { G.branches = await call('git.branches', { project: data.project }); renderAside(); }) }, 'Branch ▾')),
+        lock ? h('div', { class: 'gwarn' }, lock) : null,
+        G.error && !G.creds ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
+        G.note ? h('div', { class: 'muted', role: 'status', style: 'font-size:12px' }, G.note) : null,
+        credBox),
+      h('section', {},
+        h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'CHANGES', h('span', { class: 'tcount' }, ` · ${st.files.length}`)),
+          st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'linkbtn', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null),
+        st.files.length ? st.files.map(fileRow) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
+      h('section', {},
+        h('h2', { class: 'cap' }, 'COMMIT'), msg,
+        h('div', { class: 'sbtns' },
+          h('button', { class: 'btn small', type: 'button', disabled: busy || !staged.length ? true : undefined, title: 'A model writes the message from what is staged', onclick: (e) => act(e.currentTarget, async () => { const r = await call('git.message', { project: data.project }); G.message = r.message; renderAside(); }) }, 'Write it with the agent'),
+          h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.commit', { message: G.message }) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit'))),
+      h('section', {},
+        h('h2', { class: 'cap' }, 'RECENT COMMITS'),
+        st.commits.length ? st.commits.map((c) => h('div', { class: 'gcommit', title: `${c.author} · ${c.at}` }, h('span', { class: 'sha' }, c.sha), h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim', style: 'font-size:12px' }, relTime(c.at)))) : h('span', { class: 'dim' }, 'none yet'),
+        h('div', { class: 'srow' }, h('span'), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh'))));
+  }
+
+  /** The steps of the plan of the last turn in the Session card, with how many comments each has. */
+  function planSection(t) {
+    const steps = stepsOf(t);
+    const by = new Map((t.planComments ?? []).map((c) => [c.step, c]));
+    return h('section', { 'data-plan-steps': t.id },
+      h('h2', { class: 'cap' }, 'PLAN', h('span', { class: 'tcount' }, ` · ${plural(steps.length, 'step')}`)),
+      steps.map((st) => h('div', { class: `todo${by.has(st.n) ? ' commented' : ''}` }, h('i'), h('span', {}, inlineEl(st.text), by.has(st.n) ? h('span', { class: 'pcount' }, ' · 1 comment') : null))));
   }
 
   /** What a running turn does now: its last step, and Stop. */
@@ -1437,6 +1635,63 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
+  /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
+  const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer) : []);
+  // the comment being written on a plan's step: { turn, step, draft } (kept while the session renders again)
+  let planEdit = null;
+
+  /**
+   * A plan in a turn's answer as a card: its steps with a comment each (Comment, Edit, Delete),
+   * then Revise the plan (the comments go to the agent, nothing changes yet) and Do it. Only the
+   * last turn's plan takes comments, and not while the agent works.
+   */
+  function planCard(t, steps, live) {
+    const open = !live && !data.running && t === data.turns.at(-1) && !t.planSent;
+    const comments = new Map((t.planComments ?? []).map((c) => [c.step, c]));
+    const body = renderAnswer(t.answer);
+    for (const st of steps) {
+      const li = body.querySelector(`li[data-b="${st.block}"][data-i="${st.item}"]`);
+      if (!li) continue;
+      li.classList.add('pstep');
+      const c = comments.get(st.n);
+      const editing = open && planEdit?.turn === t.id && planEdit.step === st.n;
+      if (editing) {
+        const ta = h('textarea', { class: 'inp pcin', rows: '2', 'aria-label': `Your comment on step ${st.n}`, placeholder: 'What should change in this step?' });
+        ta.value = planEdit.draft;
+        ta.addEventListener('input', () => (planEdit.draft = ta.value));
+        const save = (e) => act(e.currentTarget, async () => {
+          await call('sessions.planComment', { id, turn: t.id, step: st.n, stepText: st.text, text: ta.value });
+          planEdit = null;
+          await refresh();
+        });
+        ta.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save({ currentTarget: null });
+          if (e.key === 'Escape') { planEdit = null; renderTurns(); }
+        });
+        li.append(h('div', { class: 'pcedit' }, ta, h('div', { class: 'pcbtns' },
+          h('button', { class: 'btn small', type: 'button', onclick: () => { planEdit = null; renderTurns(); } }, 'Cancel'),
+          h('button', { class: 'btn small primary', type: 'button', onclick: save }, 'Save comment'))));
+      } else if (c) {
+        li.append(h('div', { class: 'pcomment', 'data-step': String(st.n) }, h('b', {}, 'You'), h('span', { class: 'txt' }, c.text),
+          open ? h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Edit the comment on step ${st.n}`, onclick: () => { planEdit = { turn: t.id, step: st.n, draft: c.text }; renderTurns(); } }, 'Edit') : null,
+          open ? h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Delete the comment on step ${st.n}`, onclick: (e) => act(e.currentTarget, async () => { await call('sessions.planComment', { id, turn: t.id, step: st.n, stepText: st.text, text: '' }); await refresh(); }) }, 'Delete') : null));
+      } else if (open) {
+        li.append(h('button', { class: 'linkbtn pcadd', type: 'button', 'aria-label': `Comment on step ${st.n}`, onclick: () => { planEdit = { turn: t.id, step: st.n, draft: '' }; renderTurns(); } }, 'Comment'));
+      }
+    }
+    const n = comments.size;
+    const foot = t.planSent
+      ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, t.planSent === 'revise' ? `Sent to the agent to revise the plan${n ? ` with ${plural(n, 'comment')}` : ''}.` : `Sent to the agent to do the plan${n ? ` with ${plural(n, 'comment')}` : ''}.`))
+      : open
+        ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, n ? 'The comments go to the agent with the plan; nothing changes until you say Do it.' : 'Comment on a step to change it, or let the agent do the plan.'), h('span', { class: 'grow' }),
+          h('button', { class: 'btn small', type: 'button', disabled: !n || testingNow(), title: n ? 'The agent writes the plan again with your comments – no file changes' : 'Write a comment on a step first', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.plan', { id, turn: t.id, action: 'revise' }); await refresh(); }) }, `Revise the plan${n ? ` (${n})` : ''}`),
+          h('button', { class: 'btn small primary', type: 'button', disabled: testingNow(), onclick: (e) => act(e.currentTarget, async () => { await call('sessions.plan', { id, turn: t.id, action: 'do' }); await refresh(); }) }, 'Do it'))
+        : null;
+    return h('section', { class: 'plancard', 'aria-label': 'The agent\'s plan', 'data-plan': t.id },
+      h('div', { class: 'phead' }, h('b', {}, 'Plan'), h('span', { class: 'muted' }, plural(steps.length, 'step')), h('span', { class: 'grow' }), n ? h('span', { class: 'pchip' }, plural(n, 'comment')) : null),
+      body, foot);
+  }
+
   function renderTurns() {
     if (!id) {
       if (fixedProject) {
@@ -1463,7 +1718,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         q ? null : wl.el,
         live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         q ? null : changeCards(t),
-        t.answer ? renderAnswer(t.answer) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
+        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t), live) : renderAnswer(t.answer)) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
         live ? activityRow() : null,
         q ? null : resultBar(t, live),
         h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
@@ -1471,6 +1726,12 @@ function sessionScreen(id, projectArg, opts = {}) {
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
     for (const t of data.turns) logs.get(t.id)?.stick();
+    // the comment being written stays where it was (the session renders again as it changes)
+    const pc = planEdit ? turns.querySelector('.pcin') : null;
+    if (pc) {
+      pc.focus();
+      pc.setSelectionRange(pc.value.length, pc.value.length);
+    } else planEdit = null;
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   }
 
@@ -1489,6 +1750,9 @@ function sessionScreen(id, projectArg, opts = {}) {
       return;
     }
     titleEl.textContent = data.title;
+    // a turn ended: the Git panel reads the repository again (the agent changed files)
+    if (G.wasRunning && !data.running) G.status = null;
+    G.wasRunning = !!data.running;
     const proj = (S.projects ?? []).find((x) => x.path === data.project);
     projChip.textContent = `${data.name}${proj?.branch ? ` · ${proj.branch}` : ''}`;
     projChip.title = data.project;

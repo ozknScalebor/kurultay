@@ -39,6 +39,8 @@ import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpS
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
+import { diffCommentsMessage, planMessage, type DiffComment, type PlanComment } from './comments.js';
+import { commitMessageOf, gitBranches, gitCheckout, gitCommit, gitPull, gitPush, gitStage, gitStatus, stagedDiff } from './git-panel.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -94,6 +96,9 @@ export interface Turn {
   };
   /** where the turn's work is kept (its diff, and what the files were before it) */
   work?: string;
+  /** a plan in the answer: the person's comments on its steps, and which button handed them on */
+  planComments?: PlanComment[];
+  planSent?: 'revise' | 'do';
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
@@ -169,6 +174,8 @@ export interface SessionData {
   model?: string;
   /** the bundled agent this session works with, and its own session (it keeps the conversation) */
   agent?: { id: AgentId; sessionId?: string };
+  /** comments on lines of the last changes (View diff), not sent yet */
+  diffComments?: DiffComment[];
 }
 
 export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
@@ -608,6 +615,31 @@ export class DesktopService extends EventEmitter {
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
         return this.diff(s('id'));
+      case 'sessions.planComment':
+        return this.planComment(s('id'), s('turn'), Number(p.step), s('stepText'), typeof p.text === 'string' ? p.text : '');
+      case 'sessions.plan':
+        return this.planAct(s('id'), s('turn'), p.action === 'revise' ? 'revise' : p.action === 'do' ? 'do' : ('' as never));
+      case 'sessions.diffComment':
+        return this.diffComment(s('id'), { path: s('path'), line: Number(p.line), side: p.side === 'old' ? 'old' : 'new', code: typeof p.code === 'string' ? p.code : '', text: typeof p.text === 'string' ? p.text : '' });
+      case 'sessions.diffComments.send':
+        return this.sendDiffComments(s('id'));
+      case 'sessions.diffComments.clear':
+        return this.clearDiffComments(s('id'));
+      case 'git.status':
+        return gitStatus(this.gitRoot(s('project')));
+      case 'git.stage':
+        return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
+      case 'git.commit':
+        return this.gitDo(s('project'), (root) => gitCommit(root, s('message')));
+      case 'git.branches':
+        return gitBranches(this.gitRoot(s('project')));
+      case 'git.checkout':
+        return this.gitDo(s('project'), (root) => gitCheckout(root, s('branch')));
+      case 'git.pull':
+      case 'git.push':
+        return this.gitNet(method === 'git.pull' ? 'pull' : 'push', s('project'), typeof p.pass === 'string' && p.pass ? { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: p.pass } : undefined);
+      case 'git.message':
+        return this.gitMessage(s('project'));
       case 'sessions.remove':
         return this.removeSession(s('id'));
       case 'jira.list':
@@ -1110,7 +1142,8 @@ export class DesktopService extends EventEmitter {
     const s = this.get(id);
     const live = this.running.get(id);
     const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.log.snapshot(), todos: live.log.todos, todoOwner: live.log.todoOwner } : t));
-    return { ...s, turns, running: !!live, name: basename(s.project) };
+    const dt = this.diffTurn(s);
+    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id) };
   }
 
   private startSession(project: string, text: string, mode: Turn['mode'], model = '') {
@@ -1379,6 +1412,162 @@ export class DesktopService extends EventEmitter {
     const files = existsSync(diffPath) && existsSync(join(t.work, 'checkpoint.json')) ? diffFiles(readDiff(diffPath)) : [];
     if (!files.length) return;
     t.result = { ...(t.result ?? { status: 'stopped' }), files, applied: true, diffPath };
+  }
+
+  // ---------- comments on a plan's steps and on lines of a change ----------
+
+  /** A comment on a step of the plan in a turn's answer ('' deletes it). */
+  private planComment(id: string, turnId: string, step: number, stepText: string, text: string) {
+    const s = this.get(id);
+    const t = s.turns.find((x) => x.id === turnId);
+    if (!t) throw new Error('no such turn');
+    if (this.running.has(id) && t === s.turns.at(-1)) throw new Error('the agent still works on it – comment when it is done');
+    if (!t.answer?.trim() || t.result?.applied) throw new Error('this turn has no plan to comment on');
+    if (t.planSent) throw new Error('these comments were handed to the agent already');
+    if (!Number.isInteger(step) || step < 1 || step > 200) throw new Error('which step?');
+    if (!stepText.trim()) throw new Error('which step?');
+    const body = text.trim();
+    if (body.length > 4000) throw new Error('the comment is too long (4000 characters at most)');
+    const rest = (t.planComments ?? []).filter((c) => c.step !== step);
+    t.planComments = body ? [...rest, { step, stepText: stepText.trim().slice(0, 500), text: body }].sort((a, b) => a.step - b.step) : rest;
+    if (!t.planComments.length) delete t.planComments;
+    this.save(s);
+    this.changed('session', id);
+    return { comments: t.planComments ?? [] };
+  }
+
+  /** The plan's buttons: Revise the plan (with the comments, no change yet) or Do it – the next message of the session. */
+  private planAct(id: string, turnId: string, action: 'revise' | 'do') {
+    if (action !== 'revise' && action !== 'do') throw new Error('revise or do?');
+    const s = this.get(id);
+    const t = s.turns.find((x) => x.id === turnId);
+    if (!t) throw new Error('no such turn');
+    if (t !== s.turns.at(-1)) throw new Error('a newer message came after this plan – write what to do');
+    if (this.running.has(id)) throw new Error('the agent still works – wait until it is done');
+    if (t.planSent) throw new Error('this plan was handed on already');
+    const text = planMessage(action, t.planComments ?? []);
+    const r = this.send(id, text, 'task');
+    // (the turn is still the plan's: send added the next one after it)
+    t.planSent = action;
+    this.save(s);
+    this.changed('session', id);
+    return r;
+  }
+
+  /** the turn View diff shows: the last one whose changes were recorded */
+  private diffTurn(s: SessionData): Turn | undefined {
+    return [...s.turns].reverse().find((x) => x.result?.diffPath);
+  }
+
+  /** A comment on a line of the last changes ('' deletes it). */
+  private diffComment(id: string, c: Omit<DiffComment, 'turn'>) {
+    const s = this.get(id);
+    const t = this.diffTurn(s);
+    if (!t) throw new Error('there are no changes to comment on');
+    if (!c.path.trim()) throw new Error('which file?');
+    if (!Number.isInteger(c.line) || c.line < 1) throw new Error('which line?');
+    const diff = existsSync(t.result!.diffPath!) ? readFileSync(t.result!.diffPath!, 'utf8') : '';
+    const esc = c.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!new RegExp(`^(\\+\\+\\+ (b/)?|--- (a/)?|diff --git a/.* b/)${esc}\\s*$`, 'm').test(diff)) throw new Error(`${c.path} is not in these changes`);
+    const body = c.text.trim();
+    if (body.length > 4000) throw new Error('the comment is too long (4000 characters at most)');
+    const same = (x: DiffComment) => x.turn === t.id && x.path === c.path && x.line === c.line && x.side === c.side;
+    // the comments of older changes are of code that changed since: dropped
+    const rest = (s.diffComments ?? []).filter((x) => x.turn === t.id && !same(x));
+    s.diffComments = body ? [...rest, { turn: t.id, path: c.path, line: c.line, side: c.side, code: c.code.slice(0, 400), text: body }] : rest;
+    if (!s.diffComments.length) delete s.diffComments;
+    this.save(s);
+    this.changed('session', id);
+    return { comments: s.diffComments ?? [] };
+  }
+
+  /** The comments on the last changes, to the agent as one message (the next turn while it works). */
+  private sendDiffComments(id: string) {
+    const s = this.get(id);
+    const t = this.diffTurn(s);
+    const mine = (s.diffComments ?? []).filter((x) => x.turn === t?.id);
+    if (!t || !mine.length) throw new Error('no comment to send');
+    if (t.result?.discarded || !t.result?.applied) throw new Error('these changes are not in the folder any more (discarded) – the comments are about code that is gone');
+    const r = this.send(id, diffCommentsMessage(mine), 'task');
+    delete s.diffComments;
+    this.save(s);
+    this.changed('session', id);
+    return { ...r, sent: mine.length };
+  }
+
+  private clearDiffComments(id: string) {
+    const s = this.get(id);
+    delete s.diffComments;
+    this.save(s);
+    this.changed('session', id);
+    return { ok: true };
+  }
+
+  // ---------- the Git panel ----------
+
+  /** a project folder of the app (one the sessions use, or one opened) */
+  private gitRoot(project: string): string {
+    if (!project.trim()) throw new Error('which project?');
+    const root = resolve(project);
+    if (!existsSync(root)) throw new Error(`the folder ${root} does not exist`);
+    return root;
+  }
+
+  /** a change of the repository: not while a session works in the folder (its agent writes there) */
+  private async gitDo<T>(project: string, fn: (root: string) => Promise<T>) {
+    const root = this.gitRoot(project);
+    if ([...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === root)) throw new Error('a session works in this folder now – wait until it is done');
+    const r = await fn(root);
+    this.changed('projects');
+    return { ok: true, ...(r && typeof r === 'object' ? r : {}), status: await gitStatus(root) };
+  }
+
+  /** Pull or push: the user's git credentials, else GitLab's token on its host, else what the user typed (kept in memory). */
+  private async gitNet(kind: 'pull' | 'push', project: string, typed?: GitSecret) {
+    return this.gitDo(project, async (root) => {
+      const url = (await upstreamOf(root).catch(() => undefined)) as { url?: string } | undefined;
+      let cfg: KurultayConfig | undefined;
+      try {
+        cfg = this.userConfig();
+      } catch {
+        cfg = undefined;
+      }
+      const known = url?.url ? (this.gitSecrets.get(url.url) ?? (cfg ? gitlabSecret(cfg, url.url) : undefined)) : undefined;
+      const secret = typed ?? known;
+      const r = await (kind === 'pull' ? gitPull : gitPush)(root, { secret, askpassDir: join(kurultayHome(), 'bin') });
+      if (r.url && secret && (r.ok || !r.auth)) this.gitSecrets.set(r.url, secret);
+      if (r.url && !r.ok && r.auth) this.gitSecrets.delete(r.url);
+      const { url: _u, ...out } = r;
+      return out;
+    });
+  }
+
+  /** A commit message for what is staged, written by a model (the fast one). */
+  private async gitMessage(project: string) {
+    const root = this.gitRoot(project);
+    const { diff, files } = await stagedDiff(root);
+    if (!files.length) throw new Error('nothing is staged – tick the files to commit');
+    const bus = new EventBus();
+    bus.on('event', this.track('git:message', 'Commit message', 'session'));
+    try {
+      const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
+      app.router.reserved = () => this.reservedIn(app.router);
+      const r = await app.router.chat(
+        {
+          messages: [{ role: 'user', content: `Write the git commit message for this staged change, in the Conventional Commits form: a header "type: summary" (type one of feat, fix, refactor, perf, docs, test, build, ci, style, chore; summary in English, imperative, at most 72 characters, no scope), then – only when it helps – a blank line and a short body. Answer with the message only.\n\nFiles: ${files.join(', ')}\n\n${diff}` }],
+          temperature: 0.2,
+          maxTokens: 600,
+          purpose: 'commit.message',
+          signal: AbortSignal.timeout(120_000),
+        },
+        { role: 'fast', attemptsPerModel: 1 },
+      );
+      const message = commitMessageOf(r.content);
+      if (!message) throw new Error('the model gave no message – write it yourself');
+      return { message, model: short(r.model) };
+    } finally {
+      this.endUsage('git:message');
+    }
   }
 
   private diff(id: string) {

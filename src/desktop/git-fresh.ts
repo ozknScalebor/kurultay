@@ -32,7 +32,7 @@ export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'htt
 
 type Run = { code: number; stdout: string; stderr: string };
 
-function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
+export function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     // a fast-forward checks files out: long paths on Windows as in the Jira work
     execFile('git', [...longPaths(), ...args], { cwd: root, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
@@ -117,6 +117,18 @@ export function sshAskpass(dir: string, platform: NodeJS.Platform = process.plat
  * credential helper that reads them from the environment, an SSH passphrase through SSH_ASKPASS.
  */
 export async function fetchUpstream(root: string, up: Upstream, opts: { secret?: GitSecret; askpassDir: string; signal?: AbortSignal; timeoutMs?: number }): Promise<FetchResult> {
+  const { env, pre } = await netEnv(root, up.url, opts);
+  const r = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', up.remote], env, opts.timeoutMs ?? 60_000, opts.signal);
+  if (!r.code) return { ok: true };
+  return failure(hide(r.stderr, opts.secret), up.url);
+}
+
+/**
+ * What a git command that reaches a server runs with: nothing is asked on a terminal or in a
+ * window; the secret the user typed, if any, through a credential helper (HTTPS) or SSH_ASKPASS.
+ */
+export async function netEnv(root: string, url: string, opts: { secret?: GitSecret; askpassDir: string }): Promise<{ env: NodeJS.ProcessEnv; pre: string[] }> {
+  const up = { url };
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASK_YESNO: 'false' };
   const pre: string[] = [...(await windowsTls())];
   const kind = remoteKind(up.url);
@@ -140,12 +152,10 @@ export async function fetchUpstream(root: string, up: Upstream, opts: { secret?:
       env.GIT_SSH_COMMAND = `${own} -o BatchMode=no -o NumberOfPasswordPrompts=1`;
     } else env.GIT_SSH_COMMAND = `${own} -o BatchMode=yes`;
   }
-  const r = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', up.remote], env, opts.timeoutMs ?? 60_000, opts.signal);
-  if (!r.code) return { ok: true };
-  return failure(hide(r.stderr, opts.secret), up.url);
+  return { env, pre };
 }
 
-function hide(text: string, secret?: GitSecret): string {
+export function hide(text: string, secret?: GitSecret): string {
   return secret && secret.pass.length > 2 ? text.split(secret.pass).join('***') : text;
 }
 

@@ -17,6 +17,8 @@ const M = (await import(pathToFileURL(join(dir, 'desktop', 'renderer', 'markup.j
   inline: (t: string) => Array<{ k: string; v: string; href?: string }>;
   parseMarkdown: (t: string) => Block[];
   parseJira: (t: string) => Block[];
+  planSteps: (t: string) => Array<{ n: number; text: string; block: number; item: number }>;
+  parseDiff: (t: string) => Array<{ path: string; oldPath: string; lines: Array<{ kind: string; text: string; old?: number; new?: number }> }>;
 };
 const kinds = (toks: Tok[], c: string) => toks.filter((t) => t.c === c).map((t) => t.v.trim());
 
@@ -97,3 +99,55 @@ describe('desktop: formatted text and coloured code', () => {
     assert.deepEqual(M.parseJira('Implement clamp in src/a.js @kurultay{repo:file:///r.git,target_branch:main}').map((x) => x.k), ['p'], 'the mention stays in its paragraph');
   });
 });
+
+describe('desktop: the steps of a plan in an answer', () => {
+  const texts = (t: string) => M.planSteps(t).map((x) => `${x.n}:${x.text}`);
+
+  it('the numbered list, also with blank lines, details under a step and an intro or headings around it', () => {
+    const a = '## Plan\n\nI will do it in steps:\n\n1. Read `Stock.java`\n   - and its callers\n\n2) Return **false** below zero\n3. Add tests\n   more text of step 3\n\nThat is all.';
+    assert.deepEqual(texts(a), ['1:Read `Stock.java`', '2:Return **false** below zero', '3:Add tests']);
+    // each step names its block and item (the window puts the comment beside that list item)
+    const blocks = M.parseMarkdown(a);
+    for (const st of M.planSteps(a)) assert.equal((blocks[st.block] as unknown as { items: Array<{ text: string }> }).items[st.item].text.split('\n')[0], st.text);
+  });
+
+  it('the longest run numbered 1, 2, 3 …: another list after it (Risks) is not part of it; a list that skips is broken', () => {
+    assert.deepEqual(texts('1. a\n2. b\n3. c\n\nRisks:\n\n1. x\n2. y'), ['1:a', '2:b', '3:c']);
+    assert.deepEqual(texts('1. a\n2. b\n\nRisks:\n\n1. x\n2. y\n3. z'), ['1:x', '2:y', '3:z'], 'the longer one');
+    assert.deepEqual(texts('1. a\n3. b\n4. c'), [], 'not 1, 2: no plan of two steps');
+  });
+
+  it('no plan: one step, a bullet list, numbers inside code, nested numbering only', () => {
+    assert.deepEqual(texts('1. only one'), []);
+    assert.deepEqual(texts('- a\n- b\n- c'), []);
+    assert.deepEqual(texts('```\n1. not\n2. a plan\n```'), []);
+    assert.deepEqual(texts('- a\n  1. x\n  2. y'), [], 'numbered items under a bullet are not top-level steps');
+    assert.deepEqual(texts(''), []);
+  });
+});
+
+describe('desktop: a diff with the numbers of its lines', () => {
+  it('git diff: files, hunks, old and new line numbers; a new file and a deleted one by their real names', () => {
+    const d = 'diff --git a/src/a.js b/src/a.js\nindex 1..2 100644\n--- a/src/a.js\n+++ b/src/a.js\n@@ -10,4 +10,5 @@ function f() {\n ctx\n-old\n+new1\n+new2\n ctx2\n \ndiff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,2 @@\n+a\n+b\ndiff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-bye\n';
+    const f = M.parseDiff(d);
+    assert.deepEqual(f.map((x) => [x.path, x.oldPath]), [['src/a.js', 'src/a.js'], ['n.txt', 'n.txt'], ['gone.txt', 'gone.txt']]);
+    assert.deepEqual(f[0].lines.map((l) => `${l.kind}:${l.old ?? ''}:${l.new ?? ''}:${l.text}`), ['hunk:::@@ -10,4 +10,5 @@ function f() {', 'ctx:10:10:ctx', 'del:11::old', 'add::11:new1', 'add::12:new2', 'ctx:12:13:ctx2', 'ctx:13:14:']);
+    assert.deepEqual(f[1].lines.slice(1).map((l) => `${l.kind}:${l.new}`), ['add:1', 'add:2']);
+    assert.deepEqual(f[2].lines.slice(1).map((l) => `${l.kind}:${l.old}`), ['del:1']);
+  });
+
+  it('Kurultay\'s own diff (no diff --git line), a renamed file, "\\ No newline", and removed lines that look like headers', () => {
+    const d = '--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- a comment\n+++ not a header\n x\n\\ No newline at end of file\ndiff --git a/old.c b/new.c\nsimilarity index 90%\nrename from old.c\nrename to new.c\n--- a/old.c\n+++ b/new.c\n@@ -3 +3 @@\n-int a;\n+int b;\n';
+    const f = M.parseDiff(d);
+    assert.deepEqual(f.map((x) => [x.path, x.oldPath]), [['q.sql', 'q.sql'], ['new.c', 'old.c']]);
+    assert.deepEqual(f[0].lines.map((l) => l.kind), ['hunk', 'del', 'add', 'ctx', 'note']);
+    assert.equal(f[0].lines[1].text, '-- a comment');
+    assert.deepEqual(f[1].lines.slice(1).map((l) => `${l.kind}:${l.old ?? l.new}`), ['del:3', 'add:3']);
+  });
+
+  it('nothing to read: no files; CRLF line ends are read as LF', () => {
+    assert.deepEqual(M.parseDiff(''), []);
+    assert.deepEqual(M.parseDiff('--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n')[0].lines.map((l) => l.text), ['@@ -1 +1 @@', 'a', 'b']);
+  });
+});
+

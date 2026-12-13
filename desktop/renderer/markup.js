@@ -375,7 +375,7 @@ export function parseMarkdown(text) {
       const items = [];
       while (i < lines.length) {
         const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
-        if (m && /\d/.test(m[2]) === ordered) items.push({ text: m[3], depth: Math.min(3, Math.floor(m[1].replace(/\t/g, '    ').length / 2)) });
+        if (m && /\d/.test(m[2]) === ordered) items.push({ text: m[3], depth: Math.min(3, Math.floor(m[1].replace(/\t/g, '    ').length / 2)), ...(ordered ? { n: parseInt(m[2], 10) } : {}) });
         else if (!m && items.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*(`{3,}|~{3,})/.test(lines[i])) items[items.length - 1].text += `\n${lines[i].trim()}`;
         else break;
         i++;
@@ -400,6 +400,96 @@ export function parseMarkdown(text) {
   }
   flush();
   return blocks;
+}
+
+/**
+ * The steps of a plan in an answer: its numbered list – the longest run of top-level items numbered
+ * 1, 2, 3 … (a blank line or the details under a step do not break it; a list that starts again at 1
+ * is another one). Each step names its block and item, so the window can put its comment beside it.
+ * Fewer than two steps: no plan.
+ */
+export function planSteps(text) {
+  const blocks = parseMarkdown(text);
+  let best = [];
+  let cur = [];
+  blocks.forEach((b, bi) => {
+    if (b.k !== 'ol') return;
+    b.items.forEach((it, ii) => {
+      if (it.depth) return;
+      if (it.n === 1 || !cur.length) cur = [];
+      if (!cur.length ? it.n === 1 : it.n === cur[cur.length - 1].n + 1) cur.push({ n: it.n, text: it.text.split('\n')[0].trim(), block: bi, item: ii });
+      else cur = [];
+      if (cur.length > best.length) best = cur;
+    });
+  });
+  return best.length >= 2 ? best : [];
+}
+
+// ---------- diffs ----------
+
+/**
+ * A unified diff (git diff) file by file, each line with its number in the old and the new file:
+ * `{ path, oldPath, lines: [{ kind: 'hunk'|'ctx'|'add'|'del'|'note', text, old?, new? }] }`.
+ * A new file's old path and a deleted file's new path are /dev/null in the diff: the other name is used.
+ */
+export function parseDiff(diff) {
+  const files = [];
+  let f;
+  let oldN = 0;
+  let newN = 0;
+  // what is left of the hunk read now: its lines are the file's, whatever they start with
+  let leftOld = 0;
+  let leftNew = 0;
+  const strip = (p) => p.replace(/^"|"$/g, '').replace(/^[ab]\//, '');
+  const all = String(diff ?? '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < all.length; i++) {
+    const raw = all[i];
+    if (leftOld > 0 || leftNew > 0) {
+      if (raw.startsWith('+')) {
+        f.lines.push({ kind: 'add', text: raw.slice(1), new: newN++ });
+        leftNew--;
+      } else if (raw.startsWith('-')) {
+        f.lines.push({ kind: 'del', text: raw.slice(1), old: oldN++ });
+        leftOld--;
+      } else if (raw.startsWith('\\')) f.lines.push({ kind: 'note', text: raw });
+      else {
+        f.lines.push({ kind: 'ctx', text: raw.slice(1), old: oldN++, new: newN++ });
+        leftOld--;
+        leftNew--;
+      }
+      continue;
+    }
+    if (raw.startsWith('\\') && f) {
+      f.lines.push({ kind: 'note', text: raw });
+      continue;
+    }
+    const g = /^diff --git a\/(.+?) b\/(.+)$/.exec(raw);
+    if (g) {
+      files.push((f = { path: g[2], oldPath: g[1], lines: [] }));
+      continue;
+    }
+    // a file's header: --- then +++
+    if (raw.startsWith('--- ') && (all[i + 1] ?? '').startsWith('+++ ')) {
+      if (!f || f.lines.length) files.push((f = { path: '', oldPath: '', lines: [] }));
+      const o = raw.slice(4).trim().split('\t')[0];
+      const n = all[i + 1].slice(4).trim().split('\t')[0];
+      if (o !== '/dev/null') f.oldPath = strip(o);
+      f.path = n === '/dev/null' ? f.oldPath || f.path : strip(n);
+      if (!f.oldPath) f.oldPath = f.path;
+      i++;
+      continue;
+    }
+    const hk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hk && f) {
+      oldN = Number(hk[1]);
+      newN = Number(hk[3]);
+      leftOld = hk[2] === undefined ? 1 : Number(hk[2]);
+      leftNew = hk[4] === undefined ? 1 : Number(hk[4]);
+      f.lines.push({ kind: 'hunk', text: raw });
+    }
+    // anything else between files (index, mode, new file, Binary files …) is the header
+  }
+  return files.filter((x) => x.path);
 }
 
 // ---------- Jira wiki markup ----------
