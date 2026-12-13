@@ -1,0 +1,1 @@
+Evet, birebir açıklıyor. Üç örnek sonunda `sum = 10 + 20 + 30 = 60`, `count_ = 3`, `N = 8`; kod `sum / N` yaptığından ekranda `60 / 8 = 7.5` görülüyorsa beklenen `60 / 3 = 20` yerine. Halka 8 örnekle dolduğunda `count_ == N` olduğu için bölme doğru sonuca denk geliyor ve değerler düzeliyor. Değişiklik yapmadım.
