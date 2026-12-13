@@ -127,6 +127,30 @@ describe('LLM gateway', () => {
     assert.equal(sa.log.length, 3);
   });
 
+  it('a model that finds the request too long: only a model with a larger window is asked; none left – a context-length 400 the agent compacts on, not a 503 it sends again', async () => {
+    const tooLong = () => ({ status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 40000 tokens." });
+    const { g, sa, sb } = await setup(
+      { a: [good('mid', { ctx: 32_000, handler: tooLong }), good('same', { ctx: 32_000 })], b: [good('wide', { ctx: 128_000 })] },
+      { 'mid@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } }, 'same@a': { roleScores: { planner: 0.9, coder: 0.9, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } },
+    );
+    const k = g.issueKey({ purpose: 'session' });
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'wide@b', 'the larger window took it');
+    assert.deepEqual([sa.log.length, sb!.log.length], [1, 1], 'the model of the same window was not asked');
+    // every model too small for it
+    const { g: g2 } = await setup({ a: [good('m1', { ctx: 32_000, handler: tooLong }), good('m2', { ctx: 16_000, handler: tooLong })] });
+    const r = await chat(g2, g2.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg() });
+    assert.equal(r.status, 400);
+    const e = JSON.parse(r.text).error;
+    assert.equal(e.code, 'context_length_exceeded');
+    assert.match(e.message, /maximum context length is exceeded: .*32768 tokens.*Shorten the conversation/);
+    // longer than the largest window by Kurultay's own count: the same answer at once
+    const { g: g3, sa: s3 } = await setup({ a: [good('small', { ctx: 20_000 })] });
+    const r3 = await chat(g3, g3.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg('word '.repeat(30_000)) });
+    assert.equal(r3.status, 400);
+    assert.match(JSON.parse(r3.text).error.message, /about \d+ tokens, and the largest window of the models is 20000/);
+    assert.equal(s3.log.length, 0);
+  });
+
   it('fast is the fastest model; a pinned model (by key, or pinned on the run) goes first', async () => {
     const { g } = await setup({ a: [good('strong'), good('quick')] }, { 'strong@a': { tokensPerSec: 20, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } }, 'quick@a': { tokensPerSec: 200 } });
     const k = g.issueKey({ purpose: 'session' });

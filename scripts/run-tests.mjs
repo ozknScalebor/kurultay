@@ -39,7 +39,8 @@ if (!files.length) {
 const [major, minor] = process.versions.node.split('.').map(Number);
 const nodeArgs = ['--test', `--test-reporter=${flags.reporter ?? 'spec'}`];
 if (flags.concurrency) nodeArgs.push(`--test-concurrency=${flags.concurrency}`);
-if (flags['test-timeout'] ?? true) nodeArgs.push(`--test-timeout=${flags['test-timeout'] && flags['test-timeout'] !== true ? flags['test-timeout'] : 120000}`);
+// the agents' contract tests drive real agent programs (one waits out its own retries): a file may take longer
+if (flags['test-timeout'] ?? true) nodeArgs.push(`--test-timeout=${flags['test-timeout'] && flags['test-timeout'] !== true ? flags['test-timeout'] : suites.includes('agents') ? 600000 : 120000}`);
 if (flags.coverage) {
   nodeArgs.push('--experimental-test-coverage');
   const thresholdsSupported = major > 22 || (major === 22 && minor >= 8);

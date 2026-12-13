@@ -193,6 +193,27 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.ok(Date.now() - t0 < 15_000, 'promptly');
     });
 
+    it('the model finds the conversation too long (a context-length 400): the turn ends – the agent neither hangs nor dies', async () => {
+      const s = await rt.newSession(work, mcpServers);
+      const ended = await Promise.race([
+        rt.prompt(s.sessionId, 'TOO_LONG a conversation the model cannot hold').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 240_000)),
+      ]);
+      assert.notEqual(ended, 'still running', 'the turn ended');
+      assert.equal((await turn('ping after a conversation too long')).stop, 'end_turn', 'the agent still works');
+    });
+
+    it('a tool call whose arguments are not JSON (a weak model): the agent goes on and the turn ends', async () => {
+      const n = mock.log.length;
+      const ended = await Promise.race([
+        rt.prompt(sessionId, 'BAD_ARGS write something').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 180_000)),
+      ]);
+      assert.notEqual(ended, 'still running', 'the turn ended');
+      assert.ok(mock.log.length > n + 1, `the agent went back to the model after the broken call (${ended})`);
+      assert.equal((await turn('ping after broken arguments')).stop, 'end_turn', 'the agent still works');
+    });
+
     it('switches the session to another model (the Model button pins one)', { skip: expect.modelSwitch === true ? false : expect.modelSwitch }, async () => {
       await rt.setModel(sessionId, 'm-quick@mock');
       const n = mock.log.length;

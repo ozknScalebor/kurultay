@@ -6,6 +6,8 @@
  *   MCP_CALL                → calls the Kurultay MCP tool review_comment
  *   RECALL                  → answers whether an earlier user message said "ping"
  *   SLOW                    → answers after a minute (the test stops the turn first)
+ *   TOO_LONG                → every request of that conversation is refused as too long for the model (HTTP 400)
+ *   BAD_ARGS                → calls the agent's file-writing tool with arguments that are not JSON (a weak model)
  *   anything else           → "PONG"
  * After a tool result it answers "DONE". Requests without tools (titles, summaries) get a short title.
  */
@@ -44,12 +46,28 @@ function shellCall(tools: Fn[]): MockReply {
   return { toolCall: { name: fn.name, args } };
 }
 
+/** a tool call whose arguments are cut off in the middle (not JSON), streamed or not */
+function brokenToolCall(name: string, stream: boolean): MockReply {
+  const args = '{"path": "/tmp/x.txt", "content": "hel';
+  const call = { index: 0, id: 'call_broken', type: 'function', function: { name, arguments: args } };
+  if (!stream) return { raw: JSON.stringify({ id: 'b', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [call] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), contentType: 'application/json' };
+  const sse = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+  return { raw: sse({ id: 'b', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [call] } }] }) + sse({ id: 'b', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n', contentType: 'text/event-stream' };
+}
+
 export function agentScript(req: MockRequest): MockReply {
   const msgs = req.messages;
   const tools = fns(req.tools);
+  // the conversation is too long for the model: also its summary (compaction) requests
+  if (msgs.some((m) => m.role === 'user' && /TOO_LONG/.test(text(m)))) return { status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 41250 tokens. Please reduce the length of the messages." };
   if (!tools.length) return { content: 'Contract test' };
   const last = msgs[msgs.length - 1];
   if (last?.role === 'tool') return { content: 'DONE' };
+  if (/BAD_ARGS/.test(lastUser(msgs))) {
+    const fn = writeCall(tools, '/x');
+    const name = 'toolCall' in fn && fn.toolCall ? fn.toolCall.name : tools[0].name;
+    return brokenToolCall(name, req.body.stream === true);
+  }
   const u = lastUser(msgs);
   const w = u.match(/WRITE_FILE (\S+)/);
   if (w) return writeCall(tools, w[1]);

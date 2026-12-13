@@ -229,19 +229,31 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const ctrl = new AbortController();
     // the agent hung up (Stop, or it gave up): stop the model too
     res.on('close', () => { if (!res.writableFinished) ctrl.abort(new Error('the agent closed the request')); });
+    // the conversation is longer than any model's window: said the way agents know (a context-length 400), so they
+    // shorten it themselves – a 503 would only make them send it again
+    const tooLong = (why: string): void => json(400, { error: { message: `This model's maximum context length is exceeded: ${why}. Shorten the conversation (compact it) and send it again.`, type: 'invalid_request_error', code: 'context_length_exceeded' } });
     const list = this.candidates(asked, key, promptTokens, tools);
-    if (!list.length) return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused, busy elsewhere or too small`, type: 'server_error' } }, { 'retry-after': '10' });
+    if (!list.length) {
+      const widest = Math.max(0, ...this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).map((h) => h.caps.contextWindow));
+      if (widest && promptTokens + 1024 > widest) return tooLong(`about ${promptTokens} tokens, and the largest window of the models is ${widest}`);
+      return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused, busy elsewhere or too small`, type: 'server_error' } }, { 'retry-after': '10' });
+    }
     const errors: string[] = [];
+    // a model that found the request too long: the next ones only when their window is larger
+    let tooLongAt = 0;
     this.touch(key, 1);
     try {
       for (const h of list) {
         if (ctrl.signal.aborted) return;
+        if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
         if (r === 'done') return;
         errors.push(r.message);
         if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
+        if (r.kind === 'context_length') tooLongAt = Math.max(tooLongAt, h.caps.contextWindow);
         this.emit('fallback', { from: h.caps.key, reason: r.message, key });
       }
+      if (tooLongAt) return tooLong(errors.filter((e) => /context|token|length/i.test(e)).join(' | ').slice(0, 800) || 'every model that could take it found it too long');
       json(503, { error: { message: `No model answered: ${errors.join(' | ').slice(0, 1500)}`, type: 'server_error' } }, { 'retry-after': '10' });
     } finally {
       this.touch(key, -1);
