@@ -1,0 +1,15 @@
+## Work – 7 steps (0:46) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.7 (the best free model)
+0:03 MODEL Oh My Pi 19.6.0 works on it
+0:35 WAIT still working
+0:41 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTestTool call rejected by user (bash)
+    ! failed
+0:41 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.Sipa
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Reject
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.Sipa

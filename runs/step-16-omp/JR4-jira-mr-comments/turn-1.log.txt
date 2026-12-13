@@ -1,0 +1,224 @@
+## Prepare – fetch · work tree · submodules (0:02) [done]
+0:00 GIT repo: file:///D:/a/_temp/run-work/JR4-jira-mr-comments-remote.git
+0:00 GIT branch: kurultay/KUR-4 → main (goes on from the server)
+0:00 INFO resume: the interrupted work goes on
+0:00 CHANGE request: Review comment on src/siparis/Kalem.java line 10
+
+## Project – skills · rules (0:00) [done]
+0:00 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR4-jira-mr-comments-remote
+
+## Agent (0:35) [done]
+0:02 MODEL Oh My Pi 19.6.0 works on it, on glm-4.7 (kept for this issue)
+0:05 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100.0);
+        }
+    }
+0:05 SEARCH searching: glob: .
+    .gitignore
+    README.md
+    kurultay.config.json
+    # test/siparis/
+    SiparisTest.java
+    # src/siparis/
+    Kalem.java
+    Siparis.java
+    Urun.java
+0:07 READ reading src/siparis/Siparis.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+0:07 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            Urun kitap = new Urun("Kitap", 19.90);
+            esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line total");
+            esit(16.915, new Kalem(kitap, 1, 15).tutar(), "single discounted line");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:25 EDIT editing src/siparis/Kalem.java, test/siparis/SiparisTest.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -3,8 +3,9 @@
+    -/** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    -public final class Kalem {
+    -    private final Urun urun;
+    -    private final int adet;
+    -    private final int indirimYuzde;
+    -
+    -    public Kalem(Urun urun, int adet, int indirimYuzde) {
+    -        if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    +/** One line of an order: a product, how many (1–1000), and the discount of the line in percent (0–100). */
+    +public final class Kalem {
+    +    private final Urun urun;
+    +    private final int adet;
+    +    private final int indirimYuzde;
+    +
+    +    public Kalem(Urun urun, int adet, int indirimYuzde) {
+    +        if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -16,9 +16,21 @@
+    -    public static void main(String[] args) {
+    -        Urun kalem = new Urun("Kalem", 12.50);
+    -        Urun defter = new Urun("Defter", 30.00);
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    -        Urun kitap = new Urun("Kitap", 19.90);
+    -        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line total");
+    -        esit(16.915, new Kalem(kitap, 1, 15).tutar(), "single discounted line");
+    +    private static void firlatir(String ne, Runnable r) {
+    +        try {
+    +            r.run();
+    +            System.out.println("FAIL " + ne + ": expected IllegalArgumentException");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   " + ne);
+    +        }
+    +    }
+    +
+    +    public static void main(String[] args) {
+    +        Urun kalem = new Urun("Kalem", 12.50);
+    +        Urun defter = new Urun("Defter", 30.00);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line total");
+    +        esit(16.915, new Kalem(kitap, 1, 15).tutar(), "single discounted line");
+    +        firlatir("quantity above 1000 rejected", () -> new Kalem(kitap, 1001, 0));
+    +        esit(19900.00, new Siparis().ekle(kitap, 1000).toplam(), "quantity of 1000 accepted");
+0:27 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTestok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   discounted line total
+    ok   single discounted line
+    ok   quantity above 1000 rejected
+    ok   quantity of 1000 accepted
+    all tests passed
+    
+    
+    [took 1.12s]
+0:30 RUN running `[py]`
+    [py]
+    d = await commit.draft()
+    print(d.status())HEAD d736246069 on kurultay/KUR-4 · scope: acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88 (still running: acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88)
+    Selected:
+      ✓ src/siparis/Kalem.java  +2 −1  [acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88]
+      ✓ test/siparis/SiparisTest.java  +12  [acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88]
+    Traceback (most recent call last):
+      File "<cell-4>", line 2, in <module>
+        print(d.status())
+              ^^^^^^^^
+    AttributeError: '_Draft' object has no attribute 'status'
+    
+    [exit code 1]
+    ! failed
+0:32 RUN running `[py]`
+    [py]
+    await d.commit("feat: reject order line quantities above 1000", [
+        "Bulk orders arrive through a separate flow; Kalem now throws",
+        "IllegalArgumentException for adet > 1000 (1 and 1000 stay valid).",
+    ])[kurultay/KUR-4 5bb1d947ec] feat: reject order line quantities above 1000
+    2 path(s): src/siparis/Kalem.java, test/siparis/SiparisTest.java
+    
+    Remaining:
+    HEAD 5bb1d947ec on kurultay/KUR-4 · scope: acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88 (still running: acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88)
+    Selected: nothing
+    {'sha': '5bb1d947eca0d47856d9ad09ecd998fbc2281e01', 'subject': 'feat: reject order line quantities above 1000', 'paths': ['src/siparis/Kalem.java', 'test/siparis/SiparisTest.java'], 'parent': 'd73624606913b9c056eeb28864cee8262cd8c2b1', 'indexNotes': [], 'remaining': {'id': 'dmxlyo5mhcy', 'head': '5bb1d947eca0d47856d9ad09ecd998fbc2281e01', 'scope': ['acp:01a26fe2-208f-73e6-a4f7-6fca78ef4b88']}}
+0:37 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+0:37 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:37 OK merge request updated
+    http://gitlab.local/team/app/-/merge_requests/1
+0:37 OK comments	1 thread answered and resolved

@@ -1,0 +1,60 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..894548d 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -1,6 +1,6 @@
+ package siparis;
+ 
+-/** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
++/** One line of an order: a product, how many (1–1000), and the discount of the line in percent (0–100). */
+ public final class Kalem {
+     private final Urun urun;
+     private final int adet;
+@@ -8,6 +8,7 @@ public final class Kalem {
+ 
+     public Kalem(Urun urun, int adet, int indirimYuzde) {
+         if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
++        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+         this.urun = urun;
+         this.adet = adet;
+@@ -23,6 +24,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..2943788 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -13,12 +13,27 @@ public final class SiparisTest {
+         }
+     }
+ 
++    private static void firlatir(String ne, Runnable r) {
++        try {
++            r.run();
++            System.out.println("FAIL " + ne + ": expected IllegalArgumentException");
++            failed++;
++        } catch (IllegalArgumentException e) {
++            System.out.println("ok   " + ne);
++        }
++    }
++
+     public static void main(String[] args) {
+         Urun kalem = new Urun("Kalem", 12.50);
+         Urun defter = new Urun("Defter", 30.00);
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        Urun kitap = new Urun("Kitap", 19.90);
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line total");
++        esit(16.915, new Kalem(kitap, 1, 15).tutar(), "single discounted line");
++        firlatir("quantity above 1000 rejected", () -> new Kalem(kitap, 1001, 0));
++        esit(19900.00, new Siparis().ekle(kitap, 1000).toplam(), "quantity of 1000 accepted");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);
