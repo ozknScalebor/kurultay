@@ -1,0 +1,132 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,54 @@
++"""Komut satırından verilen sayıların ortalamasını yazan küçük bir araç.
++
++Kullanım:
++    python ortalama.py 1 2 3      -> 2.0
++    python ortalama.py 4 10 6.5   -> 6.833333333333333
++
++Hiç sayı verilmezse veya geçersiz bir girdi olursa hata mesajını
++stderr'e yazar ve 2 çıkış koduyla kapanır.
++"""
++
++import sys
++
++
++def ortalama(sayilar):
++    """Sayı listesinin aritmetik ortalamasını döndürür.
++
++    Boş liste verilirse ValueError yükseltir.
++    """
++    if not sayilar:
++        raise ValueError("En az bir sayı gerekli.")
++    return sum(sayilar) / len(sayilar)
++
++
++def sayilari_ayristir(argv):
++    """Komut satırı bağımsız değişkenlerini float listesine çevirir.
++
++    Geçersiz bir girdi görürse ValueError yükseltir.
++    """
++    sayilar = []
++    for metin in argv:
++        try:
++            sayilar.append(float(metin))
++        except ValueError:
++            raise ValueError(f"Geçersiz sayı: {metin!r}")
++    return sayilar
++
++
++def main(argv=None):
++    """Aracın giriş noktası; çıkış kodunu döndürür."""
++    if argv is None:
++        argv = sys.argv[1:]
++    try:
++        sayilar = sayilari_ayristir(argv)
++        sonuc = ortalama(sayilar)
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        print("Kullanım: python ortalama.py <sayı> [<sayı> ...]", file=sys.stderr)
++        return 2
++    print(sonuc)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,72 @@
++"""ortalama.py için birim testleri. Çalıştırmak için:
++
++    python -m unittest -v
++"""
++
++import io
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from unittest.mock import patch
++
++from ortalama import main, ortalama, sayilari_ayristir
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 4.0]), 8.0 / 3)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-2, 2]), 0.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([7]), 7.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class SayilariAyristirTest(unittest.TestCase):
++    def test_gecerli_girdiler(self):
++        self.assertEqual(
++            sayilari_ayristir(["1", "2.5", "-3"]),
++            [1.0, 2.5, -3.0],
++        )
++
++    def test_gecersiz_girdi_hata_verir(self):
++        with self.assertRaises(ValueError):
++            sayilari_ayristir(["1", "abc"])
++
++
++class MainTest(unittest.TestCase):
++    def calistir(self, argv):
++        cikti, hata = io.StringIO(), io.StringIO()
++        with patch.object(sys, "argv", ["ortalama.py"] + argv), \
++                redirect_stdout(cikti), redirect_stderr(hata):
++            kod = main(argv)
++        return kod, cikti.getvalue().strip(), hata.getvalue()
++
++    def test_ortalamayi_yazdirir(self):
++        kod, cikti, _ = self.calistir(["1", "2", "3", "4"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti, "2.5")
++
++    def test_argumansiz_hata(self):
++        kod, cikti, hata = self.calistir([])
++        self.assertEqual(kod, 2)
++        self.assertEqual(cikti, "")
++        self.assertIn("En az bir sayı gerekli", hata)
++
++    def test_gecersiz_girdi_hata(self):
++        kod, cikti, hata = self.calistir(["1", "x"])
++        self.assertEqual(kod, 2)
++        self.assertEqual(cikti, "")
++        self.assertIn("Geçersiz sayı", hata)
++
++
++if __name__ == "__main__":
++    unittest.main()
