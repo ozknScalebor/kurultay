@@ -1,0 +1,52 @@
+## Work – 10 steps (0:57) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 SEARCH searching: LAST_MODIFIED|LongColumn
+    Found 2 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:
+      Line 25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    
+      Line 47:                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    
+0:04 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,1 @@
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +                IntColumn.PAGES);
+0:07 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -3,1 +3,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:09 RUN running `mvn -pl pdfsam-tools/pdfsam-extract -am test -DfailIfNoTests=false "-Dmaven.antrun.skip=true" "-P!ci-javafx-provided" "-DskipTests=pdfsam-ui-components" 2>&1 | Select-Object -Last 20`
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] 
+    [INFO] PDFsam ............................................. SUCCESS [  0.154 s]
+    [INFO] PDFsam internationalization ........................ SUCCESS [  4.289 s]
+    [INFO] PDFsam model ....................................... SUCCESS [  4.568 s]
+    [INFO] PDFsam persistence ................................. SUCCESS [  3.553 s]
+    [INFO] PDFsam themes ...................................... SUCCESS [  0.054 s]
+    [INFO] PDFsam test ........................................ SUCCESS [  0.068 s]
+    [INFO] PDFsam core ........................................ SUCCESS [  4.838 s]
+    [INFO] PDFsam JavaFx components ........................... SUCCESS [ 16.776 s]
+    [INFO] PDFsam extract tool ................................ SUCCESS [  7.488 s]
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  42.138 s
+    [INFO] Finished at: 2026-12-13T17:06:53Z
+    [INFO] ------------------------------------------------------------------------
+    
+0:09 WAIT the agent asks: The agent wants to run: mvn -pl pdfsam-tools/pdfsam-extract -am test -DfailIfNoTests=false "-Dmaven.antrun.skip=true" "-P!ci-javafx-provided" "-DskipTests=pdfsam-ui-components" 2>&1 | Select-Object -Last 20 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: mvn -pl pdfsam-tools/pdfsam-extract -am test -DfailIfNoTests=false "-Dmaven.antrun.skip=true" "-P!ci-javafx-provided" "-DskipTests=pdfsam-ui-components" 2>&1 | Select-Object -Last 20 (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:40 WAIT still working
+0:57 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2

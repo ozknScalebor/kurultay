@@ -1,0 +1,1 @@
+Düzeltildi: `Fatura.kdv()` yüzde hesabını 1000'e bölmek yerine 100'e bölüyor (`src/fatura/Fatura.java:18`). `%20` KDV için 1000 → 1200 doğrulayan test eklendi (`test/fatura/FaturaTest.java:9`). Testler geçti.

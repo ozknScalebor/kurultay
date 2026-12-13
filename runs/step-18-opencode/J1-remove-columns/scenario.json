@@ -1,0 +1,80 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T15:25:42.353Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T15-25-44-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T15-25-44-956bf8-2026-12-13T15-25-44-1\\changes.diff",
+        "tokens": 94037,
+        "requests": 12,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 24,
+      "seconds": 2706.058
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 21915,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 31945,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 45997,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 56024,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 60039,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 66045,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 2702929,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 2707.93
+}

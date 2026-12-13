@@ -1,0 +1,76 @@
+## Work – 12 steps (3:43) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:04 SEARCH searching: a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\test.js
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\stats.js
+0:35 WAIT still working
+3:22 READ reading stats.js
+    // Small statistics helpers.
+    function sum(xs) {
+      return xs.reduce((a, b) => a + b, 0);
+    }
+    
+    function average(xs) {
+      return xs.length ? sum(xs) / xs.length : 0;
+    }
+    
+    function max(xs) {
+      return xs.length ? Math.max(...xs) : undefined;
+    }
+    
+    module.exports = { sum, average, max };
+3:22 READ reading test.js
+    const assert = require('node:assert/strict');
+    const { sum, average, max } = require('./stats');
+    
+    assert.equal(sum([1, 2, 3]), 6);
+    assert.equal(average([2, 4]), 3);
+    assert.equal(average([]), 0);
+    assert.equal(max([3, 9, 1]), 9);
+    console.log('ok');
+3:33 EDIT editing stats.js
+    --- a/stats.js
+    +++ b/stats.js
+    @@ -5,1 +5,8 @@
+    -module.exports = { sum, average, max };
+    +function median(xs) {
+    +  if (!xs.length) return 0;
+    +  const sorted = [...xs].sort((a, b) => a - b);
+    +  const mid = Math.floor(sorted.length / 2);
+    +  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    +}
+    +
+    +module.exports = { sum, average, max, median };
+3:37 EDIT editing test.js
+    --- a/test.js
+    +++ b/test.js
+    @@ -1,6 +1,10 @@
+    -const { sum, average, max } = require('./stats');
+    -
+    -assert.equal(sum([1, 2, 3]), 6);
+    -assert.equal(average([2, 4]), 3);
+    -assert.equal(average([]), 0);
+    -assert.equal(max([3, 9, 1]), 9);
+    +const { sum, average, max, median } = require('./stats');
+    +
+    +assert.equal(sum([1, 2, 3]), 6);
+    +assert.equal(average([2, 4]), 3);
+    +assert.equal(average([]), 0);
+    +assert.equal(max([3, 9, 1]), 9);
+    +assert.equal(median([3, 1, 2]), 2);
+    +assert.equal(median([4, 1, 3, 2]), 2.5);
+    +assert.equal(median([5]), 5);
+    +assert.equal(median([]), 0);
+3:39 RUN running `node test.js`
+    ok
+    
+3:39 WAIT the agent asks: The agent wants to run: node test.js (D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:40 CHANGE you answered: Allow
+    The agent wants to run: node test.js (D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi)
+3:43 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +8/-1
+    test.js +5/-1

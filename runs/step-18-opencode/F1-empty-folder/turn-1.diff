@@ -1,0 +1,67 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,27 @@
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("Hiç sayı verilmedi")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    try:
++        sayilar = [float(s) for s in argv]
++    except ValueError:
++        print("Hata: Tüm girdiler sayı olmalı", file=sys.stderr)
++        return 1
++    try:
++        sonuc = ortalama(sayilar)
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++    print(sonuc)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,34 @@
++import unittest
++
++from ortalama import main, ortalama
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertEqual(ortalama([1.5, 2.5]), 2.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-2, 2]), 0.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++    def test_main_gecerli_girdi(self):
++        self.assertEqual(main(["1", "2", "3"]), 0)
++
++    def test_main_bos_girdi(self):
++        self.assertEqual(main([]), 1)
++
++    def test_main_gecersiz_girdi(self):
++        self.assertEqual(main(["a", "2"]), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()

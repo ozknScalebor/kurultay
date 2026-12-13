@@ -1,0 +1,10 @@
+--- a/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
++++ b/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+@@ -24,7 +24,6 @@
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+-import org.pdfsam.ui.components.selection.multiple.PaceColumn;
+ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+ import org.pdfsam.ui.components.selection.multiple.ReverseColumn;
+ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;

@@ -1,0 +1,1 @@
+Pace özelliği varsayılan olarak "1" değerine ayarlanmış durumda; Sütun kaldırıldıktan sonra karışım adımı etkin bir şekilde sabitlenir. Uygulama kodunu ve testleri buna göre güncelleyeceğim.

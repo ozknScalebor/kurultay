@@ -1,0 +1,36 @@
+{
+  "id": "J3-where",
+  "group": "java",
+  "title": "A question about the code",
+  "agent": "opencode",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T16:11:20.346Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T16-11-20-1",
+      "text": "Seçim tablosuna eklenen bir PDF dosyasının sayfa sayısı hangi sınıfta okunuyor?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 22806,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 8,
+      "seconds": 10.033
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 10.035
+}

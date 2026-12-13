@@ -1,0 +1,144 @@
+--- a/README.md
++++ b/README.md
+@@ -82,6 +82,10 @@
+ '123.5 million'
+ >>> humanize.intword(12345591313)
+ '12.3 billion'
++>>> humanize.intword(123455913, short=True)
++'123.5M'
++>>> humanize.intword(12345591313, short=True)
++'12.3B'
+ >>> humanize.apnumber(4)
+ 'four'
+ >>> humanize.apnumber(41)
+--- a/src/humanize/number.py
++++ b/src/humanize/number.py
+@@ -219,9 +219,23 @@
+     NS_("decillion", "decillion"),
+     NS_("googol", "googol"),
+ )
++_SHORT_POWER_SUFFIXES = (
++    "K",
++    "M",
++    "B",
++    "T",
++    "Qa",
++    "Qi",
++    "Sx",
++    "Sp",
++    "Oc",
++    "No",
++    "Dc",
++    "Gg",
++)
+ 
+ 
+-def intword(value: NumberOrString, format: str = "%.1f") -> str:
++def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+     """Converts a large integer to a friendly text representation.
+ 
+     Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+@@ -228,6 +242,8 @@
+     1_200_000 becomes "1.2 million" and "1_200_000_000" becomes "1.2 billion". Supports
+     up to decillion (33 digits) and googol (100 digits).
+ 
++    With `short=True`, compact suffixes are used instead: "1.2M", "3.4B", "5.6T".
++
+     Examples:
+         ```pycon
+         >>> intword("100")
+@@ -244,6 +260,12 @@
+         'None'
+         >>> intword("1234000", "%0.3f")
+         '1.234 million'
++        >>> intword("12400", short=True)
++        '12.4K'
++        >>> intword(1_200_000, short=True)
++        '1.2M'
++        >>> intword(3_400_000_000, short=True)
++        '3.4B'
+ 
+         ```
+ 
+@@ -251,6 +273,7 @@
+         value (int, float, str): Integer to convert.
+         format (str): To change the number of decimal or general format of the number
+             portion.
++        short (bool): Use compact suffixes, such as K, M and B, without a space.
+ 
+     Returns:
+         str: Friendly text representation as a string, unless the value passed could not
+@@ -292,11 +315,16 @@
+         ordinal += 1
+         rounded_value = 1.0
+ 
+-    singular, plural = human_powers[ordinal]
+-    unit = _ngettext(singular, plural, math.ceil(rounded_value))
++    if short:
++        suffix = _SHORT_POWER_SUFFIXES[ordinal]
++    else:
++        singular, plural = human_powers[ordinal]
++        suffix = _ngettext(singular, plural, math.ceil(rounded_value))
+     decimal_sep = decimal_separator()
+     number = (format % rounded_value).replace(".", decimal_sep)
+-    return f"{negative_prefix}{number} {unit}"
++    if short:
++        return f"{negative_prefix}{number}{suffix}"
++    return f"{negative_prefix}{number} {suffix}"
+ 
+ 
+ def apnumber(value: NumberOrString) -> str:
+--- a/tests/test_number.py
++++ b/tests/test_number.py
+@@ -93,6 +93,7 @@
+ def test_intword_powers() -> None:
+     # make sure that powers & human_powers have the same number of items
+     assert len(number.powers) == len(number.human_powers)
++    assert len(number.powers) == len(number._SHORT_POWER_SUFFIXES)
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -146,6 +147,43 @@
+ )
+ def test_intword(test_args: list[str], expected: str) -> None:
+     assert humanize.intword(*test_args) == expected
++
++
++@pytest.mark.parametrize(
++    "test_args, expected",
++    [
++        ((100,), "100"),
++        ((-100,), "-100"),
++        ((1000,), "1.0K"),
++        ((-1000,), "-1.0K"),
++        ((12400,), "12.4K"),
++        ((1200000,), "1.2M"),
++        ((1290000,), "1.3M"),
++        ((999999999,), "1.0B"),
++        ((3400000000,), "3.4B"),
++        ((1200000000000,), "1.2T"),
++        ((1200000000000000,), "1.2Qa"),
++        ((1200000000000000000,), "1.2Qi"),
++        ((1200000000000000000000,), "1.2Sx"),
++        ((1200000000000000000000000,), "1.2Sp"),
++        ((1200000000000000000000000000,), "1.2Oc"),
++        ((1200000000000000000000000000000,), "1.2No"),
++        ((8100000000000000000000000000000000,), "8.1Dc"),
++        ((2e100,), "2.0Gg"),
++        ((None,), "None"),
++        ((math.nan,), "NaN"),
++        ((math.inf,), "+Inf"),
++        ((-math.inf,), "-Inf"),
++        (("nan",), "NaN"),
++        (("-inf",), "-Inf"),
++        ((12400, "%0.2f"), "12.40K"),
++        ((1234567, "%.0f"), "1M"),
++        ((1234567, "%.2f"), "1.23M"),
++        ((999499, "%.0f"), "999K"),
++    ],
++)
++def test_intword_short(test_args: tuple[typing.Any, ...], expected: str) -> None:
++    assert humanize.intword(*test_args, short=True) == expected
+ 
+ 
+ def test_intword_rounding_rollover() -> None:

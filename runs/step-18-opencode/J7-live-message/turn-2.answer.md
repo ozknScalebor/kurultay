@@ -1,0 +1,1 @@
+Tamamlandı. `LongColumn.LAST_MODIFIED` sütunu kaldırıldı ve artık kullanılmayan `LongColumn` import'u silindi (ExtractSelectionPane.java:46). Tabloda artık Loading, Name, Folder ve Pages sütunları var. Testler geçti (5/5).
