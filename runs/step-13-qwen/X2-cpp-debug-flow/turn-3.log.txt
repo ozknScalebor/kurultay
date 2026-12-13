@@ -1,0 +1,52 @@
+## Work – 8 steps (0:35) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:06 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -25,1 +25,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:18 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -28,0 +28,13 @@
+    +
+    +  olcum::Ring<4> partial;
+    +  partial.push(10.0);
+    +  eq(10.0, partial.average(), "a partially filled ring with one sample");
+    +  partial.push(20.0);
+    +  eq(15.0, partial.average(), "a partially filled ring with two samples");
+    +  partial.push(30.0);
+    +  eq(20.0, partial.average(), "a partially filled ring with three samples");
+    +
+    +  olcum::Filter boot;
+    +  boot.add(10.0);
+    +  boot.add(20.0);
+    +  eq(20.0, boot.add(30.0), "the screen average after boot (10, 20, 30)");
+0:23 RUN running `g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o %TEMP%\test_ring.exe && %TEMP%\test_ring.exe`
+    Directory: (root)
+    Output (stdout and stderr combined): ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a partially filled ring with one sample
+    ok   a partially filled ring with two samples
+    ok   a partially filled ring with three samples
+    ok   the screen average after boot (10, 20, 30)
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8784
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:23 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o %TEMP%\test_ring.exe && %TEMP%\test_ring.exe (Compile tests with g++ and run them)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o %TEMP%\test_ring.exe && %TEMP%\test_ring.exe (Compile tests with g++ and run them)
+0:35 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +13/-0
