@@ -154,6 +154,17 @@ const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`,
  * the recommended option (all of them where several are allowed), else the first; a question
  * without options lets the agent decide.
  */
+/**
+ * Whether a step's message while the agent works (messageAfterAgentSec: [seconds, text]) is due: the
+ * turn runs, the agent has started, and the seconds are up or the agent has already taken its first
+ * steps – a fast agent may be done before the seconds are up, and the message would come too late.
+ */
+export function messageDue(step, agentAt, now, lines, running) {
+  if (!step.messageAfterAgentSec || !agentAt || !running) return false;
+  const working = lines.filter((l) => ['search', 'read', 'edit', 'write', 'run'].includes(l.k)).length >= 2;
+  return now - agentAt > step.messageAfterAgentSec[0] * 1000 || working;
+}
+
 export function suggestedAnswers(questions) {
   return questions.map((q) => {
     const opts = q.options ?? [];
@@ -404,7 +415,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
       await svc.call('sessions.stop', { id });
     }
-    if (!messaged && step.messageAfterAgentSec && agentAt && Date.now() - agentAt > step.messageAfterAgentSec[0] * 1000 && s.running) {
+    if (!messaged && messageDue(step, agentAt, Date.now(), lines, s.running)) {
       messaged = true;
       rec.events.push({ at: Date.now() - t0, what: `message: ${step.messageAfterAgentSec[1]}` });
       await svc.call('sessions.send', { id, text: step.messageAfterAgentSec[1] });

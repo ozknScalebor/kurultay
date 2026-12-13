@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 type Harness = {
+  messageDue: (step: { messageAfterAgentSec?: [number, string] }, agentAt: number | undefined, now: number, lines: Array<{ k: string; what?: string }>, running: boolean) => boolean;
   suggestedAnswers: (q: Array<{ question: string; multiSelect?: boolean; options?: Array<{ label: string; recommended?: boolean }> }>) => string[];
 };
 const load = async () => (await import(new URL('../../../scripts/scenarios.mjs', import.meta.url).href)) as Harness;
@@ -19,5 +20,24 @@ describe('scenario harness: the agent asks and nobody is there', () => {
       ]),
       ['b', 'x, z', 'p', 'first', 'You decide – go with what you think is best.', 'You decide – go with what you think is best.'],
     );
+  });
+});
+
+describe('scenario harness: a message while the agent works', () => {
+  const step = { messageAfterAgentSec: [40, 'and the other column too'] as [number, string] };
+  const started = [{ k: 'model', what: 'Qwen Code 0.29.10 works on it' }];
+  it('is written as soon as the agent has taken its first steps – a fast agent was done before 40 s and the message never came while it worked', async () => {
+    const h = await load();
+    assert.equal(h.messageDue(step, 1000, 4000, started, true), false, 'not before the agent does anything');
+    assert.equal(h.messageDue(step, 1000, 4000, [...started, { k: 'search', what: 'searching: Glob' }], true), false, 'one step is not yet work under way');
+    assert.equal(h.messageDue(step, 1000, 6000, [...started, { k: 'search', what: 'searching: Glob' }, { k: 'read', what: 'reading a.java' }], true), true);
+    assert.equal(h.messageDue(step, 1000, 42_000, started, true), true, 'or when the seconds are up');
+  });
+  it('is not written before the agent starts, after the turn ended, or by a step without one', async () => {
+    const h = await load();
+    const busy = [...started, { k: 'search' }, { k: 'edit' }];
+    assert.equal(h.messageDue(step, undefined, 99_000, busy, true), false);
+    assert.equal(h.messageDue(step, 1000, 99_000, busy, false), false);
+    assert.equal(h.messageDue({}, 1000, 99_000, busy, true), false);
   });
 });
