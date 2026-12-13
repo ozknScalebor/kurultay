@@ -1,0 +1,83 @@
+{
+  "summary": "2 scenarios: 1 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "G1-go-function",
+      "title": "Go: a new function beside an existing one, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 38.55,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "no result",
+          "detail": "nothing changed and nothing answered (done)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "comma\\.go NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "comma_test\\.go NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/CommaWithSep/ NOT found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 38.095
+        }
+      ]
+    },
+    {
+      "id": "P1-python-option",
+      "title": "Python: a new option of a function, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 196.876,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/number\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_number\\.py changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "README.md",
+            "src/humanize/number.py",
+            "tests/test_number.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 196.435
+        }
+      ]
+    }
+  ]
+}

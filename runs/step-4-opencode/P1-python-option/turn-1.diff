@@ -1,0 +1,145 @@
+--- a/README.md
++++ b/README.md
+@@ -82,6 +82,8 @@
+ '123.5 million'
+ >>> humanize.intword(12345591313)
+ '12.3 billion'
++>>> humanize.intword(12345591313, short=True)
++'12.3B'
+ >>> humanize.apnumber(4)
+ 'four'
+ >>> humanize.apnumber(41)
+--- a/src/humanize/number.py
++++ b/src/humanize/number.py
+@@ -220,8 +220,24 @@
+     NS_("googol", "googol"),
+ )
+ 
++# Locale-independent suffixes for the compact form used by intword(short=True).
++short_human_powers = (
++    "K",
++    "M",
++    "B",
++    "T",
++    "Qa",
++    "Qi",
++    "Sx",
++    "Sp",
++    "Oc",
++    "No",
++    "Dc",
++    "Gg",
++)
+ 
+-def intword(value: NumberOrString, format: str = "%.1f") -> str:
++
++def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+     """Converts a large integer to a friendly text representation.
+ 
+     Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+@@ -244,6 +260,10 @@
+         'None'
+         >>> intword("1234000", "%0.3f")
+         '1.234 million'
++        >>> intword(1_200_000, short=True)
++        '1.2M'
++        >>> intword(3_400_000_000, short=True)
++        '3.4B'
+ 
+         ```
+ 
+@@ -251,6 +271,8 @@
+         value (int, float, str): Integer to convert.
+         format (str): To change the number of decimal or general format of the number
+             portion.
++        short (bool): To use compact suffixes like "K", "M" and "B" instead of the
++            spelled-out unit.
+ 
+     Returns:
+         str: Friendly text representation as a string, unless the value passed could not
+@@ -292,10 +314,12 @@
+         ordinal += 1
+         rounded_value = 1.0
+ 
+-    singular, plural = human_powers[ordinal]
+-    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     decimal_sep = decimal_separator()
+     number = (format % rounded_value).replace(".", decimal_sep)
++    if short:
++        return f"{negative_prefix}{number}{short_human_powers[ordinal]}"
++    singular, plural = human_powers[ordinal]
++    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     return f"{negative_prefix}{number} {unit}"
+ 
+ 
+--- a/tests/test_number.py
++++ b/tests/test_number.py
+@@ -148,6 +148,68 @@
+     assert humanize.intword(*test_args) == expected
+ 
+ 
++@pytest.mark.parametrize(
++    "test_args, expected",
++    [
++        (["0", True], "0"),
++        (["100", True], "100"),
++        (["-100", True], "-100"),
++        (["1000", True], "1.0K"),
++        (["12400", True], "12.4K"),
++        (["12490", True], "12.5K"),
++        (["1000000", True], "1.0M"),
++        (["-1000000", True], "-1.0M"),
++        (["1200000", True], "1.2M"),
++        (["1290000", True], "1.3M"),
++        (["999999999", True], "1.0B"),
++        (["1000000000", True], "1.0B"),
++        (["-1000000000", True], "-1.0B"),
++        (["2000000000", True], "2.0B"),
++        (["999999999999", True], "1.0T"),
++        (["1000000000000", True], "1.0T"),
++        (["6000000000000", True], "6.0T"),
++        (["-6000000000000", True], "-6.0T"),
++        (["999999999999999", True], "1.0Qa"),
++        (["1000000000000000", True], "1.0Qa"),
++        (["1300000000000000", True], "1.3Qa"),
++        (["-1300000000000000", True], "-1.3Qa"),
++        ([10**18, True], "1.0Qi"),
++        ([10**21, True], "1.0Sx"),
++        ([10**24, True], "1.0Sp"),
++        ([10**27, True], "1.0Oc"),
++        ([10**30, True], "1.0No"),
++        (["3500000000000000000000", True], "3.5Sx"),
++        (["8100000000000000000000000000000000", True], "8.1Dc"),
++        ([10**100, True], "1.0Gg"),
++        ([2e100, True], "2.0Gg"),
++        ([None, True], "None"),
++        ([math.nan, True], "NaN"),
++        ([math.inf, True], "+Inf"),
++        ([-math.inf, True], "-Inf"),
++        (["1234000", "%0.2f", True], "1.23M"),
++        (["1234567", "%.0f", True], "1M"),
++        (["1234567", "%.3f", True], "1.235M"),
++        (["999500", "%.0f", True], "1M"),
++        (["999499", "%.0f", True], "999K"),
++    ],
++)
++def test_intword_short(test_args: list[str], expected: str) -> None:
++    assert humanize.intword(*test_args) == expected
++
++
++def test_intword_short_rounding_rollover() -> None:
++    # Values that round up to the next power must carry to the next unit,
++    # also in short mode.
++    assert humanize.intword(10**24 - 1, short=True) == "1.0Sp"
++    assert humanize.intword(10**27 - 1, "%.0f", short=True) == "1Oc"
++
++
++def test_intword_default_is_not_short() -> None:
++    # The default behaviour must stay unchanged.
++    assert humanize.intword(1_200_000) == "1.2 million"
++    assert humanize.intword(3_400_000_000) == "3.4 billion"
++
++
+ def test_intword_rounding_rollover() -> None:
+     """Values that round up to the next power must carry to the next unit.
+ 
