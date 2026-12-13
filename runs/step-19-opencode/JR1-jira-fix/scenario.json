@@ -1,0 +1,59 @@
+{
+  "id": "JR1-jira-fix",
+  "group": "jira",
+  "title": "A Jira issue worked on unattended: the fix on a branch, a merge request to main, a comment on the issue",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "merge-request",
+      "commit": "^(fix|feat)(\\(.+\\))?: ",
+      "comment": "merge|birleştirme|http"
+    },
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-13T17:33:11.035Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-1",
+      "jira": true,
+      "text": "Sipariş toplamında satır indirimi uygulanmıyor\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git,target_branch:main}",
+      "result": {
+        "status": "no-change",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 22,
+      "seconds": 82.943
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 344,
+      "what": "Jira issue KUR-1: Sipariş toplamında satır indirimi uygulanmıyor"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "jira": {
+    "status": "no-change",
+    "branch": "kurultay/KUR-1",
+    "mrs": [],
+    "comments": [
+      "Kurultay checked this issue and found nothing to change:\nKUR-1'i inceledim; gereken düzeltme bu daldaki kodda zaten mevcut ve doğrulandı:\n\n- **İndirim uygulanıyor:** `Kalem.tutar()` satır indirimini hesaba katıyor (`brut * (1 - indirimYuzde / 100.0)`, src/siparis/Kalem.java:24-27) ve `Siparis.toplam()` bu indirimli tutarları toplayıp kuruşa yuvarlıyor (src/siparis/Siparis.java:25-29).\n- **Sorundaki örnek doğru:** 19,90 TL × 3, %15 indirim → 50,75 TL üretiliyor; bildirilen 59,70 TL hatası yeniden üretilemedi.\n- **Kabul kriterindeki birim testi mevcut:** test/siparis/SiparisTest.java:23-24 tam müşteri senaryosunu yakalıyor (indirim uygulanmasaydı FAIL olurdu); özet çıktısı için ayrı kontrol de var (satır 27-34).\n- **Derleme ve testler:** `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` → 8/8 kontrol geçti, \"all tests passed\".\n\n**Varsayımım:** Daldaki mevcut kodun düzeltme sonrası durumu içerdiğini kabul ettim — hata kodda yeniden üretilemediği için kod değişikliği yapmadım; yalnızca doğruladım. Değişiklik olmadığı için commit gerekmedi (çalışma ağacı temiz).\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+    ],
+    "commits": []
+  },
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 84.882
+}

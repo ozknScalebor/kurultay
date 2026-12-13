@@ -1,0 +1,1 @@
+You rejected `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`: the agent did not run it and stopped there. Say what to do instead, or allow it when it asks again.

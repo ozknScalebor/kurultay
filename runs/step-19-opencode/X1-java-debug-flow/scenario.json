@@ -1,0 +1,137 @@
+{
+  "id": "X1-java-debug-flow",
+  "group": "flow",
+  "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+  "agent": "opencode",
+  "expect": {
+    "turnChanges": [
+      false,
+      false,
+      true
+    ],
+    "answer": [
+      "indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0"
+    ],
+    "changes": {
+      "include": [
+        "Kalem\\.java",
+        "test/siparis/"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-13T17:27:56.680Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T17-27-56-1",
+      "text": "Müşteriler sipariş özetindeki toplam tutarın bazen yanlış olduğunu söylüyor, özellikle indirimli ürünlerde. Kodu inceleyip bunun nedeni ne olabilir, söyler misin? Henüz hiçbir şeyi değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 56872,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 48.117
+    },
+    {
+      "n": 2,
+      "id": "2026-12-13T17-28-44-2",
+      "text": "Ek bilgi: 19,90 TL'lik bir kitaptan 3 adet aldım, satırda %15 indirim var. 50,75 TL bekliyorum ama özette 59,70 TL çıkıyor. İndirimsiz siparişler doğru. Bulduğun neden bunu açıklıyor mu? Hâlâ değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 48474,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 8,
+      "seconds": 20.023
+    },
+    {
+      "n": 3,
+      "id": "2026-12-13T17-29-04-3",
+      "text": "Tamam, düzelt. Bu durumu yakalayan bir test ekle ve testleri çalıştırıp sonucunu söyle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 13,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-siparis-14252acbb2\\sessions\\desktop-2026-12-13T17-27-56-56d0dc-2026-12-13T17-29-04-3\\changes.diff",
+        "tokens": 311661,
+        "requests": 12
+      },
+      "hasAnswer": true,
+      "events": 24,
+      "seconds": 154.342
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 28088,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 36099,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 38114,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 54132,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 58134,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 60136,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 184415,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 186418,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 204440,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 212463,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 224.109
+}

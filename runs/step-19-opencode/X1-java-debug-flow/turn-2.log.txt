@@ -1,0 +1,29 @@
+## Work – 11 steps (0:19) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:04 RUN running `javac -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" src/siparis/*.java`
+    (no output)
+0:04 WAIT the agent asks: The agent wants to run: javac -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" src/siparis/*.java (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: javac -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" src/siparis/*.java (D:\a\_temp\run-work\java-siparis\java-siparis)
+0:09 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/opencode/OrnekKontrol.java
+0:09 WAIT the agent asks: The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\OrnekKontrol.java, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\OrnekKontrol.java, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+0:12 RUN running `javac -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\OrnekKontrol.java" && java -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" OrnekKontrol`
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TL
+    ---- beklenen: Kitap x3 = 50.75, Toplam = 50.75
+    
+0:12 WAIT the agent asks: The agent wants to run: javac -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\OrnekKontrol.java" && java -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" OrnekKontrol (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: javac -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\OrnekKontrol.java" && java -cp "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" OrnekKontrol (D:\a\_temp\run-work\java-siparis\java-siparis)

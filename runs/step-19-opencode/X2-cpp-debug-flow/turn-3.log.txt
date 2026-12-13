@@ -1,0 +1,42 @@
+## Work – 8 steps (0:26) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:14 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -1,1 +1,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:15 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -2,2 +2,9 @@
+    -  olcum::Ring<4> empty;
+    -  eq(0.0, empty.average(), "an empty ring");
+    +  olcum::Ring<8> partial;
+    +  for (double v : {10.0, 20.0, 30.0}) partial.push(v);
+    +  eq(20.0, partial.average(), "a partially filled ring");
+    +  olcum::Ring<4> empty;
+    +  eq(0.0, empty.average(), "an empty ring");
+    +  olcum::Filter f;
+    +  f.add(10.0);
+    +  f.add(20.0);
+    +  eq(20.0, f.add(30.0), "the screen average while the ring is filling");
+0:17 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe"`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring
+    ok   an empty ring
+    ok   the screen average while the ring is filling
+    all tests passed
+    
+0:17 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:26 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +7/-0
