@@ -1,0 +1,56 @@
+## Work – 9 steps (0:34) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:03 READ reading src/humanize/time.py
+0:07 RUN running `$env:PYTHONPATH='src'; python -c "
+import datetime as dt, humanize
+examples = [dt.timedelta(seconds=3720), dt.timedelta(seconds=3633, days=2, microseconds=123000), dt.timedelta(seconds=45), dt.timedelta(days=400), dt.timedelta(milliseconds=4)]
+for d in examples:
+    print(repr(d), '| naturaldelta:', humanize.naturaldelta(d), '| precisedelta:', humanize.precisedelta(d))
+print()
+print('sup…
+    $ $env:PYTHONPATH='src'; python -c "
+    import datetime as dt, humanize
+    examples = [dt.timedelta(seconds=3720), dt.timedelta(seconds=3633, days=2, microseconds=123000), dt.timedelta(seconds=45), dt.timedelta(days=400), dt.timedelta(milliseconds=4)]
+    for d in examples:
+        print(repr(d), '| naturaldelta:', humanize.naturaldelta(d), '| precisedelta:', humanize.precisedelta(d))
+    print()
+    print('suppress ornek:', humanize.precisedelta(dt.timedelta(seconds=3633, days=2), suppress=['days']))
+    print('min_unit ornek:', humanize.precisedelta(dt.timedelta(seconds=1), minimum_unit='minutes'))
+    print('naturaldelta min_unit ornek:', humanize.naturaldelta(dt.timedelta(milliseconds=4), minimum_unit='milliseconds'))
+    print('naturaldelta months=False:', humanize.naturaldelta(dt.timedelta(days=400), months=False))
+    " && python --version
+0:07 WAIT the agent asks: The agent wants to run: run_commands: $env:PYTHONPATH='src'; python -c " import datetime as dt, humanize examples = [dt.timedelta(seconds=3720), dt.timedel...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:PYTHONPATH='src'; python -c " import datetime as dt, humanize examples = [dt.timedelta(seconds=3720), dt.timedel...
+0:16 RUN running `$env:PYTHONPATH='src'; python -c "
+import sys, types
+m = types.ModuleType('humanize._version'); m.__version__ = 'demo'
+sys.modules['humanize._version'] = m
+import datetime as dt, humanize
+examples = [dt.timedelta(seconds=3720), dt.timedelta(seconds=3633, days=2, microseconds=123000), dt.timedelta(seconds=45), dt.timedelta(days=400), dt.timedelta(milliseconds=4)]
+for d in examples:
+    pr…
+    $ $env:PYTHONPATH='src'; python -c "
+    import sys, types
+    m = types.ModuleType('humanize._version'); m.__version__ = 'demo'
+    sys.modules['humanize._version'] = m
+    import datetime as dt, humanize
+    examples = [dt.timedelta(seconds=3720), dt.timedelta(seconds=3633, days=2, microseconds=123000), dt.timedelta(seconds=45), dt.timedelta(days=400), dt.timedelta(milliseconds=4)]
+    for d in examples:
+        print(f'{str(d):>20} | naturaldelta: {humanize.naturaldelta(d):<15} | precisedelta: {humanize.precisedelta(d)}')
+    print()
+    print('suppress:', humanize.precisedelta(dt.timedelta(seconds=3633, days=2), suppress=['days']))
+    print('min_unit dakika:', humanize.precisedelta(dt.timedelta(seconds=1), minimum_unit='minutes'))
+    print('naturaldelta min_unit:', humanize.naturaldelta(dt.timedelta(milliseconds=4), minimum_unit='milliseconds'))
+    print('months=False:', humanize.naturaldelta(dt.timedelta(days=400), months=False))
+    "
+0:16 WAIT the agent asks: The agent wants to run: run_commands: $env:PYTHONPATH='src'; python -c " import sys, types m = types.ModuleType('humanize._version'); m.__version__ = 'demo...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:PYTHONPATH='src'; python -c " import sys, types m = types.ModuleType('humanize._version'); m.__version__ = 'demo...

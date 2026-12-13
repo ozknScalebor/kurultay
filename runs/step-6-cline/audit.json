@@ -1,0 +1,90 @@
+{
+  "summary": "1 scenarios: 0 pass, 1 warn, 0 fail",
+  "results": [
+    {
+      "id": "W1-flow-analyse-ask-do",
+      "title": "A conversation: analyse, ask, ask again, then do one of the things talked about",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 853.92,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "repeated commands",
+          "detail": "$env:PYTHONPATH='src'; python -c \" ×2"
+        },
+        {
+          "turn": 4,
+          "level": "warn",
+          "check": "repeated commands",
+          "detail": "$run = @' ×2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/time\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_time\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/precisedelta/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/tr_TR|activate/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: nothing changed → 4: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 36.059
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.072
+        },
+        {
+          "n": 3,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 502.791
+        },
+        {
+          "n": 4,
+          "status": "done",
+          "files": [
+            "src/humanize/time.py",
+            "tests/test_time.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 280.488
+        }
+      ]
+    }
+  ]
+}
