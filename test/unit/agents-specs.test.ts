@@ -47,13 +47,13 @@ describe('bundled agents', () => {
     assert.equal(cfg.autoupdate, false, 'locked');
     assert.equal(cfg.share, 'disabled');
     assert.equal(cfg.theme, 'tokyonight', 'other settings pass through');
-    assert.deepEqual(cfg.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny' });
+    assert.deepEqual(cfg.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny', task: 'deny' });
     assert.equal(l.env.HTTPS_PROXY, 'http://127.0.0.1:9');
     for (const k of ['OPENCODE_DISABLE_AUTOUPDATE', 'OPENCODE_DISABLE_LSP_DOWNLOAD', 'OPENCODE_DISABLE_MODELS_FETCH']) assert.equal(l.env[k], '1');
     assert.ok(l.env.XDG_DATA_HOME.startsWith(c.home), 'sessions stay in the agent folder');
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny' });
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny' });
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'read-only' })).env.OPENCODE_CONFIG).permission, { edit: 'deny', bash: 'deny', webfetch: 'deny' }, 'a review cannot edit or run');
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny', task: 'deny' });
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny', task: 'deny' });
+    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'read-only' })).env.OPENCODE_CONFIG).permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'deny' }, 'a review cannot edit or run');
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
   });
 

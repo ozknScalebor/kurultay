@@ -6,6 +6,8 @@
 - **Windows:** the agents are told that Unix tools (`tail`, `grep`, `head` …) may not be there.
 - **Longer answers for known models.** A model whose family publishes its window (GLM, Qwen, Kimi …) may write a quarter of it, up to 16k tokens, before a probe – 4096 cut an agent's edit of a long file in the middle and the turn ended with nothing written.
 - **Review: the merge requests come faster and nothing waits for them.** The pages of the list are read four at a time; the side panel shows the rest of the app at once and adds the merge requests when they come; the work trees of closed merge requests are taken away in the background.
+- **A hung agent no longer holds a turn for ever.** When an agent shows no sign of work for 10 minutes – nothing told, no model request open or made, no step running, no question waiting for an answer – the turn ends with why and the agent's process is started again for the next message. A slow model, a long build or a question the person has not answered yet does not count.
+- **OpenCode works without sub-agents.** What its sub-agents ask never reaches Kurultay, so a sub-agent could wait for an answer for ever; its task tool is off.
 - **Side panel:** the place icons are smaller and have room between them – the chosen one and the one under the mouse no longer run into each other.
 
 ## v0.5.0

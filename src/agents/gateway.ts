@@ -61,6 +61,8 @@ interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; st
 export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fallback: [{ from: string; reason: string; key: GatewayKey }] }> {
   private server?: Server;
   private readonly keys = new Map<string, GatewayKey>();
+  /** per key: the model requests open now, and when the agent last asked for or got something */
+  private readonly busy = new WeakMap<GatewayKey, { open: number; at: number }>();
   port = 0;
 
   constructor(private router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
@@ -167,6 +169,20 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     await new Promise<void>((r) => s.close(() => r()));
   }
 
+  /** what the agent of a key is doing here: model requests open now, and when it last asked for or got something (0: never) */
+  activity(key: string): { open: number; at: number } {
+    const k = this.keys.get(key);
+    const b = k ? this.busy.get(k) : undefined;
+    return b ? { ...b } : { open: 0, at: 0 };
+  }
+
+  private touch(k: GatewayKey, open = 0): void {
+    const b = this.busy.get(k) ?? { open: 0, at: 0 };
+    b.open = Math.max(0, b.open + open);
+    b.at = Date.now();
+    this.busy.set(k, b);
+  }
+
   private auth(req: IncomingMessage): GatewayKey | undefined {
     const h = req.headers.authorization ?? '';
     const k = h.startsWith('Bearer ') ? h.slice(7).trim() : String(req.headers['x-api-key'] ?? '');
@@ -186,6 +202,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       return json(200, { tools: (key.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
     }
     if (url === '/kurultay/tools/call' && req.method === 'POST') {
+      this.touch(key);
       let raw = '';
       for await (const c of req) raw += c;
       let b: { name?: string; arguments?: Record<string, unknown> };
@@ -215,15 +232,20 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const list = this.candidates(asked, key, promptTokens, tools);
     if (!list.length) return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused, busy elsewhere or too small`, type: 'server_error' } }, { 'retry-after': '10' });
     const errors: string[] = [];
-    for (const h of list) {
-      if (ctrl.signal.aborted) return;
-      const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
-      if (r === 'done') return;
-      errors.push(r.message);
-      if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
-      this.emit('fallback', { from: h.caps.key, reason: r.message, key });
+    this.touch(key, 1);
+    try {
+      for (const h of list) {
+        if (ctrl.signal.aborted) return;
+        const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
+        if (r === 'done') return;
+        errors.push(r.message);
+        if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
+        this.emit('fallback', { from: h.caps.key, reason: r.message, key });
+      }
+      json(503, { error: { message: `No model answered: ${errors.join(' | ').slice(0, 1500)}`, type: 'server_error' } }, { 'retry-after': '10' });
+    } finally {
+      this.touch(key, -1);
     }
-    json(503, { error: { message: `No model answered: ${errors.join(' | ').slice(0, 1500)}`, type: 'server_error' } }, { 'retry-after': '10' });
   }
 
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
@@ -266,7 +288,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       const usage = new UsageScanner();
-      const pump = (chunk: Uint8Array): void => { usage.feed(chunk); res.write(chunk); };
+      const pump = (chunk: Uint8Array): void => { usage.feed(chunk); res.write(chunk); this.touch(key); };
       if (!first.done && first.value) pump(first.value);
       while (!first.done) {
         const r = await reader.read();

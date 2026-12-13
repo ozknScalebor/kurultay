@@ -201,7 +201,9 @@ export const opencode: AgentSpec = {
       provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey }, models } },
       model: `kurultay/${autoOf(ctx).id}`,
       small_model: `kurultay/${fastOf(ctx).id}`,
-      permission: { ...perm, webfetch: 'deny' },
+      // no sub-agents (the task tool): what a sub-agent asks never reaches Kurultay over ACP, so it waits
+      // for an answer for ever – and the turn with it (seen with OpenCode 1.19.6)
+      permission: { ...perm, webfetch: 'deny', task: 'deny' },
     };
     const cfg = merge(userSettings(opencode, ctx.settings), locked);
     const file = join(ensure(ctx.home), 'opencode.json');

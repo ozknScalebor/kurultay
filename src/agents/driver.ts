@@ -56,7 +56,17 @@ export interface RuntimeOptions extends LaunchContext {
   readRoots?: string[];
   /** a folder an unattended run may write in: edits inside it are allowed, anything else is refused without asking */
   unattendedRoot?: string;
+  /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
+  activity?: () => { open: number; at: number };
+  /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
+  stuckMs?: number;
 }
+
+/** how long a turn may show no sign of work before Kurultay takes it for stuck */
+export const STUCK_MS = 10 * 60_000;
+
+/** the agent stopped doing anything in a turn: it was stopped and its process ended */
+export class AgentStuckError extends Error {}
 
 const KINDS: ToolKind[] = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'other'];
 
@@ -112,6 +122,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private turnsRunning = new Set<string>();
   /** the folder each session works in (permissions are judged against it) */
   private cwds = new Map<string, string>();
+  /** per session: when the agent last told something, the steps it has running, the questions open */
+  private lastAt = new Map<string, number>();
+  private openSteps = new Map<string, Set<string>>();
+  private asking = new Map<string, number>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -135,7 +149,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // may start on its own keep their caches in the agent's folder, not in the user's home
     const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
     const c = new AcpClient({ command: launch.command, args: launch.args, cwd: this.opts.cwd, env });
-    c.onPermission = (req) => this.onPermission(req);
+    c.onPermission = async (req) => {
+      // a question waiting for its answer: the turn is not stuck, however long the person takes
+      this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 0) + 1);
+      try {
+        return await this.onPermission(req);
+      } finally {
+        this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 1) - 1);
+        this.lastAt.set(req.sessionId, Date.now());
+      }
+    };
     c.on('update', (sid, u) => this.onUpdate(sid, u));
     c.on('stderr', (d) => this.emit('stderr', d));
     c.on('exit', (code) => this.emit('exit', code));
@@ -179,11 +202,39 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** one turn; events arrive on 'event' while it runs */
   async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
     this.turnsRunning.add(sessionId);
+    this.lastAt.set(sessionId, Date.now());
+    const stuckMs = this.opts.stuckMs ?? STUCK_MS;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      const r = await this.need().prompt(sessionId, text);
-      return r.stopReason;
+      const turn = this.need().prompt(sessionId, text);
+      if (!stuckMs) return (await turn).stopReason;
+      turn.catch(() => undefined);
+      // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
+      // work for a long while – nothing told, no model request open or made, no step running, no question
+      // waiting for an answer – the turn ends with an error instead of waiting for ever
+      const stuck = new Promise<never>((_, reject) => {
+        timer = setInterval(() => {
+          if (this.asking.get(sessionId) || this.openSteps.get(sessionId)?.size) return;
+          const gw = this.opts.activity?.();
+          if (gw?.open) return;
+          const quiet = Date.now() - Math.max(this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
+          if (quiet < stuckMs) return;
+          reject(new AgentStuckError(`${this.spec.title} did nothing for ${spanText(quiet)} – no model request, no step running, no question open – so Kurultay stopped it. Send the message again to go on.`));
+        }, Math.max(20, Math.min(30_000, Math.floor(stuckMs / 4))));
+        timer.unref?.();
+      });
+      return (await Promise.race([turn, stuck])).stopReason;
+    } catch (e) {
+      // a hung agent may not hear the cancel either: its process ends (the next turn starts it again)
+      if (e instanceof AgentStuckError) {
+        this.cancel(sessionId);
+        await this.close().catch(() => undefined);
+      }
+      throw e;
     } finally {
+      clearInterval(timer);
       this.turnsRunning.delete(sessionId);
+      this.openSteps.delete(sessionId);
     }
   }
 
@@ -203,6 +254,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   private onUpdate(sid: string, u: AcpUpdate): void {
     const emit = (ev: AgentEvent): boolean => this.emit('event', sid, ev);
+    this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
@@ -222,6 +274,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           diffs: stepDiffs(u) ?? prev?.diffs,
         };
         this.steps.set(id, step);
+        // a step running (or about to): the agent is working even when nothing else happens for a while
+        const open = this.openSteps.get(sid) ?? new Set<string>();
+        if (step.status === 'completed' || step.status === 'failed') open.delete(id);
+        else open.add(id);
+        this.openSteps.set(sid, open);
         emit({ type: 'tool', step });
         return;
       }
@@ -264,6 +321,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
     return pick(answer === 'allow' ? 'allow_once' : answer === 'always' ? 'allow_always' : 'reject_once');
   }
+}
+
+/** "45 s", "10 min" */
+function spanText(ms: number): string {
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
 }
 
 /** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */

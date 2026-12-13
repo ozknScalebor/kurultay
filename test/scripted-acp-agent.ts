@@ -249,6 +249,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text } }] });
     return text;
   }
+  // an agent that hangs: its step fails and it never goes on, not even when asked to stop
+  if (c.name === 'hang') {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });
+    return new Promise<string>(() => undefined);
+  }
   if (c.name === 'ask_user') {
     const ok = await permission(s, c.id, String(a.question ?? 'a question'), 'other', []);
     return ok ? 'the user said yes' : 'the user said no';
