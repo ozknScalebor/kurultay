@@ -1,0 +1,123 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: file:///D:/a/_temp/run-work/JR4-jira-mr-comments-remote.git
+0:00 GIT branch: kurultay/KUR-4 → main (goes on from the server)
+0:00 INFO resume: the interrupted work goes on
+0:00 CHANGE request: Review comment on src/siparis/Kalem.java line 10
+
+## Project – skills · rules (0:00) [done]
+0:00 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR4-jira-mr-comments-remote
+
+## Agent (0:43) [done]
+0:00 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:12 SEARCH searching: tree · D:\a\_temp\run-work\JR4-jira-mr-comments-jira-work\_D_...…
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [33]
+      siparis/  [33]
+        SiparisTest.java  [33]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:12 RUN running `git log --oneline -10`
+    $ git log --oneline -10
+    c29028e fix: apply line discount in order total
+    fbb8705 the project
+0:14 RUN running `type src\siparis\Kalem.java & echo. & type src\siparis\Siparis.java & echo. & type src\siparis\Urun.java & echo. & type test\siparis\SiparisTest.java`
+    $ type src\siparis\Kalem.java & echo. & type src\siparis\Siparis.java & echo. & type src\siparis\Urun.java & echo. & type test\siparis\SiparisTest.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100.0);
+        }
+    }
+     
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+0:22 EDIT editing src/siparis/Kalem.java
+    ! failed
+0:25 EDIT editing src/siparis/Kalem.java
+0:28 EDIT editing test/siparis/SiparisTest.java
+0:31 EDIT editing test/siparis/SiparisTest.java
+0:33 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   line discount applied (3 x 19.90 at 15%)
+    ok   zero discount is the full amount
+    ok   100% discount is free
+    ok   mixed discounted and full-price lines
+    ok   exactly 1000 units is allowed
+    ok   quantity above 1000 is rejected
+    ok   far above 1000 with a discount is rejected
+    all tests passed
+0:36 RUN running `git status --short & git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "feat: reject order lines with more than 1000 units" & git log --oneline -3`
+    $ git status --short & git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "feat: reject order lines with more than 1000 units" & git log --oneline -3
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    [kurultay/KUR-4 6149e05] feat: reject order lines with more than 1000 units
+     2 files changed, 16 insertions(+), 2 deletions(-)
+    6149e05 feat: reject order lines with more than 1000 units
+    c29028e fix: apply line discount in order total
+    fbb8705 the project
+0:43 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+0:43 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:43 OK merge request updated
+    http://gitlab.local/team/app/-/merge_requests/1
+0:43 OK comments	1 thread answered and resolved

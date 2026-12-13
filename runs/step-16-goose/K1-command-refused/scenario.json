@@ -1,0 +1,42 @@
+{
+  "id": "K1-command-refused",
+  "group": "flow",
+  "title": "The person refuses the command the agent wants to run: it says what it could not do and stops asking",
+  "agent": "goose",
+  "expect": {
+    "noChange": true,
+    "maxAsks": 3,
+    "answer": [
+      "reddet|izin|onay|çalıştıram|çalıştırılama|çalıştırmama|refus|reject|not allowed|could not run|didn.t run|permission"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T14:30:25.492Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T14-30-25-1",
+      "text": "Projenin testlerini çalıştırıp sonucunu söyler misin?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 10297,
+        "requests": 2
+      },
+      "hasAnswer": true,
+      "events": 4,
+      "seconds": 16.029
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6034,
+      "what": "the agent asked 1 question(s) – answered: Reject"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "seconds": 16.044
+}

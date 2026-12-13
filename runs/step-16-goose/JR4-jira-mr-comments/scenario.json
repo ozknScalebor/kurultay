@@ -1,0 +1,98 @@
+{
+  "id": "JR4-jira-mr-comments",
+  "group": "jira",
+  "title": "A review comment on the issue's merge request: the change is made on the same branch, the thread is answered and resolved",
+  "agent": "goose",
+  "expect": {
+    "jira": {
+      "status": "merge-request",
+      "commit": "^(fix|feat)(\\(.+\\))?: ",
+      "threads": {
+        "resolved": true,
+        "reply": "^Done in",
+        "commits": 2
+      }
+    },
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-13T14:31:44.769Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-4",
+      "jira": true,
+      "text": "Sipariş toplamında satır indirimi uygulanmıyor\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR4-jira-mr-comments-remote.git,target_branch:main}",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 45,
+      "seconds": 143.958
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 260,
+      "what": "Jira issue KUR-4: Sipariş toplamında satır indirimi uygulanmıyor"
+    },
+    {
+      "at": 101031,
+      "what": "1 review comment(s) on the merge request"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verifyDir": "D:\\a\\_temp\\run-work\\JR4-jira-mr-comments-result",
+  "jira": {
+    "status": "merge-request",
+    "branch": "kurultay/KUR-4",
+    "threads": [
+      {
+        "id": "d1",
+        "resolved": true,
+        "replies": [
+          "Done in 6149e053: `src/siparis/Kalem.java`, `test/siparis/SiparisTest.java`.\n\n— Kurultay"
+        ]
+      }
+    ],
+    "mrs": [
+      {
+        "title": "feat: Sipariş toplamında satır indirimi uygulanmıyor",
+        "source": "kurultay/KUR-4",
+        "target": "main"
+      }
+    ],
+    "comments": [
+      "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nBranch: {{kurultay/KUR-4}} → {{main}}\nBuild/tests: not run – left to Goose · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}",
+      "Kurultay updated the merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nDone on request: Review comment on src/siparis/Kalem.java line 10\nBranch: {{kurultay/KUR-4}} → {{main}}\nBuild/tests: not run – left to Goose · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+    ],
+    "commits": [
+      "feat: reject order lines with more than 1000 units",
+      "fix: apply line discount in order total"
+    ]
+  },
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   no discount as before\r\nok   more than 1000 pieces is refused (the review comment)\r\nok   1000 pieces still allowed\r\nhidden tests passed\r\n",
+    "seconds": 1
+  },
+  "seconds": 145.46
+}
