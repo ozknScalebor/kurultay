@@ -1,0 +1,80 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "cline",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/clamp.py",
+          "has": "def clamp",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T06:04:07.823Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797141847823\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "Cline 3.0.76",
+    "summary": "İnceleme tamamlandı; dört bulgu kaydedildi.\n\n**Değişikliğin özeti:** 88 dosyalık bu değişikliğin neredeyse tamamı (87 dosya, ±22.483 satır) içerik olarak birebir aynı kalan bir satır sonu dönüşümü (LF→CRLF); tek gerçek kod değişikliği, 7 satırlık yeni `src/humanize/clamp.py` modülü.\n\n**Sonuç:** Değişiklik bu haliyle sağlam değil. En önemli iki sorun:\n\n1. **`src/humanize/clamp.py:6` (blocker):** `value > high` durumunda `high` yerine `low` döndürülüyor; `clamp(10, 0, 5)` → `0`.\n2. **`scripts/update-translations.sh:1` (blocker):** Depo geneli LF→CRLF dönüşümü bu bash betiğini bozdu (`do\\r`, `done\\r`, `xgettext \\` artık satır devamı değil); test.yml'deki \"Update translations\" işi ubuntu-latest üzerinde her çalıştırmada düşer.\n\nBunlara ek olarak: yeni modül projenin kendi `ruff` (I002, D100) ve `mypy` strict kapısından geçemez (major) ve hiçbir yerden import edilmiyor — public `humanize.clamp` hâlâ tamamen farklı imzalı `humanize.number.clamp`'ten geliyor, yani modül ölü ve aynı isim için yanıltıcı (minor).\n\n**Kontrol edebildiklerim:** `number.py`, `time.py`, `filesize.py`, `i18n.py`, `lists.py`, `__init__.py`, testler, workflow'lar, `pyproject.toml`, `tox.ini` ve gösterilen tüm diff hunk'ları eski ve yeni metin olarak karşılaştırıldı — bunlar içerik olarak değişmemiş ve kendi içlerinde tutarlı (ör. filesize'daki \"999999 → 1.0 MB\" carry mantığı ve testleri, intword/metric carry mantığı ve testleri doğru çalışıyor). **Kontrol edemediklerim:** Burada komut çalıştırılamadığı için HEAD'e karşı bayt bayt `git diff` yapılamadı; içerik karşılaştırması diff hunk'ları ve dosya okumalarıyla yapıldı. 37 `.po` dosyasının ham baytları ayrı ayrı karşılaştırılmadı (msgfmt/pybabel her iki satır sonunu da tolere ettiğinden işlevsel risk görmüyorum); CRLF'li workflow YAML'ları YAML normalizasyonu nedeniyle güvenli.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/clamp.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "Üst sınır aşıldığında alt sınır döndürülüyor: `clamp(10, 0, 5)` docstring'deki \"Return value limited to the range [low, high]\" sözüne aykırı olarak `5` yerine `0` döndürür. Bu satır `high` döndürmeli.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/clamp.py",
+        "line": 1,
+        "severity": "major",
+        "body": "Bu dosya projenin kendi kalite kapısından geçemez: `from __future__ import annotations` eksik (pyproject.toml'da `lint.isort.required-imports` tanımlı → ruff I002), modül docstring'i yok (ruff D100) ve `def clamp(value, low, high):` tip açıklamasız (tox.ini'deki `mypy .` strict modda no-untyped-def hatası verir). CI'daki lint ve mypy işleri tüm dosyaları taradığından her çalıştırmada başarısız olur.",
+        "text": "def clamp(value, low, high):",
+        "suggestion": "\"\"\"Limit a value to a range.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef clamp(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\""
+      },
+      {
+        "id": "f3",
+        "path": "src/humanize/clamp.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Bu modül hiçbir yerden import edilmiyor: `humanize.clamp` (src/humanize/__init__.py) hâlâ `humanize.number`'dan geliyor ve oradaki `clamp(value, format, floor, ceil, floor_token, ceil_token)` tamamen farklı bir imzaya sahip. Böylece `humanize.clamp` adı iki farklı anlama gelebiliyor. Ya taşımayı tamamlayın (number.py'deki fonksiyon bu modüle, `__init__.py` buradan) ya da dosyayı eklemeyin; mevcut haliyle ölü ve yanıltıcı kod.",
+        "text": "def clamp(value, low, high):"
+      },
+      {
+        "id": "f4",
+        "path": "scripts/update-translations.sh",
+        "line": 1,
+        "severity": "blocker",
+        "body": "Değişikliğin satır sonu dönüşümü (LF→CRLF) bu dosyayı bozdu: her satır `\\r` ile bitiyor (17. satırda `do\\r`, 24. satırda `done\\r`). test.yml'deki \"Update translations\" adımı bu betiği ubuntu-latest üzerinde bash ile çalıştırır: 1. satırdaki `set -e\\r` geçersiz seçenek olur, 4. satırdaki `xgettext \\` satır devamı olmaktan çıkar (backslash artık CR'yi kaçışlıyor) ve `do\\r`/`done\\r` sözdizimi hatası verir; çeviri işi her çalıştırmada düşer. Dosyayı LF satır sonlarıyla kaydedin (diğer Python/YAML dosyaları CRLF'yi tolere ederken bash bunu yapmaz).",
+        "text": "set -e\r"
+      }
+    ],
+    "before": {
+      "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n",
+      "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/clamp.py": "\"\"\"Limit a value to a range.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef clamp(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n",
+      "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+    }
+  },
+  "seconds": 265.508
+}
