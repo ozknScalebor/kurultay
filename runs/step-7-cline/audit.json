@@ -1,0 +1,123 @@
+{
+  "summary": "4 scenarios: 4 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail?",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 112.868,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 112.245
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 34.088,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.083
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 63.67,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 62.151
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 22.05,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 22.045
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+## Work – 7 steps (0:22) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 SEARCH searching: search_codebase: NumberOfPages, getPageNumber|pageCount|numberOfPages, PDFSelection|SelectionTable|select.table
+0:05 SEARCH searching: search_codebase: Loader.loadPDF|loadDocument, class.*SelectionTable|SelectionTableModule, setPageNumber|pageCountProperty
+0:10 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+0:10 SEARCH searching: search_codebase: class PdfDocumentDescriptor|PdfDocumentDescriptor\.newDescriptor, loader.*descriptor|descriptor.*loader|SAMBoxLoader|...
+0:13 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java, pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java
