@@ -275,6 +275,21 @@ jobs:
       - name: Package (folder)
         working-directory: desktop
         run: node scripts/build.mjs --dir
+      # a PC on a closed network: Windows Firewall blocks every program of the package from reaching out
+      # (loopback stays open: the agents talk to Kurultay's gateway on 127.0.0.1); the agent and window
+      # tests below then run the package with no network at all
+      - name: No network for the packaged programs (Windows Firewall)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Join-Path $PWD 'desktop\release\win-unpacked'
+          $exes = Get-ChildItem $app -Recurse -Include *.exe
+          foreach ($e in $exes) { New-NetFirewallRule -DisplayName "kurultay-offline-$([guid]::NewGuid())" -Direction Outbound -Program $e.FullName -Action Block | Out-Null }
+          "blocked $($exes.Count) programs"
+          # the block holds: the app's own runtime cannot reach the internet
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          & (Join-Path $app 'Kurultay.exe') -e "fetch('https://github.com',{signal:AbortSignal.timeout(15000)}).then(()=>{console.log('REACHED');process.exit(1)},(e)=>{console.log('blocked: '+e.message);process.exit(0)})"
+          if ($LASTEXITCODE -ne 0) { throw 'a packaged program reached the internet' }
       - name: The bundled agents, run from the package (the Node ones on the app's own Electron)
         run: |
           if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
