@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An edit that never ends is stopped sooner.** Only a command (or a tool of the agent's own) gets the 30-minute limit; an edit, a read or a search that does not end is stopped after the 10 minutes of an idle agent (an OpenCode edit held a turn for 30 minutes).
 - **Simpler agent settings.** *Agent Core* lists only what can be changed: the settings Kurultay decides (the gateway, ACP, the closed network, updates …) are one line with its explanation instead of a locked row each with a warning – Oh My Pi shows 609 settings instead of 698, Qwen Code 281 instead of 366. A setting's explanation shows when the pointer is on its name, and its ⓘ only when the row is pointed at. The agents list no longer repeats which agent does what, and the build and test commands for every project left the screen (the agents find them in the project; `verify.build` and `verify.test` stay in settings.json).
 - **One flow of the work.** Each edit of the agent is shown in the steps, where it happened, instead of in a group under them; a question of the agent (Allow, Reject …) comes at the bottom, right above what the agent does now, not above the edits that came before it. A finished stage folds and keeps its last edits in sight.
 - **View diff while the agent works.** It showed nothing until the turn ended; it now shows what the agent changed so far (to read – comments open when the turn is done).

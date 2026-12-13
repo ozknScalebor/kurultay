@@ -278,6 +278,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     await permission(s, c.id, 'dir', 'execute', []);
     return new Promise<string>(() => undefined);
   }
+  // an edit that never ends (seen: OpenCode's after an edit outside the folder was allowed)
+  if (c.name === 'edit_forever') {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'edit a.txt', kind: 'edit', status: 'in_progress', locations: [{ path: abs('a.txt') }] });
+    return new Promise<string>(() => undefined);
+  }
   // a command that runs and never ends (a build whose tests hang)
   if (c.name === 'run_forever') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'mvn test', kind: 'execute', status: 'in_progress' });

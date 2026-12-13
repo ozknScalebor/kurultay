@@ -42,6 +42,12 @@ let harness = {};
 let startFakeJira;
 const stateOf = (project) => (stateDirFor ? stateDirFor(project) : join(project, '.kurultay'));
 
+/** a folder made empty (made when missing); a file still held is tried again for a few seconds */
+export function emptyDir(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const e of readdirSync(dir)) rmSync(join(dir, e), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+}
+
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
 export function prepareProject(p, key, work, fresh) {
   const dir = join(work, fresh ? `${key}-${Date.now()}` : key, p.dir ?? key);
@@ -56,8 +62,9 @@ export function prepareProject(p, key, work, fresh) {
     git('clean', '-qfd');
     return dir;
   }
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
+  // what is in it goes, not the folder itself: on Windows a folder that is a process's working
+  // folder (an agent of an earlier scenario still ending) cannot be removed (EBUSY), its files can
+  emptyDir(dir);
   if (p.repo) {
     const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60_000 });
     git('init', '-q');

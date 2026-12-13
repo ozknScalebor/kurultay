@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ type Harness = {
   verifyAfter: (v: { files?: Record<string, string>; run: string; timeoutMin?: number }, project: string, work: string, id: string) => { passed: boolean; reason?: string; tail: string; seconds: number };
   answerIfAsked: (svc: { call: (m: string, a: unknown) => Promise<unknown> }, method: string, args: unknown) => Promise<boolean>;
   messageDue: (step: { messageAfterAgentSec?: [number, string] }, agentAt: number | undefined, now: number, lines: Array<{ k: string; what?: string }>, running: boolean) => boolean;
+  emptyDir: (dir: string) => void;
   prepareProject: (p: { fixture?: string; repo?: string; commit?: string }, key: string, work: string, fresh: boolean) => string;
   suggestedAnswers: (q: Array<{ question: string; multiSelect?: boolean; options?: Array<{ label: string; recommended?: boolean }> }>) => string[];
 };
@@ -98,6 +99,30 @@ describe('scenario harness: each scenario starts from the project of the catalog
       assert.equal(h.prepareProject({ fixture: 'java-siparis' }, 'java-siparis', work, false), dir);
       assert.equal(readFileSync(kalem, 'utf8'), before);
       assert.ok(!existsSync(join(dir, 'Extra.java')));
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('a folder is emptied, not removed: on Windows a folder that is a process\'s working folder cannot be removed (EBUSY – every Jira and review scenario failed), its files can', async () => {
+    const h = await load();
+    const work = mkdtempSync(join(tmpdir(), 'k-prep-'));
+    try {
+      const dir = join(work, 'p');
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'b', 'f.txt'), 'x');
+      writeFileSync(join(dir, 'g.txt'), 'y');
+      // the scenario runs with its working folder in it, as the agent of the last one may still have
+      const was = process.cwd();
+      process.chdir(dir);
+      try {
+        h.emptyDir(dir);
+      } finally {
+        process.chdir(was);
+      }
+      assert.deepEqual(readdirSync(dir), []);
+      h.emptyDir(join(work, 'new'));
+      assert.ok(existsSync(join(work, 'new')), 'a missing folder is made');
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

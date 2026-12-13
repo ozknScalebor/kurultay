@@ -133,7 +133,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private lastAt = new Map<string, number>();
   private openSteps = new Map<string, Set<string>>();
   /** per open step: when the agent last told about it, and whether it ever ran (a step allowed but never started is not a long command) */
-  private stepClock = new Map<string, { at: number; ran: boolean; title: string }>();
+  private stepClock = new Map<string, { at: number; ran: boolean; title: string; kind: string }>();
   private asking = new Map<string, number>();
   init?: AcpInitResult;
 
@@ -236,7 +236,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
               const c = this.stepClock.get(id);
               if (!c) continue;
               const quiet = now - Math.max(c.at, this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
-              if (quiet < (c.ran ? commandMs : stuckMs)) continue;
+              // only a command (or a tool of its own: a sub-task, an MCP tool) may run long; an edit, a read, a
+              // search does not take minutes (seen: an OpenCode edit that never ended held W1 for 30 min)
+              const long = c.ran && (c.kind === 'execute' || c.kind === 'other');
+              if (quiet < (long ? commandMs : stuckMs)) continue;
               const what = c.title.split('\n')[0].slice(0, 120);
               reject(new AgentStuckError(c.ran
                 ? `${this.spec.title} waited ${spanText(quiet)} on a step that did not end (${what}) – no word of the agent, no model request – so Kurultay stopped it. Send the message again to go on.`
@@ -310,7 +313,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           this.stepClock.delete(id);
         } else {
           open.add(id);
-          this.stepClock.set(id, { at: Date.now(), ran: step.status === 'in_progress' || !!this.stepClock.get(id)?.ran, title: step.title });
+          this.stepClock.set(id, { at: Date.now(), ran: step.status === 'in_progress' || !!this.stepClock.get(id)?.ran, title: step.title, kind: step.kind });
         }
         this.openSteps.set(sid, open);
         emit({ type: 'tool', step });
