@@ -1,0 +1,25 @@
+## Work – 12 steps (0:30) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:04 RUN running `Get-ChildItem -Force | Select-Object Name, Length, Mode`
+    $ Get-ChildItem -Force | Select-Object Name, Length, Mode
+0:04 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode
+0:07 READ reading stats.js, test.js, package.json, kurultay.config.json
+0:19 EDIT editing stats.js, test.js
+0:21 RUN running `node test.js`
+    $ node test.js
+0:21 WAIT the agent asks: The agent wants to run: run_commands: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js
+0:24 READ reading stats.js, test.js
+0:30 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +8/-1
+    test.js +8/-1

@@ -1,0 +1,63 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "cline",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T11:00:59.790Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T11-00-59-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 8,
+            "removed": 1
+          },
+          {
+            "path": "test.js",
+            "added": 8,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-13T11-00-59-1\\changes.diff",
+        "tokens": 31021,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 32.047
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2,
+      "what": "the main model hangs after 6 of its requests (fault proxy)"
+    },
+    {
+      "at": 4009,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22042,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 32.054
+}

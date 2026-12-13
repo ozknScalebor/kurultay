@@ -1,0 +1,153 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,55 @@
++"""Komut satırından verilen sayıların ortalamasını yazan küçük bir araç.
++
++Kullanım:
++    python ortalama.py 3 5 8        ->  Ortalama: 5.33333
++    python ortalama.py 2,5 -1 4,5   ->  Ortalama: 2
++
++Ondalıklı sayılar için nokta ya da virgül (Türkçe ondalık ayracı)
++kullanılabilir. Hatalı girdilerde mesaj stderr'e yazılır ve çıkış kodu 1 olur.
++"""
++
++from __future__ import annotations
++
++import sys
++
++
++def sayiya_cevir(metinler: list[str]) -> list[float]:
++    """Metin listesini sayı listesine çevirir.
++
++    Virgül ondalık ayracı olarak da kabul edilir ("3,5" -> 3.5).
++    Sayıya çevrilemeyen bir değer varsa ValueError yükseltir.
++    """
++    sayilar: list[float] = []
++    for sira, metin in enumerate(metinler, start=1):
++        try:
++            sayilar.append(float(metin.replace(",", ".")))
++        except ValueError:
++            raise ValueError(f"{sira}. değer sayı değil: {metin!r}") from None
++    return sayilar
++
++
++def ortalama(sayilar: list[float]) -> float:
++    """Sayı listesinin aritmetik ortalamasını döndürür.
++
++    Liste boşsa ValueError yükseltir.
++    """
++    if not sayilar:
++        raise ValueError("Ortalama için en az bir sayı gerekli.")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv: list[str] | None = None) -> int:
++    """Aracın giriş noktası. Hata durumunda 1, aksi hâlde 0 döndürür."""
++    if argv is None:
++        argv = sys.argv[1:]
++    try:
++        sonuc = ortalama(sayiya_cevir(argv))
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++    print(f"Ortalama: {sonuc:g}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+\ No newline at end of file
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,90 @@
++"""ortalama.py için birim testleri.
++
++Çalıştırmak için:
++    python -m unittest -v
++"""
++
++import io
++import subprocess
++import sys
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++
++from ortalama import main, ortalama, sayiya_cevir
++
++ARAC_YOLU = Path(__file__).with_name("ortalama.py")
++
++
++class OrtalamaFonksiyonuTesti(unittest.TestCase):
++    def test_normal_ortalama(self) -> None:
++        self.assertEqual(ortalama([1.0, 2.0, 3.0]), 2.0)
++
++    def test_tek_sayi(self) -> None:
++        self.assertEqual(ortalama([7.0]), 7.0)
++
++    def test_ondalikli_sayilar(self) -> None:
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 3.0]), 7.0 / 3.0)
++
++    def test_negatif_sayilar(self) -> None:
++        self.assertEqual(ortalama([-4.0, 4.0]), 0.0)
++
++    def test_bos_liste_hata_verir(self) -> None:
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class SayiyaCevirmeTesti(unittest.TestCase):
++    def test_tam_sayilar(self) -> None:
++        self.assertEqual(sayiya_cevir(["1", "2", "3"]), [1.0, 2.0, 3.0])
++
++    def test_nokta_ile_ondalik(self) -> None:
++        self.assertEqual(sayiya_cevir(["2.5"]), [2.5])
++
++    def test_virgul_ile_ondalik(self) -> None:
++        self.assertEqual(sayiya_cevir(["2,5"]), [2.5])
++
++    def test_gecersiz_deger_hata_verir(self) -> None:
++        with self.assertRaises(ValueError) as baglam:
++            sayiya_cevir(["1", "abc", "3"])
++        self.assertIn("abc", str(baglam.exception))
++
++
++class KomutSatiriTesti(unittest.TestCase):
++    def ciktiyi_topla(self, argv: list[str]) -> tuple[int, str, str]:
++        cikti, hata = io.StringIO(), io.StringIO()
++        with redirect_stdout(cikti), redirect_stderr(hata):
++            cikis_kodu = main(argv)
++        return cikis_kodu, cikti.getvalue(), hata.getvalue()
++
++    def test_basarili_cikti(self) -> None:
++        cikis_kodu, cikti, hata = self.ciktiyi_topla(["10", "20", "30"])
++        self.assertEqual(cikis_kodu, 0)
++        self.assertEqual(hata, "")
++        self.assertIn("Ortalama: 20", cikti)
++
++    def test_arguman_verilmezse_hata(self) -> None:
++        cikis_kodu, cikti, hata = self.ciktiyi_topla([])
++        self.assertEqual(cikis_kodu, 1)
++        self.assertEqual(cikti, "")
++        self.assertIn("Hata", hata)
++
++    def test_gecersiz_arguman_hata_kodu_1(self) -> None:
++        cikis_kodu, cikti, hata = self.ciktiyi_topla(["3", "abc"])
++        self.assertEqual(cikis_kodu, 1)
++        self.assertEqual(cikti, "")
++        self.assertIn("sayı değil", hata)
++
++    def test_gercek_komut_satiri(self) -> None:
++        """Aracı gerçek bir alt süreç olarak çalıştırır (uçtan uca test)."""
++        sonuc = subprocess.run(
++            [sys.executable, str(ARAC_YOLU), "4", "8", "12"],
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(sonuc.returncode, 0)
++        self.assertIn("Ortalama: 8", sonuc.stdout)
++
++
++if __name__ == "__main__":
++    unittest.main()
+\ No newline at end of file
