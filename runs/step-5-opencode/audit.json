@@ -1,0 +1,177 @@
+{
+  "summary": "4 scenarios: 4 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "G1-go-function",
+      "title": "Go: a new function beside an existing one, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 92.711,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma_test\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/CommaWithSep/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "comma.go",
+            "comma_test.go"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 92.2
+        }
+      ]
+    },
+    {
+      "id": "P1-python-option",
+      "title": "Python: a new option of a function, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 94.826,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/number\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_number\\.py changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/humanize/number.py",
+            "tests/test_number.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 94.185
+        }
+      ]
+    },
+    {
+      "id": "R1-local-review-apply",
+      "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 134.772,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "findings",
+          "detail": "3 (at least 1): src/humanize/clamp.py:6 blocker (fix) · src/humanize/clamp.py:1 major (fix) · src/humanize/clamp.py:1 minor"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "findings with a fix",
+          "detail": "2 (at least 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "Apply all",
+          "detail": "2 applied"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fixes in the files",
+          "detail": "2 fix(es) are in their files"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fixed in the file",
+          "detail": "src/humanize/clamp.py: as expected"
+        }
+      ],
+      "turns": []
+    },
+    {
+      "id": "R2-local-review-to-agent",
+      "title": "Local review: the most serious finding is sent to the agent, which fixes it in the project",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 90.934,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/clamp\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "findings",
+          "detail": "2 (at least 1): src/humanize/clamp.py:6 blocker (fix) · src/humanize/clamp.py:1 major"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fixed in the file",
+          "detail": "src/humanize/clamp.py: as expected"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "sent to the agent",
+          "detail": "finding f1 → session 2026-12-13T05-22-50-00dde8"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/humanize/clamp.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 18.046
+        }
+      ]
+    }
+  ]
+}

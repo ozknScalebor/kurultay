@@ -1,0 +1,70 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "opencode",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/clamp.py",
+          "has": "def clamp",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T05:19:22.707Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797139162707\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "OpenCode 1.19.6",
+    "summary": "Bu değişiklik iki şeyden oluşuyor: 88 dosyada (`.po` katalogları, workflow'lar, README, `pyproject.toml`, `number.py`, `time.py`, testler vb.) içerik birebir aynı kalan bir satır sonu/yeniden biçimlendirme dalgası ve tek gerçek ek olan yeni `src/humanize/clamp.py` modülü. Yeniden biçimlendirme kısmında içerik değişikliği görmedim; örneklediğim dosyalarda eski ve yeni metinler aynı. Asıl sorunlar yeni modülde: `value > high` durumunda `high` yerine `low` döndüren, docstring ile çelişen bir mantık hatası (blocker); dosyanın ruff'ın zorunlu `from __future__ import annotations` kuralına ve strict mypy'nin `mypy .` taramasına takılacağı (CI'daki lint ve mypy job'ları düşer); ve hiçbir yerden import edilmediği hâlde paketin genel API'sindeki `humanize.clamp` fonksiyonuyla aynı ismi taşıması. Diff'e sığmayan büyük dosyaları (`.po`, `number.py`, `time.py`, testler) bayt düzeyinde karşılaştıramadım; satır sayıları (+N −N) ve örnekleme okumaları bunların da yalnızca yeniden biçimlendirilmiş olduğunu destekliyor, ama bu bir kesin kanıt değil.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/clamp.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "`value > high` durumunda `low` döndürülüyor; docstring \"limited to the range [low, high]\" derken `high` döndürülmesi gerekir. Örneğin `clamp(150, 0, 100)` 100 yerine 0 döndürür — dosyanın tek işlevi bu durumda yanlış sonuç üretir.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/clamp.py",
+        "line": 1,
+        "severity": "major",
+        "body": "Yeni dosya repo genelindeki kalite kapılarını geçemez: pyproject.toml'daki `lint.isort.required-imports` gereği ruff I002 için `from __future__ import annotations` eksik (ruff-check hook'u `--exit-non-zero-on-fix` ile çalıştığından lint job'ı düşer) ve anotasyonsuz `def`, strict mypy (`disallow_untyped_defs`) altında `mypy .` (tox.ini:51, CI'daki `tox -e mypy`) tarafından reddedilir.",
+        "text": "def clamp(value, low, high):",
+        "suggestion": "from __future__ import annotations\n\n\ndef clamp(value: float, low: float, high: float) -> float:"
+      },
+      {
+        "id": "f3",
+        "path": "src/humanize/clamp.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Bu modül hiçbir yerden import edilmiyor; paketin genel API'sindeki `clamp` zaten `humanize.number`'daki format-tabanlı clamp (src/humanize/number.py:461) ve `__init__.py` onu oradan alıyor. Aynı isimde ama farklı imzalı bir `humanize.clamp` modülü eklemek yanıltıcıdır: `import humanize.clamp` yapıldığında paket niteliği olan `clamp` fonksiyonu modülle gölgelenir. Modül ileride kullanılacaksa farklı bir ad verilmeli, gereksizse dosya eklenmemeli.",
+        "text": "def clamp(value, low, high):"
+      }
+    ],
+    "before": {
+      "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/clamp.py": "from __future__ import annotations\n\n\ndef clamp(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+    }
+  },
+  "seconds": 134.772
+}

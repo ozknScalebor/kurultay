@@ -1,0 +1,1 @@
+`clamp.py` satır 6 düzeltildi — `return low` → `return high` olarak değiştirildi. Doğrulandı: `clamp(5, 0, 3)` artık `3` döndürüyor; alt sınır ve normal durum (`0`, `2`) davranışı bozulmadı.

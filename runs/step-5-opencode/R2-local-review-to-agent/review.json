@@ -1,0 +1,34 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "**Özet:** Bu değişikliğin 88 dosyasının 87'si içerik olarak birebir aynı olan tam-dosya yeniden yazımları (satır sonu normalizasyonu); işlevsel bir fark yok. Tek gerçek içerik değişikliği, yeni eklenen `src/humanize/clamp.py` dosyası — ve sorunlar tam olarak orada: (1) `if value > high` dalı yanlışlıkla `low` döndürüyor, yani fonksiyon üst sınırı kırpmak yerine alt sınırı döndürüyor; (2) modül hiçbir yerden import edilmiyor, dışa açılan `humanize.clamp` hâlâ `humanize.number`'daki imzası tamamen farklı fonksiyon, ve modül adı o fonksiyonun paket özniteliğiyle çakıştığı için ileride `import humanize.clamp` yapan biri `humanize.clamp(...)` çağrılarını sessizce bozar. Dosyanın silinmesi en doğrusu. `.po` çeviri kataloglarının içeriğini satır satır doğrulamadım (yalnızca genel diff görüntüsü identical gösteriyordu); lint/mypy/pytest'i burada çalıştıramadığım için dosya silinmediği takdirde ruff kurallarının (`required-imports`, `D100`) bu dosyayı işaretleyeceğini statik olarak okudum, koşarak doğrulayamadım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "Üst sınır aşıldığında `low` döndürülüyor: `clamp(5, 0, 3)` sonuç olarak `0` verir, `3` vermesi gerekir. Docstring'deki \"limited to the range [low, high]\" sözü de böylece bozulur.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "major",
+      "body": "Bu yeni modül hiçbir yerden import edilmiyor; dışa açılan `humanize.clamp`, `humanize.number`'dan gelen ve bambaşka imzalı fonksiyon (`clamp(value, format, floor, ceil, ...)`) olmaya devam ediyor. Ayrıca `__init__.py:19` paket özniteliği `humanize.clamp`'ı fonksiyona bağladığı için, biri ileride `import humanize.clamp` yaptığında alt modül o özniteliğin üzerine yazılır ve `humanize.clamp(...)` çağrıları sessizce bozulur. Dosya artık bir kalan gibi görünüyor; silinmeli (ya da gerçekten aralık-kırpma fonksiyonu isteniyorsa çakışmayan bir ada ve kullanım noktasına bağlanmalı). Bu hâliyle dosya ayrıca projenin kendi ruff kurallarını da geçmez (`from __future__ import annotations` zorunlu, modül docstring'i eksik).",
+      "text": "def clamp(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2026-12-13T05-22-50-00dde8"
+  },
+  "final": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}
