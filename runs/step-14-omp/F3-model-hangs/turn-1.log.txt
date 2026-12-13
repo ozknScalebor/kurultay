@@ -1,0 +1,160 @@
+## Work – 22 steps (6:14) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL Oh My Pi 19.6.0 works on it
+0:35 WAIT still working
+4:16 INFO todo
+    Remaining items (3):
+      - Proje yapısını ve mevcut median/istatistik desenlerini incele [in_progress] (Uygulama)
+      - median fonksiyonunu ekle ve test.js'e testini yaz [pending] (Uygulama)
+      - node test.js ile doğrula [pending] (Uygulama)
+    Overall: 0/3 done, 3 open.
+    Active phase 1/1 "Uygulama" (0/3).
+      Uygulama:
+        - [ ] Proje yapısını ve mevcut median/istatistik desenlerini incele (in progress)
+        - [ ] median fonksiyonunu ekle ve test.js'e testini yaz
+        - [ ] node test.js ile doğrula
+4:16 READ reading .
+    .
+      - kurultay.config.json 42B 6m ago
+      - package.json 109B 6m ago
+      - stats.js 273B 6m ago
+      - test.js 254B 6m ago
+4:18 READ reading package.json
+    { "name": "kutuphane-projesi", "version": "1.0.0", "private": true, "scripts": { "test": "node test.js" } }
+4:18 READ reading stats.js
+    // Small statistics helpers.
+    function sum(xs) {
+      return xs.reduce((a, b) => a + b, 0);
+    }
+    
+    function average(xs) {
+      return sum(xs) / xs.length;
+    }
+    
+    function max(xs) {
+      return xs.length ? Math.max(...xs) : undefined;
+    }
+    
+    module.exports = { sum, average, max };
+4:18 READ reading test.js
+    const assert = require('node:assert/strict');
+    const { sum, average, max } = require('./stats');
+    
+    assert.equal(sum([1, 2, 3]), 6);
+    assert.equal(average([2, 4]), 3);
+    assert.equal(average([]), 0);
+    assert.equal(max([3, 9, 1]), 9);
+    console.log('ok');
+4:30 EDIT editing stats.js, test.js
+    --- a/stats.js
+    +++ b/stats.js
+    @@ -14,1 +14,11 @@
+    -module.exports = { sum, average, max };
+    +function median(xs) {
+    +  if (!xs.length) return 0;
+    +
+    +  const sorted = [...xs].sort((a, b) => a - b);
+    +  const middle = Math.floor(sorted.length / 2);
+    +  return sorted.length % 2 === 0
+    +    ? (sorted[middle - 1] + sorted[middle]) / 2
+    +    : sorted[middle];
+    +}
+    +
+    +module.exports = { sum, average, max, median };
+    --- a/test.js
+    +++ b/test.js
+    @@ -2,6 +2,9 @@
+    -const { sum, average, max } = require('./stats');
+    -
+    -assert.equal(sum([1, 2, 3]), 6);
+    -assert.equal(average([2, 4]), 3);
+    -assert.equal(average([]), 0);
+    -assert.equal(max([3, 9, 1]), 9);
+    +const { sum, average, max, median } = require('./stats');
+    +
+    +assert.equal(sum([1, 2, 3]), 6);
+    +assert.equal(average([2, 4]), 3);
+    +assert.equal(average([]), 0);
+    +assert.equal(max([3, 9, 1]), 9);
+    +assert.equal(median([3, 1, 2]), 2);
+    +assert.equal(median([4, 1, 3, 2]), 2.5);
+    +assert.equal(median([]), 0);
+4:34 RUN running `node test.js`
+    $ node test.js
+    $ node test.jsnode:assert:150
+      throw new AssertionError(obj);
+      ^
+    
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+    
+    NaN !== 0
+    
+        at Object.<anonymous> (D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\test.js:6:8)
+        at Module._compile (node:internal/modules/cjs/loader:1781:14)
+        at Object..js (node:internal/modules/cjs/loader:1913:10)
+        at Module.load (node:internal/modules/cjs/loader:1505:32)
+        at Function._load (node:internal/modules/cjs/loader:1309:12)
+        at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+        at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+        at node:internal/main/run_main_module:36:49 {
+      generatedMessage: true,
+      code: 'ERR_ASSERTION',
+      actual: NaN,
+      expected: 0,
+      operator: 'strictEqual',
+      diff: 'simple'
+    }
+    
+    Node.js v22.23.5
+    
+    
+    [took 4.20s]
+    
+    [exit code 1]
+    ! failed
+4:34 INFO todo
+    Remaining items (2):
+      - median fonksiyonunu ekle ve test.js'e testini yaz [in_progress] (Uygulama)
+      - node test.js ile doğrula [pending] (Uygulama)
+    Overall: 1/3 done, 2 open.
+    Active phase 1/1 "Uygulama" (1/3).
+      Uygulama:
+        - [X] Proje yapısını ve mevcut median/istatistik desenlerini incele
+        - [ ] median fonksiyonunu ekle ve test.js'e testini yaz (in progress)
+        - [ ] node test.js ile doğrula
+4:34 WAIT the agent asks: The agent wants to run: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:35 CHANGE you answered: Allow
+    The agent wants to run: node test.js
+5:05 WAIT still working
+5:28 EDIT editing stats.js
+    --- a/stats.js
+    +++ b/stats.js
+    @@ -7,1 +7,1 @@
+    -  return sum(xs) / xs.length;
+    +  return xs.length ? sum(xs) / xs.length : 0;
+6:00 WAIT still working
+6:02 RUN running `node test.js`
+    $ node test.js
+    $ node test.jsok
+    ok
+6:02 WAIT the agent asks: The agent wants to run: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:03 CHANGE you answered: Allow
+    The agent wants to run: node test.js
+6:08 INFO todo
+    Remaining items: none.
+    Overall: 3/3 done, 0 open.
+    Active phase 1/1 "Uygulama" (3/3).
+      Uygulama:
+        - [X] Proje yapısını ve mevcut median/istatistik desenlerini incele
+        - [X] median fonksiyonunu ekle ve test.js'e testini yaz
+        - [X] node test.js ile doğrula
+6:14 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +12/-2
+    test.js +4/-1

@@ -1,0 +1,89 @@
+## Work – 10 steps (1:43) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Oh My Pi 19.6.0 works on it
+0:30 WAIT still working
+1:27 INFO todo
+    Remaining items (3):
+      - Kalem.tutar()'ı kuruş-bazlı tam sayı matematiğiyle düzelt [in_progress] (Tasks)
+      - İndirim vakasını yakalayan testleri ekle [pending] (Tasks)
+      - Derle, testleri koştur, sonucu raporla [pending] (Tasks)
+    Overall: 0/3 done, 3 open.
+    Active phase 1/1 "Tasks" (0/3).
+      Tasks:
+        - [ ] Kalem.tutar()'ı kuruş-bazlı tam sayı matematiğiyle düzelt (in progress)
+        - [ ] İndirim vakasını yakalayan testleri ekle
+        - [ ] Derle, testleri koştur, sonucu raporla
+1:27 EDIT editing src/siparis/Kalem.java, test/siparis/SiparisTest.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,4 +23,6 @@
+    -    /** The amount of the line after its discount, in lira. */
+    -    public double tutar() {
+    -        double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +    /** The amount of the line after its discount, in lira, rounded to the nearest kuruş (half up). */
+    +    public double tutar() {
+    +        // Exact integer kuruş math: avoids the int-division discount bug and binary drift at half-cent boundaries.
+    +        long brutKurus = Math.round(urun.birimFiyat() * 100) * adet;
+    +        long satirKurus = (brutKurus * (100 - indirimYuzde) + 50) / 100;
+    +        return satirKurus / 100.0;
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -21,0 +21,3 @@
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "15% off three books");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "100% discount");
+1:31 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && echo "--- musterinin vakasi (ozet) ---" && T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+import siparis.*;
+public class Repro {
+    public static void main(String[] a) {
+        System.out.print(new Siparis().ekle(new Urun("Kitap", 19.90), 3, 15).ozet());
+    }
+}
+EOF
+javac -d "$T/out" out/siparis…
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && echo "--- musterinin vakasi (ozet) ---" && T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+    import siparis.*;
+    public class Repro {
+        public static void main(String[] a) {
+            System.out.print(new Siparis().ekle(new Urun("Kitap", 19.90), 3, 15).ozet());
+        }
+    }
+    EOF
+    javac -d "$T/out" out/siparis/*.java "$T/Repro.java" 2>/dev/null || javac -d "$T/out" src/siparis/*.java "$T/Repro.java"; java -cp "$T/out" Repro; rm -rf "$T"
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && echo "--- musterinin vakasi (ozet) ---" && T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+    import siparis.*;
+    public class Repro {
+        public static void main(String[] a) {
+            System.out.print(new Siparis().ekle(new Urun("Kitap", 19.90), 3, 15).ozet());
+        }
+    }
+    EOF
+    javac -d "$T/out" out/siparis/*.java "$T/Repro.java" 2>/dev/null || javac -d "$T/out" src/siparis/*.java "$T/Repro.java"; java -cp "$T/out" Repro; rm -rf "$T"ok   two pens
+    ok   pens and a notebook
+    ok   15% off three books
+    ok   100% discount
+    ok   an empty order
+    all tests passed
+    --- musterinin vakasi (ozet) ---
+    Kitap        x3      50.75 TL
+    Toplam               50.75 TL
+    
+    [took 2.09s]
+1:31 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.Sipa
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.Sipa
+1:36 INFO todo
+    Remaining items: none.
+    Overall: 3/3 done, 0 open.
+    Active phase 1/1 "Tasks" (3/3).
+      Tasks:
+        - [X] Kalem.tutar()'ı kuruş-bazlı tam sayı matematiğiyle düzelt
+        - [X] İndirim vakasını yakalayan testleri ekle
+        - [X] Derle, testleri koştur, sonucu raporla
+1:43 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +5/-3
+    test/siparis/SiparisTest.java +3/-0

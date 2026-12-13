@@ -1,0 +1,207 @@
+{
+  "summary": "3 scenarios: 1 pass, 2 warn, 0 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "omp",
+      "platform": "win32",
+      "seconds": 374.819,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai, minimaxai/minimax-m3.1-flash@nvidia"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 374.787
+        }
+      ]
+    },
+    {
+      "id": "X1-java-debug-flow",
+      "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+      "agent": "omp",
+      "platform": "win32",
+      "seconds": 170.147,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "T=$(mktemp -d) && cat > \"$T/Repro.java\" <<'EOF' – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "T=$(mktemp -d) && cat > \"$T/Repro.java\" <<'EOF' – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 3,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && echo \"--- musterinin vakasi (ozet) ---\" && T=$(mktemp -d) && cat > \"$T/Repro.java\" <<'EOF' – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "test/siparis/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (2 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 46.091
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.049
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 104.212
+        }
+      ]
+    },
+    {
+      "id": "X2-cpp-debug-flow",
+      "title": "A bug hunt in C++: told, asked about, more told, then fixed with a test that runs",
+      "agent": "omp",
+      "platform": "win32",
+      "seconds": 66.71,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -R . | head -100 – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 3,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "rm -f test_ring test_ring.exe && cat .gitignore – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ring\\.hpp changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/count_|size\\(\\)|N\\b|kapasite|capacity|eleman sayısı|örnek sayısı/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (1 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 26.049
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 8.028
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/ring.hpp",
+            "tests/test_ring.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 32.087
+        }
+      ]
+    }
+  ]
+}

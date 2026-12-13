@@ -1,0 +1,51 @@
+## Work – 5 steps (0:18) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Oh My Pi 19.6.0 works on it
+0:05 RUN running `T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+import siparis.*;
+public class Repro {
+    public static void main(String[] a) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.println(new Siparis().ekle(kitap, 3, 15).ozet());
+        System.out.println("beklenen: brut=19.90x3=59.70, %15 ile=59.70x0.85=50.745~50.75");
+    }
+}
+EOF
+javac -d "$T/out" src/siparis/*.java "$T…
+    $ T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+    import siparis.*;
+    public class Repro {
+        public static void main(String[] a) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            System.out.println(new Siparis().ekle(kitap, 3, 15).ozet());
+            System.out.println("beklenen: brut=19.90x3=59.70, %15 ile=59.70x0.85=50.745~50.75");
+        }
+    }
+    EOF
+    javac -d "$T/out" src/siparis/*.java "$T/Repro.java" && java -cp "$T/out" Repro; RC=$?; rm -rf "$T"; exit $RC
+    $ T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+    import siparis.*;
+    public class Repro {
+        public static void main(String[] a) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            System.out.println(new Siparis().ekle(kitap, 3, 15).ozet());
+            System.out.println("beklenen: brut=19.90x3=59.70, %15 ile=59.70x0.85=50.745~50.75");
+        }
+    }
+    EOF
+    javac -d "$T/out" src/siparis/*.java "$T/Repro.java" && java -cp "$T/out" Repro; RC=$?; rm -rf "$T"; exit $RCKitap        x3      59.70 TL
+    Toplam               59.70 TL
+    beklenen: brut=19.90x3=59.70, %15 ile=59.70x0.85=50.745~50.75
+    
+    
+    [ended by exit/errexit]
+0:05 WAIT the agent asks: The agent wants to run: T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+import siparis.*;
+public class R
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: T=$(mktemp -d) && cat > "$T/Repro.java" <<'EOF'
+    import siparis.*;
+    public class R

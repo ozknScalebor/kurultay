@@ -1,0 +1,59 @@
+## Work – 10 steps (0:32) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Oh My Pi 19.6.0 works on it
+0:14 EDIT editing src/ring.hpp, tests/test_ring.cpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -25,1 +25,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -28,0 +28,12 @@
+    +
+    +  // The screen must show a real average while the ring is still filling up.
+    +  olcum::Filter screen;
+    +  eq(10.0, screen.add(10.0), "the first sample is shown as it is");
+    +  eq(15.0, screen.add(20.0), "the average of two samples");
+    +  eq(20.0, screen.add(30.0), "the average of 10, 20, 30 before the ring fills");
+    +
+    +  olcum::Ring<4> filling;
+    +  filling.push(1.0);
+    +  filling.push(2.0);
+    +  filling.push(3.0);
+    +  eq(2.0, filling.average(), "a ring averages only its kept samples");
+0:15 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring && ./test_ring`
+    $ g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring && ./test_ring
+    $ g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring && ./test_ringok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   the first sample is shown as it is
+    ok   the average of two samples
+    ok   the average of 10, 20, 30 before the ring fills
+    ok   a ring averages only its kept samples
+    all tests passed
+    
+    
+    [took 4.02s]
+0:15 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring && ./test_ring
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring && ./test_ring
+0:26 RUN running `rm -f test_ring test_ring.exe && cat .gitignore`
+    $ rm -f test_ring test_ring.exe && cat .gitignore
+    $ rm -f test_ring test_ring.exe && cat .gitignoretest_ring
+    test_ring.exe
+    test_ring
+    test_ring.exe
+0:26 WAIT the agent asks: The agent wants to run: rm -f test_ring test_ring.exe && cat .gitignore
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: rm -f test_ring test_ring.exe && cat .gitignore
+0:32 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +12/-0
