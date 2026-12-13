@@ -40,7 +40,7 @@ import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpS
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
-import { diffCommentsMessage, planMessage, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
+import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
 import { commitMessageOf, gitBranches, gitCheckout, gitCommit, gitPull, gitPush, gitStage, gitStatus, stagedDiff } from './git-panel.js';
 
 /**
@@ -1808,13 +1808,19 @@ export class DesktopService extends EventEmitter {
       h.rt.on('event', onEvent);
       const notes = s.notes ?? [];
       const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
-      const stop = await h.rt.prompt(sid, message);
+      let stop = await h.rt.prompt(sid, message);
       s.notes = undefined;
+      // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: it is told
+      // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
+      const r = live.refused as LiveTurn['refused'];
+      const silent = () => !!r && !said.text.slice(r.at).trim();
+      if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
+        live.refused = undefined;
+        stop = await h.rt.prompt(sid, refusedTell(r!.what));
+      }
       if (said.text.trim()) t.answer = said.text.trim();
       const stopped = stop === 'cancelled' || ctl.signal.aborted;
-      // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: Kurultay does
-      const r = live.refused as LiveTurn['refused'];
-      if (r && !stopped && !said.text.slice(r.at).trim()) {
+      if (r && !stopped && silent()) {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }

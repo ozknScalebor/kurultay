@@ -85,9 +85,30 @@ describe('desktop sessions with a bundled agent', () => {
     assert.ok(!steps(three.turns[2].log).some((l) => /the agent asks/.test(l.what)), 'allowed for the rest of the session: not asked');
   });
 
-  it('an agent that ends its turn at a rejected command, silently: Kurultay says what was not done', async () => {
+  it('an agent that ends its turn at a rejected command, silently: it is told to say it itself, in the person\'s language', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
-    kit.script = ({ step }) => (step === 0 ? { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say('never reached'));
+    const told: string[] = [];
+    kit.script = ({ step, user }) => {
+      if (/^\[Kurultay\] I rejected/.test(user)) {
+        told.push(user);
+        return say('Testleri çalıştıramadım: mvn test reddedildi. İzin verirseniz tekrar denerim.');
+      }
+      return step === 0 ? { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say('never reached');
+    };
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Testleri çalıştır' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+    await svc.call('sessions.reply', { id, answers: ['Reject'] });
+    const s = await ended(id);
+    assert.equal(told.length, 1, 'told once');
+    assert.match(told[0], /`mvn test`/);
+    assert.equal(s.turns[0].answer, 'Testleri çalıştıramadım: mvn test reddedildi. İzin verirseniz tekrar denerim.');
+    assert.equal(s.turns.length, 1, 'no turn of its own');
+    assert.equal(s.turns[0].text, 'Testleri çalıştır');
+  });
+
+  it('an agent that stays silent after a rejected command even when told: Kurultay says what was not done', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    kit.script = ({ step, user }) => (/^\[Kurultay\] I rejected/.test(user) ? say('') : step === 0 ? { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say('never reached'));
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the tests' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     await svc.call('sessions.reply', { id, answers: ['Reject'] });

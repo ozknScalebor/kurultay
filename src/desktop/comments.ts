@@ -38,6 +38,9 @@ function planList(comments: PlanComment[]): string {
  * and no change; *Do it* asks for the work, with the comments when there are some.
  */
 /** with a message a button wrote (in English): the agent goes on in the language of the conversation, not of the button */
+/** told to an agent that ended its turn at a step the person rejected, without a word about it */
+export const refusedTell = (what: string): string => `[Kurultay] I rejected \`${what}\` and you stopped there. Do not try it again. In one or two sentences, in the language of my earlier messages, tell me what you could not do because of it and what I can do instead.`;
+
 export const SAME_LANGUAGE = '[Kurultay] The message below was written by a button of the app: answer in the language of my earlier messages, not in the language of the button.';
 
 export function planMessage(action: 'revise' | 'do', comments: PlanComment[]): string {
