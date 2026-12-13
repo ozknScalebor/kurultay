@@ -510,7 +510,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     const { text } = await svc.call('log.text', { log: t.log });
     writeFileSync(join(dirOut, `turn-${n}.log.txt`), text);
     if (t.answer) writeFileSync(join(dirOut, `turn-${n}.answer.md`), t.answer);
-    const sdir = join(stateOf(project), 'sessions', `desktop-${safe(t.id)}`);
+    const sdir = t.work ?? join(stateOf(project), 'sessions', `desktop-${safe(id)}-${safe(t.id)}`);
     // the gateway's events of this session (its key's label is the session id)
     const mine = gatewayEvents.filter((e) => e.data?.label === id);
     gatewayEvents = gatewayEvents.filter((e) => e.data?.label !== id);

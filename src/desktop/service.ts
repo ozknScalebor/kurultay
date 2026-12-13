@@ -327,6 +327,11 @@ function readJson<T>(file: string): T | undefined {
 }
 
 /** Added/removed lines per file of a unified diff. */
+/** the folder of a session turn's private record (the folder before it, its changes, its checkpoint) */
+export function turnWorkDir(stateDir: string, sessionId: string, turnId: string): string {
+  return join(stateDir, 'sessions', `desktop-${safe(sessionId)}-${safe(turnId)}`);
+}
+
 export function diffFiles(diff: string): FileChange[] {
   const out: FileChange[] = [];
   let cur: FileChange | undefined;
@@ -1393,7 +1398,8 @@ export class DesktopService extends EventEmitter {
     const state = stateDirFor(s.project);
     rmSync(conversationFile(s), { force: true });
     for (const t of s.turns) {
-      for (const dir of [join(state, 'sessions', `desktop-${safe(t.id)}`), t.result?.diffPath ? dirname(t.result.diffPath) : '']) {
+      // its own turns' folders only (an older turn without one kept: the name it had then)
+      for (const dir of [t.work ?? join(state, 'sessions', `desktop-${safe(t.id)}`), t.result?.diffPath ? dirname(t.result.diffPath) : '']) {
         // only a folder inside the project's .kurultay – never anything else a path might point at
         if (dir && isInside(dir, state) && resolve(dir) !== resolve(state)) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       }
@@ -1429,6 +1435,37 @@ export class DesktopService extends EventEmitter {
     });
   }
 
+  /** the turns that have a folder now, or wait for it: each one's promise ends when it is done */
+  private readonly folderTurns = new Map<string, Promise<void>>();
+
+  /**
+   * The folder for one turn: when another session works in it, this turn says so and waits until it is
+   * done (or this one is stopped). Returns what gives the folder to the next one.
+   */
+  private async takeFolder(key: string, log: WorkLog, signal: AbortSignal): Promise<() => void> {
+    const before = this.folderTurns.get(key);
+    let release!: () => void;
+    const mine = new Promise<void>((r) => (release = r));
+    const chain = (before ?? Promise.resolve()).then(() => mine);
+    this.folderTurns.set(key, chain);
+    const done = () => {
+      release();
+      if (this.folderTurns.get(key) === chain) this.folderTurns.delete(key);
+    };
+    if (!before) return done;
+    log.step('wait', 'another session works in this folder – this turn starts when it is done');
+    try {
+      await Promise.race([before, new Promise<void>((_, reject) => {
+        if (signal.aborted) reject(signal.reason ?? new Error('stopped'));
+        signal.addEventListener('abort', () => reject(signal.reason ?? new Error('stopped')), { once: true });
+      })]);
+    } catch (e) {
+      done();
+      throw e;
+    }
+    return done;
+  }
+
   private async runTurn(s: SessionData, t: Turn, live: LiveTurn): Promise<void> {
     const { log, ctl } = live;
     // the gateway's events name the run (its key's label): the session's usage bars, model and context
@@ -1458,6 +1495,7 @@ export class DesktopService extends EventEmitter {
     let before: string | undefined;
     const cancel = () => { if (h && sid) h.rt.cancel(sid); };
     ctl.signal.addEventListener('abort', cancel, { once: true });
+    let releaseFolder: (() => void) | undefined;
     try {
       log.begin('agent');
       // a turn that was queued behind another one may start while the models are tested: it waits
@@ -1480,6 +1518,8 @@ export class DesktopService extends EventEmitter {
       }
       if (first) await this.submodules(s, root, stateDir, live, true);
       this.preparedProjects.add(key);
+      // one turn at a time in a folder: each turn's changes (and what its Discard puts back) are its own
+      releaseFolder = await this.takeFolder(key, log, ctl.signal);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       await this.waitForModel(router, s, log, ctl.signal);
@@ -1514,7 +1554,8 @@ export class DesktopService extends EventEmitter {
       log.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`, [], { stage: 'agent' });
       this.save(s);
       // the folder before the turn: the turn's changes, and what Discard puts back
-      t.work = join(stateDir, 'sessions', `desktop-${safe(t.id)}`);
+      // the session's id in the name: two sessions' turns of the same second must not share a folder
+      t.work = turnWorkDir(stateDir, s.id, t.id);
       mkdirSync(t.work, { recursive: true });
       snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
       before = await snap.take().catch((e: unknown) => {
@@ -1575,6 +1616,7 @@ export class DesktopService extends EventEmitter {
       }
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
+      releaseFolder?.();
       ctl.signal.removeEventListener('abort', cancel);
       if (h && onEvent) h.rt.off('event', onEvent);
       clearInterval(beat);
