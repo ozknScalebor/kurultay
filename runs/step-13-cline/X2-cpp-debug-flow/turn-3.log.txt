@@ -1,0 +1,17 @@
+## Work – 9 steps (0:33) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:10 READ reading tests/test_ring.cpp
+0:19 EDIT editing src/ring.hpp, tests/test_ring.cpp
+0:21 RUN running `g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp" -o "$env:TEMP\olcum-demo\test_ring.exe"; & "$env:TEMP\olcum-demo\test_ring.exe" && g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "$env:TEMP\olcum-demo\demo2.cpp" -o "$env:TEMP\olcum-demo\demo2.exe"; & "$env:TEMP\olcum-demo\demo2.exe"`
+    $ g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp" -o "$env:TEMP\olcum-demo\test_ring.exe"; & "$env:TEMP\olcum-demo\test_ring.exe" && g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "$env:TEMP\olcum-demo\demo2.cpp" -o "$env:TEMP\olcum-demo\demo2.exe"; & "$env:TEMP\olcum-demo\demo2.exe"
+0:21 WAIT the agent asks: The agent wants to run: run_commands: g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\t...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: run_commands: g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\t...
+0:25 READ reading src/ring.hpp, tests/test_ring.cpp
+0:33 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +10/-0

@@ -1,0 +1,33 @@
+## Work – 5 steps (0:19) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:09 RUN running `$dir = Join-Path $env:TEMP 'olcum-demo'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; Set-Content -Path (Join-Path $dir 'demo2.cpp') -Value @'
+#include <cstdio>
+#include "filter.hpp"
+
+int main() {
+  olcum::Filter f;
+  for (double v : {10.0, 20.0, 30.0}) {
+    std::printf("gelen ornek: %5.1f -> ekranda gorunen: %5.2f\n", v, f.add(v));
+  }
+  return 0;
+}
+'@; g++ -std=c++17 -Wa…
+    $ $dir = Join-Path $env:TEMP 'olcum-demo'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; Set-Content -Path (Join-Path $dir 'demo2.cpp') -Value @'
+    #include <cstdio>
+    #include "filter.hpp"
+    
+    int main() {
+      olcum::Filter f;
+      for (double v : {10.0, 20.0, 30.0}) {
+        std::printf("gelen ornek: %5.1f -> ekranda gorunen: %5.2f\n", v, f.add(v));
+      }
+      return 0;
+    }
+    '@; g++ -std=c++17 -Wall -I"D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "$dir\demo2.cpp" -o "$dir\demo2.exe"; & "$dir\demo2.exe"
+0:09 WAIT the agent asks: The agent wants to run: run_commands: $dir = Join-Path $env:TEMP 'olcum-demo'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; Set-Content -Path...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $dir = Join-Path $env:TEMP 'olcum-demo'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; Set-Content -Path...

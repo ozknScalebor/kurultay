@@ -1,0 +1,16 @@
+## Work – 8 steps (0:34) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:18 EDIT editing src/siparis/Kalem.java, test/siparis/SiparisTest.java
+0:20 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; java -cp out siparis.SiparisTest; $p = Join-Path $env:TEMP 'OzetCheck.java'; Set-Content -LiteralPath $p -Value @('import siparis.*;', 'public class OzetCheck {', '  public static void main(String[] args) {', '    Urun kitap = new Urun("Kitap", 19.90);', '    System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());', '  }', '}'); jav…
+    $ javac -d out src/siparis/*.java test/siparis/*.java; java -cp out siparis.SiparisTest; $p = Join-Path $env:TEMP 'OzetCheck.java'; Set-Content -LiteralPath $p -Value @('import siparis.*;', 'public class OzetCheck {', '  public static void main(String[] args) {', '    Urun kitap = new Urun("Kitap", 19.90);', '    System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());', '  }', '}'); java -cp o…
+0:20 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; java -cp out siparis.SiparisTest; $p = Join-Path $env:TEMP 'Ozet...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; java -cp out siparis.SiparisTest; $p = Join-Path $env:TEMP 'Ozet...
+0:26 READ reading src/siparis/Kalem.java, test/siparis/SiparisTest.java
+0:34 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +4/-0
