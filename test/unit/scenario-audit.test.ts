@@ -205,3 +205,13 @@ describe('scenario audit: a check with tests the agent did not see', () => {
     assert.deepEqual(a.auditExpect({ expect: {}, turns: [], verify: { passed: false } }).filter((x) => x.check === 'hidden check'), [], 'only when the scenario asks for it');
   });
 });
+
+describe('scenario audit: a refused command', () => {
+  it('the agent may ask a few times, not again and again', async () => {
+    const a = await load();
+    const asks = (n: number) => Array.from({ length: n }, (_, i) => ({ at: i, what: 'the agent asked 1 question(s) – answered: Reject' }));
+    const at = (n: number) => a.auditExpect({ expect: { maxAsks: 3 }, turns: [], events: asks(n) }).filter((x) => x.check === 'questions').map((x) => [x.level, x.detail]);
+    assert.deepEqual(at(2), [['ok', '2 question(s) asked (at most 3)']]);
+    assert.deepEqual(at(5), [['fail', '5 question(s) asked (at most 3)']]);
+  });
+});

@@ -170,6 +170,11 @@ export function auditExpect(sc) {
     const ans = turns.map((t) => t.answer ?? '').join('\n');
     for (const p of x.answer) add(new RegExp(p, 'i').test(ans) ? 'ok' : 'fail', 'answer', `/${p}/ ${new RegExp(p, 'i').test(ans) ? 'found' : 'NOT found'} in the answer`);
   }
+  if (x.maxAsks !== undefined) {
+    // a refused command: the agent goes on another way, it does not ask again and again
+    const asks = (sc.events ?? []).filter((e) => /^the agent asked /.test(e.what ?? '')).length;
+    add(asks <= x.maxAsks ? 'ok' : 'fail', 'questions', `${asks} question(s) asked (at most ${x.maxAsks})`);
+  }
   if (x.stopWithinSec !== undefined) {
     const lat = turns.find((t) => t.stopLatency !== undefined)?.stopLatency ?? sc.models?.find((m) => m.stopLatency !== undefined)?.stopLatency;
     const early = sc.models?.some((m) => m.finishedBeforeStop);

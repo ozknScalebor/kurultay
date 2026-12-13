@@ -443,6 +443,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
   const start = Date.now();
   let stopAt;
   let messaged = false;
+  let asked = 0;
   let agentAt;
   const limit = (step.maxMinutes ?? 45) * 60_000;
   let s;
@@ -473,7 +474,9 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       continue;
     }
     if (s.ask?.questions?.length) {
-      const answers = suggestedAnswers(s.ask.questions);
+      // the step's own answers first (`reply`: the label for the n-th question asked, e.g. "Reject"), then the suggested ones
+      const mine = step.reply?.[asked++];
+      const answers = mine ? s.ask.questions.map(() => mine) : suggestedAnswers(s.ask.questions);
       const done = await answerIfAsked(svc, 'sessions.reply', { id, answers });
       rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – ${done ? `answered: ${answers.join(' | ')}` : 'gone before the answer'}` });
       continue;
