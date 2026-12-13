@@ -1,0 +1,38 @@
+## Work – 20 steps (9:34) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:03 RUN running `Get-ChildItem -Force | Select-Object Name, Length, Mode && Get-Content 'package.json' -ErrorAction SilentlyContinue`
+    $ Get-ChildItem -Force | Select-Object Name, Length, Mode && Get-Content 'package.json' -ErrorAction SilentlyContinue
+0:03 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode; Get-Content 'package.json' -ErrorAction SilentlyContinue
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode; Get-Content 'package.json' -ErrorAction SilentlyContinue
+0:08 READ reading stats.js, test.js, kurultay.config.json
+0:40 WAIT still working
+3:30 RUN running `node test.js; Write-Output "EXIT=$LASTEXITCODE"`
+    $ node test.js; Write-Output "EXIT=$LASTEXITCODE"
+3:30 WAIT the agent asks: The agent wants to run: run_commands: node test.js; Write-Output "EXIT=$LASTEXITCODE"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:31 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js; Write-Output "EXIT=$LASTEXITCODE"
+4:05 WAIT still working
+5:57 EDIT editing stats.js
+6:30 WAIT still working
+9:18 EDIT editing test.js
+9:19 RUN running `node test.js; Write-Output "EXIT=$LASTEXITCODE"`
+    $ node test.js; Write-Output "EXIT=$LASTEXITCODE"
+9:19 WAIT the agent asks: The agent wants to run: run_commands: node test.js; Write-Output "EXIT=$LASTEXITCODE"
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+9:19 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js; Write-Output "EXIT=$LASTEXITCODE"
+9:23 READ reading stats.js, test.js
+9:34 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +9/-2
+    test.js +9/-1

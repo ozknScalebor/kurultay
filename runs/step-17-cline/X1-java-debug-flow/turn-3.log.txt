@@ -1,0 +1,52 @@
+## Work – 14 steps (0:41) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:16 RUN running `@'
+public class HesapKontrol {
+  public static void main(String[] args) {
+    double brut = 19.90 * 3;
+    double duzeltilmis = brut * (1 - 15 / 100.0);
+    System.out.println("brut=" + brut);
+    System.out.println("duzeltilmis=" + duzeltilmis);
+    System.out.println("toplamRound=" + Math.round(duzeltilmis * 100) / 100.0);
+  }
+}
+'@ | Set-Content -Path "$env:TEMP\HesapKontrol.java"; jav…
+    $ @'
+    public class HesapKontrol {
+      public static void main(String[] args) {
+        double brut = 19.90 * 3;
+        double duzeltilmis = brut * (1 - 15 / 100.0);
+        System.out.println("brut=" + brut);
+        System.out.println("duzeltilmis=" + duzeltilmis);
+        System.out.println("toplamRound=" + Math.round(duzeltilmis * 100) / 100.0);
+      }
+    }
+    '@ | Set-Content -Path "$env:TEMP\HesapKontrol.java"; javac -d "$env:TEMP" "$env:TEMP\HesapKontrol.java"; java -cp "$env:TEMP" HesapKontrol; Remove-Item -LiteralPath "$env:TEMP\HesapKontrol.java","$env:TEMP\HesapKontrol.class"
+0:16 WAIT the agent asks: The agent wants to run: run_commands: @' public class HesapKontrol {   public static void main(String[] args) {     double brut = 19.90 * 3;     double duz...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: run_commands: @' public class HesapKontrol {   public static void main(String[] args) {     double brut = 19.90 * 3;     double duz...
+0:23 EDIT editing src/siparis/Kalem.java, test/siparis/SiparisTest.java
+0:26 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:26 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:28 READ reading src/siparis/Kalem.java, test/siparis/SiparisTest.java
+0:32 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest; exit $LASTEXITCODE }; exit $LASTEXITCODE`
+    $ javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest; exit $LASTEXITCODE }; exit $LASTEXITCODE
+0:32 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest; exi...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest; exi...
+0:41 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +2/-0
