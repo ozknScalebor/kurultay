@@ -1,6 +1,6 @@
 {
   "name": "kurultay",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Offline coding with ready-made agents on every local LLM: a local gateway with model fallback, the agents kept off the network, Jira and GitLab work, a desktop app.",
   "license": "MIT",
   "type": "module",
@@ -60,5 +60,5 @@
     "type": "git",
     "url": "https://github.com/ozknScalebor/kurultay.git"
   },
-  "author": "\u00d6zkan Eren"
+  "author": "Özkan Eren"
 }

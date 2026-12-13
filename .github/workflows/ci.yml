@@ -419,7 +419,8 @@ jobs:
 
   # 7) releases with all offline bundles attached:
   #    - pushing a v* tag, or
-  #    - a push to main whose commit message contains "[release]" (version from package.json)
+  #    - a push to main whose commit message contains "[release]" (version from package.json);
+  #      with "[prerelease]" beside it, a pre-release
   release:
     name: Publish the release
     if: >-
@@ -446,6 +447,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WITH_SCENARIOS: ${{ contains(github.event.head_commit.message, '[scenarios]') }}
+          PRE: ${{ contains(github.event.head_commit.message, '[prerelease]') }}
         run: |
           files=$(find dist-artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'kurultay-*-cli.tgz' -o -name 'Kurultay-*-desktop-*.AppImage' \) | awk -F/ '!seen[$NF]++' | sort)
           # the release's files carry no version in their names (the release says which one it is):
@@ -487,9 +489,10 @@ jobs:
           awk -v v="## $tag" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Kurultay $tag" > notes.md
           # the latest release at once – unless its scenarios with real models were asked for
-          # ([scenarios]): then a pre-release until they passed (job "promote")
+          # ([scenarios]): then a pre-release until they passed (job "promote"); [prerelease]: a
+          # pre-release whose scenarios run apart (Scenario step) – made the latest by hand (Run workflow › latest)
           kind="--latest"
-          if [ "$WITH_SCENARIOS" = true ]; then kind="--prerelease"; fi
+          if [ "$WITH_SCENARIOS" = true ] || [ "$PRE" = true ]; then kind="--prerelease"; fi
           gh release create "$tag" $files --target "${GITHUB_SHA}" --title "Kurultay $tag" --notes-file notes.md $kind
 
   # 8) the scenarios passed: the pre-release becomes the latest release. Also by hand for a
