@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "seconds": 0
+}
+
+ok   three samples after the start
+ok   one sample
+ok   a full ring after the oldest was pushed out
+ok   an empty ring
+hidden tests passed

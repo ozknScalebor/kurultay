@@ -1,0 +1,23 @@
+## Work – 8 steps (0:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:18 EDIT editing src/siparis/Kalem.java
+0:18 EDIT editing test/siparis/SiparisTest.java
+0:20 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   3 books at 15% off (customer case)
+    ok   half price line
+    ok   full discount
+    all tests passed
+0:20 WAIT the agent asks: The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+0:29 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +5/-1

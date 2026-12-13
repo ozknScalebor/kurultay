@@ -1,0 +1,34 @@
+## Work – 11 steps (0:39) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:24 WRITE writing D:/a/_temp/run-work/java-siparis/tani2/Tani2.java
+0:24 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\java-siparis\tani2\Tani2.java (D:\a\_temp\run-work\java-siparis\tani2\Tani2.java)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\java-siparis\tani2\Tani2.java (D:\a\_temp\run-work\java-siparis\tani2\Tani2.java)
+0:25 RUN running `javac -cp out -d ..\tani2 ..\tani2\Tani2.java && java -cp "out;..\tani2" Tani2`
+    $ javac -cp out -d ..\tani2 ..\tani2\Tani2.java && java -cp "out;..\tani2" Tani2
+    int bolmesi 15/100   = 0
+    Satir brut (indirimsiz) = 59.70 TL
+    Kodun satir tutari      = 59.70 TL
+    Kodun siparis toplami   = 59.70 TL
+    --- ozet ---
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TLDuzeltilmis formulle tutar = 50.75 TL
+0:25 WAIT the agent asks: The agent wants to run: shell · javac -cp out -d ..\tani2 ..\tani2\Tani2.java && java ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -cp out -d ..\tani2 ..\tani2\Tani2.java && java ...…
+0:29 RUN running `del /q "D:\a\_temp\run-work\java-siparis\tani2\Tani2.java" "D:\a\_temp\run-work\java-siparis\tani2\Tani2.class" && rmdir "D:\a\_temp\run-work\java-siparis\tani2"`
+    $ del /q "D:\a\_temp\run-work\java-siparis\tani2\Tani2.java" "D:\a\_temp\run-work\java-siparis\tani2\Tani2.class" && rmdir "D:\a\_temp\run-work\java-siparis\tani2"
+    (no output)
+0:29 WAIT the agent asks: The agent wants to run: shell · del /q "D:\a\_temp\run-work\java-siparis\tani2\Tani2.j...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · del /q "D:\a\_temp\run-work\java-siparis\tani2\Tani2.j...…

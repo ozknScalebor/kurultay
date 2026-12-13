@@ -1,0 +1,60 @@
+## Work – 18 steps (1:14) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:11 EDIT editing src/ring.hpp
+0:11 EDIT editing tests/test_ring.cpp
+    ! failed
+0:16 EDIT editing tests/test_ring.cpp
+0:40 RUN running `g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe & md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old 2>nul & copy /y src\ring.hpp src\filter.hpp C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\`
+    $ g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe & md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old 2>nul & copy /y src\ring.hpp src\filter.hpp C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring
+    ok   an empty ring
+    all tests passed
+    The syntax of the command is incorrect.
+    
+    Command exited with code 1
+    ! failed
+0:40 WAIT the agent asks: The agent wants to run: shell · g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: shell · g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test...…
+0:57 RUN running `md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old & copy /y "src\ring.hpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp" & copy /y "src\filter.hpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\filter.hpp"`
+    $ md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old & copy /y "src\ring.hpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp" & copy /y "src\filter.hpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\filter.hpp"
+    A subdirectory or file C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old already exists.
+            1 file(s) copied.
+            1 file(s) copied.
+0:57 WAIT the agent asks: The agent wants to run: shell · md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old & co...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:58 CHANGE you answered: Allow
+    The agent wants to run: shell · md C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old & co...…
+1:00 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/olcum_old/ring.hpp
+1:00 WAIT the agent asks: The agent wants to change files: edit · C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp (C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to change files: edit · C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp (C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old\ring.hpp)
+1:02 RUN running `g++ -std=c++17 -Wall -I C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old tests\test_ring.cpp -o old_test.exe & old_test.exe & del old_test.exe test_ring.exe & rmdir /s /q C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old`
+    $ g++ -std=c++17 -Wall -I C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old tests\test_ring.cpp -o old_test.exe & old_test.exe & del old_test.exe test_ring.exe & rmdir /s /q C:\Users\RUNNER~1\AppData\Local\Temp\olcum_old
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    FAIL a partially filled ring: expected 20, got 15
+    ok   an empty ring
+    1 test(s) failed
+1:02 WAIT the agent asks: The agent wants to run: shell · g++ -std=c++17 -Wall -I C:\Users\RUNNER~1\AppData\Loca...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: shell · g++ -std=c++17 -Wall -I C:\Users\RUNNER~1\AppData\Loca...…
+1:14 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +5/-0

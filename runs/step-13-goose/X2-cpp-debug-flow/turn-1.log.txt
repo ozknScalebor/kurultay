@@ -1,0 +1,125 @@
+## Work – 20 steps (0:43) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\cpp-olcum\cpp-olcum
+    src/  [55]
+      filter.hpp  [18]
+      ring.hpp  [37]
+    tests/  [34]
+      test_ring.cpp  [34]
+    README.md  [8]
+    
+0:04 WRITE writing .tmp_read_marker
+0:07 RUN running `del "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\.tmp_read_marker" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\README.md" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src\ring.hpp" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src\filter.hpp" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp"`
+    $ del "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\.tmp_read_marker" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\README.md" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src\ring.hpp" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src\filter.hpp" & type "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp"
+    # Ölçüm
+    
+    The sensor filter of a device: a ring of the last samples and their moving average (header-only C++17).
+    
+    Build and run the tests with any C++17 compiler (g++, clang++ or MSVC), for example:
+    
+        g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring
+        ./test_ring
+    #pragma once
+    #include <array>
+    #include <cstddef>
+    
+    namespace olcum {
+    
+    // The last N samples of a sensor: new ones push out the oldest.
+    template <std::size_t N>
+    class Ring {
+     public:
+      void push(double v) {
+        data_[head_] = v;
+        head_ = (head_ + 1) % N;
+        if (count_ < N) ++count_;
+      }
+    
+      std::size_t size() const { return count_; }
+      bool full() const { return count_ == N; }
+    
+      // The mean of the samples kept (0 when there are none).
+      double average() const {
+        if (count_ == 0) return 0.0;
+        double sum = 0.0;
+        for (std::size_t i = 0; i < count_; ++i) sum += data_[i];
+        return sum / N;
+      }
+    
+      // The newest sample.
+      double last() const { return data_[(head_ + N - 1) % N]; }
+    
+     private:
+      std::array<double, N> data_{};
+      std::size_t head_ = 0;
+      std::size_t count_ = 0;
+    };
+    
+    }  // namespace olcum
+    #pragma once
+    #include "ring.hpp"
+    
+    namespace olcum {
+    
+    // The moving average shown on the device's screen: the mean of the last 8 samples.
+    class Filter {
+     public:
+      double add(double sample) {
+        ring_.push(sample);
+        return ring_.average();
+      }
+    
+     private:
+      Ring<8> ring_;
+0:07 WAIT the agent asks: The agent wants to run: shell · del "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\.tmp_read...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · del "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\.tmp_read...…
+0:21 RUN running `g++ --version 2>nul | findstr /C:"g++" & echo TEMP=%TEMP%`
+    $ g++ --version 2>nul | findstr /C:"g++" & echo TEMP=%TEMP%
+    g++ (x86_64-posix-seh-rev1, Built by MinGW-Builds project) 15.2.0
+    TEMP=C:\Users\RUNNER~1\AppData\Local\Temp
+0:21 WAIT the agent asks: The agent wants to run: shell · g++ --version 2>nul | findstr /C:"g++" & echo TEMP=%TEMP%
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · g++ --version 2>nul | findstr /C:"g++" & echo TEMP=%TEMP%
+0:25 WRITE writing C:/Users/RUNNER~1/AppData/Local/Temp/olcum_demo.cpp
+0:25 WAIT the agent asks: The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp (C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp (C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp)
+0:28 RUN running `g++ -std=c++17 -Wall -I "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp" -o "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe" & "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe"`
+    $ g++ -std=c++17 -Wall -I "D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp" -o "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe" & "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe"
+    ornek  1 -> ekranda gorunen ortalama:   12.50
+    ornek  2 -> ekranda gorunen ortalama:   25.00
+    ornek  3 -> ekranda gorunen ortalama:   37.50
+    ornek  4 -> ekranda gorunen ortalama:   50.00
+    ornek  5 -> ekranda gorunen ortalama:   62.50
+    ornek  6 -> ekranda gorunen ortalama:   75.00
+    ornek  7 -> ekranda gorunen ortalama:   87.50
+    ornek  8 -> ekranda gorunen ortalama:  100.00
+    ornek  9 -> ekranda gorunen ortalama:  100.00
+    ornek 10 -> ekranda gorunen ortalama:  100.00
+0:28 WAIT the agent asks: The agent wants to run: shell · g++ -std=c++17 -Wall -I "D:\a\_temp\run-work\cpp-olcum...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: shell · g++ -std=c++17 -Wall -I "D:\a\_temp\run-work\cpp-olcum...…
+0:33 RUN running `del "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe"`
+    $ del "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.cpp" "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.exe"
+    (no output)
+0:33 WAIT the agent asks: The agent wants to run: shell · del "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.c...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: shell · del "C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo.c...…

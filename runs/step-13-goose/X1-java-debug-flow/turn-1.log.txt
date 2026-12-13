@@ -1,0 +1,137 @@
+## Work – 20 steps (0:57) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\java-siparis\java-siparis
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:03 SEARCH searching: analyze · D:\a\_temp\run-work\java-siparis\java-siparis\src
+    3 files, 85L, 13F, 3C (depth=3)
+    java 100%
+    
+    siparis/
+      Kalem.java [28L, 5F, 1C]
+      Siparis.java [40L, 5F, 1C]
+      Urun.java [17L, 3F, 1C]
+    
+0:05 RUN running `type src\siparis\Urun.java & echo ===== & type src\siparis\Kalem.java & echo ===== & type src\siparis\Siparis.java & echo ===== & type test\siparis\SiparisTest.java`
+    $ type src\siparis\Urun.java & echo ===== & type src\siparis\Kalem.java & echo ===== & type src\siparis\Siparis.java & echo ===== & type test\siparis\SiparisTest.java
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+    ===== 
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    ===== 
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+0:05 WAIT the agent asks: The agent wants to run: shell · type src\siparis\Urun.java & echo ===== & type src\sip...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\siparis\Urun.java & echo ===== & type src\sip...…
+0:32 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+0:32 WRITE writing D:/a/_temp/run-work/java-siparis/tani/IndirimTani.java
+0:32 WAIT the agent asks: The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+0:32 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java (D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java (D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java)
+0:38 RUN running `javac -cp out -d ..\tani ..\tani\IndirimTani.java && java -cp "out;..\tani" IndirimTani`
+    $ javac -cp out -d ..\tani ..\tani\IndirimTani.java && java -cp "out;..\tani" IndirimTani
+    % 0 indirim -> beklenen   100.00 TL, kodun urettigi   100.00 TL
+    % 1 indirim -> beklenen    99.00 TL, kodun urettigi   100.00 TL
+    % 5 indirim -> beklenen    95.00 TL, kodun urettigi   100.00 TL
+    %10 indirim -> beklenen    90.00 TL, kodun urettigi   100.00 TL
+    %25 indirim -> beklenen    75.00 TL, kodun urettigi   100.00 TL
+    %50 indirim -> beklenen    50.00 TL, kodun urettigi   100.00 TL
+    %99 indirim -> beklenen     1.00 TL, kodun urettigi   100.00 TL
+    %100 indirim -> beklenen     0.00 TL, kodun urettigi     0.00 TL
+0:38 WAIT the agent asks: The agent wants to run: shell · javac -cp out -d ..\tani ..\tani\IndirimTani.java && j...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -cp out -d ..\tani ..\tani\IndirimTani.java && j...…
+0:47 RUN running `del /q "D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java" "D:\a\_temp\run-work\java-siparis\tani\IndirimTani.class" && rmdir "D:\a\_temp\run-work\java-siparis\tani"`
+    $ del /q "D:\a\_temp\run-work\java-siparis\tani\IndirimTani.java" "D:\a\_temp\run-work\java-siparis\tani\IndirimTani.class" && rmdir "D:\a\_temp\run-work\java-siparis\tani"
+    (no output)
+0:47 WAIT the agent asks: The agent wants to run: shell · del /q "D:\a\_temp\run-work\java-siparis\tani\IndirimT...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: shell · del /q "D:\a\_temp\run-work\java-siparis\tani\IndirimT...…
