@@ -203,6 +203,8 @@ export interface DesktopOptions {
   quickLimitMs?: number;
   /** how long a list of merge requests is good for before it is read again (default 60 s) */
   reviewListTtlMs?: number;
+  /** the operating system the agents are told about (tests that compare the agent's messages: one text on every machine) */
+  agentPlatform?: NodeJS.Platform;
   /** takes a merge request's work tree away (tests) */
   reviewRemoveTree?: (dir: string) => Promise<void>;
   /** how long one answer of the quick test may take (default 30 s) */
@@ -2035,7 +2037,7 @@ export class DesktopService extends EventEmitter {
     } catch {
       cfg = this.userConfig();
     }
-    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify });
+    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}) });
   }
 
   /** an agent's own settings (Settings › Agents › Agent Core): the setting keys with their values */

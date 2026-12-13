@@ -63,7 +63,7 @@ export async function desktopAgentKit(prefix: string, models: string[] = ['m1'])
     turns: [],
     mock: undefined as unknown as MockServerHandle,
     service: (opts) => {
-      const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, ...opts });
+      const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, agentPlatform: 'linux', ...opts });
       svcs.push(s);
       return s;
     },
