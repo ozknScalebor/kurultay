@@ -12,7 +12,7 @@ const notices = readFileSync(join(ROOT, 'THIRD-PARTY-AGENTS.md'), 'utf8');
 
 describe('third-party agent licenses', () => {
   for (const id of AGENT_IDS) {
-    const a = agentLock()[id] as { title: string; version: string; license?: string; extras?: Array<{ name: string; version: string; license: string }> };
+    const a = agentLock()[id] as { title: string; version: string; license?: string; extras?: Array<{ name: string; version: string; license: string }>; npmLock?: { dir: string; licenses?: string[] } };
     it(`${a.title}: license text, and the notices file names version ${a.version} and the license`, () => {
       const text = readFileSync(join(ROOT, 'licenses', 'agents', id, 'LICENSE'), 'utf8');
       assert.match(text, a.license === 'MIT' ? /MIT License/ : /Apache License\s+Version 2\.0/);
@@ -20,6 +20,14 @@ describe('third-party agent licenses', () => {
       assert.ok(row, `${a.title} has a row in THIRD-PARTY-AGENTS.md`);
       assert.ok(row!.includes(`| ${a.version} |`), `the row names ${a.version}: ${row}`);
       assert.ok(row!.includes(a.license === 'MIT' ? '| MIT |' : 'Apache License 2.0'), row);
+      // the runtime shipped with an agent of many packages (Oh My Pi: Bun) – its version as the package lock pins it
+      for (const name of a.npmLock?.licenses ?? []) {
+        assert.ok(existsSync(join(ROOT, 'licenses', 'agents', name)), `licenses/agents/${name}`);
+        const lock = JSON.parse(readFileSync(join(ROOT, a.npmLock!.dir, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string }> };
+        const version = Object.entries(lock.packages).find(([k]) => k.startsWith(`node_modules/@oven/${name}-`))?.[1].version;
+        const r = notices.split('\n').find((l) => l.toLowerCase().startsWith(`| ${name} |`));
+        assert.ok(version && r?.includes(`| ${version} |`), `${name} ${version} in THIRD-PARTY-AGENTS.md: ${r}`);
+      }
       for (const x of a.extras ?? []) {
         assert.ok(existsSync(join(ROOT, 'licenses', 'agents', x.name)), `licenses/agents/${x.name}`);
         const r = notices.split('\n').find((l) => l.startsWith(`| ${x.name} |`));

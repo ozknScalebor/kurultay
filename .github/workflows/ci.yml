@@ -135,7 +135,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        agent: [opencode, qwen, goose, cline]
+        agent: [opencode, qwen, goose, cline, omp]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -278,7 +278,7 @@ jobs:
       - name: The bundled agents, run from the package (the Node ones on the app's own Electron)
         run: |
           if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
-          for a in opencode qwen goose cline; do
+          for a in opencode qwen goose cline omp; do
             KURULTAY_AGENTS_DIR="$app/resources/app/core/vendor/agents" KURULTAY_AGENT_NODE="$exe" node scripts/ci-run.mjs agents --file=$a.test
           done
       - name: Window tests of the packaged app

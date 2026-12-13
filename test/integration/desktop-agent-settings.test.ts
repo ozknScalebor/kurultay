@@ -69,8 +69,8 @@ describe('desktop: Settings › Agents', () => {
     settings({ agents: { session: 'goose', jira: 'cline' } });
     const svc = kit.service();
     const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; installed: boolean; uses: string[] }> };
-    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen', 'goose', 'cline']);
-    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: [], goose: ['session'], cline: ['jira'] });
+    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen', 'goose', 'cline', 'omp']);
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: [], goose: ['session'], cline: ['jira'], omp: [] });
     assert.ok(list.agents.every((a) => a.installed));
     // Check: the agent starts and answers the handshake; no model is asked
     const asked = kit.turns.length;

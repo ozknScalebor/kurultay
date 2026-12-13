@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Install the pinned ready-made agents (agents.lock.json) into vendor/agents/<id>.
- *   node scripts/fetch-agents.mjs [opencode qwen goose cline] [--platform=linux-x64|win32-x64] [--dir=vendor/agents]
- * npm packages are checked against the pinned integrity before install; downloads against the pinned sha256.
+ *   node scripts/fetch-agents.mjs [opencode qwen goose cline omp] [--platform=linux-x64|win32-x64] [--dir=vendor/agents]
+ * npm packages are checked against the pinned integrity before install (an agent of many packages: every one of
+ * them, by the package-lock.json of agents/<id>); downloads against the pinned sha256.
  * Needs the network (npm registry, GitHub releases) – run it on a connected machine or in CI, then ship the folder.
  */
 import { spawnSync } from 'node:child_process';
@@ -51,7 +52,15 @@ for (const id of want) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   let bin;
-  if (a.npm) {
+  if (a.npmLock) {
+    // an agent of many packages (and its runtime): a package-lock.json of the repository pins every one of them
+    const n = a.npmLock.platforms[platform];
+    if (!n) throw new Error(`${id}: no package for ${platform}`);
+    for (const f of ['package.json', 'package-lock.json']) cpSync(join(root, a.npmLock.dir, f), join(dir, f));
+    const [os, cpu] = platform.split('-');
+    run('npm', ['ci', '--prefix', dir, '--no-audit', '--no-fund', '--ignore-scripts', '--omit=dev', `--os=${os}`, `--cpu=${cpu}`, ...(cross ? ['--force'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] });
+    bin = n.bin;
+  } else if (a.npm) {
     const n = a.npm[platform];
     if (!n) throw new Error(`${id}: no package for ${platform}`);
     const integrity = run('npm', ['view', `${n.package}@${a.version}`, 'dist.integrity']);
@@ -93,7 +102,7 @@ for (const id of want) {
   if (!platform.startsWith('win32') && !bin.endsWith('.js')) chmodSync(binPath, 0o755);
   // the license texts travel with the agent (THIRD-PARTY-AGENTS.md); helper programs' licenses too
   const lic = join(dir, 'LICENSES');
-  for (const name of [id, ...(a.extras ?? []).map((x) => x.name)]) {
+  for (const name of [id, ...(a.extras ?? []).map((x) => x.name), ...(a.npmLock?.licenses ?? [])]) {
     const src = join(root, 'licenses', 'agents', name);
     if (!existsSync(src)) throw new Error(`${id}: licenses/agents/${name} is missing`);
     cpSync(src, join(lic, name), { recursive: true });

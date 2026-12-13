@@ -265,7 +265,7 @@ function dayOf(iso) {
 }
 
 /** the bundled agents by id (Settings › Agent) */
-const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code', goose: 'Goose', cline: 'Cline' };
+const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code', goose: 'Goose', cline: 'Cline', omp: 'Oh My Pi' };
 const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
 /** where the sidebar's list was scrolled to before a new screen was shown (see show) */

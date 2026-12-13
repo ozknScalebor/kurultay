@@ -5,7 +5,7 @@
 Give it your OpenAI-compatible endpoints and API keys. Kurultay:
 
 1. **Measures every model.** Context window, tool calling, JSON, speed, concurrency and coding accuracy are measured once, and each model gets a score per role.
-2. **Lets a ready-made coding agent do the work.** A session, a Jira issue and a review are done by a coding agent bundled with Kurultay – OpenCode by default, Goose, Cline and one more ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). The agent reads the project, edits, runs the build and the tests itself; Kurultay starts it, talks to it over the Agent Client Protocol and shows its steps.
+2. **Lets a ready-made coding agent do the work.** A session, a Jira issue and a review are done by a coding agent bundled with Kurultay – OpenCode by default, Goose, Cline, Oh My Pi and one more ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). The agent reads the project, edits, runs the build and the tests itself; Kurultay starts it, talks to it over the Agent Client Protocol and shows its steps.
 3. **Connects the agent to all your models through one local gateway.** The agent never sees the real endpoints or keys: it talks to `127.0.0.1` with a key of its own run. The gateway uses one model at a time, and a model that hangs, fails or gets much slower than usual is quarantined – the request goes on on the next one.
 4. **Keeps everything on the machine.** The agents are the publishers' own builds, pinned and shipped in the packages – nothing is installed or downloaded on the target. Every outgoing connection of an agent is refused and recorded; nothing of Kurultay or of the agents is written into your project.
 5. **Takes Jira issues to merge requests and reviews GitLab merge requests.** Issues assigned to you that mention `@kurultay` are done one after another in a work tree of their own, on a branch named after the work, and come back as a merge request with a comment on the issue. Merge requests – or what is not committed in a local project – are reviewed by an agent that cannot change anything.
@@ -25,7 +25,7 @@ The screens, reports and messages are in English; tasks and questions can be wri
 ```mermaid
 flowchart LR
   U["Desktop session · kurultay run / tui · Jira issue · review"] --> K["Kurultay"]
-  K -- "ACP over stdio" --> A["bundled agent<br/>(OpenCode, Goose, Cline …)"]
+  K -- "ACP over stdio" --> A["bundled agent<br/>(OpenCode, Goose, Cline, Oh My Pi …)"]
   A -- "OpenAI API, local key" --> G["Kurultay gateway<br/>127.0.0.1"]
   G --> R{"router: one model at a time"}
   R --> M1["model 1"]
@@ -253,7 +253,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 
 | Field | Default | Meaning |
 |---|---|---|
-| `agents.session`, `agents.jira`, `agents.review` | `opencode` | The agent of a desktop session, of the Jira work and of reviews: `opencode`, `qwen`, `goose`, `cline` |
+| `agents.session`, `agents.jira`, `agents.review` | `opencode` | The agent of a desktop session, of the Jira work and of reviews: `opencode`, `qwen`, `goose`, `cline`, `omp` |
 | `agents.jiraModel` | the best one an agent can use | The model kept for the Jira work while it runs |
 | `agents.permissions` | `ask-commands` | What the agent of a session asks before: `ask-commands`, `ask-all`, `auto` |
 | `agentCore.<agent>` | – | The agent's own settings (*Settings › Agents › Agent Core*); the ones Kurultay decides (the gateway, telemetry, updates, permissions, MCP) are refused |

@@ -12,7 +12,7 @@ on:
         required: true
         default: 'J1-remove-columns'
       agents:
-        description: 'bundled agents (comma separated: opencode,qwen,goose,cline)'
+        description: 'bundled agents (comma separated: opencode,qwen,goose,cline,omp)'
         required: true
         default: 'opencode,qwen,goose,cline'
       os:

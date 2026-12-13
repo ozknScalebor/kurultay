@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { withoutProxies } from '../../src/agents/fence.js';
 import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, type LaunchContext } from '../../src/agents/specs.js';
@@ -18,8 +18,8 @@ function ctx(over: Partial<LaunchContext> = {}): LaunchContext {
 const json = (f: string): Record<string, any> => JSON.parse(readFileSync(f, 'utf8')); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 describe('bundled agents', () => {
-  it('four agents, OpenCode by default, each pinned in agents.lock.json for Linux and Windows', () => {
-    assert.deepEqual(AGENT_IDS, ['opencode', 'qwen', 'goose', 'cline']);
+  it('five agents, OpenCode by default, each pinned in agents.lock.json for Linux and Windows', () => {
+    assert.deepEqual(AGENT_IDS, ['opencode', 'qwen', 'goose', 'cline', 'omp']);
     assert.equal(DEFAULT_AGENT, 'opencode');
     for (const id of AGENT_IDS) {
       assert.match(AGENTS[id].version, /^\d+\.\d+\.\d+$/);
@@ -91,6 +91,42 @@ describe('bundled agents', () => {
     assert.ok(l.env.GOOSE_PATH_ROOT.includes('goose'));
   });
 
+  it('Oh My Pi: the gateway its only provider (every built-in one off), its own folders in the agent\'s, what is asked over ACP, nothing reaching out', () => {
+    const c = ctx({ settings: { modelRoles: { default: 'openai/gpt' }, 'tools.approvalMode': 'yolo', 'compaction.enabled': false, 'theme.dark': 'red' } });
+    const l = AGENTS.omp.prepare(c);
+    assert.equal(l.command, join('/opt/agent', AGENTS.omp.bin()));
+    assert.deepEqual(l.args, [join('/opt/agent', 'node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js'), 'acp', '--offline']);
+    const dir = join(c.home, 'omp', 'agent');
+    assert.equal(l.env.PI_CODING_AGENT_DIR, dir);
+    const models = json(join(dir, 'models.yml'));
+    assert.deepEqual(models.providers.kurultay, { baseUrl: 'http://127.0.0.1:4100/v1', api: 'openai-completions', apiKey: 'local-123', models: [{ id: 'auto', name: 'auto', contextWindow: 32768, maxTokens: 4096 }, { id: 'fast', name: 'fast', contextWindow: 16384, maxTokens: 2048 }] });
+    const cfg = json(join(dir, 'config.yml'));
+    assert.equal(cfg.modelRoles.default, 'kurultay/auto', 'a user setting cannot replace the gateway');
+    assert.equal(cfg.modelRoles.smol, 'kurultay/fast');
+    assert.ok(cfg.disabledProviders.length > 50 && cfg.disabledProviders.includes('openai') && !cfg.disabledProviders.includes('kurultay'), 'every built-in provider is off');
+    assert.equal(cfg.tools.approvalMode, 'write', 'bash, edit, delete and move are asked over ACP; Ask before decides');
+    assert.equal(cfg.tools.commands, false, 'MCP tools are tools of their own');
+    assert.equal(cfg.task.maxRecursionDepth, 0, 'no sub-agents');
+    assert.equal(cfg.mcp.startupTimeoutMs, 0);
+    for (const k of ['fetch', 'browser', 'web_search', 'computer']) assert.equal(cfg[k].enabled, false, k);
+    assert.equal(cfg.update.auto, false);
+    assert.equal(cfg.compaction.enabled, false, 'other settings pass through');
+    assert.equal(cfg.ask, undefined, 'its question tool stays while someone watches');
+    assert.equal(l.env.HTTPS_PROXY, 'http://127.0.0.1:9');
+    assert.ok(l.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH.startsWith(c.home) && l.env.PI_NATIVES_DIR.startsWith(c.home), 'its caches stay in the agent folder');
+    // its config root is a name under the home folder: the agent folder relative to it (HOME itself stays for the commands it runs)
+    assert.equal(resolve(homedir(), l.env.PI_CONFIG_DIR), join(c.home, 'omp'));
+    assert.equal(l.env.HOME, undefined);
+    assert.equal(json(join(dir, 'config.yml')).tools.approval.web_search, 'deny');
+    assert.equal(json(join(AGENTS.omp.prepare(ctx({ permissions: 'auto' })).env.PI_CODING_AGENT_DIR, 'config.yml')).tools.approvalMode, 'yolo');
+    const unattended = json(join(AGENTS.omp.prepare(ctx({ unattended: true })).env.PI_CODING_AGENT_DIR, 'config.yml'));
+    assert.deepEqual([unattended.ask, unattended.tools.approval.ask], [{ enabled: false }, 'deny'], 'nobody watches: no question tool');
+    const review = json(join(AGENTS.omp.prepare(ctx({ permissions: 'read-only', unattended: true })).env.PI_CODING_AGENT_DIR, 'config.yml'));
+    for (const t of ['write', 'edit', 'bash', 'delete', 'move']) assert.equal(review.tools.approval[t], 'deny', `a review: ${t}`);
+    assert.equal(review.tools.approvalMode, 'write', 'Kurultay\'s own MCP tools still work');
+    assert.deepEqual(AGENTS.omp.interactive!(l.args), [join('/opt/agent', 'node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js'), '--offline']);
+  });
+
   it('Cline: provider file with the gateway, MCP servers in its own settings file (it ignores the ones ACP passes)', () => {
     const c = ctx({ mcpServers: [{ name: 'kurultay', command: '/bin/node', args: ['mcp.js'], env: { A: '1' } }] });
     const l = AGENTS.cline.prepare(c);
@@ -154,7 +190,7 @@ describe('is an agent in the package?', () => {
 describe('what each agent is told about a model, and what it leaves behind', () => {
   it('the model names each agent takes; the tests\' stand-in takes them as they are', async () => {
     const { testAgentSpec } = await import('../../src/agents/host.js');
-    assert.deepEqual(AGENT_IDS.map((id) => AGENTS[id].modelValue('m1')), ['kurultay/m1', 'm1', 'm1', 'm1']);
+    assert.deepEqual(AGENT_IDS.map((id) => AGENTS[id].modelValue('m1')), ['kurultay/m1', 'm1', 'm1', 'm1', 'kurultay/m1']);
     const t = testAgentSpec('goose', '/x/agent.js');
     assert.equal(t.modelValue('m1'), 'm1');
     assert.equal(t.bin(), '/x/agent.js');

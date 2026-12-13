@@ -55,7 +55,7 @@ Usage: kurultay                 the agent's own terminal interface (same as kuru
        kurultay <command> [options]
 
 Commands:
-  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen|goose|cline)
+  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen|goose|cline|omp)
   run "<task>"         The agent does the task in the project folder; it asks before commands
                          --agent <name>   --yes (ask nothing)   --continue (go on with the last conversation)
   ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)

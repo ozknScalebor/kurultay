@@ -1,15 +1,16 @@
 /**
- * The four bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
+ * The five bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { killTree } from './acp.js';
-import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type AgentId = 'opencode' | 'qwen' | 'goose' | 'cline';
-export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'goose', 'cline'];
+export type AgentId = 'opencode' | 'qwen' | 'goose' | 'cline' | 'omp';
+export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'goose', 'cline', 'omp'];
 export const DEFAULT_AGENT: AgentId = 'opencode';
 
 /**
@@ -107,7 +108,7 @@ export function userSettings(spec: Pick<AgentSpec, 'locked'>, settings: Record<s
   return out;
 }
 
-interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; node?: boolean; extras?: Array<{ name: string; download: Record<string, { bin: string }> }> }
+interface LockEntry { title: string; version: string; npm?: Record<string, { bin: string }>; download?: Record<string, { bin: string }>; npmLock?: { dir: string; script: string; licenses?: string[]; platforms: Record<string, { bin: string }> }; node?: boolean; extras?: Array<{ name: string; download: Record<string, { bin: string }> }> }
 let lockCache: Record<string, LockEntry> | undefined;
 /** agents.lock.json (shipped next to package.json) */
 export function agentLock(): Record<string, LockEntry> {
@@ -124,7 +125,7 @@ export function agentLock(): Record<string, LockEntry> {
 const platformKey = (p = `${process.platform}-${process.arch}`): string => p;
 function lockBin(id: AgentId, platform?: string): string {
   const e = agentLock()[id];
-  const art = (e.npm ?? e.download)?.[platformKey(platform)];
+  const art = (e.npm ?? e.download ?? e.npmLock?.platforms)?.[platformKey(platform)];
   if (!art) throw new Error(`${e.title} is not available for ${platformKey(platform)}`);
   return art.bin;
 }
@@ -361,7 +362,99 @@ export const cline: AgentSpec = {
   },
 };
 
-export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen, goose, cline };
+/**
+ * Oh My Pi's own folders: its config root is a name under the home folder (PI_CONFIG_DIR), so the agent's
+ * folder is given relative to it – and HOME itself only when that cannot be (another drive), since the
+ * commands the agent runs take HOME too (git's identity, Maven's repository).
+ */
+/** Oh My Pi's built-in model providers, as its pinned version lists them (agents/schemas/omp.json) */
+function ompProviders(): string[] {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const file = [join(here, '..', '..', '..', 'agents', 'schemas', 'omp.json'), join(here, '..', '..', 'agents', 'schemas', 'omp.json')].find((f) => existsSync(f));
+  try {
+    return file ? ((JSON.parse(readFileSync(file, 'utf8')) as { providers?: string[] }).providers ?? []) : [];
+  } catch {
+    return [];
+  }
+}
+
+function ompHome(dir: string): Record<string, string> {
+  const rel = relative(homedir(), dir);
+  if (rel && !isAbsolute(rel)) return { PI_CONFIG_DIR: rel };
+  return { HOME: dir, USERPROFILE: dir, PI_CONFIG_DIR: '.omp' };
+}
+
+export const omp: AgentSpec = {
+  id: 'omp',
+  title: 'Oh My Pi',
+  get version() { return agentLock().omp.version; },
+  bin: (p) => lockBin('omp', p),
+  acpMcp: true,
+  modelValue: (id) => `kurultay/${id}`,
+  interactive: (args) => args.filter((a) => a !== 'acp'),
+  locked: [
+    ...['modelRoles', 'enabledModels', 'disabledProviders', 'modelProviderOrder', 'retry.fallbackChains', 'providers', 'auth'].map((key) => ({ key, why: WHY.gateway })),
+    ...['fetch', 'browser', 'web_search', 'computer', 'exa', 'memory', 'collab', 'marketplace', 'spotlight'].map((key) => ({ key, why: WHY.offline })),
+    ...['telemetry'].map((key) => ({ key, why: WHY.telemetry })),
+    { key: 'update', why: WHY.update },
+    ...['share'].map((key) => ({ key, why: WHY.offline })),
+    ...['tools.approvalMode', 'tools.approval', 'tools.restrictedFolders'].map((key) => ({ key, why: WHY.permissions })),
+    ...['mcp.startupTimeoutMs', 'tools.commands'].map((key) => ({ key, why: WHY.mcp })),
+    ...['task.maxRecursionDepth', 'ask.enabled'].map((key) => ({ key, why: WHY.permissions })),
+  ],
+  prepare(ctx) {
+    const root = ensure(join(ctx.home, 'omp'));
+    const agentDir = ensure(join(root, 'agent'));
+    // Oh My Pi asks over ACP before bash, edit, delete and move (Kurultay answers, as Ask before says); its other
+    // questions need a form dialog Kurultay does not offer and would be refused unseen – so the mode is
+    // "write" (workspace writes go on, those four are asked) unless nothing is to be asked at all
+    const mode = ctx.permissions === 'auto' ? 'yolo' : 'write';
+    // what reaches the internet or asks of its own; a review changes and runs nothing (Kurultay's tools still work)
+    const deny = ['task', 'browser', 'web_search', 'generate_image', 'tts', 'github', 'gitlab', ...(ctx.unattended ? ['ask'] : []), ...(ctx.permissions === 'read-only' ? ['write', 'edit', 'ast_edit', 'delete', 'move', 'bash', 'eval'] : [])];
+    const locked = {
+      // only the gateway: the built-in providers (some look for models on the internet when they start) are off
+      disabledProviders: ompProviders().filter((p) => p !== 'kurultay'),
+      modelRoles: Object.fromEntries(['default', 'slow', 'plan', 'task', 'advisor'].map((r) => [r, `kurultay/${autoOf(ctx).id}`]).concat(['smol', 'commit', 'tiny', 'memory', 'widget'].map((r) => [r, `kurultay/${fastOf(ctx).id}`]))),
+      // every tool given to the model as a tool (MCP tools too: not behind a bash command of their own)
+      tools: { approvalMode: mode, approval: Object.fromEntries(deny.map((t) => [t, 'deny'])), commands: false },
+      fetch: { enabled: false },
+      browser: { enabled: false },
+      web_search: { enabled: false },
+      computer: { enabled: false },
+      // no sub-agents (as with OpenCode: their questions and their work stay out of Kurultay's sight)
+      task: { maxRecursionDepth: 0 },
+      // a run nobody watches: no tool that asks the user (not only refused – not offered)
+      ...(ctx.unattended ? { ask: { enabled: false } } : {}),
+      memory: { backend: 'off' },
+      // Kurultay's MCP tools (a review's review_comment) are there from the first request
+      mcp: { startupTimeoutMs: 0 },
+      providers: { webKeyless: false },
+      telemetry: { otlpExportEnabled: false },
+      update: { auto: false },
+    };
+    const cfg = merge(userSettings(omp, ctx.settings), locked);
+    // YAML files: JSON is YAML
+    writeFileSync(join(agentDir, 'config.yml'), JSON.stringify(cfg, null, 2));
+    const models = ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, contextWindow: m.context, maxTokens: m.output }));
+    writeFileSync(join(agentDir, 'models.yml'), JSON.stringify({ providers: { kurultay: { baseUrl: ctx.baseUrl, api: 'openai-completions', apiKey: ctx.apiKey, models } } }, null, 2));
+    const env: Record<string, string> = {
+      ...ctx.fenceEnv,
+      ...ompHome(root),
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_NATIVES_DIR: ensure(join(root, 'natives')),
+      // Bun's cache of the transpiled program: in the agent's folder, not in the user's home
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: ensure(join(root, 'bun-transpiler-cache')),
+      OMP_SKIP_SETUP: '1',
+      PI_NO_TITLE: '1',
+      OTEL_SDK_DISABLED: 'true',
+    };
+    const script = join(ctx.installDir, agentLock().omp.npmLock!.script);
+    // the agent's runtime (Bun) is shipped with it; every model call stays on Kurultay's gateway (--offline)
+    return { command: join(ctx.installDir, omp.bin()), args: [script, 'acp', '--offline'], env };
+  },
+};
+
+export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen, goose, cline, omp };
 
 export function isAgentId(x: unknown): x is AgentId {
   return typeof x === 'string' && (AGENT_IDS as string[]).includes(x);

@@ -328,9 +328,9 @@ function spanText(ms: number): string {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
 }
 
-/** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */
+/** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, mcp__kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */
 export function isKurultayTool(title: string): boolean {
-  return /^kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
+  return /^(mcp__)?kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
 }
 
 /** is p (absolute, or relative to root) inside root? */

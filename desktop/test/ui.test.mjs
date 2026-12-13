@@ -476,9 +476,9 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByRole('heading', { name: 'Settings · Agents' }).waitFor();
   const rows = w.getByRole('list', { name: 'Bundled agents' }).getByRole('listitem');
   await rows.nth(3).waitFor();
-  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
   assert.deepEqual(await w.locator('.agentrow[data-agent="opencode"] .uses .chip').allTextContents(), ['Sessions', 'Jira', 'Reviews'], 'OpenCode does everything by default');
-  for (const id of ['qwen', 'goose', 'cline']) assert.equal(await w.locator(`.agentrow[data-agent="${id}"] .uses .chip`).count(), 0, id);
+  for (const id of ['qwen', 'goose', 'cline', 'omp']) assert.equal(await w.locator(`.agentrow[data-agent="${id}"] .uses .chip`).count(), 0, id);
   // Check starts the agent and stops it again
   await w.getByRole('button', { name: 'Check Goose' }).click();
   await w.locator('.agentrow[data-agent="goose"] .agentstate.c-ok', { hasText: /^✓ works · 1\.0\.0 · \d+\.\d s$/ }).waitFor({ timeout: 30_000 });
@@ -490,7 +490,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   const coreCard = w.getByRole('region', { name: 'Agent Core' });
   const coreTabs = coreCard.getByRole('tablist', { name: 'Agent Core' });
   await coreTabs.getByRole('tab').nth(3).waitFor();
-  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
   assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6 · read from opencode serve/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
@@ -524,6 +524,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
     await coreCard.getByLabel(`Find a setting of ${id}`, { exact: true }).waitFor();
   }
   await coreCard.locator('.corerow[data-key="thinking"]').waitFor({ state: 'attached' });
+  // Oh My Pi: hundreds of settings, the ones Kurultay decides locked with the reason
+  await coreTabs.getByRole('tab', { name: 'Oh My Pi' }).click();
+  await coreCard.getByLabel('Find a setting of Oh My Pi', { exact: true }).fill('Tool Approval');
+  await coreCard.locator('.corerow[data-key="tools.approvalMode"]').waitFor();
+  assert.match(await coreCard.locator('.corerow[data-key="tools.approvalMode"]').innerText(), /Ask before/);
   await w.getByLabel('Jira issues', { exact: true }).selectOption('goose');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-all');
   await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
@@ -1358,7 +1363,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   // the agent of the review: the one of the settings unless another is picked
   const mrPick = w.getByLabel('Agent for this review', { exact: true });
   await mrPick.locator('option').nth(3).waitFor({ state: 'attached' });
-  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline']);
+  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
   assert.equal(await mrPick.inputValue(), 'opencode');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion

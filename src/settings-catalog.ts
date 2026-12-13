@@ -61,6 +61,7 @@ const AGENT_OPTIONS: SettingOption[] = [
   { value: 'qwen', label: 'Qwen Code', help: 'A coding agent made for the Qwen coder models; it runs on the Node.js inside Kurultay.' },
   { value: 'goose', label: 'Goose', help: 'A general agent with a developer toolkit (shell, editor); it asks before every action unless told not to.' },
   { value: 'cline', label: 'Cline', help: 'A coding agent with plan and act modes; it takes MCP servers from its own settings file.' },
+  { value: 'omp', label: 'Oh My Pi', help: 'A coding agent with its own shell and Unix tools built in (the same on Windows), language servers and a debugger; it runs on the Bun shipped with it.' },
 ];
 
 /**

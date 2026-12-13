@@ -12,7 +12,7 @@
  *   Cline     – the options of `cline --help` (its ACP mode takes its settings as options)
  *
  * Run after `npm run fetch-agents` (the agents in vendor/agents) whenever agents.lock.json changes:
- *   node scripts/agent-schemas.mjs [--only opencode,qwen,goose,cline]
+ *   node scripts/agent-schemas.mjs [--only opencode,qwen,goose,cline,omp]
  * Goose needs the network once (GitHub); the others run offline. The test of the schemas checks
  * that each file names the pinned version.
  */
@@ -29,19 +29,19 @@ const VENDOR = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents')
 const OUT = join(ROOT, 'agents', 'schemas');
 const platform = process.platform === 'win32' ? 'win32-x64' : 'linux-x64';
 const entry = (id) => LOCK.agents[id];
-const binOf = (id) => join(VENDOR, id, (entry(id).npm ?? entry(id).download)[platform].bin);
+const binOf = (id) => join(VENDOR, id, (entry(id).npm ?? entry(id).download ?? entry(id).npmLock.platforms)[platform].bin);
 const versionOf = (id) => entry(id).version;
-const only = (process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? process.argv[process.argv.indexOf('--only') + 1] ?? '').split(',').filter((x) => /^(opencode|qwen|goose|cline)$/.test(x));
+const only = (process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? process.argv[process.argv.indexOf('--only') + 1] ?? '').split(',').filter((x) => /^(opencode|qwen|goose|cline|omp)$/.test(x));
 
 /** a scratch home: nothing of the agents' runs here lands in the user's */
 const scratch = () => mkdtempSync(join(tmpdir(), 'k-schema-'));
 const offlineEnv = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, 'c'), XDG_DATA_HOME: join(home, 'd'), XDG_CACHE_HOME: join(home, 'ca'), XDG_STATE_HOME: join(home, 's'), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' });
 
-function write(id, settings, source) {
+function write(id, settings, source, extra = {}) {
   mkdirSync(OUT, { recursive: true });
   const missing = settings.filter((s) => !s.description);
   const file = join(OUT, `${id}.json`);
-  writeFileSync(file, JSON.stringify({ agent: id, version: versionOf(id), source, settings }, null, 2) + '\n');
+  writeFileSync(file, JSON.stringify({ agent: id, version: versionOf(id), source, ...extra, settings }, null, 2) + '\n');
   console.log(`${id} ${versionOf(id)}: ${settings.length} settings (${missing.length} without a description) → ${file}`);
 }
 
@@ -253,7 +253,31 @@ async function cline() {
   write('cline', settings.filter((s) => !['help', 'version'].includes(s.key)), 'cline --help');
 }
 
-const jobs = { opencode, qwen, goose, cline };
+// ------------------------------------------------------------------ Oh My Pi
+
+/** its settings registry (every domain's register() calls), read by the Bun it ships with, in a scratch home */
+async function omp() {
+  const dir = join(VENDOR, 'omp');
+  const pkg = join(dir, 'node_modules', '@oh-my-pi', 'pi-coding-agent', 'src', 'config', 'all-settings.ts');
+  const home = scratch();
+  const script = join(home, 'schema.ts');
+  const descriptors = join(dir, 'node_modules', '@oh-my-pi', 'pi-catalog', 'src', 'provider-models', 'descriptors.ts');
+  writeFileSync(script, `import { orderedSettings } from ${JSON.stringify(pathToFileURL(pkg).href)};
+import { PROVIDER_DESCRIPTORS } from ${JSON.stringify(pathToFileURL(descriptors).href)};
+const TYPES = { boolean: 'boolean', number: 'number', enum: 'enum', string: 'text', array: 'list', record: 'json' };
+const plain = (v) => (v === undefined || typeof v === 'function' ? undefined : JSON.parse(JSON.stringify(v)));
+console.log(JSON.stringify({ providers: PROVIDER_DESCRIPTORS.map((d) => d.providerId).sort(), settings: orderedSettings().map((s) => {
+  const d = s.definition;
+  const ui = d.ui ?? {};
+  const text = d.description ?? ui.description;
+  return { key: s.id, group: ui.tab ? ui.tab[0].toUpperCase() + ui.tab.slice(1) : 'Other', type: TYPES[d.type] ?? 'json', ...(ui.label ? { label: ui.label } : {}), ...(text ? { description: text } : {}), ...(plain(d.default) !== undefined ? { default: plain(d.default) } : {}), ...(d.values ? { options: [...d.values] } : {}) };
+}) }));`);
+  const out = JSON.parse(execFileSync(binOf('omp'), [script], { cwd: home, env: offlineEnv(home), encoding: 'utf8', maxBuffer: 64 << 20 }));
+  // its built-in model providers: Kurultay switches every one off (some look for models on the internet at start)
+  write('omp', out.settings, 'the settings registry of @oh-my-pi/pi-coding-agent (src/config/all-settings.ts), read with its Bun', { providers: out.providers });
+}
+
+const jobs = { opencode, qwen, goose, cline, omp };
 for (const id of only.length ? only : Object.keys(jobs)) {
   try {
     await jobs[id]();

@@ -93,6 +93,27 @@
           "bin": "node_modules/@cline/cli-windows-x64/bin/cline.exe"
         }
       }
+    },
+    "omp": {
+      "title": "Oh My Pi",
+      "version": "19.6.0",
+      "license": "MIT",
+      "homepage": "https://github.com/can1357/oh-my-pi",
+      "npmLock": {
+        "dir": "agents/omp",
+        "script": "node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
+        "platforms": {
+          "linux-x64": {
+            "bin": "node_modules/@oven/bun-linux-x64/bin/bun"
+          },
+          "win32-x64": {
+            "bin": "node_modules/@oven/bun-windows-x64/bin/bun.exe"
+          }
+        },
+        "licenses": [
+          "bun"
+        ]
+      }
     }
   }
 }

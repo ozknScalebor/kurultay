@@ -4,7 +4,7 @@
 // code the app runs: sessions with the bundled agent, Stop, messages, the model tests).
 //
 //   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
-//     [--agent opencode|qwen|goose|cline]   the bundled agent of the sessions (default: the app's, OpenCode)
+//     [--agent opencode|qwen|goose|cline|omp]   the bundled agent of the sessions (default: the app's, OpenCode)
 //
 // $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited

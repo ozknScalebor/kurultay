@@ -238,8 +238,8 @@ describe('agent helpers', () => {
     assert.equal(toolKind({ title: 'kurultay: review comment' }), 'other');
   });
   it('Kurultay\'s own MCP tools, as each agent names them', () => {
-    for (const t of ['kurultay_review_comment', 'kurultay__review_comment', 'kurultay: review_comment', 'review_comment (kurultay MCP Server)']) assert.ok(isKurultayTool(t), t);
-    for (const t of ['review_comment', 'tracker_review_comment', 'review_comment (tracker MCP Server)', 'shell · kurultay']) assert.ok(!isKurultayTool(t), t);
+    for (const t of ['kurultay_review_comment', 'kurultay__review_comment', 'mcp__kurultay_review_comment', 'kurultay: review_comment', 'review_comment (kurultay MCP Server)']) assert.ok(isKurultayTool(t), t);
+    for (const t of ['review_comment', 'tracker_review_comment', 'review_comment (tracker MCP Server)', 'shell · kurultay', 'mcp__tracker_review_comment', 'mcp__kurultayx_a']) assert.ok(!isKurultayTool(t), t);
   });
 
   it('inside a folder: relative paths, the folder itself, a sibling with the same prefix is outside', () => {

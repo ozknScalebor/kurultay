@@ -1,0 +1,12 @@
+{
+  "name": "kurultay-agent-omp",
+  "private": true,
+  "description": "Oh My Pi as Kurultay bundles it: the agent and the Bun runtime it runs on, every package pinned by package-lock.json (scripts/fetch-agents.mjs installs it with npm ci).",
+  "dependencies": {
+    "@oh-my-pi/pi-coding-agent": "19.6.0"
+  },
+  "optionalDependencies": {
+    "@oven/bun-linux-x64": "1.4.5",
+    "@oven/bun-windows-x64": "1.4.5"
+  }
+}
