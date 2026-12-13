@@ -1,6 +1,6 @@
 import type { JiraLineKind } from '../integrations/jira-progress.js';
 import { describePurpose, describeTool } from '../ui/activity.js';
-import type { AgentEvent } from '../agents/driver.js';
+import { commandOf as commandOfStep, type AgentEvent } from '../agents/driver.js';
 import type { KEvent } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -523,6 +523,11 @@ export class WorkLog {
       this.todos = e.entries.map((x) => ({ content: x.content, status: x.status }));
       this.todoOwner = agent;
       this.changed();
+      return;
+    }
+    if (e.type === 'refused') {
+      this.begin('agent');
+      this.step('warn', e.why, commandOfStep(e.step) ? [`$ ${commandOfStep(e.step)}`] : [], { stage: 'agent' });
       return;
     }
     if (e.type !== 'tool') return;

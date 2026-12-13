@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
+import { unattendedCommandRisk } from './command-guard.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
@@ -32,6 +33,8 @@ export type AgentEvent =
   | { type: 'plan'; entries: Array<{ content: string; status: string }> }
   | { type: 'usage'; used?: number; size?: number }
   | { type: 'user'; text: string }
+  /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
+  | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
 
 /** a permission request as Kurultay shows it: the step and what the user may answer */
@@ -310,7 +313,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (this.opts.unattendedRoot) {
       const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');
-      if (step.kind === 'execute') return pick('allow_once');
+      if (step.kind === 'execute') {
+        // the task came from an issue anyone could write: what reaches outside the work tree is refused
+        const cmd = commandOf(step);
+        const risk = cmd ? unattendedCommandRisk(cmd, this.opts.unattendedRoot) : undefined;
+        if (risk) {
+          this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
+          return pick('reject_once');
+        }
+        return pick('allow_once');
+      }
       return pick('reject_once');
     }
     if (this.opts.permissions === 'auto') return pick('allow_once');
@@ -321,6 +333,15 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
     return pick(answer === 'allow' ? 'allow_once' : answer === 'always' ? 'allow_always' : 'reject_once');
   }
+}
+
+/** the command line of a step: its raw input (command, cmd, commands) or, failing that, its title */
+export function commandOf(step: Pick<ToolStep, 'input' | 'title'>): string {
+  const raw = step.input as Record<string, unknown> | undefined;
+  const v = raw && typeof raw === 'object' ? raw.command ?? raw.cmd ?? raw.commands ?? raw.script : undefined;
+  if (Array.isArray(v)) return v.map(String).join(' && ');
+  if (typeof v === 'string' && v.trim()) return v;
+  return step.title.replace(/^\$\s*/, '');
 }
 
 /** "45 s", "10 min" */

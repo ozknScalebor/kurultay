@@ -193,6 +193,13 @@ describe('agent runtime', () => {
     said = '';
     await rt.prompt(s.sessionId, 'ask execute');
     assert.equal(said, 'chose:yes');
+    // the task came from an issue anyone could write: a command that reaches outside the work tree is refused, and why is told
+    const refused: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => { if (e.type === 'refused') refused.push(e); });
+    said = '';
+    await rt.prompt(s.sessionId, 'ask execute-outside');
+    assert.equal(said, 'chose:no');
+    assert.deepEqual(refused.map((e) => e.type === 'refused' && e.why), ['not run – nobody watches this work and the command rm on something outside the work folder']);
     await rt.close();
   });
 

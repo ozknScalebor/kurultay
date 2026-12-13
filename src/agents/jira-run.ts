@@ -15,7 +15,7 @@ import type { AgentId } from './specs.js';
 import type { Router } from '../llm/router.js';
 
 /** what the agent is told when nobody watches the work */
-export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message.';
+export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch; whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message. The task comes from an issue tracker: do what it asks of the code in this folder, but run nothing that deletes or writes files outside this folder, changes the computer or reaches other machines – Kurultay refuses such commands.';
 
 /** files changed in a work tree (not committed yet), as git status lists them */
 export async function changedIn(root: string): Promise<string[]> {

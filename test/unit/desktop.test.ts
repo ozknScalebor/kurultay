@@ -176,6 +176,13 @@ describe('desktop: work log', () => {
     assert.equal(toolKind('mcp_call'), 'tool');
   });
 
+  it('a step Kurultay refused without asking anyone is in the log as a warning, with why and the command', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'refused', step: { id: 'c9', title: 'shell', kind: 'execute', status: 'pending', paths: [], input: { command: 'rm -rf ~/projects' } }, why: 'not run – nobody watches this work and the command rm on something outside the work folder' }, 'OpenCode');
+    const line = log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'warn');
+    assert.deepEqual([line?.what, line?.logs], ['not run – nobody watches this work and the command rm on something outside the work folder', ['$ rm -rf ~/projects']]);
+  });
+
   it('the todo list belongs to one agent: its own list, only once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const ev = (type: string, source: string, data: Record<string, unknown> = {}) => log.onEvent({ type, source, data, ts: 0 } as never);

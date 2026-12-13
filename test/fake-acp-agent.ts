@@ -56,9 +56,11 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       }
       if (t.startsWith('ask ')) {
         const kind = t.slice(4);
-        const steps: Record<string, { title: string; kind: string; locations: Array<{ path: string }> }> = {
+        const steps: Record<string, { title: string; kind: string; locations: Array<{ path: string }>; rawInput?: Record<string, unknown> }> = {
           edit: { title: 'write · /w/b.txt', kind: 'other', locations: [{ path: '/w/b.txt' }] },
           execute: { title: 'shell · rm -rf x', kind: 'execute', locations: [] },
+          // what an issue's text could make an agent run: the home folder deleted
+          'execute-outside': { title: 'shell', kind: 'execute', locations: [], rawInput: { command: 'mvn -q test && rm -rf ~/projects' } },
           read: { title: 'read /w/a.txt', kind: 'read', locations: [{ path: '/w/a.txt' }] },
           'read-outside': { title: 'read /etc/passwd', kind: 'read', locations: [{ path: '/etc/passwd' }] },
           mcp: { title: 'kurultay_review_comment', kind: 'other', locations: [] },
