@@ -120,6 +120,18 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(stuck, 'repeated commands'), ['warn'], 'twice in a row without a change');
   });
 
+  it('a conversation: which turns may change the project', async () => {
+    const a = await load();
+    const d = 'diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@\n-a\n+b\n';
+    const turns = [{ n: 1, diff: '' }, { n: 2, diff: '' }, { n: 3, diff: d }];
+    assert.deepEqual(levels(a.auditExpect({ expect: { turnChanges: [false, false, true] }, turns }), 'changes per turn'), ['ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect: { turnChanges: [false, null, true] }, turns }), 'changes per turn'), ['ok'], 'null: either');
+    const early = a.auditExpect({ expect: { turnChanges: [false, false, true] }, turns: [{ n: 1, diff: d }, { n: 2, diff: '' }, { n: 3, diff: d }] });
+    assert.deepEqual(levels(early, 'changes per turn'), ['fail']);
+    assert.match(early.find((f: { check: string }) => f.check === 'changes per turn')!.detail, /1: 1 files changed \(nothing was to change\)/);
+    assert.deepEqual(levels(a.auditExpect({ expect: { turnChanges: [false, true] }, turns }), 'changes per turn'), ['fail'], 'a turn too many');
+  });
+
   it('a message while the agent works is the next turn; the failover is two models in a turn', async () => {
     const a = await load();
     assert.deepEqual(levels(a.auditExpect({ expect: { messageNext: 'Last modified' }, turns: [{ n: 1, text: 'Size' }, { n: 2, text: 'Last modified sütununu da kaldır' }] }), 'message while working'), ['ok']);

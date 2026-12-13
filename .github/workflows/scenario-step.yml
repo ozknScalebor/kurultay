@@ -63,6 +63,11 @@ jobs:
       # JDK 17 on purpose: pdfsam needs 25 – the build cannot run here, like on a company PC with an older JDK
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
+      # the Python and Go projects: an interpreter and a toolchain like a developer PC has (pytest is not installed)
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: actions/setup-go@v6
+        with: { go-version: '1.23', cache: false }
       - uses: ./.github/actions/real-model-run
         with:
           catalog: samples/scenarios/scenarios.json

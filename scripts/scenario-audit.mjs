@@ -190,6 +190,13 @@ export function auditExpect(sc) {
     add(next ? 'ok' : 'fail', 'message while working', next ? 'the message was the next turn' : 'the message did not become a turn');
   }
   // a plan asked for: the first turn writes it and changes nothing; a later message ("do it") makes the change
+  if (x.turnChanges) {
+    // which turns may change the project (a conversation: analyse and ask first, then do)
+    const got = turns.map((t) => diffFiles(t.diff ?? '').length > 0);
+    const want = x.turnChanges;
+    const ok = want.length === got.length && want.every((w, i) => w === null || w === got[i]);
+    add(ok ? 'ok' : 'fail', 'changes per turn', `${turns.map((t, i) => `${i + 1}: ${got[i] ? `${diffFiles(t.diff ?? '').length} files changed` : 'nothing changed'}${want[i] === true && !got[i] ? ' (a change was asked)' : want[i] === false && got[i] ? ' (nothing was to change)' : ''}`).join(' → ')}${want.length !== got.length ? ` – ${got.length} turns, ${want.length} expected` : ''}`);
+  }
   if (x.planned) {
     const planOnly = !!first && !diffFiles(first.diff ?? '').length && !!(first.answer || first.hasAnswer);
     const doneLater = turns.slice(1).some((t) => diffFiles(t.diff ?? '').length > 0);
