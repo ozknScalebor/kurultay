@@ -67,8 +67,15 @@ export function modifiedSince(root: string, cp: Checkpoint): string[] {
   return Object.entries(cp.files)
     .filter(([p, f]) => {
       const abs = join(root, p);
-      const now = existsSync(abs) ? hashText(readFileSync(abs, 'utf8')) : null;
-      return now !== f.afterHash;
+      let now: string | null;
+      try {
+        now = existsSync(abs) ? hashText(readFileSync(abs, 'utf8')) : null;
+      } catch {
+        // not a file any more (a folder in its place): not as the change left it
+        return true;
+      }
+      // as the change left it, or already put back as it was before (a Discard that could not finish): not the person's edit
+      return now !== f.afterHash && now !== (f.before === null ? null : hashText(f.before));
     })
     .map(([p]) => p);
 }
@@ -77,26 +84,33 @@ export function modifiedSince(root: string, cp: Checkpoint): string[] {
  * Restore the project to the state before the checkpoint. Files edited since
  * are skipped unless `force` is set. Returns what was restored and skipped.
  */
-export function rewindCheckpoint(root: string, file: string, opts: { force?: boolean } = {}): { restored: string[]; skipped: string[] } {
+export function rewindCheckpoint(root: string, file: string, opts: { force?: boolean } = {}): { restored: string[]; skipped: string[]; failed: Array<{ path: string; why: string }> } {
   const cp = readCheckpoint(file);
   if (!cp) throw new Error(`could not read the checkpoint: ${file}`);
   if (cp.rewoundAt) throw new Error(`this change was already undone (${cp.rewoundAt})`);
   const changed = new Set(modifiedSince(root, cp));
   const restored: string[] = [];
   const skipped: string[] = [];
+  // a file that cannot be written now (open in another program, read-only on Windows): the others still go back
+  const failed: Array<{ path: string; why: string }> = [];
   for (const [p, f] of Object.entries(cp.files)) {
     if (changed.has(p) && !opts.force) {
       skipped.push(p);
       continue;
     }
     const abs = join(root, p);
-    if (f.before === null) {
-      if (existsSync(abs)) unlinkSync(abs);
-    } else {
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, f.before);
+    try {
+      if (f.before === null) {
+        if (existsSync(abs)) unlinkSync(abs);
+      } else {
+        mkdirSync(dirname(abs), { recursive: true });
+        writeFileSync(abs, f.before);
+      }
+      restored.push(p);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      failed.push({ path: p, why: code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? `${code}: it is open in another program or read-only` : code ? `${code}: ${(e as Error).message}` : String(e) });
     }
-    restored.push(p);
   }
   // the folders made for new files go with them (the deepest first; one that still holds something stays)
   for (const d of [...(cp.dirs ?? [])].sort((a, b) => b.length - a.length)) {
@@ -106,9 +120,9 @@ export function rewindCheckpoint(root: string, file: string, opts: { force?: boo
       /* not empty, or gone */
     }
   }
-  if (!skipped.length) {
+  if (!skipped.length && !failed.length) {
     cp.rewoundAt = new Date().toISOString();
     writeFileSync(file, JSON.stringify(cp, null, 1));
   }
-  return { restored, skipped };
+  return { restored, skipped, failed };
 }

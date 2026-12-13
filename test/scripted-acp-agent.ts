@@ -249,6 +249,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text } }] });
     return text;
   }
+  // an agent that dies in the middle of the work (out of memory, killed)
+  if (c.name === 'crash') {
+    process.stderr.write('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
+    process.exit(134);
+  }
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });

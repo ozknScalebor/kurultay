@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import type { DesktopService } from '../../src/desktop/service.js';
+import { desktopAgentKit, git, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
+
+/**
+ * A session in a project whose git is in the middle of something: a merge with a conflict, a rebase,
+ * a folder full of files git does not know. The turn's changes, and Discard, stay its own; the user's
+ * git state (the merge, the conflict, the index) is left exactly as it was.
+ */
+
+describe('a session while git is in the middle of something', () => {
+  let kit: DesktopAgentKit;
+  let svc: DesktopService;
+  before(async () => {
+    kit = await desktopAgentKit('k-desktop-git-states');
+    svc = kit.service();
+  });
+  after(async () => kit?.close());
+  const ended = (id: string, turns = 1) => until(async () => {
+    const s = await kit.session(svc, id);
+    return !s.running && s.turns.length === turns ? s : undefined;
+  }, 60_000, 'the end of the turn');
+
+  it('a merge with a conflict: the turn changes its file, Discard puts it back; the merge, the conflict and the index stay', async () => {
+    const root = kit.project({ 'a.txt': 'a\n', 'c.txt': 'base\n' });
+    git(root, 'checkout', '-q', '-b', 'other');
+    writeFileSync(join(root, 'c.txt'), 'theirs\n');
+    git(root, 'commit', '-qam', 'theirs');
+    git(root, 'checkout', '-q', '-');
+    writeFileSync(join(root, 'c.txt'), 'ours\n');
+    git(root, 'commit', '-qam', 'ours');
+    assert.throws(() => git(root, 'merge', '-q', 'other'), 'the merge stops on the conflict');
+    const before = git(root, 'status', '--porcelain');
+    const conflict = readFileSync(join(root, 'c.txt'), 'utf8');
+    assert.match(before, /^UU c\.txt/m);
+    kit.script = ({ step }) => [write('a.txt', 'A\n'), say('done')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
+    const s = await ended(id);
+    assert.equal(s.status, 'done', JSON.stringify(s.turns[0].result));
+    assert.deepEqual(s.turns[0].result?.files.map((f) => f.path), ['a.txt']);
+    await svc.call('sessions.discard', { id, mode: 'all' });
+    assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'a\n');
+    assert.equal(readFileSync(join(root, 'c.txt'), 'utf8'), conflict, 'the conflict as git left it');
+    assert.equal(git(root, 'status', '--porcelain'), before, 'the merge and the index as they were');
+    assert.ok(existsSync(join(root, '.git', 'MERGE_HEAD')), 'still merging');
+  });
+
+  it('thousands of files git does not know (an unignored node_modules): the turn shows only what it changed', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    for (let d = 0; d < 40; d++) {
+      const dir = join(root, 'node_modules', `pkg${d}`);
+      mkdirSync(dir, { recursive: true });
+      for (let f = 0; f < 100; f++) writeFileSync(join(dir, `f${f}.js`), `module.exports = ${d * 100 + f};\n`);
+    }
+    kit.script = ({ step }) => [write('a.txt', 'A\n'), say('done')][step];
+    const t0 = Date.now();
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
+    const s = await ended(id);
+    assert.equal(s.status, 'done', JSON.stringify(s.turns[0].result));
+    assert.deepEqual(s.turns[0].result?.files.map((f) => f.path), ['a.txt']);
+    assert.ok(Date.now() - t0 < 45_000, `4000 untracked files took ${Date.now() - t0} ms`);
+  });
+
+  it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {
+    const root = kit.project({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
+    kit.script = ({ step }) => [write('a.txt', 'A\n'), write('b.txt', 'B\n'), say('done')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt and b.txt' })) as { id: string };
+    await ended(id);
+    // a.txt cannot be written now (as a file another program holds open on Windows): a folder stands in its place
+    rmSync(join(root, 'a.txt'));
+    mkdirSync(join(root, 'a.txt'));
+    await assert.rejects(svc.call('sessions.discard', { id, mode: 'all' }), /^Error: 1 file put back, but a\.txt \(E[A-Z]+: .*\) could not be written – close what has it open and press Discard again$/);
+    assert.equal(readFileSync(join(root, 'b.txt'), 'utf8'), 'b\n', 'the other file is back');
+    // it is let go: the next Discard finishes, asking nothing about the file already put back
+    rmSync(join(root, 'a.txt'), { recursive: true });
+    writeFileSync(join(root, 'a.txt'), 'A\n');
+    const r = (await svc.call('sessions.discard', { id, mode: 'ask' })) as { ok: boolean; restored: string[] };
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'a\n');
+  });
+});

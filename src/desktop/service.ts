@@ -1338,6 +1338,8 @@ export class DesktopService extends EventEmitter {
     const changedSince = modifiedSince(s.project, cp);
     if (changedSince.length && mode === 'ask') return { ok: false, changedSince };
     const r = rewindCheckpoint(s.project, file, { force: mode === 'all' });
+    // a file that could not be written (open in another program): the turn stays discardable – the next try finishes it
+    if (r.failed.length) throw new Error(`${plural(r.restored.length, 'file')} put back, but ${r.failed.map((f) => `${f.path} (${f.why})`).join(', ')} could not be written – close what has ${r.failed.length === 1 ? 'it' : 'them'} open and press Discard again`);
     t.result!.discarded = { at: new Date().toISOString(), restored: r.restored.length, kept: r.skipped };
     // the agent hears of it with the next message: the conversation still shows the change being made
     const n = s.turns.indexOf(t) + 1;

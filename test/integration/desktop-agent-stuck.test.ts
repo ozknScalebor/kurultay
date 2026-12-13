@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
-import { askUser, desktopAgentKit, nodeCmd, say, until, type DesktopAgentKit } from '../desktop-agent.js';
+import { askUser, desktopAgentKit, nodeCmd, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
 
 /**
  * An agent that hangs in a turn (seen with OpenCode: its sub-agent step failed and it never went on):
@@ -57,5 +57,18 @@ describe('a turn whose agent does nothing any more', () => {
     assert.equal(s.status, 'done', JSON.stringify(s.turns[0].result));
     assert.equal(s.turns[0].answer, 'the build works');
   });
-});
 
+  it('an agent that dies in the middle: the turn fails with why, what it wrote is shown, and the next message gets the agent again', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    kit.script = ({ step, user }) => (/again/.test(user) ? say('back again') : [write('a.txt', 'half done\n'), { toolCall: { name: 'crash', args: {} } }][step]);
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
+    const s = await ended(id, 1);
+    assert.equal(s.status, 'failed');
+    assert.match(s.turns[0].result?.error ?? '', /^The agent exited \(134\) during session\/prompt: FATAL ERROR: .*heap out of memory/);
+    assert.deepEqual(s.turns[0].result?.files.map((f) => f.path), ['a.txt'], 'what it wrote before it died is shown (Discard can put it back)');
+    await svc.call('sessions.send', { id, text: 'try again' });
+    const s2 = await ended(id, 2);
+    assert.equal(s2.status, 'done', JSON.stringify(s2.turns[1].result));
+    assert.equal(s2.turns[1].answer, 'back again');
+  });
+});
