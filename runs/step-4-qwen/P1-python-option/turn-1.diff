@@ -1,0 +1,241 @@
+--- /dev/null
++++ b/.qwen/tmp/verify_intword.py
+@@ -0,0 +1,72 @@
++"""Runs the intword-related tests without pytest (PyPI unreachable in this env).
++
++Extracts the real parametrize cases from tests/test_number.py via AST, executes
++the plain test functions, and runs the module doctests.
++"""
++
++import ast
++import doctest
++import math
++import pathlib
++import sys
++
++ROOT = pathlib.Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT / "src"))
++
++import humanize  # noqa: E402
++from humanize import number  # noqa: E402
++
++test_src = (ROOT / "tests" / "test_number.py").read_text(encoding="utf-8")
++tree = ast.parse(test_src)
++
++# 1) All parametrized test_intword cases (default and short=True).
++case_count = 0
++for node in ast.walk(tree):
++    if isinstance(node, ast.FunctionDef) and node.name == "test_intword":
++        cases_node = node.decorator_list[0].args[1]
++        cases = eval(
++            compile(ast.Expression(cases_node), "<cases>", "eval"), {"math": math}
++        )
++        for test_args, expected in cases:
++            got = humanize.intword(*test_args)
++            assert got == expected, f"intword({test_args!r}) -> {got!r} != {expected!r}"
++            case_count += 1
++print(f"test_intword: {case_count} parametrized cases OK")
++
++# 2) Plain test functions touching intword internals.
++env = {"humanize": humanize, "math": math, "number": number}
++for node in tree.body:
++    if isinstance(node, ast.FunctionDef) and node.name in (
++        "test_intword_powers",
++        "test_intword_rounding_rollover",
++    ):
++        exec(ast.get_source_segment(test_src, node), env)
++        env[node.name]()
++        print(f"{node.name}: OK")
++
++# 3) Docstring examples of the modified module (--doctest-modules equivalent).
++result = doctest.testmod(humanize.number, verbose=False)
++print("doctests:", result)
++assert result.failed == 0
++assert result.attempted > 0
++
++# 4) Explicit spot checks: user-facing examples + default untouched.
++checks = [
++    ((1_200_000,), "1.2 million"),
++    ((3_400_000_000,), "3.4 billion"),
++    ((1_200_000, "%.1f", True), "1.2M"),
++    ((3_400_000_000, "%.1f", True), "3.4B"),
++    (("12400", "%.1f", True), "12.4K"),
++    ((999,), "999"),
++    ((999, "%.1f", True), "999"),
++    ((1234,), "1.2 thousand"),
++    ((1234, "%.1f", True), "1.2K"),
++    ((999999999999, "%.1f", True), "1.0T"),
++    ((-1_200_000, "%.1f", True), "-1.2M"),
++]
++for args, expected in checks:
++    got = humanize.intword(*args)
++    assert got == expected, f"intword{args} -> {got!r} != {expected!r}"
++print("explicit spot checks OK")
++
++print("ALL OK")
+--- a/src/humanize/number.py
++++ b/src/humanize/number.py
+@@ -219,9 +219,25 @@
+     NS_("decillion", "decillion"),
+     NS_("googol", "googol"),
+ )
++# Compact suffixes for intword(short=True), aligned index-by-index with
++# powers and human_powers.
++short_powers = (
++    "K",
++    "M",
++    "B",
++    "T",
++    "Qa",
++    "Qi",
++    "Sx",
++    "Sp",
++    "Oc",
++    "No",
++    "Dc",
++    "Go",
++)
+ 
+ 
+-def intword(value: NumberOrString, format: str = "%.1f") -> str:
++def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+     """Converts a large integer to a friendly text representation.
+ 
+     Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+@@ -244,6 +260,12 @@
+         'None'
+         >>> intword("1234000", "%0.3f")
+         '1.234 million'
++        >>> intword("12400", short=True)
++        '12.4K'
++        >>> intword(1_200_000, short=True)
++        '1.2M'
++        >>> intword(3_400_000_000, short=True)
++        '3.4B'
+ 
+         ```
+ 
+@@ -251,6 +273,9 @@
+         value (int, float, str): Integer to convert.
+         format (str): To change the number of decimal or general format of the number
+             portion.
++        short (bool): Use compact suffixes ("K", "M", "B", ...) instead of the spelled
++            out words ("thousand", "million", "billion", ...). The suffixes are not
++            translated.
+ 
+     Returns:
+         str: Friendly text representation as a string, unless the value passed could not
+@@ -292,10 +317,12 @@
+         ordinal += 1
+         rounded_value = 1.0
+ 
+-    singular, plural = human_powers[ordinal]
+-    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     decimal_sep = decimal_separator()
+     number = (format % rounded_value).replace(".", decimal_sep)
++    if short:
++        return f"{negative_prefix}{number}{short_powers[ordinal]}"
++    singular, plural = human_powers[ordinal]
++    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     return f"{negative_prefix}{number} {unit}"
+ 
+ 
+--- a/tests/test_number.py
++++ b/tests/test_number.py
+@@ -91,8 +91,9 @@
+ 
+ 
+ def test_intword_powers() -> None:
+-    # make sure that powers & human_powers have the same number of items
++    # make sure that powers, human_powers & short_powers have the same number of items
+     assert len(number.powers) == len(number.human_powers)
++    assert len(number.powers) == len(number.short_powers)
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -142,6 +143,38 @@
+         (["1234567", "%.3f"], "1.235 million"),
+         (["999500", "%.0f"], "1 million"),
+         (["999499", "%.0f"], "999 thousand"),
++        (["1000", "%.1f", True], "1.0K"),
++        (["12400", "%.1f", True], "12.4K"),
++        (["12490", "%.1f", True], "12.5K"),
++        (["1000000", "%.1f", True], "1.0M"),
++        (["-1000000", "%.1f", True], "-1.0M"),
++        (["1200000", "%.1f", True], "1.2M"),
++        (["1290000", "%.1f", True], "1.3M"),
++        (["999999999", "%.1f", True], "1.0B"),
++        (["1000000000", "%.1f", True], "1.0B"),
++        (["-1000000000", "%.1f", True], "-1.0B"),
++        (["2000000000", "%.1f", True], "2.0B"),
++        (["999999999999", "%.1f", True], "1.0T"),
++        (["1000000000000", "%.1f", True], "1.0T"),
++        (["6000000000000", "%.1f", True], "6.0T"),
++        (["999999999999999", "%.1f", True], "1.0Qa"),
++        (["1000000000000000", "%.1f", True], "1.0Qa"),
++        (["1300000000000000", "%.1f", True], "1.3Qa"),
++        (["-1300000000000000", "%.1f", True], "-1.3Qa"),
++        (["3500000000000000000000", "%.1f", True], "3.5Sx"),
++        (["8100000000000000000000000000000000", "%.1f", True], "8.1Dc"),
++        (["-8100000000000000000000000000000000", "%.1f", True], "-8.1Dc"),
++        ([2e100, "%.1f", True], "2.0Go"),
++        ([None, "%.1f", True], "None"),
++        ([math.nan, "%.1f", True], "NaN"),
++        ([math.inf, "%.1f", True], "+Inf"),
++        ([-math.inf, "%.1f", True], "-Inf"),
++        (["1230000", "%0.2f", True], "1.23M"),
++        (["1234567", "%.0f", True], "1M"),
++        (["1234567", "%.2f", True], "1.23M"),
++        (["1234567", "%.3f", True], "1.235M"),
++        (["999500", "%.0f", True], "1M"),
++        (["999499", "%.0f", True], "999K"),
+     ],
+ )
+ def test_intword(test_args: list[str], expected: str) -> None:
+@@ -169,6 +202,19 @@
+         "nonillion",
+         "decillion",
+     ]
++    short_units = [
++        "K",
++        "M",
++        "B",
++        "T",
++        "Qa",
++        "Qi",
++        "Sx",
++        "Sp",
++        "Oc",
++        "No",
++        "Dc",
++    ]
+     # value = 10**e - 1 rounds up to 10**e with "%.1f"/"%.0f", i.e. exactly 1.0
+     # of the unit sitting at 10**e (units[i] where 10**e == powers[i]).
+     for i, exponent in enumerate(range(6, 34, 3), start=1):
+@@ -175,6 +221,8 @@
+         value = 10**exponent - 1
+         assert humanize.intword(value) == f"1.0 {units[i]}"
+         assert humanize.intword(value, "%.0f") == f"1 {units[i]}"
++        assert humanize.intword(value, short=True) == f"1.0{short_units[i]}"
++        assert humanize.intword(value, "%.0f", short=True) == f"1{short_units[i]}"
+ 
+     # The mantissa must never render at or above 1000 for values below a
+     # decillion; a bare "1000.0" is only expected in the sparse gap between
+@@ -183,10 +231,17 @@
+         rendered = humanize.intword(10**exponent - 1)
+         mantissa = float(rendered.split(" ", 1)[0])
+         assert mantissa < 1000
++        rendered = humanize.intword(10**exponent - 1, short=True)
++        suffix = short_units[exponent // 3 - 1]
++        assert rendered.endswith(suffix)
++        mantissa = float(rendered[: -len(suffix)])
++        assert mantissa < 1000
+ 
+     # The documented decillion..googol gap must be left untouched.
+     assert humanize.intword(10**36) == "1000.0 decillion"
+     assert humanize.intword(2 * 10**100) == "2.0 googol"
++    assert humanize.intword(10**36, short=True) == "1000.0Dc"
++    assert humanize.intword(2 * 10**100, short=True) == "2.0Go"
+ 
+ 
+ @pytest.mark.parametrize(

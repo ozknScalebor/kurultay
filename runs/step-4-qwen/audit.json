@@ -1,0 +1,80 @@
+{
+  "summary": "2 scenarios: 2 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "G1-go-function",
+      "title": "Go: a new function beside an existing one, with its tests",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 128.76,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma_test\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/CommaWithSep/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "comma.go",
+            "comma_test.go"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 128.364
+        }
+      ]
+    },
+    {
+      "id": "P1-python-option",
+      "title": "Python: a new option of a function, with its tests",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 271.122,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/number\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_number\\.py changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            ".qwen/tmp/verify_intword.py",
+            "src/humanize/number.py",
+            "tests/test_number.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 270.689
+        }
+      ]
+    }
+  ]
+}
