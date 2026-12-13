@@ -36,8 +36,18 @@ export interface GuidanceOptions {
   platform?: NodeJS.Platform;
 }
 
-/** On Windows the agents still write Unix pipes (`| tail -5`), which fail or do something else there. */
-const WINDOWS_NOTE = '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools.';
+/**
+ * The computer the agent's commands run on: always told – the agents do not all take it into account on
+ * their own (on Windows they still wrote Unix pipes such as `| tail -5`, which fail or do something else there).
+ */
+/** the first line of what Kurultay tells a new agent session */
+export const GUIDANCE_HEAD = '[Kurultay] Instructions for this project – the user wrote them in Kurultay, or they are about this computer. Follow the ones that apply.';
+
+export function platformNote(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
+  if (platform === 'darwin') return '## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones (sed -i needs an argument, no GNU-only options).';
+  return `## This computer runs ${platform === 'linux' ? 'Linux' : platform}\nCommands run in a Unix shell.`;
+}
 
 export function agentGuidance(root: string, stateDir: string, opts: GuidanceOptions = {}): Guidance {
   const ownSkills = join(stateDir, 'skills');
@@ -50,16 +60,14 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   const rules = existsSync(rulesDir) ? readdirSync(rulesDir).filter((f) => f.endsWith('.md') && !/review/i.test(f)).sort().map((f) => ({ name: f.replace(/\.md$/, ''), body: readFileSync(join(rulesDir, f), 'utf8') })).filter((r) => r.body.trim()) : [];
   const c = opts.commands ?? {};
   const commands = (['build', 'test', 'lint'] as const).filter((k) => c[k]?.trim()).map((k) => `- ${k === 'build' ? 'Build' : k === 'test' ? 'Tests' : 'Lint'}: \`${c[k]!.trim()}\``);
-  const windows = (opts.platform ?? process.platform) === 'win32';
-  if (!skills.length && !rules.length && !commands.length && !windows) return { text: '', readRoots: [], skills: [] };
-  const parts: string[] = ['[Kurultay] Instructions for this project – the user wrote them in Kurultay, or they are about this computer. Follow the ones that apply.'];
+  const parts: string[] = [GUIDANCE_HEAD];
   let used = parts[0].length;
   const add = (s: string): void => {
     if (used + s.length > MAX) return;
     parts.push(s);
     used += s.length;
   };
-  if (windows) add(WINDOWS_NOTE);
+  add(platformNote(opts.platform ?? process.platform));
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   for (const s of skills.filter((x) => x.always)) add(`## Skill: ${s.name}\n${body(s.path)}`);

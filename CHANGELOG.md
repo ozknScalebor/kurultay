@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Skills of the repository reach the agent.** The skills a project carries (`.agents/skills`, `.claude/skills`, `.opencode/skills` …) are named to the agent with the user's own, like the skills of Kurultay's Skills screen: the agents run without their own skill search, so none of them saw these before. Review skills go to reviews only; a skill's keywords and file patterns are shown beside its name.
-- **Windows:** the agents are told that Unix tools (`tail`, `grep`, `head` …) may not be there.
+- **The agents always know the computer they work on.** A new agent session is told the operating system its commands run on (Windows, Linux, macOS) – on Windows with a note that Unix tools (`tail`, `grep`, `head` …) may not be there. The agents did not all take it into account on their own.
 - **Longer answers for known models.** A model whose family publishes its window (GLM, Qwen, Kimi …) may write a quarter of it, up to 16k tokens, before a probe – 4096 cut an agent's edit of a long file in the middle and the turn ended with nothing written.
 - **Review: the merge requests come faster and nothing waits for them.** The pages of the list are read four at a time; the side panel shows the rest of the app at once and adds the merge requests when they come; the work trees of closed merge requests are taken away in the background.
 - **A hung agent no longer holds a turn for ever.** When an agent shows no sign of work for 10 minutes – nothing told, no model request open or made, no step running, no question waiting for an answer – the turn ends with why and the agent's process is started again for the next message. A slow model, a long build or a question the person has not answered yet does not count.

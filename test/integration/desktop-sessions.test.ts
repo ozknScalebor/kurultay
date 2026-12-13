@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import type { MockReply } from '../../src/mock/server.js';
-import { askUser, desktopAgentKit, nodeCmd, runCmd, say, todo, until, write, type DesktopAgentKit } from '../desktop-agent.js';
+import { askUser, desktopAgentKit, TOLD, nodeCmd, runCmd, say, todo, until, write, type DesktopAgentKit } from '../desktop-agent.js';
 import { CLAMP_PROJECT } from '../helpers.js';
 
 /**
@@ -118,7 +118,7 @@ describe('desktop sessions with a bundled agent', () => {
     let held: Promise<void> | undefined = new Promise<void>((r) => (release = r));
     kit.script = ({ user }) => (held && /first/.test(user) ? ({ content: 'first answer', after: held } as MockReply) : say(`answer to: ${user}`));
     const { id } = (await svc.call('sessions.start', { project: root, text: 'The first question' })) as { id: string };
-    await until(async () => kit.turns.some((r) => r.messages.some((m) => m.content === 'The first question')), 60_000, 'the agent at work');
+    await until(async () => kit.turns.some((r) => r.messages.some((m) => m.content === `${TOLD}The first question`)), 60_000, 'the agent at work');
     assert.deepEqual(await svc.call('sessions.send', { id, text: 'and a second one' }), { queued: true, next: true });
     release();
     held = undefined;

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GUIDANCE_HEAD, platformNote } from '../src/agents/guidance.js';
 import { DesktopService, type SessionData } from '../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
@@ -25,6 +26,9 @@ export const todo = (items: Array<{ content: string; status: string }>): MockRep
 export const askUser = (question: string): MockReply => ({ toolCall: { name: 'ask_user', args: { question } } });
 export const say = (content: string): MockReply => ({ content });
 export const nodeCmd = (js: string) => `node -e "${js.replace(/"/g, '\\"')}"`;
+
+/** what a new agent session hears first in these tests (the kit says the agents run on Linux), before the person's message */
+export const TOLD = `${GUIDANCE_HEAD}\n\n${platformNote('linux')}\n\n`;
 
 export async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
   const end = Date.now() + ms;

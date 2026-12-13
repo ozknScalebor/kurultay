@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
-import { desktopAgentKit, git, say, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
+import { desktopAgentKit, git, say, TOLD, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
 import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
 
 /**
@@ -63,7 +63,7 @@ describe('desktop: a session is a conversation with its agent, and the project i
     const t2 = two.turns[1];
     assert.ok(!steps(t2).some((l) => /^git: /.test(l.what)), what(t2));
     assert.match(readFileSync(join(proj, 'src/mathutil.js'), 'utf8'), /Math\.min/);
-    assert.deepEqual(userMsgs(), ['Where is clamp defined?', 'Implement clamp in src/mathutil.js'], 'the agent sent the whole conversation itself');
+    assert.deepEqual(userMsgs(), [`${TOLD}Where is clamp defined?`, 'Implement clamp in src/mathutil.js'], 'the agent sent the whole conversation itself');
     assert.equal(two.agent?.sessionId, one.agent?.sessionId);
     // the sidebar's work list: the project's branch, what each session left; the Session card: how full the context was
     const listed = ((await svc.call('projects.list', {})) as Array<{ path: string; branch?: string; sessions: Array<{ id: string; tag?: string }> }>).find((x) => x.path === proj)!;
@@ -76,7 +76,7 @@ describe('desktop: a session is a conversation with its agent, and the project i
     const three = await ended(svc, other.id, 1);
     assert.ok(!steps(three.turns[0]).some((l) => /^git: /.test(l.what)), what(three.turns[0]));
     assert.notEqual(three.agent?.sessionId, one.agent?.sessionId, 'its own agent session');
-    assert.deepEqual(userMsgs(), ['Where is clamp defined?']);
+    assert.deepEqual(userMsgs(), [`${TOLD}Where is clamp defined?`]);
   });
 
   it('the app starts again: the agent\'s session is resumed – it remembers the conversation', async () => {
@@ -90,7 +90,7 @@ describe('desktop: a session is a conversation with its agent, and the project i
     const two = await ended(again, id, 2);
     assert.equal(two.turns[1].answer, 'second answer');
     assert.equal(two.agent?.sessionId, one.agent?.sessionId, 'the same agent session, resumed');
-    assert.deepEqual(userMsgs(), ['The first question', 'The second question']);
+    assert.deepEqual(userMsgs(), [`${TOLD}The first question`, 'The second question']);
   });
 
   it('the branch is compared with its remote again after a while (not before every message)', async () => {
