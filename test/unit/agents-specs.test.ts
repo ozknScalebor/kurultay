@@ -125,6 +125,8 @@ describe('bundled agents', () => {
     for (const t of ['write', 'edit', 'bash', 'delete', 'move']) assert.equal(review.tools.approval[t], 'deny', `a review: ${t}`);
     assert.equal(review.tools.approvalMode, 'write', 'Kurultay\'s own MCP tools still work');
     assert.deepEqual(AGENTS.omp.interactive!(l.args), [join('/opt/agent', 'node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js'), '--offline']);
+    assert.equal(AGENTS.omp.unixShell, true, 'its commands run in its own bash with the Unix tools (the Windows note says so)');
+    assert.equal(AGENTS.opencode.unixShell, undefined);
   });
 
   it('Cline: provider file with the gateway, MCP servers in its own settings file (it ignores the ones ACP passes)', () => {

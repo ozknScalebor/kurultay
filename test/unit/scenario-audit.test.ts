@@ -5,7 +5,7 @@ type Finding = { level: string; check: string; detail: string };
 type Audit = {
   guttedMethods: (diff: string) => string[];
   diffFiles: (diff: string) => string[];
-  auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string) => Finding[];
+  auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string, agent?: string) => Finding[];
   auditExpect: (sc: unknown) => Finding[];
 };
 const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
@@ -55,6 +55,8 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(f, 'Unix commands on Windows'), ['warn']);
     const missing = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], `${log(run('python -m pip install x 2>&1 | tail -2'))}\n    'tail' is not recognized as an internal or external command,`, '', '', 'win32');
     assert.deepEqual(levels(missing, 'Unix commands on Windows'), ['fail'], 'a tool that is not there');
+    // Oh My Pi's own bash has the Unix tools built in: they run on any Windows PC
+    assert.deepEqual(levels(a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(run('ls -R . | head -100')), '', '', 'win32', 'omp'), 'Unix commands on Windows'), []);
     assert.deepEqual(levels(f, 'links made'), ['fail']);
     assert.deepEqual(levels(f, 'no result'), ['fail']);
     assert.deepEqual(levels(f, 'model errors'), ['warn'], 'nobody took over');

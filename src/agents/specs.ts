@@ -70,6 +70,8 @@ export interface AgentSpec {
   stopHelpers?(home: string): void;
   /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
   interactive?(args: string[]): string[];
+  /** its commands run in a shell of its own with the Unix tools built in, on Windows too (Oh My Pi) */
+  unixShell?: boolean;
 }
 
 /** why a setting of an agent is not the user's to change */
@@ -392,6 +394,7 @@ export const omp: AgentSpec = {
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
   interactive: (args) => args.filter((a) => a !== 'acp'),
+  unixShell: true,
   locked: [
     ...['modelRoles', 'enabledModels', 'disabledProviders', 'modelProviderOrder', 'retry.fallbackChains', 'providers', 'auth'].map((key) => ({ key, why: WHY.gateway })),
     ...['fetch', 'browser', 'web_search', 'computer', 'exa', 'memory', 'collab', 'marketplace', 'spotlight'].map((key) => ({ key, why: WHY.offline })),

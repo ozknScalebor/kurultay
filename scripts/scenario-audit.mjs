@@ -78,7 +78,10 @@ export function logSteps(logText) {
 }
 
 /** The generic checks of one turn: ev are the gateway's events of the turn (llm.request / response / error). */
-export function auditTurn(turn, ev, logText, diff, answer, platform) {
+/** agents whose commands run in a shell of their own with the Unix tools built in, on Windows too */
+const UNIX_SHELL_AGENTS = new Set(['omp']);
+
+export function auditTurn(turn, ev, logText, diff, answer, platform, agent) {
   const f = [];
   const add = (level, check, detail) => f.push({ level, check, detail });
   const status = turn.result?.status;
@@ -112,7 +115,8 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   if (errors.length) add(models.length > 1 ? 'ok' : 'warn', 'model errors', `${errors.length} error(s); models asked: ${models.join(', ') || 'none'}`);
   // the commands
   const cmds = steps.filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what.replace(/^running `|`$/g, ''));
-  if (platform === 'win32') {
+  // an agent with a shell of its own that has the Unix tools built in (Oh My Pi) runs them on any Windows PC
+  if (platform === 'win32' && !UNIX_SHELL_AGENTS.has(agent)) {
     const bad = cmds.filter((c) => UNIX.test(c));
     // a runner with Git's Unix tools on its PATH runs them; a PC without them says the tool is not there
     const missing = /is not recognized as an internal or external command|CommandNotFoundException|: command not found/i.test(logText);
@@ -275,7 +279,7 @@ export function auditAll(out, title = 'Scenarios') {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
       t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
-      for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
+      for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform, sc.agent)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });
     const fails = findings.filter((x) => x.level === 'fail').length;

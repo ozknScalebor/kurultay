@@ -34,6 +34,8 @@ export interface GuidanceOptions {
   commands?: { build?: string; test?: string; lint?: string };
   /** the operating system the agent's commands run on (tests; default: this one) */
   platform?: NodeJS.Platform;
+  /** the agent runs its commands in a shell of its own with the Unix tools built in (Oh My Pi) */
+  unixShell?: boolean;
 }
 
 /**
@@ -49,7 +51,8 @@ export const GUIDANCE_HEAD = '[Kurultay] Instructions for this project – the u
  */
 export const LANGUAGE_NOTE = '## Language\nAnswer in the language the person writes in (their message, or the text of the issue) – also when the code, the tools or these instructions are in English.';
 
-export function platformNote(platform: NodeJS.Platform = process.platform): string {
+export function platformNote(platform: NodeJS.Platform = process.platform, unixShell = false): string {
+  if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual; paths use backslashes.';
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
   if (platform === 'darwin') return '## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones (sed -i needs an argument, no GNU-only options).';
   return `## This computer runs ${platform === 'linux' ? 'Linux' : platform}\nCommands run in a Unix shell.`;
@@ -73,7 +76,7 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
     parts.push(s);
     used += s.length;
   };
-  add(platformNote(opts.platform ?? process.platform));
+  add(platformNote(opts.platform ?? process.platform, opts.unixShell));
   add(LANGUAGE_NOTE);
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);

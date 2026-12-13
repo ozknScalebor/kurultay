@@ -13,7 +13,7 @@ import { projectStateDir } from '../config.js';
 import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
 import { AgentHost, agentFor, userMcpServers } from './host.js';
-import { isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { AGENTS, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
 
 export interface CliRunOptions {
   /** the agent (else agents.session of the settings, else OpenCode) */
@@ -84,7 +84,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     let told = '';
     if (!sid) {
       sid = (await h.rt.newSession(app.root, h.mcp)).sessionId;
-      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify });
+      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell ? { unixShell: true } : {}) });
       h.rt.opts.readRoots = g.readRoots;
       told = g.text;
     }

@@ -1499,7 +1499,7 @@ export class DesktopService extends EventEmitter {
       let earlier = '';
       const told: string[] = [];
       // the skills and rules written in Kurultay: told to a new agent session, readable without asking
-      const guide = this.guidance(root, stateDir);
+      const guide = this.guidance(root, stateDir, agent);
       h.rt.opts.readRoots = guide.readRoots;
       if (!sid) {
         sid = (await h.rt.newSession(root, h.mcp)).sessionId;
@@ -2031,7 +2031,7 @@ export class DesktopService extends EventEmitter {
   }
 
   /** what a new agent session is told about the project: the build commands, rules and skills set in Kurultay */
-  private guidance(root: string, stateDir: string): Guidance {
+  private guidance(root: string, stateDir: string, agent?: AgentId): Guidance {
     let cfg: KurultayConfig;
     try {
       // a project's kurultay.config.json may set its own build and test commands
@@ -2039,7 +2039,7 @@ export class DesktopService extends EventEmitter {
     } catch {
       cfg = this.userConfig();
     }
-    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}) });
+    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}), ...(agent && AGENTS[agent].unixShell ? { unixShell: true } : {}) });
   }
 
   /** an agent's own settings (Settings › Agents › Agent Core): the setting keys with their values */
@@ -2237,7 +2237,7 @@ export class DesktopService extends EventEmitter {
     try {
       return await jiraAgentRun({
         host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(),
-        guidance: this.guidance(root, stateDirFor(root)),
+        guidance: this.guidance(root, stateDirFor(root), agent),
         onStart: (title, version) => run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' }),
         onEvent: (e, title) => run.log?.onAgentEvent(e, title, root),
       });
