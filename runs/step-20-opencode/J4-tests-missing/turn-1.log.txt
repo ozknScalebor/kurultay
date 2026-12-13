@@ -1,0 +1,869 @@
+## Work – 19 steps (0:53) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:05 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\TaskFailedButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\RunButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\OpenButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\ModuleOwnedButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\FooterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\TestCycles.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\FXValidationSupportTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\DialogScreenCenteringTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\CircularObservableListTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\ShowPasswordFieldPopupRequestTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\PasswordFieldPopupTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEventTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MoveTypeTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MoveSelectedRequestTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MockFileExplorer.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LoadingColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\FileColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\LoadingStatusIndicatorUpdaterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\prefix\PrefixPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\prefix\PrefixFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\notification\AddNotificationRequestEventTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfVersionFilterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfVersionComboTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfDestinationPaneUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfDestinationPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfCompressionPolicyComboTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsablePdfOutputFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsablePdfInputFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableOutputDirectoryFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableFileFieldUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableFileFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableDirectoryFieldUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableDirectoryFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ValidableTextFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\UrlButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ToggleChangeListenerTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\RadioButtonDrivenTextFieldsPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\HidingPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\HideOnEscapeHandlerTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ClosePaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ClosePaneCustomTest.java
+0:06 SEARCH searching: SelectionTable
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java:
+      Line 37:         SelectionTableRowData data = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(file));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:
+      Line 96:         Optional<SelectionTableRowData> item = victim.table().getItems().stream()
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:
+      Line 62:         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+      Line 71:         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LoadingColumnTest.java:
+      Line 50:         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java:
+      Line 60:         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\FileColumnTest.java:
+      Line 50:         SelectionTableRowData data = new SelectionTableRowData(descriptor);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:
+      Line 42: public class SelectionTableRowDataTest {
+    
+      Line 47:         SelectionTableRowData victim = new SelectionTableRowData(descriptor);
+    
+      Line 55:         SelectionTableRowData victim = new SelectionTableRowData(descriptor);
+    
+      Line 64:         var victim = new SelectionTableRowData(descriptor);
+    
+      Line 72:         SelectionTableRowData dupe = victim.duplicate();
+    
+      Line 83:         var victim = new SelectionTableRowData(descriptor);
+    
+      Line 92:         var victim = new SelectionTableRowData(descriptor);
+    
+      Line 102:         var victim = new SelectionTableRowData(descriptor);
+    
+      Line 112:         var victim = new SelectionTableRowData(descriptor);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumnTest.java:
+      Line 35:         SelectionTableRowData data = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(file));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumnTest.java:
+      Line 39:         SelectionTableRowData data = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(file));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java:
+      Line 35: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    
+      Line 36: import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    
+0:08 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTextFieldTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TableColumnProvider.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\ReverseColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveSelectedRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LoadingColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IndexColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\FileColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateSelectedEvent.java
+0:14 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+    import javafx.stage.Window;
+    import javafx.util.Duration;
+    import org.kordamp.ikonli.Ikon;
+    import org.kordamp.ikonli.javafx.FontIcon;
+0:14 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 13/ott/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    import org.apache.commons.lang3.StringUtils;
+    
+    import java.util.Comparator;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Definition of the {@link Integer} columns of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public enum IntColumn implements SelectionTableColumn<Integer> {
+        PAGES {
+            @Override
+            public String getColumnTitle() {
+                return i18n().tr("Pages");
+            }
+    
+            @Override
+            public ObservableValue<Integer> getObservableValue(SelectionTableRowData data) {
+                return data.descriptor().pages();
+            }
+    
+            @Override
+            public String getTextValue(Integer item) {
+                if (item != null && item > 0) {
+                    return item.toString();
+                }
+                return StringUtils.EMPTY;
+            }
+    
+            @Override
+            public Comparator<Integer> comparator() {
+                return Comparator.naturalOrder();
+            }
+    
+0:14 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IndexColumn.java
+    /* 
+     * This file is part of the PDF Split And Merge source code
+     * Created on 23 ott 2017
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as 
+     * published by the Free Software Foundation, either version 3 of the 
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    import org.pdfsam.model.ObservableAtomicReference;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Index column showing a row header with the row index
+     * 
+     * @author Andrea Vacondio
+     *
+     */
+    public class IndexColumn extends TableColumn<SelectionTableRowData, Object> {
+    
+        public IndexColumn() {
+            super("#");
+            setComparator(null);
+            setSortable(false);
+            setPrefWidth(15);
+            setMaxWidth(200);
+            setCellFactory(new Callback<>() {
+    
+                @Override
+                public TableCell<SelectionTableRowData, Object> call(TableColumn<SelectionTableRowData, Object> param) {
+                    return new TableCell<>() {
+                        @Override
+                        public void updateItem(Object item, boolean empty) {
+                            super.updateItem(item, empty);
+                            if (empty) {
+                                setText("");
+                                setAccessibleText(null);
+                            } else {
+                                var index = Integer.toString(getIndex() + 1);
+                                setText(index);
+                                setAccessibleText(i18n().tr("Row {0}", index));
+                            }
+                        }
+                    };
+                }
+0:15 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/ReverseColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 30 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.control.TableColumn;
+    import javafx.scene.control.cell.CheckBoxTableCell;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Provides a reverse column with an editable checkbox
+     * 
+     * @author Andrea Vacondio
+     *
+     */
+    public class ReverseColumn implements TableColumnProvider<Boolean> {
+    
+        public String getColumnTitle() {
+            return i18n().tr("Reverse");
+        }
+    
+        @Override
+        public TableColumn<SelectionTableRowData, Boolean> getTableColumn() {
+            TableColumn<SelectionTableRowData, Boolean> tableColumn = new TableColumn<>(getColumnTitle());
+            tableColumn.setCellFactory(CheckBoxTableCell.forTableColumn(tableColumn));
+            tableColumn.setCellValueFactory(param -> {
+                if (param.getValue() != null) {
+                    return param.getValue().reverse;
+                }
+                return null;
+            });
+            tableColumn.setMaxWidth(1000F);
+            return tableColumn;
+        }
+    
+    }
+0:17 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 11/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.application.Platform;
+    import javafx.beans.value.WritableIntegerValue;
+    import javafx.collections.FXCollections;
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.ListCell;
+    import javafx.scene.control.ListView;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.text.Text;
+    import javafx.stage.Stage;
+    import org.apache.commons.lang3.StringUtils;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.BeforeAll;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.core.context.BooleanPersistentProperty;
+    import org.pdfsam.core.support.EncryptionUtils;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.i18n.SetLocaleRequest;
+    import org.pdfsam.model.io.NativeOpenFileRequest;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.ui.SetDestinationRequest;
+    import org.pdfsam.model.ui.ShowLogMessagesRequest;
+    import org.pdfsam.model.ui.ShowPdfDescriptorRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveType;
+    import org.testfx.api.FxRobot;
+0:21 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14 dic 2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Scene;
+    import javafx.scene.input.KeyCode;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.matcher.control.TableViewMatchers;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    public class SelectionTableWithoutDuplicateTest {
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(MODULE);
+        @TempDir
+        public Path folder;
+        private SelectionTable victim;
+        private FxRobot robot;
+    
+        @Start
+0:21 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14 dic 2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Scene;
+    import javafx.scene.input.KeyCode;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.matcher.control.TableViewMatchers;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    @Tag("NoHeadless")
+    public class SelectionTableWithoutMoveTest {
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(MODULE);
+    
+        @TempDir
+        public Path folder;
+        private FxRobot robot;
+    
+0:22 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateType.java
+    package org.pdfsam.ui.components.selection.multiple;
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 23/10/24
+     * Copyright 2024 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public enum DuplicateType {
+        TOP,
+        BOTTOM,
+        UP,
+        DOWN;
+    }
+0:22 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTextFieldTableCell.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 25/mar/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.event.Event;
+    import javafx.scene.control.ContentDisplay;
+    import javafx.scene.control.TableColumn;
+    import javafx.scene.control.TablePosition;
+    import javafx.scene.control.TableView;
+    import javafx.scene.control.TextField;
+    import javafx.util.StringConverter;
+    import javafx.util.converter.DefaultStringConverter;
+    
+    import java.util.Objects;
+    
+    /**
+     * Editable cell showing a tooltip.
+     * <p></p>
+     * Commit and focus behavior handling is still buggy and needs to be managed by us with a listener on the text field
+     * and proper overrides. Waiting for PR: <a href="https://bugs.openjdk.org/browse/JDK-8089514">JDK-8089514</a>
+     *
+     * @author Andrea Vacondio
+     */
+    class TooltippedTextFieldTableCell extends TooltippedTableCell<String> {
+    
+        private final TextField textField = new TextField();
+    
+        private final StringConverter<String> converter = new DefaultStringConverter();
+    
+        public TooltippedTextFieldTableCell(String tooltipMessage) {
+            super(tooltipMessage);
+    
+            setGraphic(textField);
+            setContentDisplay(ContentDisplay.TEXT_ONLY);
+    
+            textField.setOnAction(evt -> commitEdit(this.converter.fromString(textField.getText())));
+            textField.focusedProperty().addListener((obs, wasFocused, isNowFocused) -> {
+                if (!isNowFocused) {
+                    // When the text field loses focus, the editing property flips to `false` and consequently
+                    // the backed-in commitEdit(...) method will simply bail.
+                    // To bypass this, we send a edit commit event.
+                    String newItem = converter.fromString(textField.getText());
+                    if (!isEditing() && !Objects.equals(getItem(), newItem)) {
+                        TableView<SelectionTableRowData> table = getTableView();
+0:24 SEARCH searching: SetPaceRequest|onSetPace|SetPageRangesRequest|onSetPageRanges|DuplicateSelectedEvent|hoverIndex|getHoverIndex
+    Found 1 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:
+      Line 464:         assertThat(victim.getHoverIndex()).extracting(WritableIntegerValue::get).isEqualTo(0);
+    
+0:25 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 09/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.SplitMenuButton;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveUpButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.RemoveButton;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import static java.util.Arrays.asList;
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.verify;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.ui.components.selection.multiple.SelectionChangedEvent.select;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    public class SelectionTableToolbarTest {
+    
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+0:38 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/IntegerColumnTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14/ott/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import org.junit.jupiter.api.Test;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    
+    import java.io.File;
+    import java.util.Arrays;
+    
+    import static org.assertj.core.api.Assertions.assertThat;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.mockito.Mockito.mock;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public class IntegerColumnTest {
+    
+        @Test
+        public void comparators() {
+            Arrays.stream(IntColumn.values()).forEach(v -> assertEquals(-1, v.comparator().compare(1, 10)));
+        }
+    
+        @Test
+        public void getNullTextValue() {
+            Arrays.stream(IntColumn.values()).forEach(v -> assertThat(v.getTextValue(null)).isEmpty());
+        }
+    
+        @Test
+        public void negativePages() {
+            assertThat(IntColumn.PAGES.getTextValue(-1)).isEmpty();
+        }
+    
+        @Test
+        public void pages() {
+            assertEquals("10", IntColumn.PAGES.getTextValue(10));
+        }
+    
+        @Test
+        public void getPagesObservableValue() {
+            File file = mock(File.class);
+            PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(file);
+            SelectionTableRowData data = new SelectionTableRowData(descriptor);
+0:39 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/PageRangesColumnTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 06/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import org.junit.jupiter.api.Test;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    
+    import java.io.File;
+    
+    import static org.assertj.core.api.Assertions.assertThat;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.mockito.Mockito.mock;
+    
+    /**
+     * @author Andrea Vacondio
+     *
+     */
+    public class PageRangesColumnTest {
+    
+        @Test
+        public void getObservableValue() {
+            File file = mock(File.class);
+            SelectionTableRowData data = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(file));
+            data.pageSelection.set("2");
+            assertEquals("2", new PageRangesColumn().getObservableValue(data).getValue());
+        }
+    
+        @Test
+        public void getNullTextValue() {
+            assertThat(new PageRangesColumn().getTextValue(null)).isEmpty();
+        }
+    
+        @Test
+        public void comparator() {
+            assertEquals(-1, new PageRangesColumn().comparator().compare("1", "2"));
+        }
+    
+    }
+0:39 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateSelectedEvent.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 02/dic/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    /**
+     * Event sent to notify that the table selection should be duplicated
+     *
+     * @author Andrea Vacondio
+     */
+    public record DuplicateSelectedEvent(DuplicateType type) {
+        // nothing
+    }

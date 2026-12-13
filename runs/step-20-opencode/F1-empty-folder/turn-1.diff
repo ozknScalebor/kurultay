@@ -1,0 +1,74 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,29 @@
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("En az bir sayı gerekli")
++    return sum(sayilar) / len(sayilar)
++
++
++def sayiya_cevir(argv):
++    sonuc = []
++    for arg in argv:
++        try:
++            sonuc.append(float(arg))
++        except ValueError:
++            raise SystemExit(f"Geçersiz sayı: {arg}")
++    return sonuc
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    if not argv:
++        raise SystemExit("Kullanım: python ortalama.py <sayı> [<sayı> ...]")
++    sayilar = sayiya_cevir(argv)
++    print(ortalama(sayilar))
++
++
++if __name__ == "__main__":
++    main()
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,39 @@
++import io
++import contextlib
++import unittest
++
++from ortalama import ortalama, main
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5)
++
++    def test_cok_sayi(self):
++        self.assertEqual(ortalama([1, 2, 3, 4]), 2.5)
++
++    def test_ondalikli(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 3.0]), 7.0 / 3.0)
++
++    def test_negatif(self):
++        self.assertEqual(ortalama([-2, 2]), 0)
++
++    def test_bos_liste(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class MainTest(unittest.TestCase):
++    def test_komut_satiri_ciktisi(self):
++        tampon = io.StringIO()
++        with contextlib.redirect_stdout(tampon):
++            main(["10", "20", "30"])
++        self.assertEqual(tampon.getvalue().strip(), "20.0")
++
++    def test_gecersiz_sayi(self):
++        with self.assertRaises(SystemExit):
++            main(["1", "abc"])
++
++
++if __name__ == "__main__":
++    unittest.main()

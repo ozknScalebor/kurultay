@@ -1,0 +1,89 @@
+--- a/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
++++ b/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+@@ -24,7 +24,6 @@
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+ import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+-import org.pdfsam.ui.components.selection.multiple.PaceColumn;
+ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+ import org.pdfsam.ui.components.selection.multiple.ReverseColumn;
+ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+@@ -37,7 +36,6 @@
+ import java.util.Objects;
+ import java.util.function.Consumer;
+ 
+-import static org.apache.commons.lang3.StringUtils.defaultIfBlank;
+ import static org.apache.commons.lang3.StringUtils.trim;
+ import static org.pdfsam.i18n.I18nContext.i18n;
+ 
+@@ -53,7 +51,7 @@
+         super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, FileColumn.FOLDER,
+                 LongColumn.SIZE, IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
++                new SelectedPagesColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+         this.showTotalPagesLabel();
+     }
+ 
+@@ -66,16 +64,9 @@
+                 onError.accept(i18n().tr("No PDF document has been selected"));
+             } else {
+                 for (SelectionTableRowData row : inputs) {
+-                    String step = defaultIfBlank(row.pace.get(), "1").trim();
+-                    if (step.matches("[1-9]\\d*")) {
+-                        PdfMixInput input = new PdfMixInput(row.descriptor().toPdfFileSource(), row.reverse.get(),
+-                                Integer.parseInt(step));
+-                        input.addAllPageRanges(row.toPageRangeSet());
+-                        builder.addInput(input);
+-                    } else {
+-                        onError.accept(i18n().tr("Select a positive integer number as pace"));
+-                        break;
+-                    }
++                    PdfMixInput input = new PdfMixInput(row.descriptor().toPdfFileSource(), row.reverse.get(), 1);
++                    input.addAllPageRanges(row.toPageRangeSet());
++                    builder.addInput(input);
+                 }
+             }
+         } catch (ConversionException e) {
+--- a/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java
++++ b/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java
+@@ -96,24 +96,6 @@
+     }
+ 
+     @Test
+-    public void invalidPace() throws Exception {
+-        populate();
+-        victim.table().getItems().get(0).pace.set("Chuck");
+-        victim.apply(builder, onError);
+-        verify(onError).accept(anyString());
+-        verify(builder, never()).addInput(any());
+-    }
+-
+-    @Test
+-    public void zeroPace() throws Exception {
+-        populate();
+-        victim.table().getItems().get(0).pace.set("0");
+-        victim.apply(builder, onError);
+-        verify(onError).accept(anyString());
+-        verify(builder, never()).addInput(any());
+-    }
+-
+-    @Test
+     public void conversionException() throws Exception {
+         populate();
+         doThrow(new ConversionException("message")).when(builder).addInput(any());
+@@ -127,13 +109,12 @@
+         populate();
+         when(builder.hasInput()).thenReturn(Boolean.TRUE);
+         victim.table().getItems().get(0).reverse.set(true);
+-        victim.table().getItems().get(0).pace.set("3");
+         victim.table().getItems().get(0).pageSelection.set("3-5,8");
+         victim.apply(builder, onError);
+         verify(onError, never()).accept(anyString());
+         ArgumentCaptor<PdfMixInput> input = ArgumentCaptor.forClass(PdfMixInput.class);
+         verify(builder).addInput(input.capture());
+-        assertEquals(3, input.getValue().getStep());
++        assertEquals(1, input.getValue().getStep());
+         assertTrue(input.getValue().isReverse());
+         assertThat(input.getValue().getPages(10)).containsOnly(3, 4, 5, 8);
+     }

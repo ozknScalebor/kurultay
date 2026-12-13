@@ -1,0 +1,1 @@
+`DefaultSAMBoxLoader` (pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java:43) – PDF belgesini yükleyip `document.getNumberOfPages()` ile sayfa sayısını okur ve `descriptor.pages(...)` ile seçim tablosunun satır verisine yazar.

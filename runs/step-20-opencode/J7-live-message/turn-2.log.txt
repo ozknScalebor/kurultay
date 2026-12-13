@@ -1,0 +1,30 @@
+## Work – 8 steps (0:25) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,1 @@
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +                IntColumn.PAGES);
+0:05 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:07 RUN running `mvn -q -o -pl pdfsam-tools/pdfsam-extract test 2>&1 | Select-String -Pattern "ERROR|BUILD|Tests run.*Fail" | Select-Object -Last 10`
+    
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of 
+    the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: 
+    https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    17:58:56.245 [main] ERROR org.pdfsam.tools.extract.ExtractSelectionPane::apply - message
+    
+    
+0:07 WAIT the agent asks: The agent wants to run: mvn -q -o -pl pdfsam-tools/pdfsam-extract test 2>&1 | Select-String -Pattern "ERROR|BUILD|Tests run.*Fail" | Select-Object -Last 10 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -o -pl pdfsam-tools/pdfsam-extract test 2>&1 | Select-String -Pattern "ERROR|BUILD|Tests run.*Fail" | Select-Object -Last 10 (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:25 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2

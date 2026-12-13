@@ -1,0 +1,9 @@
+Kısa cevap: Pages değeri dosya arka planda ayrıştırılarak (parse) yüklendiği için gecikmeli geliyor; boşluk tasarım gereği.
+
+Akış şöyle:
+
+1. **Satır anında eklenir, sayfa sayısı henüz yok.** `SelectionTable.onLoadDocumentsRequest` (pdfsam-ui-components/.../SelectionTable.java:539) dosyayı hemen tabloya ekler; `PdfDocumentDescriptor` içindeki `pages` başlangıçta 0'dır (pdfsam-model/.../PdfDocumentDescriptor.java:54). Sütun ise 0 veya negatif değerde bilinçli olarak **boş string** gösterir (IntColumn.java:50-54).
+2. **Yükleme arka planda, tek thread'li kuyrukta.** Tablonun yaydığı `PdfLoadRequest`, `PdfLoadController` içindeki `Executors.newSingleThreadExecutor()` kuyruğuna girer (pdfsam-service/.../PdfLoadController.java:56,79). Yani dosyalar sırayla yüklenir; aynı anda çok dosya eklediyseniz sonrakiler öncekileri bekler.
+3. **Sayfa sayısı ancak dosya tamamen parse edilince biliniyor.** `DefaultPdfLoadService.load` dosyayı SAMBox ile açar (`PDFParser.parse`, DefaultPdfLoadService.java:80) ve `DefaultSAMBoxLoader.accept` içinde `descriptor.pages(document.getNumberOfPages())` çağrısıyla sayfa sayısını set eder (DefaultSAMBoxLoader.java:43). Bu property değişince sütun güncellenir.
+
+Bu nedenle gecikme şunlarla büyür: büyük/çok sayfalı PDF'ler, yavaş disk veya ağ sürücüsündeki dosyalar, şifreli/bozuk dosyalar (parse daha yavaş ya da hata akışına gider) ve kuyrukta bekleyen diğer dosyalar. Sorun değil; yüklenirken satırın solundaki durum ikonu "loading" gösterir, sayfa sayısı geldiğinde dolan sayfadan (LoadedWithUserPasswordDecryptionLoadingStatus akışındaki) sonra doluyor; LoadingColumn bu durumu gösterecek şekilde tabloya eklenmiş. Bu akış LoadingColumn (pdfsam-ui-components/.../LoadingColumn.java) üzerinden tabloya işleniyor; yani "geç dolan Pages" normal davranış, ancak kuyruk uzun sürüyorsa `PdfLoadController`'daki tek thread'lik executor'a paralel bir yükleyici eklemek gecikmeyi azaltabilir.

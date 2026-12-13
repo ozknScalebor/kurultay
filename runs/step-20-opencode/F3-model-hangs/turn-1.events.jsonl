@@ -1,0 +1,16 @@
+{"ts":1797184916366,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":861,"window":202752,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797184916938,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7504,"window":202752,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797184918538,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2172,"in":709,"out":163,"window":202752,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797184918556,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1618,"in":6261,"out":84,"window":202752,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797184918595,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7717,"window":202752,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185114034,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token within 195.4 s","data":{"kind":"timeout","purpose":"agent.session","via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185114035,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":7717,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185118384,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":4349,"in":6689,"out":206,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185118450,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":8482,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185130163,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":11713,"in":7419,"out":439,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185130187,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":9037,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185135040,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":4853,"in":7876,"out":295,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185135079,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":9325,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185138243,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":3164,"in":8189,"out":64,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185140666,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":9429,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}
+{"ts":1797185144273,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":3607,"in":8270,"out":98,"window":200000,"via":"gateway","label":"2026-12-13T18-01-53-2070a8"}}

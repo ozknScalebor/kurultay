@@ -1,0 +1,584 @@
+{
+  "summary": "17 scenarios: 16 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 60.791,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked to go on",
+          "detail": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "missing code known",
+          "detail": "the work went on knowing the submodules are not here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "include/nanogui/button.h",
+            "python/button.cpp",
+            "src/button.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 60.142
+        }
+      ]
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail?",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 18.056,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.051
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 18.045,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.042
+        }
+      ]
+    },
+    {
+      "id": "E1-java-cp1254",
+      "title": "A fix in a Java file saved in Windows-1254 (Turkish) with CRLF: the encoding and the line ends stay",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 173.895,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "5 error(s); models asked: minimaxai/minimax-m3.1-flash@nvidia, glm-4.5-air@zai"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Fatura\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "hidden check",
+          "detail": "tests the agent did not see fail with its change – exit 1: ok   50 TL'nin KDV'si 10 TL: 1000\r | ok   19,90 TL + %10 = 21,89 TL: 2189\r | FAIL the Turkish text of aciklama() is intact: �denecek tutar (KDV dahil) - s�t, ?eker, �ay, g?da"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/fatura/Fatura.java",
+            "test/fatura/FaturaTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 172.314
+        }
+      ]
+    },
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 26.049,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "ortalama.py",
+            "test_ortalama.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 26.043
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 12.036,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 12.027
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 232.466,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai, minimaxai/minimax-m3.1-flash@nvidia"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "minimaxai/minimax-m3.1-flash",
+          "seconds": 232.456
+        }
+      ]
+    },
+    {
+      "id": "G1-go-function",
+      "title": "Go: a new function beside an existing one, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 132.803,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma_test\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/CommaWithSep/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "comma.go",
+            "comma_test.go"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 132.29
+        }
+      ]
+    },
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 306.867,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 304.755
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 38.051,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 38.047
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 10.043,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 10.039
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 54.133,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/SelectionTable/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 54.129
+        }
+      ]
+    },
+    {
+      "id": "J5-plan-implement",
+      "title": "A plan, then \"do it\" in the same conversation",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 122.341,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "RotateSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "plan → change",
+          "detail": "1: answered, nothing changed → 2: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.089
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 88.245
+        }
+      ]
+    },
+    {
+      "id": "J6-many-tools",
+      "title": "A wide change across every tool: the agent finishes it",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 511.046,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "SelectionPane\\.java changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java",
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java",
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java",
+            "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java",
+            "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java",
+            "pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 511.042
+        }
+      ]
+    },
+    {
+      "id": "J7-live-message",
+      "title": "A message while the agent works",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 76.168,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ExtractSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "message while working",
+          "detail": "the message was the next turn"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 76.162
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 76.163
+        }
+      ]
+    },
+    {
+      "id": "J8-stop-agent",
+      "title": "Pause while the agent works",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 36.078,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [
+            "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 36.074
+        }
+      ]
+    },
+    {
+      "id": "P1-python-option",
+      "title": "Python: a new option of a function, with its tests",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 132.787,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/number\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_number\\.py changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/humanize/number.py",
+            "tests/test_number.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 132.253
+        }
+      ]
+    }
+  ]
+}

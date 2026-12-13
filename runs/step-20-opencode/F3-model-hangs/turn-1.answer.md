@@ -1,0 +1,1 @@
+`median` eklendi (stats.js:14): tek sayıda orta eleman, çift sayıda ortadaki ikinin ortalaması, boş listede 0; girdi dizisini değiştirmiyor. test.js'e tek/çift/tek elemanlı/boş ve dizi değişmezliği testleri yazıldı. `node test.js` → `ok`.

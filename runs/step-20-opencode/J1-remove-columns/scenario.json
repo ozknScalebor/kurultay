@@ -1,0 +1,163 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T17:40:24.093Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T17-40-26-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T17-40-26-5a2911-2026-12-13T17-40-26-1\\changes.diff",
+        "tokens": 666595,
+        "requests": 41
+      },
+      "hasAnswer": true,
+      "events": 82,
+      "seconds": 304.755
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 24154,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 34175,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 40179,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 44191,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 48195,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 52201,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 58203,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 60205,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 84258,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 92272,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 110316,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 120341,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 126369,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 134400,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 144432,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 156466,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 164510,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 166513,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 174525,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 180536,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 192583,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 208701,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 212713,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 220750,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 242780,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 250791,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 266810,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 300858,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 306.867
+}

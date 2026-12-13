@@ -1,0 +1,11 @@
+{
+  "passed": false,
+  "reason": "exit 1",
+  "seconds": 2
+}
+
+ok   1000 TL + %20 KDV = 1200 TL: 120000
+ok   50 TL'nin KDV'si 10 TL: 1000
+ok   19,90 TL + %10 = 21,89 TL: 2189
+FAIL the Turkish text of aciklama() is intact: �denecek tutar (KDV dahil) - s�t, ?eker, �ay, g?da
+

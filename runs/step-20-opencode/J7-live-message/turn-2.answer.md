@@ -1,0 +1,1 @@
+Tamamlandı. `Last modified` sütununu da kaldırdım ve artık kullanılmayan `LongColumn` import'unu sildim (ExtractSelectionPane.java:44). Derleme ve testler başarılı; tabloda kalan sütunlar: Name, Folder, Pages.
