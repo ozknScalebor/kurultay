@@ -1,0 +1,443 @@
+## Work – 12 steps (0:31) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:10 SEARCH searching: Pages
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneTest.java:
+      Line 270:         assertTrue(robot.lookup(i18n().tr("Pages: {0}, PDF Version: {1}", "0", "")).tryQuery().isPresent());
+    
+      Line 349:         assertTrue(robot.lookup(i18n().tr("Pages: {0}, PDF Version: {1}", "0", "")).tryQuery().isPresent());
+    
+      Line 355:         assertTrue(robot.lookup(i18n().tr("Pages: {0}, PDF Version: {1}", "0", "")).tryQuery().isPresent());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java:
+      Line 71:         victim.selectedPages.set(6);
+    
+      Line 77:         assertEquals(6, dupe.selectedPages.get());
+    
+      Line 81:     public void selectedPagesNoRange() {
+    
+      Line 84:         assertEquals(0, victim.selectedPages.get());
+    
+      Line 86:         assertEquals(15, victim.selectedPages.get());
+    
+      Line 90:     public void selectedPagesZeroRange() {
+    
+      Line 94:         assertEquals(15, victim.selectedPages.get());
+    
+      Line 96:         assertEquals(0, victim.selectedPages.get());
+    
+      Line 100:     public void selectedPagesRanges() {
+    
+      Line 104:         assertEquals(15, victim.selectedPages.get());
+    
+      Line 106:         assertEquals(8, victim.selectedPages.get());
+    
+      Line 110:     public void selectedInvalidPagesRanges() {
+    
+      Line 114:         assertEquals(15, victim.selectedPages.get());
+    
+      Line 116:         assertEquals(0, victim.selectedPages.get());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumnTest.java:
+      Line 30: class SelectedPagesColumnTest {
+    
+      Line 36:         data.selectedPages.set(2);
+    
+      Line 37:         assertEquals(2, new SelectedPagesColumn().getObservableValue(data).getValue());
+    
+      Line 42:         assertThat(new SelectedPagesColumn().getTextValue(null)).isNullOrEmpty();
+    
+      Line 47:         assertEquals("3", new SelectedPagesColumn().getTextValue(3));
+    
+      Line 52:         assertEquals(-1, new SelectedPagesColumn().comparator().compare(1, 2));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:
+      Line 70:                 new SelectedPagesColumn(), new PageRangesColumn());
+    
+      Line 72:         victim.showTotalPagesLabel();
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java:
+0:10 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+0:14 SEARCH searching: PdfLoadRequestEvent|PdfLoadResponseEvent
+    No files found
+0:15 SEARCH searching: LoadPdf|LoadDocument|pdfload|PdfLoad
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\OpenButtonTest.java:
+      Line 34: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 162:         HitTestListener<PdfLoadRequest> load = new HitTestListener<>();
+    
+      Line 163:         eventStudio().add(PdfLoadRequest.class, load, tool.id());
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneTest.java:
+      Line 41: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 109:         HitTestListener<PdfLoadRequest> listener = new HitTestListener<>();
+    
+      Line 110:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+      Line 314:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 315:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+      Line 327:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 328:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+      Line 382:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 383:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\PasswordFieldPopupTest.java:
+      Line 32: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 68:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 69:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+      Line 78:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 79:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:
+      Line 31: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 109:         PdfLoadRequest loadEvent = new PdfLoadRequest(MODULE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:
+      Line 31: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 87:         PdfLoadRequest loadEvent = new PdfLoadRequest(MODULE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:
+      Line 50: import org.pdfsam.model.pdf.PdfLoadRequest;
+    
+      Line 176:         Listener<PdfLoadRequest> listener = mock(Listener.class);
+    
+      Line 177:         eventStudio().add(PdfLoadRequest.class, listener);
+    
+0:16 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+    import javafx.stage.Window;
+    import javafx.util.Duration;
+    import org.kordamp.ikonli.Ikon;
+    import org.kordamp.ikonli.javafx.FontIcon;
+0:19 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 13/giu/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.service.pdf;
+    
+    import jakarta.inject.Inject;
+    import org.pdfsam.eventstudio.annotation.EventListener;
+    import org.pdfsam.injector.Auto;
+    import org.pdfsam.model.lifecycle.ShutdownEvent;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfFilesListLoadRequest;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.RequiredPdfData;
+    import org.pdfsam.model.tool.Tool;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Collection;
+    import java.util.HashMap;
+    import java.util.Map;
+    import java.util.concurrent.ExecutorService;
+    import java.util.concurrent.Executors;
+    
+    import static java.util.Objects.nonNull;
+    import static org.pdfsam.core.context.ApplicationContext.app;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Component listening for {@link PdfLoadRequest}, triggering the actual pdf load and sending out a response with the result of the loading
+     *
+     * @author Andrea Vacondio
+     */
+    @Auto
+    public class PdfLoadController {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(PdfLoadController.class);
+    
+        private final PdfLoadService loadService;
+        private final ExecutorService executor = Executors.newSingleThreadExecutor();
+        private final Map<String, RequiredPdfData[]> requiredLoadData = new HashMap<>();
+    
+        @Inject
+        public PdfLoadController(PdfLoadService loadService) {
+0:19 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 04/feb/2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.service.pdf;
+    
+    import javafx.application.Platform;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.tool.RequiredPdfData;
+    import org.sejda.io.BufferedSeekableSource;
+    import org.sejda.io.FileChannelSeekableSource;
+    import org.sejda.sambox.input.PDFParser;
+    import org.sejda.sambox.pdmodel.PDDocument;
+    import org.sejda.sambox.pdmodel.encryption.InvalidPasswordException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Arrays;
+    import java.util.Collection;
+    import java.util.HashMap;
+    import java.util.List;
+    import java.util.Map;
+    import java.util.function.BiConsumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.ENCRYPTED;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADED;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADED_WITH_USER_PWD_DECRYPTION;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.LOADING;
+    import static org.pdfsam.model.pdf.PdfDescriptorLoadingStatus.WITH_ERRORS;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public class DefaultPdfLoadService implements PdfLoadService {
+        private static final Logger LOG = LoggerFactory.getLogger(DefaultPdfLoadService.class);
+        private final Map<RequiredPdfData, BiConsumer<PDDocument, PdfDocumentDescriptor>> consumers = new HashMap<>();
+    
+        private static final BiConsumer<PDDocument, PdfDocumentDescriptor> STARTER = (r, descriptor) -> {
+            // NO OP
+        };
+    
+        private static final BiConsumer<PDDocument, PdfDocumentDescriptor> FINISHER = (r, descriptor) -> {
+            if (descriptor.hasPassword()) {
+                fxMoveStatusTo(descriptor, LOADED_WITH_USER_PWD_DECRYPTION);
+0:22 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 04/feb/2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.service.pdf;
+    
+    import org.apache.commons.lang3.time.FastDateFormat;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.tool.RequiredPdfData;
+    import org.sejda.model.pdf.PdfMetadataFields;
+    import org.sejda.model.pdf.PdfVersion;
+    import org.sejda.sambox.pdmodel.PDDocument;
+    import org.sejda.sambox.pdmodel.PDDocumentInformation;
+    
+    import java.text.DateFormat;
+    import java.util.Optional;
+    
+    /**
+     * Consumer taking a {@link PDDocument} and populating an {@link PdfDocumentDescriptor} with data coming from the info dictionary of the {@link PDDocument}.
+     *
+     * @author Andrea Vacondio
+     */
+    public class DefaultSAMBoxLoader implements PdfLoader<PDDocument> {
+    
+        private static final FastDateFormat FORMATTER = FastDateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.MEDIUM);
+    
+        @Override
+        public void accept(PDDocument document, PdfDocumentDescriptor descriptor) {
+            descriptor.pages(document.getNumberOfPages());
+            descriptor.setVersion(getVersion(document.getVersion()));
+            PDDocumentInformation info = document.getDocumentInformation();
+            descriptor.putInformation(PdfMetadataFields.TITLE, info.getTitle());
+            descriptor.putInformation(PdfMetadataFields.AUTHOR, info.getAuthor());
+            descriptor.putInformation(PdfMetadataFields.CREATOR, info.getCreator());
+            descriptor.putInformation(PdfMetadataFields.SUBJECT, info.getSubject());
+            descriptor.putInformation(PdfMetadataFields.KEYWORDS, info.getKeywords());
+            descriptor.putInformation("Producer", info.getProducer());
+            Optional.ofNullable(info.getCreationDate()).map(FORMATTER::format)
+                    .ifPresent(c -> descriptor.putInformation("FormattedCreationDate", c));
+        }
+    
+        @Override
+        public RequiredPdfData key() {
+            return RequiredPdfData.DEFAULT;
+        }
+    
+0:22 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 13/ott/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    import org.apache.commons.lang3.StringUtils;
+    
+    import java.util.Comparator;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Definition of the {@link Integer} columns of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public enum IntColumn implements SelectionTableColumn<Integer> {
+        PAGES {
+            @Override
+            public String getColumnTitle() {
+                return i18n().tr("Pages");
+            }
+    
+            @Override
+            public ObservableValue<Integer> getObservableValue(SelectionTableRowData data) {
+                return data.descriptor().pages();
+            }
+    
+            @Override
+            public String getTextValue(Integer item) {
+                if (item != null && item > 0) {
+                    return item.toString();
+                }
+                return StringUtils.EMPTY;
+            }
+    
+            @Override
+            public Comparator<Integer> comparator() {
+                return Comparator.naturalOrder();
+            }

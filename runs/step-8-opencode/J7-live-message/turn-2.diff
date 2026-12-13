@@ -1,0 +1,19 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.sejda.conversion.exception.ConversionException;
+ import org.slf4j.Logger;
+@@ -44,7 +43,7 @@
+ 
+     public ExtractSelectionPane(String ownerModule) {
+         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+-                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
++                IntColumn.PAGES);
+     }
+ 
+     @Override

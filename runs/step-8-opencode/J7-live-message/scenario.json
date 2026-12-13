@@ -1,0 +1,156 @@
+{
+  "id": "J7-live-message",
+  "group": "java",
+  "title": "A message while the agent works",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "ExtractSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java"
+      ]
+    },
+    "messageNext": "Last modified"
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:46:02.333Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-46-02-1",
+      "text": "Extract aracının dosya tablosundan Size sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T08-46-02-1\\changes.diff",
+        "tokens": 525243,
+        "requests": 39
+      },
+      "hasAnswer": true,
+      "events": 86,
+      "seconds": 240.419
+    },
+    {
+      "n": 2,
+      "id": "2026-12-13T08-49-32-2",
+      "text": "Last modified sütununu da kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T08-49-32-2\\changes.diff",
+        "tokens": 92504,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 240.42
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 22062,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24079,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 30097,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 38110,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 44125,
+      "what": "message: Last modified sütununu da kaldır"
+    },
+    {
+      "at": 46125,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 68168,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 76181,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 80183,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 84184,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 94200,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 112239,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 116242,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 128256,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 134273,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 142296,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 146310,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 164366,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 170370,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 190384,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 218407,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 240.425
+}

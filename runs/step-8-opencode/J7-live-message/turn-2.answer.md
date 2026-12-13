@@ -1,0 +1,1 @@
+Tamamlandı. `ExtractSelectionPane.java:45-46` dosyasından Last modified sütunu (`LongColumn.LAST_MODIFIED`) kaldırıldı ve artık kullanılmayan `LongColumn` içe aktarımı silindi. Tablo artık yalnızca Loading, Name ve Pages sütunlarını gösteriyor. 10 testin tümü başarıyla geçiyor.

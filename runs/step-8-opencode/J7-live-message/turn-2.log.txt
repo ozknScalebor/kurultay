@@ -1,0 +1,36 @@
+## Work – 8 steps (0:30) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:05 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,1 @@
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +                IntColumn.PAGES);
+0:07 RUN running `Remove-Item Env:CI -ErrorAction SilentlyContinue; mvn -pl pdfsam-tools/pdfsam-extract test "-Dspotless.check.skip=true" "-Denforcer.skip=true" 2>&1 | Select-Object -Last 12`
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.726 s -- in org.pdfsam.tools.extract.TestCycles
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  16.655 s
+    [INFO] Finished at: 2026-12-13T08:49:59Z
+    [INFO] ------------------------------------------------------------------------
+    
+0:07 WAIT the agent asks: The agent wants to run: Remove-Item Env:CI -ErrorAction SilentlyContinue; mvn -pl pdfsam-tools/pdfsam-extract test "-Dspotless.check.skip=true" "-Denforcer.skip=true" 2>&1 | Select-Object -Last 12 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item Env:CI -ErrorAction SilentlyContinue; mvn -pl pdfsam-tools/pdfsam-extract test "-Dspotless.check.skip=true" "-Denforcer.skip=true" 2>&1 | Select-Object -Last 12 (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:30 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2

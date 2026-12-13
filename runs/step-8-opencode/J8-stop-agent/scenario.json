@@ -1,0 +1,51 @@
+{
+  "id": "J8-stop-agent",
+  "group": "java",
+  "title": "Pause while the agent works",
+  "agent": "opencode",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:50:02.758Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-50-02-1",
+      "text": "Alternate mix aracının dosya tablosundan Pace sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "added": 1,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T08-50-02-1\\changes.diff",
+        "tokens": 81886,
+        "requests": 10,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "stopLatency": 2.008,
+      "seconds": 36.067
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 30057,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 34062,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 36.072
+}
