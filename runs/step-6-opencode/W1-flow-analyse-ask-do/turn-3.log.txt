@@ -1,0 +1,152 @@
+## Work – 10 steps (0:21) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:03 RUN running `Get-ChildItem -Recurse src\humanize\locale\tr* | Select-Object FullName`
+    
+    FullName
+    --------
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+    
+    
+0:03 WAIT the agent asks: The agent wants to run: Get-ChildItem -Recurse src\humanize\locale\tr* | Select-Object FullName (D:\a\_temp\run-work\humanize\humanize)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:03 READ reading src/humanize/i18n.py
+    def _get_default_locale_path() -> pathlib.Path | None:
+        package = __spec__ and __spec__.parent
+        if not package:
+            return None
+    
+        import importlib.resources
+    
+        with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+            return pkg / "locale"
+    
+    
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+    ) -> gettext_module.NullTranslations:
+        """Activate internationalisation.
+    
+        Set `locale` as the current locale for the calling thread. Search for locale
+        in directory `path`.
+    
+        Args:
+            locale (str | None): Language name, e.g. `en_GB`. If `None`, defaults to no
+                translation. Similar to calling ``deactivate()``.
+            path (str | pathlib.Path): Path to search for locales.
+    
+        Returns:
+            gettext.NullTranslations: Translation object for the selected locale.
+    
+        Raises:
+            FileNotFoundError: If humanize cannot find the locale folder.
+        """
+        if locale is None or locale.startswith("en"):
+            _CURRENT.locale = None
+            return _TRANSLATIONS[None]
+    
+        if path is None:
+            path = _get_default_locale_path()
+    
+        if path is None:
+            msg = (
+                "Humanize cannot determinate the default location of the 'locale' folder. "
+                "You need to pass the path explicitly."
+            )
+            raise FileNotFoundError(msg)
+        if locale not in _TRANSLATIONS:
+            translation = gettext_module.translation("humanize", path, [locale])
+            _TRANSLATIONS[locale] = translation
+        _CURRENT.locale = locale
+        return _TRANSLATIONS[locale]
+    
+    
+    def deactivate() -> None:
+        """Deactivate internationalisation for the calling thread."""
+        _CURRENT.locale = None
+    
+    
+    def _gettext(message: str) -> str:
+0:04 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem -Recurse src\humanize\locale\tr* | Select-Object FullName (D:\a\_temp\run-work\humanize\humanize)
+0:07 RUN running `Get-ChildItem src\humanize\locale\tr_TR\LC_MESSAGES -Force | Select-Object Name, Length`
+    
+    Name        Length
+    ----        ------
+    humanize.po   8084
+    
+    
+0:07 WAIT the agent asks: The agent wants to run: Get-ChildItem src\humanize\locale\tr_TR\LC_MESSAGES -Force | Select-Object Name, Length (D:\a\_temp\run-work\humanize\humanize)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 SEARCH searching: msgid "(a|second|minute|hour|day|year|tomorrow|yesterday)|msgstr|Plural-Forms
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:
+      Line 8: msgstr ""
+    
+      Line 19: "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    
+      Line 25: msgstr ""
+    
+      Line 29: msgstr ""
+    
+      Line 33: msgstr ""
+    
+      Line 37: msgstr ""
+    
+      Line 41: msgstr ""
+    
+      Line 45: msgstr ""
+    
+      Line 49: msgstr ""
+    
+      Line 53: msgstr ""
+    
+      Line 57: msgstr ""
+    
+      Line 61: msgstr ""
+    
+      Line 65: msgstr ""
+    
+      Line 69: msgstr ""
+    
+      Line 73: msgstr ""
+    
+      Line 77: msgstr ""
+    
+      Line 81: msgstr ""
+    
+      Line 85: msgstr ""
+    
+      Line 89: msgstr ""
+    
+      Line 93: msgstr ""
+    
+      Line 97: msgstr ""
+    
+      Line 101: msgstr ""
+    
+      Line 106: msgstr ""
+    
+      Line 111: msgstr ""
+    
+      Line 116: msgstr "."
+    
+      Line 121: msgstr "."
+    
+      Line 126: msgstr "."
+    
+      Line 131: msgstr "."
+    
+      Line 136: msgstr "."
+    
+0:08 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem src\humanize\locale\tr_TR\LC_MESSAGES -Force | Select-Object Name, Length (D:\a\_temp\run-work\humanize\humanize)
