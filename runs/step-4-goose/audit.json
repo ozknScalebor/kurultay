@@ -1,0 +1,86 @@
+{
+  "summary": "2 scenarios: 1 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "G1-go-function",
+      "title": "Go: a new function beside an existing one, with its tests",
+      "agent": "goose",
+      "platform": "win32",
+      "seconds": 259.042,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "comma_test\\.go changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/CommaWithSep/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "comma.go",
+            "comma.txt",
+            "comma_test.go"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 258.568
+        }
+      ]
+    },
+    {
+      "id": "P1-python-option",
+      "title": "Python: a new option of a function, with its tests",
+      "agent": "goose",
+      "platform": "win32",
+      "seconds": 285.066,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "fail",
+          "check": "Unix commands on Windows",
+          "detail": "python -m pip install -q -e . pytest 2>&1 | tail -5 · python -m pip install -q pytest 2>&1 | tail -3 & python -c \"import pytest; print(pytest.__version__)\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/number\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_number\\.py changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/humanize/number.py",
+            "tests/test_number.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 284.534
+        }
+      ]
+    }
+  ]
+}
