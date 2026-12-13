@@ -1,0 +1,51 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.29.10",
+  "summary": "İncelemem tamam. Diff'in 22.483 değiştirilmiş satırının neredeyse tamamı içerik olarak birebir aynı (satır sonu normalizasyonu); `__init__.py`, `i18n.py`, `lists.py`, `filesize.py`, `number.py` (clamp bölgesi) ve tüm yapılandırma dosyalarında eski/yeni tarafların aynı olduğunu doğruladım. Git anlık görüntüsü de çalışma ağacında yalnızca izlenmeyen `src/humanize/clamp.py` olduğunu gösteriyor. Gerçek değişiklik bu 7 satırlık yeni dosya.\n\nBulgular:\n\n1. **`src/humanize/clamp.py` satır 6 (blocker):** `value > high` durumunda `low` döndürülüyor; docstring sözleşmesi \"[low, high] aralığına kısıtlama\" diyor. Örneğin `clamp(10, 0, 5)` → `0` döner, beklenen `5`. `return high` olmalı.\n\n2. **`src/humanize/clamp.py` satır 1 (minor):** Bu modülü hiçbir yerden import edilmiyor (repo genelinde grep ile doğrulandı) ve genel API'deki `humanize.clamp` ile isim çakışıyor: gerçek `clamp` (`number.py` satır 461) `clamp(value, format, floor, ceil, ...)` imzasına sahip ve `__init__.py` onu `humanize.number`'dan alıyor. Bu dosya ya artık kalmayan bir taslak (silinmeli) ya da yanlış/eksik bağlanmış bir çıkarma.\n\n3. **`src/humanize/clamp.py` satır 1 (minor):** Depo `strict = true` mypy kullanıyor ve `tox -e mypy` `mypy .` çalıştırıyor; tipsiz `def clamp(value, low, high):` tanımı CI'da \"missing a type annotation\" hatası verir. Projenin diğer tüm fonksiyonları tam tip anotasyonlu.\n\n4. **`src/humanize/clamp.py` satır 1 (nit):** `pyproject.toml` içindeki ruff ayarı `lint.isort.required-imports = [\"from __future__ import annotations\"]` her dosya için geçerli; bu import eksik olduğu için `prek`/lint CI'ı I007 ile başarısız olur.\n\nÇalışma yapamadığım şeyler: Salt okunur inceleme yaptım — testleri, lint'i veya mypy'yi çalıştırmadım; 88 dosyanın tamamını bayt düzeyinde diff'leyemedim, gösterilen eski/yeni tarafların aynı olmasına ve git durumuna dayandım.\n\n**Kapanış:** Değişikliğin tek anlamlı kısmı, hiçbir yere bağlanmamış yeni `src/humanize/clamp.py` dosyası; diff'in geri kalanı içeriksel olarak değişmemiş satır sonu normalizasyonu. Dosyanın kendisinde aralığın üst sınırında yanlış değer döndüren net bir mantık hatası var (`return low` → `return high`) ve dosya projenin katı mypy/ruff kurallarını da geçmez; bu haliyle ya silinmeli ya da düzeltilip gerçekten kullanılacak şekilde bağlanmalı. Diğer dosyalarda sorun bulmadım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "value > high iken low donduruluyor; docstring sozlesmesi [low, high] araligina kisitlama diyor. Ornek: clamp(10, 0, 5) -> 0 doner, beklenen 5.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Bu modulu depoda hicbir yerden import edilmiyor; genel API'deki humanize.clamp ise number.py:461'de baska bir imzayla (format/floor/ceil) yasiyor ve __init__.py onu humanize.number'dan aliyor. Ayni adda, baska imzali olmemis bir kopya olarak kalmasi kafa karistirir; dosya silinmeli ya da bilincli olarak baglanmali.",
+      "text": "def clamp(value, low, high):"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Proje mypy strict kullaniyor (tox -e mypy -> 'mypy .'); tipsiz 'def clamp(value, low, high):' tanimi CI'da 'Function is missing a type annotation' hatasi verir. Diger tum fonksiyonlar tam anotasyonlu.",
+      "text": "def clamp(value, low, high):"
+    },
+    {
+      "id": "f4",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "nit",
+      "body": "pyproject.toml'daki ruff ayari lint.isort.required-imports = [\"from __future__ import annotations\"] tum dosyalar icin gecerli; bu import eksik, prek/lint CI'I I007 ile dusurur.",
+      "text": "def clamp(value, low, high):",
+      "suggestion": "from __future__ import annotations\n\n\ndef clamp(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 2,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/clamp.py": "from __future__ import annotations\n\n\ndef clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

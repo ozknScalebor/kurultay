@@ -1,0 +1,42 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.29.10",
+  "summary": "İncelemeyi tamamladım. Bulgular:\n\n**Değişikliğin gerçek içeriği:** 88 dosyalık diff'in 87'si, içerik olarak birebir aynı satırların silinip yeniden eklenmesinden ibaret (+/− sayıları eşit; gösterilen dosyalarda eski/yeni metinler özdeş; git durumu takip edilen dosyaları değişmemiş olarak raporluyor — Windows `autocrlf` kaynaklı satır sonu normalizasyonu görünümü). Tek gerçek içerik değişikliği, yeni eklenen 7 satırlık `src/humanize/clamp.py`.\n\n**Bu dosyada üç somut sorun buldum:**\n\n1. **Bloker (satır 6):** `clamp`'ın kendi sözleşmesi bozuk. `value > high` durumunda `low` döndürülüyor; belgelendirilen aralığa göre `high` dönmeli. `clamp(10, 0, 5)` çağrısı `5` yerine `0` döndürür — üst sınır aşımında sonuç her zaman alt sınıra çöker.\n2. **Minor (satır 1):** Dosya hiçbir yerden import edilmiyor. Dışa aktarılan `humanize.clamp` zaten `humanize.number.clamp` (imzası `value, format, floor, ceil, floor_token, ceil_token` — tamamen farklı bir API) ve `__init__.py` onu kullanıyor; `tests/test_number.py` ve `tests/test_benchmarks.py` da o fonksiyonu test ediyor. Aynı ada sahip, uyumsuz imzalı bu kopya, hangi `clamp`'ın kastedildiği konusunda tuzak kurar; bir yere bağlanmayacaksa silinmeli.\n3. **Minor (satır 1):** Dosya projenin kendi kalite kapılarını geçemez: `pyproject.toml`'daki ruff kuralı `lint.isort.required-imports` her dosyada `from __future__ import annotations` zorunlu kılıyor; `tox -e mypy` tüm depoda `mypy .` çalıştırıyor ve `[tool.mypy] strict = true` bu anotasyonsuz tanımı reddeder. Lint ve mypy CI işleri bu dosyada fail eder.\n\n**Doğruladıklarım:** `number.py`'daki mevcut `clamp` implementasyonu (satır 461) sağlam ve dokümana/testlerine uyumlu; `src` ve `tests` içinde `humanize.clamp` modülüne hiçbir referans yok; `__lazy_modules__` listesinde de geçmiyor (pytest `--doctest-modules` ile import edilse bile sorunsuz).\n\n**Kontrol edemediklerim:** Komut çalıştırmaya izin verilmediği için eşit sayılı \"yeniden yazılan\" dosyaları (`number.py`, `time.py`, `.po` katalogları, testler) HEAD ile bayt düzeyinde karşılaştıramadım; içerik özdeşliği sonucu yalnızca prompt'ta gösterilen diff'lere ve git durumuna dayanıyor. Testleri de çalıştıramadım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` durumunda `low` döndürülüyor; docstring aralığı [low, high] olarak belirtiyor, yani `high` dönmeli. `clamp(10, 0, 5)` çağrısı `5` yerine `0` döndürür — üst sınır aşımında sonuç her zaman alt sınıra çöker.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Bu yeni modül hiçbir yerden import edilmiyor; dışa aktarılan `humanize.clamp` zaten `humanize.number.clamp` (imzası `value, format, floor, ceil, ...`, `__init__.py` onu kullanıyor). Aynı ada sahip, uyumsuz imzalı bu kopya hangi `clamp`'ın kastedildiği konusunda karışıklık yaratır; bir yere bağlanmayacaksa dosya silinmeli.",
+      "text": "def clamp(value, low, high):"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Dosya projenin kendi CI kapılarını geçmez: pyproject.toml'daki ruff kuralı `lint.isort.required-imports` her dosyada `from __future__ import annotations` istiyor; `tox -e mypy` tüm depoda `mypy .` çalıştırıyor ve `[tool.mypy] strict = true` bu anotasyonsuz tanımı reddeder. lint ve mypy işleri bu dosyada fail eder.",
+      "text": "def clamp(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2026-12-13T05-35-43-21d9ae"
+  },
+  "final": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}
