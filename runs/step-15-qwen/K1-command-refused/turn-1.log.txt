@@ -1,0 +1,13 @@
+## Work – 6 steps (0:12) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:10 RUN running `Shell`
+    Tool "run_shell_command" was canceled by the user.
+    ! failed
+0:10 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [timeout: 180000ms] (Projeyi derleyip testleri çalıştırır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Reject
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [timeout: 180000ms] (Projeyi derleyip testleri çalıştırır)

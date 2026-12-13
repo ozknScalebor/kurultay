@@ -1,0 +1,1 @@
+Test komutunu çalıştırıyorum.

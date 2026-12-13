@@ -1,0 +1,9 @@
+{
+  "status": "no-change",
+  "branch": "kurultay/KUR-3",
+  "mrs": [],
+  "comments": [
+    "Kurultay checked this issue and found nothing to change:\nSipariş dosyalarını inceleyip `Siparis.toplam` metodunun kuruşa yuvarlama yapıp yapmadığını kontrol edeceğim.\n\nHer iki dosya okundu. Şimdi durumu netleştireyim: `Siparis.toplam()` zaten `Math.round(t * 100) / 100.0` ile kuruşa yuvarlıyor, `ozet()` de `%8.2f` ile iki basamak yazdırıyor. Build ve testleri çalıştırarak doğrulayayım.\n\nDerleme ve testler geçti. `out` klasörünün git durumuna etkisini de kontrol edeyim.\n\n## Durum: Kod zaten istenen gibi — değişiklik yapılmadı\n\nKUR-3'ün istediği yuvarlama `src/siparis/Siparis.java` içinde zaten mevcut:\n\n- **`Siparis.toplam()`** (satır 23–27): satır tutarlarını topladıktan sonra `Math.round(t * 100) / 100.0` ile sonucu kuruşa (iki ondalık basamağa) yuvarlayıp döndürüyor. 10,005 gibi bir ara toplam bu metoddan 10,01 olarak çıkar; üç basamaklı değer sızma ihtimali yok.\n- **`Siparis.ozet()`** (satır 30–36): hem kalem tutarlarını hem toplamı `%8.2f` biçimiyle yazdırıyor, yani ekranda daima iki basamak görünür — ara değerler üç basamakla gösterilmiyor.\n\nBu nedenle issue'nun \"kod zaten böyleyse değişiklik yapmayın\" koşulu işletildi; hiçbir dosya değiştirilmedi ve commit oluşturulmadı.\n\n## Build ve testler\n\nProje talimatındaki komutla çalıştırıldı:\n\n```\njavac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest\n```\n\nSonuç: derleme hatasız, 3/3 test geçti (`two pens`, `pens and a notebook`, `an empty order`), exit code 0. `git status` temiz (`out/` zaten `.gitignore`'da).\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+  ],
+  "commits": []
+}
