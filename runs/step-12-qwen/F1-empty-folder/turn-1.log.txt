@@ -1,0 +1,161 @@
+## Work – 12 steps (0:46) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:04 MODEL Qwen Code 0.29.10 works on it
+0:25 EDIT editing ortalama.py
+    --- a/ortalama.py
+    +++ b/ortalama.py
+    @@ -1,0 +1,39 @@
+    +"""Komut satırından verilen sayıların ortalamasını hesaplayıp yazan küçük araç.
+    +
+    +Kullanım:
+    +    python ortalama.py 1 2 3
+    +"""
+    +
+    +import argparse
+    +import sys
+    +
+    +
+    +def ortalama(sayilar):
+    +    """Sayı listesinin aritmetik ortalamasını döndürür; boş listede hata verir."""
+    +    if not sayilar:
+    +        raise ValueError("Ortalama için en az bir sayı gerekli.")
+    +    return sum(sayilar) / len(sayilar)
+    +
+    +
+    +def parse_args(argv):
+    +    parser = argparse.ArgumentParser(
+    +        prog="ortalama.py",
+    +        description="Komut satırından verilen sayıların ortalamasını yazar.",
+    +    )
+    +    parser.add_argument(
+    +        "sayilar",
+    +        nargs="+",
+    +        type=float,
+    +        help="Ortalaması hesaplanacak sayılar (en az bir tane)",
+    +    )
+    +    return parser.parse_args(argv)
+    +
+    +
+    +def main(argv=None):
+    +    args = parse_args(argv)
+    +    print(ortalama(args.sayilar))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+0:28 EDIT editing test_ortalama.py
+    --- a/test_ortalama.py
+    +++ b/test_ortalama.py
+    @@ -1,0 +1,56 @@
+    +"""ortalama.py için birim testleri.
+    +
+    +Çalıştırma:
+    +    python -m unittest test_ortalama -v
+    +"""
+    +
+    +import io
+    +import unittest
+    +from contextlib import redirect_stdout
+    +
+    +from ortalama import main, ortalama
+    +
+    +
+    +class OrtalamaFonksiyonuTest(unittest.TestCase):
+    +    def test_pozitif_tamsayilar(self):
+    +        self.assertEqual(ortalama([1, 2, 3]), 2.0)
+    +
+    +    def test_ondalikli_sayilar(self):
+    +        self.assertAlmostEqual(ortalama([1.5, 2.5, 1.0]), 5.0 / 3.0)
+    +
+    +    def test_tek_sayi(self):
+    +        self.assertEqual(ortalama([7]), 7.0)
+    +
+    +    def test_negatif_sayilar(self):
+    +        self.assertEqual(ortalama([-2, 2]), 0.0)
+    +
+    +    def test_bos_liste_hata_verir(self):
+    +        with self.assertRaises(ValueError):
+    +            ortalama([])
+    +
+    +
+    +class MainFonksiyonuTest(unittest.TestCase):
+    +    def test_ortalamayi_yazdirir(self):
+    +        tampon = io.StringIO()
+    +        with redirect_stdout(tampon):
+    +            cikis_kodu = main(["1", "2", "3"])
+    +        self.assertEqual(cikis_kodu, 0)
+    +        self.assertEqual(tampon.getvalue().strip(), "2.0")
+    +
+    +    def test_ondalikli_sayiyi_yazdirir(self):
+    +        tampon = io.StringIO()
+    +        with redirect_stdout(tampon):
+    +            main(["1.5", "2.5"])
+    +        self.assertEqual(tampon.getvalue().strip(), "2.0")
+    +
+    +    def test_sayisiz_arguman_hata_verir(self):
+    +        with self.assertRaises(SystemExit):
+    +            main([])
+    +
+    +    def test_sayi_olmayan_arguman_hata_verir(self):
+    +        with self.assertRaises(SystemExit):
+    +            main(["abc"])
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main()
+0:30 RUN running `python -m unittest test_ortalama -v`
+    Directory: D:\a\_temp\run-work\empty-1797158756725\boş proje
+    Output (stdout and stderr combined): test_ondalikli_sayiyi_yazdirir (test_ortalama.MainFonksiyonuTest.test_ondalikli_sayiyi_yazdirir) ... ok
+    test_ortalamayi_yazdirir (test_ortalama.MainFonksiyonuTest.test_ortalamayi_yazdirir) ... ok
+    test_sayi_olmayan_arguman_hata_verir (test_ortalama.MainFonksiyonuTest.test_sayi_olmayan_arguman_hata_verir) ... usage: ortalama.py [-h] sayilar [sayilar ...]
+    ortalama.py: error: argument sayilar: invalid float value: 'abc'
+    ok
+    test_sayisiz_arguman_hata_verir (test_ortalama.MainFonksiyonuTest.test_sayisiz_arguman_hata_verir) ... usage: ortalama.py [-h] sayilar [sayilar ...]
+    ortalama.py: error: the following arguments are required: sayilar
+    ok
+    test_bos_liste_hata_verir (test_ortalama.OrtalamaFonksiyonuTest.test_bos_liste_hata_verir) ... ok
+    test_negatif_sayilar (test_ortalama.OrtalamaFonksiyonuTest.test_negatif_sayilar) ... ok
+    test_ondalikli_sayilar (test_ortalama.OrtalamaFonksiyonuTest.test_ondalikli_sayilar) ... ok
+    test_pozitif_tamsayilar (test_ortalama.OrtalamaFonksiyonuTest.test_pozitif_tamsayilar) ... ok
+    test_tek_sayi (test_ortalama.OrtalamaFonksiyonuTest.test_tek_sayi) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 9 tests in 0.011s
+    
+    OK
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7192
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:30 WAIT the agent asks: The agent wants to run: python -m unittest test_ortalama -v [in D:\a\_temp\run-work\empty-1797158756725\boş proje] (Birim testlerini çalıştır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: python -m unittest test_ortalama -v [in D:\a\_temp\run-work\empty-1797158756725\boş proje] (Birim testlerini çalıştır)
+0:36 RUN running `python ortalama.py 1 2 3 && python ortalama.py 1.5 2.5 4 && python ortalama.py -2 2 10`
+    Directory: D:\a\_temp\run-work\empty-1797158756725\boş proje
+    Output (stdout and stderr combined): 2.0
+    2.6666666666666665
+    3.3333333333333335
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 1480
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:36 WAIT the agent asks: The agent wants to run: python ortalama.py 1 2 3 && python ortalama.py 1.5 2.5 4 && python ortalama.py -2 2 10 [in D:\a\_temp\run-work\empty-1797158756725\boş proje] (Aracı örnek girdilerle çalıştır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: python ortalama.py 1 2 3 && python ortalama.py 1.5 2.5 4 && python ortalama.py -2 2 10 [in D:\a\_temp\run-work\empty-1797158756725\boş proje] (Aracı örnek girdilerle çalıştır)
+0:46 CHANGE 4 files changed in your folder – Discard puts them back
+    __pycache__/ortalama.cpython-312.pyc +0/-0
+    __pycache__/test_ortalama.cpython-312.pyc +0/-0
+    ortalama.py +39/-0
+    test_ortalama.py +56/-0

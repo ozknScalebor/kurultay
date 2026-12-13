@@ -1,0 +1,74 @@
+## Work – 11 steps (0:24) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:04 MODEL Qwen Code 0.29.10 works on it
+0:07 READ reading stats.js
+    // Small statistics helpers.
+    function sum(xs) {
+      return xs.reduce((a, b) => a + b, 0);
+    }
+    
+    function average(xs) {
+      return xs.length ? sum(xs) / xs.length : 0;
+    }
+    
+    function max(xs) {
+      return xs.length ? Math.max(...xs) : undefined;
+    }
+    
+    module.exports = { sum, average, max };
+    
+0:08 READ reading test.js
+    const assert = require('node:assert/strict');
+    const { sum, average, max } = require('./stats');
+    
+    assert.equal(sum([1, 2, 3]), 6);
+    assert.equal(average([2, 4]), 3);
+    assert.equal(average([]), 0);
+    assert.equal(max([3, 9, 1]), 9);
+    console.log('ok');
+    
+0:13 EDIT editing stats.js
+    --- a/stats.js
+    +++ b/stats.js
+    @@ -14,1 +14,8 @@
+    -module.exports = { sum, average, max };
+    +function median(xs) {
+    +  if (!xs.length) return undefined;
+    +  const sorted = [...xs].sort((a, b) => a - b);
+    +  const mid = Math.floor(sorted.length / 2);
+    +  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    +}
+    +
+    +module.exports = { sum, average, max, median };
+0:14 EDIT editing test.js
+    --- a/test.js
+    +++ b/test.js
+    @@ -2,1 +2,1 @@
+    -const { sum, average, max } = require('./stats');
+    +const { sum, average, max, median } = require('./stats');
+0:16 EDIT editing test.js
+    --- a/test.js
+    +++ b/test.js
+    @@ -8,0 +8,4 @@
+    +assert.equal(median([4, 1, 3, 2, 5]), 3);
+    +assert.equal(median([4, 1, 2, 3]), 2.5);
+    +assert.equal(median([10, 2]), 6);
+    +assert.equal(median([]), undefined);
+0:18 RUN running `node test.js`
+    Directory: D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi
+    Output (stdout and stderr combined): ok
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8292
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:18 WAIT the agent asks: The agent wants to run: node test.js [in D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi] (Proje testlerini çalıştırır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: node test.js [in D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi] (Proje testlerini çalıştırır)
+0:24 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +8/-1
+    test.js +5/-1

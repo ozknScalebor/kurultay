@@ -1,0 +1,94 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 46.146,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "ortalama.py",
+            "test_ortalama.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 46.128
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 16.049,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 16.035
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 26.049,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "failover",
+          "detail": "no failover seen"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 26.037
+        }
+      ]
+    }
+  ]
+}
