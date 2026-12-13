@@ -165,6 +165,20 @@ export function messageDue(step, agentAt, now, lines, running) {
   return now - agentAt > step.messageAfterAgentSec[0] * 1000 || working;
 }
 
+/**
+ * Answers a question the session showed; false when it was gone by then (the turn ended or was
+ * stopped between the look and the answer) – a race of the harness, not a failure of the run.
+ */
+export async function answerIfAsked(svc, method, args) {
+  try {
+    await svc.call(method, args);
+    return true;
+  } catch (e) {
+    if (/nothing waits for an answer/.test(String(e?.message ?? e))) return false;
+    throw e;
+  }
+}
+
 export function suggestedAnswers(questions) {
   return questions.map((q) => {
     const opts = q.options ?? [];
@@ -414,6 +428,8 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       stopAt = Date.now();
       rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
       await svc.call('sessions.stop', { id });
+      // what was read before the stop is out of date (its question is gone): look again
+      continue;
     }
     if (!messaged && messageDue(step, agentAt, Date.now(), lines, s.running)) {
       messaged = true;
@@ -423,14 +439,14 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     if (s.question) {
       // a question the work waits on (submodules that could not be fetched): the step's answer, else go on
       const yes = step.answer !== 'no';
-      rec.events.push({ at: Date.now() - t0, what: `asked: ${s.question.text} – answered "${yes ? s.question.yes : s.question.no}"` });
-      await svc.call('sessions.answer', { id, yes });
+      const done = await answerIfAsked(svc, 'sessions.answer', { id, yes });
+      rec.events.push({ at: Date.now() - t0, what: `asked: ${s.question.text} – ${done ? `answered "${yes ? s.question.yes : s.question.no}"` : 'gone before the answer'}` });
       continue;
     }
     if (s.ask?.questions?.length) {
       const answers = suggestedAnswers(s.ask.questions);
-      rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – answered: ${answers.join(' | ')}` });
-      await svc.call('sessions.reply', { id, answers });
+      const done = await answerIfAsked(svc, 'sessions.reply', { id, answers });
+      rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – ${done ? `answered: ${answers.join(' | ')}` : 'gone before the answer'}` });
       continue;
     }
     if (!s.running && s.turns.length >= before) break;
