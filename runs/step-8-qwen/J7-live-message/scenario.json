@@ -1,0 +1,53 @@
+{
+  "id": "J7-live-message",
+  "group": "java",
+  "title": "A message while the agent works",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "ExtractSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java"
+      ]
+    },
+    "messageNext": "Last modified"
+  },
+  "platform": "win32",
+  "started": "2026-12-13T08:59:25.817Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T08-59-25-1",
+      "text": "Extract aracının dosya tablosundan Size sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T08-59-25-1\\changes.diff",
+        "tokens": 207517,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 18,
+      "seconds": 42.098
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 22085,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 42.101
+}
