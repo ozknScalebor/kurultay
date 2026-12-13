@@ -1,0 +1,168 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 2705.155,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "stats.js NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "failover",
+          "detail": "no failover seen"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 2705.129
+        }
+      ]
+    },
+    {
+      "id": "X1-java-debug-flow",
+      "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 199.846,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "test/siparis/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (1 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 54.073
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 86.157
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 58.136
+        }
+      ]
+    },
+    {
+      "id": "X2-cpp-debug-flow",
+      "title": "A bug hunt in C++: told, asked about, more told, then fixed with a test that runs",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 72.577,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ring\\.hpp changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/count_|size\\(\\)|N\\b|kapasite|capacity|eleman sayısı|örnek sayısı/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (0 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 24.06
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 12.019
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/ring.hpp",
+            "tests/test_ring.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 36.087
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+## Work – 10 steps (0:58) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:25 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+0:28 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -19,3 +19,9 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "customer case: 3 books at 15% off");
+    +        esit(48.00, new Siparis().ekle(defter, 2, 20).toplam(), "20% off two notebooks");
+    +        esit(12.50, new Siparis().ekle(kalem, 2, 50).toplam(), "50% off two pens");
+    +        esit(0.00, new Siparis().ekle(defter, 2, 100).toplam(), "100% off");
+    +        esit(49.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 20).toplam(), "mixed order: full-price and discounted lines");
+0:32 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest`
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   customer case: 3 books at 15% off
+    ok   20% off two notebooks
+    ok   50% off two pens
+    ok   100% off
+    ok   mixed order: full-price and discounted lines
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8740
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:32 WAIT the agent asks: The agent wants to run: javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Projeyi derle ve testleri çalıştır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Projeyi derle ve testleri çalıştır)
+0:35 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/acik-hata-indirimli-toplam.md
+    ---
+    name: Açık hata: indirimli sipariş toplamı
+    description: 2026-12-13 teşhisi ve kullanıcı doğrulaması — indirimli sipariş toplamları yanlış; kök neden Kalem.tutar()'da tamsayı bölmesi; kod değişikliği hâlâ istenmedi.
+    type: project
+    category: task_summary
+    keywords:
+      - "indirimli sipariş toplamı hatası"
+      - "sipariş özeti yanlış toplam"
+      - "tamsayı bölmesi yüzdesi"
+      - "SiparisTest indirim boşluğu"
+      - "Kalem.tutar()"
+      - "indirimYuzde / 100"
+    usage_scenarios:
+      - "indirimli tutar hatasını düzeltme"
+      - "Kalem veya Siparis sınıfını değiştirme"
+      - "SiparisTest'e indirim testi ekleme"
+    ---
+    
+    2026-12-13 itibarıyla açık hata: müşteriler sipariş özetindeki toplam tutarın, özellikle indirimli ürünlerde, bazen yanlış olduğunu bildirdi. Kök neden teşhis edildi: `Kalem.tutar()` içinde `indirimYuzde / 100` tamsayı bölmesi yapar; %1–99 arası indirimler 0'a düşer ve indirim sessizce yok sayılır (tam fiyat yansır), yalnızca %100'de tutar 0 çıkar. İki doğrulanmış yeniden üretim:
+    - Demo: 2 x 30.00 TL, %20 indirim → sistem 60.00 TL gösteriyor, beklenen 48.00 TL.
+    - Kullanıcının kendi örneği (2026-12-13): 19,90 TL kitap x 3, satırda %15 indirim → sistem 59,70 TL gösteriyor, kullanıcı 50,75 TL bekliyor (59,70 x 0,85 = 50,745 → kuruşa 50,75). Kullanıcı, bulunan nedenin kendi gözlemiyle birebir örtüştüğünü doğruladı; indirimsiz siparişlerin doğru olduğunu teyit etti.
+    
+    Mevcut `SiparisTest`'te indirimli senaryo yok, bu yüzden testler geçiyordu. Kullanıcı aynı gün iki kez ("henüz", "hâlâ") hiçbir kodun değiştirilmemesini istedi; teşhis doğrulandı ama düzeltme kararı hâlâ bekleniyor.
+    
+    **Why:** Müşteri şikayetleri toplamın özellikle indirimli kalemlerde yanlış olduğunu gösteriyordu; kullanıcı önce nedenin açıklanmasını, sonra kendi örneğiyle doğrulanmasını istedi.
+    **How to apply:** Kalem.tutar / Siparis.toplam üzerinde çalışırken veya düzeltme istendiğinde bu teşhisi temel al (ör. yüzdeyi 100.0'a bölme) ve indirimli senaryolar için (özellikle 19,90 x 3 %15 → 50,75) test ekle; kullanıcı istemeden kod değiştirme.
+    
+0:51 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/acik-hata-indirimli-toplam.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/acik-hata-indirimli-toplam.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/acik-hata-indirimli-toplam.md
+    @@ -2,25 +2,25 @@
+    -name: Açık hata: indirimli sipariş toplamı
+    -description: 2026-12-13 teşhisi ve kullanıcı doğrulaması — indirimli sipariş toplamları yanlış; kök neden Kalem.tutar()'da tamsayı bölmesi; kod değişikliği hâlâ istenmedi.
+    -type: project
+    -category: task_summary
+    -keywords:
+    -  - "indirimli sipariş toplamı hatası"
+    -  - "sipariş özeti yanlış toplam"
+    -  - "tamsayı bölmesi yüzdesi"
+    -  - "SiparisTest indirim boşluğu"
+    -  - "Kalem.tutar()"
+    -  - "indirimYuzde / 100"
+    -usage_scenarios:
+    -  - "indirimli tutar hatasını düzeltme"
+    -  - "Kalem veya Siparis sınıfını değiştirme"
+    -  - "SiparisTest'e indirim testi ekleme"
+    ----
+    -
+    -2026-12-13 itibarıyla açık hata: müşteriler sipariş özetindeki toplam tutarın, özellikle indirimli ürünlerde, bazen yanlış olduğunu bildirdi. Kök neden teşhis edildi: `Kalem.tutar()` içinde `indirimYuzde / 100` tamsayı bölmesi yapar; %1–99 arası indirimler 0'a düşer ve indirim sessizce yok sayılır (tam fiyat yansır), yalnızca %100'de tutar 0 çıkar. İki doğrulanmış yeniden üretim:
+    -- Demo: 2 x 30.00 TL, %20 indirim → sistem 60.00 TL gösteriyor, beklenen 48.00 TL.
+    -- Kullanıcının kendi örneği (2026-12-13): 19,90 TL kitap x 3, satırda %15 indirim → sistem 59,70 TL gösteriyor, kullanıcı 50,75 TL bekliyor (59,70 x 0,85 = 50,745 → kuruşa 50,75). Kullanıcı, bulunan nedenin kendi gözlemiyle birebir örtüştüğünü doğruladı; indirimsiz siparişlerin doğru olduğunu teyit etti.
+    -
+    -Mevcut `SiparisTest`'te indirimli senaryo yok, bu yüzden testler geçiyordu. Kullanıcı aynı gün iki kez ("henüz", "hâlâ") hiçbir kodun değiştirilmemesini istedi; teşhis doğrulandı ama düzeltme kararı hâlâ bekleniyor.
+    -
+    -**Why:** Müşteri şikayetleri toplamın özellikle indirimli kalemlerde yanlış olduğunu gösteriyordu; kullanıcı önce nedenin açıklanmasını, sonra kendi örneğiyle doğrulanmasını istedi.
+    -**How to apply:** Kalem.tutar / Siparis.toplam üzerinde çalışırken veya düzeltme istendiğinde bu teşhisi temel al (ör. yüzdeyi 100.0'a bölme) ve indirimli senaryolar için (özellikle 19,90 x 3 %15 → 50,75) test ekle; kullanıcı istemeden kod değiştirme.
+    +name: İndirimli toplam hatası: teşhis ve düzeltme
+    +description: 2026-12-13 — indirimli sipariş toplamı hatasının kök nedeni (Kalem.tutar'da tamsayı bölmesi) teşhis edildi ve aynı gün /100.0 ile düzeltildi; indirim testleri eklendi, tüm testler geçiyor.
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "indirimli sipariş toplamı hatası"
+    +  - "sipariş özeti yanlış toplam"
+    +  - "tamsayı bölmesi yüzdesi"
+    +  - "SiparisTest indirim testleri"
+    +  - "Kalem.tutar()"
+    +  - "indirimYuzde / 100.0"
+    +usage_scenarios:
+    +  - "para hesabında kuruş hassasiyeti sorunu çıkarsa"
+    +  - "Kalem veya Siparis sınıfını değiştirme"
+    +  - "indirim mantığında yeni bir düzenleme yapınca"
+    +---
+    +
+    +2026-12-13: Müşteriler sipariş özetindeki toplam tutarın, özellikle indirimli ürünlerde, bazen yanlış olduğunu bildirdi. Kök neden: `Kalem.tutar()` içinde `indirimYuzde / 100` tamsayı bölmesi yapıyordu; %1–99 arası indirimler 0'a düşüyor ve indirim sessizce yok sayılıyordu (tam fiyat yansıyordu). Doğrulanmış yeniden üretimler: 2 x 30.00 TL %20 → 60.00 (beklenen 48.00); kullanıcının örneği 19,90 …
+    +
+    +Aynı gün kullanıcı düzeltmeyi onayladı; uygulanan düzeltme: `Kalem.java` içinde çarpan `indirimYuzde / 100.0` yapıldı (tek satır). `SiparisTest`'e indirimli senaryolar eklendi: müşteri vakası (19.90 x 3, %15 → 50.75), %20 → 48.00, %50 → 12.50, %100 → 0.00 ve indirimsiz + indirimli karışık sipariş → 49.00. Derleme ve tüm testler geçti (8 test, "all tests passed", çıkış kodu 0).
+    +
+    +Bilinen ikincil not: para için `double` kullanımı sürüyor; yarım kuruşlu yuvarlama duyarlı vakalarda (BigDecimal veya kuruş bazlı long) sorun çıkarsa değerlendirilmeli — bu vakada gerek kalmadı, `Siparis.toplam()` sonundaki `Math.round` yuvarlaması müşteri vakasında beklendiği gibi 50.75 üretti.
+    +
+    +**Why:** Teşhis ve düzeltmenin izlenebilir olması; para hesabında double/BigDecimal tartışması ileride yeniden gündeme gelebilir.
+    +**How to apply:** Kalem/Siparis üzerinde çalışırken mevcut düzeltmeyi geri alma; kuruş hassasiyeti şikayeti gelirse BigDecimal/kuruş-long seçeneğini bu kayıt üzerinden değerlendir.
+0:58 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +6/-0
