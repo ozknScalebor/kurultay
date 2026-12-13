@@ -143,6 +143,10 @@ interface LiveTurn {
   asking?: Promise<unknown>;
   /** what was written while the turn runs: the next turn (ACP has no way into a running turn) */
   next?: { text: string; mode: Turn['mode'] };
+  /** the agent's answer so far (its text) */
+  said?: AnswerText;
+  /** the step the person rejected last, and how much the agent had said by then */
+  refused?: { what: string; done: string; at: number };
 }
 
 export interface SessionData {
@@ -1567,6 +1571,8 @@ export class DesktopService extends EventEmitter {
       if (before) writeFileSync(join(t.work, 'before.tree'), before);
       ctl.signal.throwIfAborted();
       const said = new AnswerText();
+      live.said = said;
+      live.refused = undefined;
       const mySid = sid;
       onEvent = (id, e) => {
         if (id !== mySid) return;
@@ -1581,6 +1587,12 @@ export class DesktopService extends EventEmitter {
       s.notes = undefined;
       if (said.text.trim()) t.answer = said.text.trim();
       const stopped = stop === 'cancelled' || ctl.signal.aborted;
+      // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: Kurultay does
+      const r = live.refused as LiveTurn['refused'];
+      if (r && !stopped && !said.text.slice(r.at).trim()) {
+        const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
+        t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
+      }
       const files = before ? await this.turnChanges(snap, before, t) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
       if (files.length) {
@@ -1662,7 +1674,9 @@ export class DesktopService extends EventEmitter {
       { label: 'Reject', description: 'the agent does not do it' },
     ];
     const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
-    return pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+    const answer = pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+    if (answer === 'reject') live.refused = { what: a.step.title.split('\n')[0].slice(0, 200), done: a.step.kind === 'execute' ? 'did not run it' : 'did not do it', at: live.said?.text.length ?? 0 };
+    return answer;
   }
 
   /** the router key of a model chosen by name (the gateway pins it); none: Auto */

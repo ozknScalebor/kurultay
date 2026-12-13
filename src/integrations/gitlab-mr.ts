@@ -35,6 +35,8 @@ export interface MergeRequestInfo {
   reviewers: string[];
   assignees: string[];
   labels: string[];
+  /** opened, merged, closed or locked */
+  state?: string;
 }
 
 export interface DiffRefs {
@@ -106,6 +108,7 @@ interface RawMr {
   labels?: Array<string | { name?: string }>;
   references?: { full?: string };
   diff_refs?: DiffRefs;
+  state?: string;
 }
 interface RawNote {
   id: number;
@@ -150,6 +153,7 @@ function info(m: RawMr, base: string): MergeRequestInfo {
     reviewers: (m.reviewers ?? []).map((u) => u.username ?? '').filter(Boolean),
     assignees: (m.assignees ?? []).map((u) => u.username ?? '').filter(Boolean),
     labels: (m.labels ?? []).map((l) => (typeof l === 'string' ? l : (l.name ?? ''))).filter(Boolean),
+    ...(m.state ? { state: m.state } : {}),
   };
 }
 
@@ -163,6 +167,9 @@ export function gitlabBase(cfg: GitLabConfig): string | undefined {
     return undefined;
   }
 }
+
+/** A project in an API path: its number, or its group/project path (encoded). */
+const pid = (project: number | string) => (typeof project === 'number' ? String(project) : encodeURIComponent(project));
 
 /** how many pages of a list are read at the same time */
 const PARALLEL_PAGES = 4;
@@ -250,8 +257,8 @@ export class GitLabMrs {
   }
 
   /** One merge request with the commits its diff is between. */
-  async detail(projectId: number, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }> {
-    const m = await this.get<RawMr>(`/projects/${projectId}/merge_requests/${iid}`, signal);
+  async detail(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }> {
+    const m = await this.get<RawMr>(`/projects/${pid(projectId)}/merge_requests/${iid}`, signal);
     return { ...info(m, this.base), ...(m.diff_refs?.head_sha ? { diffRefs: m.diff_refs } : {}) };
   }
 
@@ -285,8 +292,8 @@ export class GitLabMrs {
   }
 
   /** What people said on a merge request: each discussion with its replies, in the order they were opened. */
-  async discussions(projectId: number, iid: number, signal?: AbortSignal): Promise<MrDiscussion[]> {
-    const r = await this.pages<{ id: string; notes?: RawNote[] }>(`/projects/${projectId}/merge_requests/${iid}/discussions`, signal);
+  async discussions(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MrDiscussion[]> {
+    const r = await this.pages<{ id: string; notes?: RawNote[] }>(`/projects/${pid(projectId)}/merge_requests/${iid}/discussions`, signal);
     const out: MrDiscussion[] = [];
     for (const d of r.items) {
       const notes = (d.notes ?? []).filter((n) => !n.system);
@@ -315,8 +322,19 @@ export class GitLabMrs {
   }
 
   /** A comment on the merge request as a whole. */
-  async comment(projectId: number, iid: number, body: string, signal?: AbortSignal): Promise<{ id: string }> {
-    const r = await this.request(`/projects/${projectId}/merge_requests/${iid}/notes`, { method: 'POST', body: { body }, signal });
+  async comment(projectId: number | string, iid: number, body: string, signal?: AbortSignal): Promise<{ id: string }> {
+    const r = await this.request(`/projects/${pid(projectId)}/merge_requests/${iid}/notes`, { method: 'POST', body: { body }, signal });
     return { id: String(((await r.json()) as { id?: number }).id ?? '') };
+  }
+
+  /** A reply in a discussion (a thread, or a single comment it turns into one). */
+  async reply(projectId: number | string, iid: number, discussionId: string, body: string, signal?: AbortSignal): Promise<{ id: number }> {
+    const r = await this.request(`/projects/${pid(projectId)}/merge_requests/${iid}/discussions/${encodeURIComponent(discussionId)}/notes`, { method: 'POST', body: { body }, signal });
+    return { id: Number(((await r.json()) as { id?: number }).id ?? 0) };
+  }
+
+  /** Marks a discussion resolved. */
+  async resolve(projectId: number | string, iid: number, discussionId: string, signal?: AbortSignal): Promise<void> {
+    await this.request(`/projects/${pid(projectId)}/merge_requests/${iid}/discussions/${encodeURIComponent(discussionId)}?resolved=true`, { method: 'PUT', signal });
   }
 }

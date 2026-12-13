@@ -219,7 +219,9 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const n = mock.log.length;
       const r = await turn('ping after switch');
       assert.equal(r.stop, 'end_turn');
-      const models = new Set(mock.log.slice(n).filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
+      // this turn's requests only: a late request of the turn before (an agent that retries after a broken
+      // tool call) may come after the switch with the model it had
+      const models = new Set(mock.log.slice(n).filter((l) => (l.body.tools as unknown[] | undefined)?.length && JSON.stringify(l.body.messages).includes('ping after switch')).map((l) => l.model));
       assert.deepEqual([...models], ['m-quick'], 'the pinned model');
     });
 

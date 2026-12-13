@@ -260,7 +260,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.comment': true, 'jira.describeBranch': true, 'jira.repos': {},
         // the desktop app reads these with the same defaults (agentFor, the agent host)
         'agents.session': 'opencode', 'agents.jira': 'opencode', 'agents.review': 'opencode', 'agents.permissions': 'ask-commands',
-        'gitlab.followPipeline': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
+        'gitlab.followPipeline': true, 'gitlab.followMrComments': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
         'mcp.servers': {},
         // the desktop app reads these from the settings view, with the same defaults
         'update.url': UPDATE_URL, 'update.check': true,

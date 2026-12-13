@@ -675,7 +675,7 @@ describe('desktop service', () => {
     await assert.rejects(() => svc.call('jira.clean', { key: 'NOPE-1' }), /no repository is known/);
   });
 
-  it('a Jira run asks nobody: the agent\'s question is answered by Kurultay, its commands run, its own commits go into the merge request', async () => {
+  it('a Jira run asks nobody: the agent\'s question is answered by Kurultay, its commands run, its own commits go into the merge request, named the Conventional Commits way', async () => {
     const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
     const answers: string[] = [];
     jiraScript = (step, last) => {
@@ -699,16 +699,20 @@ describe('desktop service', () => {
       assert.deepEqual(done.issues.map((i) => [i.key, i.state]), [['ABC-7', 'mr']], lines.join(' | '));
       assert.equal(answers[0], 'the user said no', 'the question was refused by Kurultay – nobody was asked');
       assert.ok(answers[2] !== undefined && !/refused/.test(answers[2]), 'the command ran without asking');
-      assert.ok(lines.some((l) => /^info the agent committed 1 time on the branch \(src\/mathutil\.js\) – kept as they are$/.test(l)), lines.join(' | '));
+      assert.ok(lines.some((l) => /^info the agent committed 1 time on the branch \(src\/mathutil\.js\) – kept; 1 commit message renamed the Conventional Commits way$/.test(l)), lines.join(' | '));
       assert.equal(fake.mrs.length, mrsBefore + 1);
       const tree = ((await svc.call('jira.issue', { key: 'ABC-7' })) as { local?: { tree?: string } }).local!.tree!;
       const log = execFileSync('git', ['log', '--format=%s', '-3'], { cwd: tree, encoding: 'utf8' }).trim().split('\n');
-      assert.equal(log[1], 'agent: clamp', 'the agent\'s commit stays on the branch');
+      assert.equal(log[1], 'feat(agent): clamp', 'the agent\'s commit stays on the branch, its header named the Conventional Commits way');
+      assert.match(execFileSync('git', ['log', '-1', '--format=%B', 'HEAD~1'], { cwd: tree, encoding: 'utf8' }), /\n\nRefs: ABC-7\s*$/, 'the issue key in its body');
+      assert.equal(execFileSync('git', ['log', '-1', '--format=%an', 'HEAD~1'], { cwd: tree, encoding: 'utf8' }).trim(), 'agent', 'its author kept');
+      assert.deepEqual(execFileSync('git', ['show', '--name-only', '--format=', 'HEAD~1'], { cwd: tree, encoding: 'utf8' }).trim().split('\n'), ['src/mathutil.js']);
       assert.match(log[0], /^feat: /, 'what it left is Kurultay\'s commit on top');
       // what the agent was told: nobody is watching, the branch is not its to change
       const told = mock.log.filter((x) => (x.body.messages as Array<{ content: string }>)[0]?.content === 'You are the test agent.').map((x) => JSON.stringify(x.body.messages)).join('\n');
       assert.match(told, /Nobody is watching this work: do not ask questions/);
       assert.match(told, /do not create, switch or delete branches/);
+      assert.match(told, /You may commit on this branch – name each commit the Conventional Commits way/);
     } finally {
       jiraScript = undefined;
     }

@@ -1,0 +1,118 @@
+# Jira → merge request
+
+Issues **assigned to you** whose **description mentions `@kurultay`** (optionally with the repository: `@kurultay{repo:https://gitlab.company.local/team/app.git}`) are done by Kurultay and come back as a GitLab merge request; the merge request link is written under the issue as a comment. Works with Jira Server / Data Center (REST API v2, e.g. 8.x and later) and Jira Cloud, and with GitLab over HTTPS.
+
+```jsonc
+// ~/.kurultay/config.json (next to the models); the timings (intervalMinutes, pollSeconds,
+// maxWaitMinutes …) have defaults in ~/.kurultay/settings.json
+"jira": {
+  "url": "https://jira.company.local",
+  "token": "${JIRA_TOKEN}"             // personal access token (Server / Data Center 8.14+) …
+},
+"gitlab": {
+  "repo": "https://gitlab.company.local/team/app.git",   // optional when issues say @kurultay{repo:<url>}; not used by the desktop app
+  "username": "user.name",
+  "token": "${GITLAB_TOKEN}",          // scope "api": push and merge request through the API
+  "branchPrefix": "feature/"           // branch = prefix + issue key + the words of the work (command line only)
+}
+```
+
+## Branch, commit and merge request names
+
+Before the first run of an issue a model (the helper model when there is one) reads the issue and names the work: a Conventional Commits type and a few simple English words. The branch is the prefix, the issue key and the words – `feature/ABC-12-show-threat-id-column`; the commit and the merge request are titled `feat: show threat id column` (no scope), with the issue's own summary and link in the body and `Refs: ABC-12` at its end. The name is kept: follow-ups go on on the same branch, and issues worked on before keep their `prefix + key` branch. Without an answer from a model the branch is `prefix + key` and the title `feat: <summary>` (`fix` when the summary speaks of a bug). `jira.describeBranch: false` turns the words off.
+
+The agent may commit on the branch itself; its commits stay in the merge request. A header that is not Conventional Commits is renamed – the agent's words kept, the issue key moved to the body (`ABC-12: discount applied` → `fix: discount applied` … `Refs: ABC-12`). What the agent leaves uncommitted, Kurultay commits.
+
+| Command | What it does |
+|---|---|
+| `kurultay jira` | Looks once: every waiting issue is done one after another |
+| `kurultay jira --watch` | Looks again every `intervalMinutes` (log: `~/.kurultay/jira.log`) |
+| `kurultay jira startup` | Starts `kurultay jira --watch` when you log in (Windows: a `.cmd` in the Startup folder; Linux: an autostart entry); `--remove` takes it out |
+| `kurultay jira --dry-run` | Only lists the issues it would do and the repository of each |
+| `kurultay jira --issue ABC-12` | Only this issue (also when it was done before) |
+| `kurultay jira --agent goose` | The agent of the Jira work for this run (default: `agents.jira`) |
+
+## On screen
+
+`kurultay jira` shows every issue under a heading of its own – the key and the summary – with labelled lines (repository, branch, project folder, skills, build/test commands) and the agent's steps; `~/.kurultay/jira.log` has the same lines in plain text, each with the issue key.
+
+## What happens per issue
+
+1. **Find.** The built-in query is `assignee = currentUser() AND description ~ "kurultay" AND statusCategory != Done`; only issues whose description really contains `@kurultay` are taken.
+2. **Repository and target branch.** Written with the mention in the description – `@kurultay{repo:<url>,target_branch:dev}` (written as it comes: spaces after the commas or none, `,` `;` or new lines between them, `:` or `=`, values and keys in straight or curly quotes or JSON-like `{"repo": "…", "target_branch": "dev"}`, `<…>`, `{{…}}` or a pasted Jira link `[…|https://…]`, `( … )` instead of `{ … }`; the target branch also as `target-branch`, `Target Branch`, `targetBranch`, `target`, `branch`, with or without `origin/`) – or the repository as a line `repo: <url>`; else `jira.repos` by project key, else `gitlab.repo` (the desktop app uses only the issue and `jira.repos`: its GitLab settings are for the connection test). What the description does not give is reported first; a target branch the server does not have stops the issue with that message. With every issue naming its repository, `gitlab.repo` is not needed at all; an issue without one gets a comment saying how to name it. The setting is not part of the task text. It is cloned once into `~/.kurultay/jira-work/<repo>` and fetched later. Submodules are checked out in every issue's work tree at the commits its branch wants (recursively, with the same credentials – submodules on the same server need nothing more); one that cannot be fetched is reported and the work goes on without it. Changes the agent makes inside a submodule are not committed (they belong to the submodule's own repository) and are reported. Every issue gets a **work tree of its own** next to it (`~/.kurultay/jira-work/<repo>.issues/ABC-12`, a git worktree – the clone's objects are shared): its changes, session and todo list stay there while other issues are worked on. Skills and rules come from the repository's project folder `~/.kurultay/projects/<group_project>/`.
+3. **Branch.** `gitlab.branchPrefix` + the issue key + the words of the work (`kurultay/ABC-12-show-threat-id-column` by default, `feature/ABC-12-…` with `"feature/"`; a `{key}` in the prefix marks where the key goes, e.g. `"feature/{key}-ai"`). Before the first run a model names the work from the issue – see [Branch, commit and merge request names](#branch-commit-and-merge-request-names); the name is kept for follow-ups. A new issue starts from the target branch (`target_branch` of the issue, else `gitlab.targetBranch` on the command line, else the repository's default branch); an issue whose branch is already on the server goes on from there. A prefix git would refuse is reported at start.
+4. **Work.** The bundled agent (`agents.jira`) works on the summary and description of the issue and on the comments that mention `@kurultay`, in the issue's work tree, on the model kept for the Jira work. Nobody answers questions here: commands and edits in the work tree are allowed, anything else is refused, and the agent is told to decide with a sensible assumption and say what it assumed. Meanwhile Kurultay reads the issue again every `pollSeconds` (30 s): see [Changing the request](#changing-the-request).
+5. **Merge request.** Commit (`feat: show threat id column`, the issue's summary, link and `Refs: ABC-12` in the body; the agent's own commits are kept), push and a merge request with the same title from the branch to the target branch – through the API with `gitlab.token`, otherwise with GitLab push options (git access is enough). A failing build or test still opens the merge request; its description and the comment say `FAILED`.
+6. **Comment** (and, with `jira.transition`, the issue is moved, e.g. to `"In Review"`).
+7. **Pipeline** (with `gitlab.token`). Nothing waits for it: every later look at Jira (every `intervalMinutes`) asks GitLab how the merge request's pipeline ended. Passed → a comment. Failed → the failed jobs' logs are read: a failure of the environment (runner, timeout, a dependency or server that cannot be reached, disk, credentials) or a job that fails on the target branch's last pipeline too is not the change's – it is reported, the code is not touched. A failure of the change gets a fix round on the same branch with the log excerpt as its request; the merge request is updated and its new pipeline followed the same way. After `pipelineFixRounds` rounds (2) – or after `pipelineWaitMinutes` (120) without an end – it is left to a person with a comment.
+8. **Comments on the merge request** (with `gitlab.token`). Every later look also reads the merge request's discussions. An unresolved thread – a comment on a line, or a started thread – or a plain comment that mentions `@kurultay` is a request: the agent gets the whole thread with its file and line and works on the same branch. When a commit addressed it, Kurultay answers the thread with the commit (`Done in 1a2b3c4d: …`) and resolves it; when nothing needed to change, it answers why and leaves the thread open. A reply after Kurultay's answer – in a resolved thread too – hands it over again. Several threads go in one round. A merged or closed merge request is no longer followed (`gitlab.followMrComments`).
+
+| Outcome | Comment under the issue |
+|---|---|
+| Merge request opened / updated | The merge request link, branch → target branch, build/test result (`passed`, `FAILED`, `not run`), status and changed files |
+| A thread on the merge request was addressed | No Jira comment for "no change" – the answer is on the thread; a new commit updates the merge request comment as above |
+| The merge request's pipeline ended | Passed; or failed for reasons outside the change (which); or still failing after the fix rounds, with the log excerpt |
+| No change produced | That Kurultay worked on it without a change, and that editing the description or an `@kurultay` comment hands it over again |
+| No model answers for `maxWaitMinutes` | That the issue is paused, the work so far is kept and goes on later (written once per pause) |
+| No repository for the project | Which settings name a repository |
+| Error (clone, push, merge request, models) | The error message, with passwords and tokens masked |
+
+An issue is done once; `"comment": false` turns the comments off. Kurultay's own comments never count as requests.
+
+## Changing the request
+
+There are two ways to change or add to the request, both while Kurultay is working and after the merge request:
+
+- **A comment that mentions `@kurultay`** – e.g. `@kurultay also reject negative values`. Recommended: the description stays the definition of the issue, and the comments show what was asked when.
+- **Editing the description.** Kurultay takes the lines that are new or changed and the ones that are gone, not the whole text again.
+
+| When | What Kurultay does |
+|---|---|
+| While it works on the issue | Kurultay sees the change within `pollSeconds` (30 s). When the agent's run ends, the change is one more run on top of the work so far (up to three), before the commit |
+| After the merge request | The issue is taken again on the next look. The work goes on **on the same branch, on top of the earlier commits** (no force push): the agent is told the earlier work is on the branch and only the new request is to be done. A new commit, the merge request is updated, and the comment lists what was done on request |
+
+## When no model answers
+
+The gateway first moves the requests to another model (see [Resilience](../README.md#resilience)). When none answers, Kurultay does not give up: it keeps trying – after a few seconds at first, then at most every `retryMinutes` (5) – for `maxWaitMinutes` (120). Then it writes under the issue that the work is paused, goes on with the next issue, and takes this one again on the next look; in watch mode the assigned issues keep coming round this way.
+
+Paused work goes on **from where it stopped**: the issue's work tree keeps what the agent did, and the next run starts on top of it. The same holds when Kurultay or the PC is stopped in the middle of an issue.
+
+## Settings
+
+| `jira.` | Default | Meaning |
+|---|---|---|
+| `url` | *required* | `https://jira.company.local` or `https://company.atlassian.net` |
+| `token` | – | Server / Data Center: personal access token (sent as Bearer). Cloud: API token, with the e-mail address as `username` |
+| `username`, `password` | – | User name and password instead of a token |
+| `mention` | `@kurultay` | The word in the description that hands an issue to Kurultay; in a comment it asks for more |
+| `jql` | assigned to you, mention, not done | Replaces the built-in query |
+| `intervalMinutes` | `5` | Minutes between two looks in watch mode |
+| `pollSeconds` | `30` | Seconds between two looks at the issue being worked on (a changed description or a new `@kurultay` comment reaches the running work) |
+| `maxWaitMinutes` | `120` | When no model answers: minutes to keep trying before the issue is paused (comment, next issue, again on a later look) |
+| `retryMinutes` | `5` | Longest pause between two tries while no model answers |
+| `repos` | – | Project key → repository URL, `"*"` for any other project |
+| `comment` | `true` | Write the result as a comment |
+| `describeBranch` | `true` | Let a model name the work before the first run: the end of the branch name and the Conventional Commits title of the commit and the merge request |
+| `transition` | – | Move the issue to this status or transition after the merge request |
+
+| `gitlab.` | Default | Meaning |
+|---|---|---|
+| `repo` | – | Repository the work is done in – optional: an issue's `@kurultay{repo:<url>}` (or `jira.repos`) comes first |
+| `branchPrefix` | `kurultay/` | Prefix of the branch, joined with the issue key and the words of the work; `{key}` marks where the key goes |
+| `targetBranch` | default branch | Branch the merge request targets |
+| `token` | – | Personal access token (scope `api`): used for git over HTTPS and for the merge request API |
+| `username`, `password` | – | Git over HTTPS without a token (accounts with 2FA or SSO need a token) |
+| `url` | from the repository URL | GitLab base URL, when GitLab runs under a path |
+| `workDir` | `~/.kurultay/jira-work` | Where the repositories are cloned (and the work tree of each issue is kept) |
+| `followPipeline` | `true` | Follow the merge request's pipeline (needs `token`; scope `api` or `read_api`) |
+| `pipelineFixRounds` | `2` | Fix rounds for a pipeline that fails because of the change (`0`: only report it) |
+| `pipelineWaitMinutes` | `120` | Stop following a pipeline that has not ended after this long |
+| `followMrComments` | `true` | Follow the merge request's comments (needs `token`, scope `api`): an unresolved thread, or a comment with the mention, gets a round on the same branch; the thread is answered and resolved when a commit addressed it |
+
+## Notes
+
+- **Mention as plain text:** typing `@` in a Jira description opens the user picker. When a user named "kurultay" exists and is picked, Jira stores `[~kurultay]` instead of `@kurultay` and the issue is not taken – close the picker with Esc so the text stays plain (or set another `mention`).
+- **Build and tests:** the agent runs them itself and says how they went; the commands it is told come from `verify`, a build skill, the CI pipeline or the build system (see [`agents`](configuration.md#agents--who-does-the-work)).
+- **Passwords and tokens:** use `${ENV_VAR}` as above (`setx JIRA_TOKEN "…"` on Windows). Git gets them from an inline credential helper – never written to disk or into the remote URL – and they are masked in messages and comments.
+- **Company certificates:** the portable package starts Node with `--use-system-ca`, so certificates in the Windows (or system) store are trusted for Jira, GitLab and the model servers. With your own Node.js start it the same way (`node --use-system-ca bin\kurultay.js …`, Node 22.15 or later); `kurultay jira startup` keeps the flag in the start-up entry. Otherwise set `NODE_EXTRA_CA_CERTS=C:\path\company-ca.pem`. Git uses its own setting (`git config --global http.sslCAInfo …`).
+- **First try:** `kurultay jira --dry-run` (lists, changes nothing), `kurultay jira --issue ABC-12`, then `kurultay jira startup` – or the *Jira* place of the desktop app.

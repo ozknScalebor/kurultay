@@ -71,8 +71,9 @@ export class GitRepo {
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
 
-  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number } = {}): Promise<GitResult> {
-    const { args: pre, env } = this.auth();
+  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
+    const { args: pre, env: authEnv } = this.auth();
+    const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
@@ -215,6 +216,27 @@ export class GitRepo {
     const email = (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim() || 'kurultay@localhost';
     await this.git(['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '--quiet', '-m', message]);
     return true;
+  }
+
+  /**
+   * The commits after `base` with the messages `reword` gives (undefined: kept as it is): the same
+   * trees and authors, the work tree and index untouched. Returns how many were renamed.
+   */
+  async reword(base: string, reword: (message: string) => string | undefined): Promise<number> {
+    const list = (await this.git(['rev-list', '--reverse', `${base}..HEAD`])).stdout.split('\n').filter(Boolean);
+    const plan = await Promise.all(list.map(async (c) => ({ c, msg: (await this.git(['log', '-1', '--format=%B', c])).stdout.replace(/\s+$/, '') })));
+    const renamed = plan.map((p) => reword(p.msg));
+    if (!renamed.some((m) => m !== undefined)) return 0;
+    let parent = base;
+    for (let i = 0; i < plan.length; i++) {
+      const { c, msg } = plan[i];
+      const [name, email, date, cname, cemail] = (await this.git(['log', '-1', '--format=%an%x00%ae%x00%aI%x00%cn%x00%ce', c])).stdout.trim().split('\0');
+      const tree = (await this.git(['rev-parse', `${c}^{tree}`])).stdout.trim();
+      const env = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date, GIT_COMMITTER_NAME: cname || name, GIT_COMMITTER_EMAIL: cemail || email };
+      parent = (await this.git(['commit-tree', tree, '-p', parent, '-m', renamed[i] ?? msg], { env })).stdout.trim();
+    }
+    await this.git(['reset', '-q', '--soft', parent]);
+    return renamed.filter((m) => m !== undefined).length;
   }
 
   /** Push the branch; `options` are git push options (GitLab creates the merge request from them). */
@@ -367,6 +389,46 @@ function shortText(text: string, max: number): string {
  * "fix: show threat id column", no scope (the issue key goes in the commit body). Without the
  * model's words: the type guessed from the summary, and the summary, shortened.
  */
+/** a Conventional Commits header: `fix: …`, `feat(ui)!: …` */
+const CONVENTIONAL = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\(([^)]*)\\))?!?: \\S`);
+
+/**
+ * An agent's commit message named the Conventional Commits way, the issue key in the body
+ * (`Refs: KEY`) rather than in the header; undefined when it already is. Its own words stay:
+ * "KUR-1: discount applied" → "fix: discount applied".
+ */
+export function conventionalMessage(message: string, key: string, type: string): string | undefined {
+  const [subject, ...rest] = message.split('\n');
+  const m = CONVENTIONAL.exec(subject);
+  const keyRe = new RegExp(`\\[?\\b${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b\\]?`, 'i');
+  if (m && !(m[3] && keyRe.test(m[3]))) return undefined;
+  let words = subject.trim();
+  let own = type;
+  let scope = '';
+  if (m) {
+    own = m[1];
+    words = subject.slice(subject.indexOf(':') + 1);
+  } else {
+    // "KUR-1: …", "[KUR-1] …", "Fix: …", "fix(KUR-1) …"
+    words = words.replace(keyRe, '').replace(/^[\s:/-]+/, '');
+    const t = /^([A-Za-z]+)(\([^)]*\))?!?\s*:\s*/.exec(words);
+    if (t && (COMMIT_TYPES as readonly string[]).includes(t[1].toLowerCase())) {
+      own = t[1].toLowerCase();
+      words = words.slice(t[0].length);
+    } else if (t && !t[2]) {
+      // "parser: handle x": the word before the colon is where the change is – its scope
+      scope = t[1].toLowerCase();
+      words = words.slice(t[0].length);
+    }
+  }
+  words = words.replace(keyRe, '').replace(/^[\s:/-]+/, '');
+  const head = scope ? `${own}(${scope})` : own;
+  const header = `${head}: ${shortText(words || subject, 72 - head.length - 2)}`;
+  const body = rest.join('\n').trim();
+  const refs = new RegExp(`^Refs:.*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'mi').test(body) ? '' : `Refs: ${key}`;
+  return [header, body, refs].filter(Boolean).join('\n\n');
+}
+
 export function commitHeader(summary: string, work?: { type: string; words: string }): string {
   const type = work?.type ?? (/\b(fix|bug|crash|error|wrong|broken|hata|düzelt|yanlış|çök|bozuk)/i.test(summary) ? 'fix' : 'feat');
   return `${type}: ${shortText(work ? work.words.split('-').join(' ') : summary, 72 - type.length - 2)}`;

@@ -716,7 +716,9 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await second.locator('.fstage .sth').click();
   assert.equal(await second.locator('.fstep', { hasText: /analys/i }).count(), 0, 'the project was made ready by the first message');
   await second.locator('.fstage .sth').click();
-  writeFileSync(join(project, 'src/mathutil.js'), TODO);
+  // a change by hand after the first task (the file is not as that task found it)
+  const EDITED = `${TODO}// my note\n`;
+  writeFileSync(join(project, 'src/mathutil.js'), EDITED);
   await w.getByLabel('Message').fill('Implement clamp once more');
   await w.getByRole('button', { name: 'Send' }).click();
   const third = w.locator('.turn').nth(2);
@@ -733,7 +735,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await discardLast(third);
   await toast(/^Discarded: 1 file put back as before the task\.$/);
   await third.getByText(/^Discarded – 1 file put back as it was before this task\.$/).waitFor({ timeout: 30_000 });
-  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
   assert.equal(await w.locator('.turn').count(), 3);
   // a step of the turn says so too
   await third.locator('.fstage .sth').click();
@@ -754,7 +756,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await since.getByRole('button', { name: 'Keep my edits' }).click();
   await toast(/^Discarded: 0 files put back; 1 file left as you changed it\.$/);
   await first.getByText(/^Discarded – 0 files put back as they were before this task; src\/mathutil\.js left as you changed it\.$/).waitFor();
-  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
   assert.equal(await w.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing left to discard');
   // "put these back too": a task, an edit by hand after it, and both are gone
   await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
@@ -763,7 +765,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await fourth.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
   // (whichever file the model of the test chose to change)
   const touched = await w.locator('aside.details .filerow span[title]').first().getAttribute('title');
-  const beforeFourth = touched === 'src/mathutil.js' ? TODO : PROJECT[touched];
+  const beforeFourth = touched === 'src/mathutil.js' ? EDITED : PROJECT[touched];
   writeFileSync(join(project, touched), `${readFileSync(join(project, touched), 'utf8')}// a line of my own\n`);
   await discardLast(fourth);
   await w.getByRole('alertdialog', { name: 'You changed files after the task' }).getByText(touched).waitFor();
@@ -771,7 +773,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await toast(/^Discarded: 1 file put back as before the task\.$/);
   await fourth.getByText(/^Discarded – 1 file put back as it was before this task\.$/).waitFor();
   assert.equal(readFileSync(join(project, touched), 'utf8'), beforeFourth, 'the task\'s change and the line added by hand are both gone');
-  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), TODO);
+  assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
 });
 
 test('a plan when asked for one: nothing changed; "do it" goes on from the plan in the same conversation', async () => {

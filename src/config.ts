@@ -351,6 +351,12 @@ export interface GitLabConfig {
   pipelineFixRounds?: number;
   /** how long a pipeline is followed before Kurultay stops looking (minutes, default 120) */
   pipelineWaitMinutes?: number;
+  /**
+   * follow the comments on the merge request (needs the token; default true): an unresolved
+   * thread – or a comment with the mention – gets a round on the same branch; the thread is
+   * answered and, when a commit addressed it, resolved
+   */
+  followMrComments?: boolean;
 }
 
 export interface ReviewConfig {

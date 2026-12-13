@@ -125,6 +125,9 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     values: 'A JSON object: Jira project key → repository URL; "*" for every other project. {} = none (each issue names its repository).' },
 
   // ---------------------------------------------------------------- gitlab
+  { path: 'gitlab.followMrComments', tab: 'gitlab', section: 'Merge request comments', label: 'Follow the comments', type: 'boolean', default: true,
+    help: 'After a merge request is opened, every later look at Jira reads its comments. An unresolved thread (a comment on a line, or a started thread) – or a plain comment with the mention – is handed to the agent on the same branch. When a commit addresses it, Kurultay answers the thread with the commit and resolves it; when nothing needed to change, it answers why and leaves the thread open. A merged or closed merge request is no longer followed.',
+    values: 'On / Off. Needs the access token (scope api).' },
   { path: 'gitlab.followPipeline', tab: 'gitlab', section: 'Merge request pipeline', label: 'Follow the pipeline', type: 'boolean', default: true,
     help: 'After a merge request is opened, every later look at Jira asks GitLab how its CI pipeline ended – nothing waits for it. Passed: a comment. Failed because of the change: a fix round on the same branch. Failed because of the environment (runner, network, a dependency), or failing on the target branch too: only a comment. No pipeline after 15 minutes: no longer followed.',
     values: 'On / Off. Needs the access token (scope api or read_api).' },
@@ -247,7 +250,7 @@ const SHOWN = new Set([
   'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
   'verify.build', 'verify.test', 'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
-  'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url', 'review.language',
+  'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url', 'review.language',
   'update.url', 'update.check',
 ]);
 for (const d of SETTINGS_CATALOG) if (!SHOWN.has(d.path)) d.advanced = true;

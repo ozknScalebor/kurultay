@@ -42,7 +42,7 @@ interface Call {
 type FakeIssue = Partial<JiraIssue> & { key: string; broken?: boolean };
 
 /** Fake Jira (search, issue, comment, transitions) and GitLab merge request API on one port. The issues can be changed while it runs. */
-async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: string) => { code: number; body: unknown } | undefined) {
+async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: string, body?: unknown) => { code: number; body: unknown } | undefined) {
   const calls: Call[] = [];
   let nextComment = 100;
   const body = async (req: IncomingMessage) => {
@@ -85,7 +85,7 @@ async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: s
     if (req.url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (req.url === '/rest/api/2/myself') return req.headers.authorization === 'Bearer bad' ? json(401, { errorMessages: ['no'] }) : json(200, { name: 'oz', displayName: 'Ozkan E' });
     if (req.url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
-    const gl = gitlab?.(req.method ?? '', req.url ?? '');
+    const gl = gitlab?.(req.method ?? '', req.url ?? '', b);
     if (gl) return typeof gl.body === 'string' ? res.writeHead(gl.code, { 'content-type': 'text/plain' }).end(gl.body) : json(gl.code, gl.body);
     if (req.url?.includes('/merge_requests')) return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });
     return json(404, {});
@@ -1022,5 +1022,201 @@ describe('Jira: the merge request pipeline is followed, without waiting', () => 
     await off.worker.pass();
     assert.equal(off.state().ci, undefined);
     assert.equal(off.c.shas.length, 0, 'GitLab is not asked');
+  });
+});
+
+describe('Jira: the comments on the merge request are followed and closed', () => {
+  interface Note { id: number; body: string; author: { username: string; name: string }; created_at: string; resolvable: boolean; resolved?: boolean; position?: Record<string, unknown> }
+  /** A fake GitLab merge request (iid 7) with discussions: comments, replies and resolving. */
+  function mrServer() {
+    const g = { state: 'opened', discussions: [] as Array<{ id: string; notes: Note[] }>, next: 500, broken: false, replies: [] as Array<{ discussion: string; body: string }>, resolved: [] as string[], reads: 0 };
+    const person = { username: 'oz', name: 'Ozkan' };
+    const add = (body: string, o: { path?: string; line?: number; resolvable?: boolean; to?: string } = {}) => {
+      const n: Note = { id: g.next++, body, author: person, created_at: new Date().toISOString(), resolvable: o.resolvable ?? true, ...(o.path ? { position: { new_path: o.path, old_path: o.path, new_line: o.line ?? null, head_sha: 'abc1234def' } } : {}) };
+      const d = o.to ? g.discussions.find((x) => x.id === o.to)! : { id: `d${g.discussions.length + 1}`, notes: [] };
+      if (!o.to) g.discussions.push(d);
+      // a reply in a resolved thread leaves it resolved (as GitLab does)
+      if (d.notes.length && d.notes.every((x) => !x.resolvable || x.resolved)) n.resolved = true;
+      d.notes.push(n);
+      return d.id;
+    };
+    const handler = (method: string, url: string, body?: unknown) => {
+      const m = /\/api\/v4\/projects\/[^/]+\/merge_requests\/7(\/discussions)?(?:\/(d\d+))?(\/notes)?(?:\?(.*))?$/.exec(url.split('&per_page')[0]);
+      if (!m) return undefined;
+      if (g.broken) return { code: 500, body: 'down' };
+      if (!m[1]) return { code: 200, body: { iid: 7, project_id: 1, state: g.state, web_url: 'https://gitlab.local/team/app/-/merge_requests/7' } };
+      if (!m[2] && method === 'GET') {
+        g.reads++;
+        return { code: 200, body: g.discussions };
+      }
+      const d = g.discussions.find((x) => x.id === m[2]);
+      if (!d) return { code: 404, body: {} };
+      if (m[3] && method === 'POST') {
+        const n: Note = { id: g.next++, body: (body as { body: string }).body, author: person, created_at: new Date().toISOString(), resolvable: d.notes[0].resolvable };
+        d.notes.push(n);
+        g.replies.push({ discussion: d.id, body: n.body });
+        return { code: 201, body: { id: n.id } };
+      }
+      if (method === 'PUT' && /resolved=true/.test(m[4] ?? '')) {
+        for (const n of d.notes) if (n.resolvable) n.resolved = true;
+        g.resolved.push(d.id);
+        return { code: 200, body: {} };
+      }
+      return undefined;
+    };
+    return { g, add, handler };
+  }
+
+  async function setup(gitlab: Record<string, unknown> = {}, act?: (root: string, task: string, n: number) => ReturnType<typeof ok> | { status: 'completed'; changedFiles: string[]; reportPath: string; noChange: string } | undefined) {
+    const bare = remote();
+    const mr = mrServer();
+    const fake = await fakeServers([{ key: 'MR-1', summary: 'add() subtracts', description: '@kurultay fix add' }], mr.handler);
+    const home = tmpProject({});
+    const cfgFile = join(home, 'config.json');
+    writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work'), followPipeline: false, ...gitlab } }));
+    const tasks: string[] = [];
+    const worker = new JiraWorker({
+      config: cfgFile,
+      home,
+      run: async (root, task) => {
+        tasks.push(task);
+        const r = act?.(root, task, tasks.length);
+        if (r) return r;
+        writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
+        return ok(['calc.c']);
+      },
+    });
+    const state = () => JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['MR-1'];
+    return { bare, fake, worker, tasks, state, mr };
+  }
+
+  it('an unresolved thread on a line is handed over, fixed on the same branch, answered with the commit and resolved – once', async () => {
+    const { worker, tasks, state, mr, bare, fake } = await setup();
+    await worker.pass();
+    assert.equal(tasks.length, 1);
+    assert.deepEqual(state().mrNotes, { repo: state().mrNotes.repo, iid: 7, seen: {}, mine: [] });
+    await worker.pass();
+    assert.equal(tasks.length, 1, 'no comment yet: no run');
+    const d1 = mr.add('Bu fonksiyonun adı sum olmalı, add değil.', { path: 'calc.c', line: 1 });
+    const r = await worker.pass();
+    assert.equal(tasks.length, 2, 'one round for the comment');
+    assert.match(tasks[1], /# Follow-up[\s\S]*Review comment on calc\.c line 1 \(line numbers as of commit abc1234d\):\nOzkan: Bu fonksiyonun adı sum olmalı, add değil\.\n\nMake the change it asks for on this branch\. If no change is needed[\s\S]*goes back to the reviewer/);
+    assert.equal(r.done[0].status, 'merge-request');
+    const head = git(bare, 'rev-parse', '--short=8', 'kurultay/MR-1').trim();
+    assert.match(git(bare, 'show', 'kurultay/MR-1:calc.c'), /round = 2;/, 'the change is pushed on the same branch');
+    assert.equal(mr.g.replies.length, 1);
+    assert.equal(mr.g.replies[0].discussion, d1);
+    assert.equal(mr.g.replies[0].body, `Done in ${head}: \`calc.c\`.\n\n— Kurultay`);
+    assert.deepEqual(mr.g.resolved, [d1]);
+    assert.equal(state().mrRound, undefined);
+    assert.ok(state().mrNotes.mine.length === 1, 'its own reply is remembered');
+    assert.match(fake.comments('MR-1').join('\n'), /merge request[^\n]*\nDone on request: Review comment on calc\.c line 1 /);
+    // its own reply is not read as a request; nothing new: no run
+    await worker.pass();
+    await worker.pass();
+    assert.equal(tasks.length, 2);
+  });
+
+  it('a reply after Kurultay – in a resolved thread too – hands it over again; "no change" is answered and left open, and Jira hears nothing', async () => {
+    const { worker, tasks, mr, fake } = await setup({}, (_root, _task, n) => (n === 3 ? { status: 'completed', changedFiles: [], reportPath: '', noChange: 'add() zaten a + b döndürüyor; isim değişikliği çağıranları bozar.' } : undefined));
+    await worker.pass();
+    const d1 = mr.add('a - b olmamalı', { path: 'calc.c', line: 1 });
+    await worker.pass();
+    assert.deepEqual(mr.g.resolved, [d1]);
+    const jiraBefore = fake.comments('MR-1').length;
+    mr.add('İsmini de sum yap lütfen', { to: d1 });
+    await worker.pass();
+    assert.equal(tasks.length, 3, 'the reply in the resolved thread is a new request');
+    assert.match(tasks[2], /Ozkan: a - b olmamalı[\s\S]*Kurultay: Done in [0-9a-f]+[\s\S]*Ozkan: İsmini de sum yap lütfen/, 'the whole thread, Kurultay\'s part named');
+    assert.equal(mr.g.replies.length, 2);
+    assert.equal(mr.g.replies[1].body, 'No change was made: add() zaten a + b döndürüyor; isim değişikliği çağıranları bozar.\n\n— Kurultay');
+    assert.deepEqual(mr.g.resolved, [d1], 'not resolved again for "no change"');
+    assert.equal(fake.comments('MR-1').length, jiraBefore, 'the answer is on the merge request, not on the issue');
+    await worker.pass();
+    assert.equal(tasks.length, 3);
+  });
+
+  it('a plain comment is taken only with the mention; several comments go in one round, each answered', async () => {
+    const { worker, tasks, mr } = await setup();
+    await worker.pass();
+    mr.add('Güzel olmuş', { resolvable: false });
+    await worker.pass();
+    assert.equal(tasks.length, 1, 'a plain comment without the mention is not a request');
+    const general = mr.add('@kurultay bir de birim testi ekle', { resolvable: false });
+    const line = mr.add('Burada taşma olabilir', { path: 'calc.c', line: 1 });
+    await worker.pass();
+    assert.equal(tasks.length, 2, 'one round for both');
+    assert.match(tasks[1], /Review comment on the merge request:\nOzkan: bir de birim testi ekle\n/);
+    assert.doesNotMatch(tasks[1], /Güzel olmuş|@kurultay/);
+    assert.match(tasks[1], /Review comment on calc\.c line 1 /);
+    assert.deepEqual(mr.g.replies.map((x) => x.discussion).sort(), [general, line].sort());
+    assert.deepEqual(mr.g.resolved, [line], 'the single comment cannot be resolved; the thread is');
+  });
+
+  it('a merged merge request is no longer followed; GitLab errors only skip a look; a failed round is answered and not repeated', async () => {
+    const { worker, tasks, mr, state } = await setup({}, (_root, _task, n) => {
+      if (n === 2) throw new Error('the agent crashed');
+      return undefined;
+    });
+    await worker.pass();
+    mr.g.broken = true;
+    mr.add('Değişken adını düzelt', { path: 'calc.c', line: 1 });
+    await worker.pass();
+    assert.equal(tasks.length, 1, 'GitLab down: nothing is started');
+    assert.ok(state().mrNotes, 'still followed');
+    mr.g.broken = false;
+    await worker.pass();
+    assert.equal(tasks.length, 2);
+    assert.match(mr.g.replies[0].body, /^Kurultay could not finish this: the agent crashed\. Reply here to hand it over again\./);
+    assert.deepEqual(mr.g.resolved, []);
+    await worker.pass();
+    assert.equal(tasks.length, 2, 'not started again on every look');
+    mr.g.state = 'merged';
+    const reads = mr.g.reads;
+    await worker.pass();
+    assert.equal(state().mrNotes, undefined, 'merged: done following');
+    mr.add('Merge sonrası yorum', { path: 'calc.c', line: 1 });
+    await worker.pass();
+    assert.equal(mr.g.reads, reads, 'its discussions are not read any more');
+    assert.equal(tasks.length, 2);
+  });
+
+  it('off, or without a token: the merge request\'s comments are not read', async () => {
+    for (const gitlab of [{ followMrComments: false }]) {
+      const { worker, tasks, mr, state } = await setup(gitlab);
+      await worker.pass();
+      mr.add('Bunu düzelt', { path: 'calc.c', line: 1 });
+      await worker.pass();
+      assert.equal(tasks.length, 1);
+      assert.equal(mr.g.reads, 0);
+      assert.equal(state().mrNotes, undefined);
+    }
+  });
+});
+
+describe('Jira: the agent\'s own commits', () => {
+  it('are kept on the branch; a header that is not Conventional Commits is renamed, one that is stays; nothing left: no commit of Kurultay', async () => {
+    const bare = remote();
+    const fake = await fakeServers([{ key: 'CC-1', summary: 'add() subtracts', description: '@kurultay fix add' }]);
+    const home = tmpProject({});
+    const cfgFile = configFile(home, fake.url, bare);
+    const worker = new JiraWorker({
+      config: cfgFile,
+      home,
+      run: async (root) => {
+        const commit = (msg: string) => git(root, '-c', 'user.name=agent', '-c', 'user.email=agent@x', 'commit', '-qam', msg);
+        writeFileSync(join(root, 'calc.c'), 'int add(int a, int b) { return a + b; }\n');
+        commit('CC-1: add returned a-b');
+        writeFileSync(join(root, 'calc.c'), 'int add(int a, int b) { return a + b; } /* fixed */\n');
+        commit('fix: note the fix');
+        return ok(['calc.c']);
+      },
+    });
+    const r = await worker.pass();
+    assert.equal(r.done[0].status, 'merge-request');
+    const log = git(bare, 'log', '--format=%s|%an', 'main..kurultay/CC-1').trim().split('\n');
+    assert.deepEqual(log, ['fix: note the fix|agent', 'feat: add returned a-b|agent'], 'two commits of the agent, no third one; the first renamed (the type of the work: feat, as Kurultay names this issue)');
+    assert.match(git(bare, 'log', '-1', '--format=%B', 'kurultay/CC-1~1'), /^feat: add returned a-b\n\nRefs: CC-1\s*$/);
+    assert.match(git(bare, 'show', 'kurultay/CC-1:calc.c'), /fixed/);
   });
 });

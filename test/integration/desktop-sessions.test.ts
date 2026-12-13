@@ -74,6 +74,7 @@ describe('desktop sessions with a bundled agent', () => {
     const one = await ended(id);
     assert.match(one.turns[0].answer ?? '', /the user refused to run it/);
     assert.equal(one.turns[0].result?.files.length, 0);
+    assert.doesNotMatch(one.turns[0].answer ?? '', /You rejected/, 'the agent said it itself: Kurultay adds nothing');
     await svc.call('sessions.send', { id, text: 'Run it now' });
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question again');
     await svc.call('sessions.reply', { id, answers: ['Always allow'] });
@@ -82,6 +83,18 @@ describe('desktop sessions with a bundled agent', () => {
     await svc.call('sessions.send', { id, text: 'Run it once more' });
     const three = await ended(id, 3);
     assert.ok(!steps(three.turns[2].log).some((l) => /the agent asks/.test(l.what)), 'allowed for the rest of the session: not asked');
+  });
+
+  it('an agent that ends its turn at a rejected command, silently: Kurultay says what was not done', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    kit.script = ({ step }) => (step === 0 ? { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say('never reached'));
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the tests' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+    await svc.call('sessions.reply', { id, answers: ['Reject'] });
+    const s = await ended(id);
+    assert.equal(s.turns[0].answer, 'You rejected `mvn test`: the agent did not run it and stopped there. Say what to do instead, or allow it when it asks again.');
+    assert.equal(s.turns[0].result?.status, 'answered');
+    assert.equal(s.turns[0].result?.files.length, 0);
   });
 
   it('the agent\'s own question waits for the answer; Stop while it waits ends the turn', async () => {

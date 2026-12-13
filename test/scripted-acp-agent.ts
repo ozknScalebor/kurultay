@@ -18,7 +18,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 interface Msg { role: string; content: string | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
-interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[] }
+interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean }
 interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
 
@@ -194,6 +194,10 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       const result = await tool(s, c, signal);
       s.messages.push({ role: 'tool', tool_call_id: c.id, content: result });
     }
+    if (s.endNow) {
+      s.endNow = false;
+      return 'end_turn';
+    }
   }
   return 'max_turn_requests';
 }
@@ -217,7 +221,12 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     const cmd = String(a.command);
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: cmd, kind: 'execute', status: 'pending', rawInput: a });
     const perm = await permission(s, c.id, cmd, 'execute', []);
-    if (!perm) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'the user refused to run it'; }
+    if (!perm) {
+      update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' });
+      // OpenCode and Qwen Code end the turn at a rejected step, without a word
+      if (a.stopOnReject) s.endNow = true;
+      return 'the user refused to run it';
+    }
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'in_progress' });
     const r = await new Promise<string>((resolve) => { const child = exec(cmd, { cwd: s.cwd, timeout: 60_000 }, (err, so, se) => resolve(`${err ? `exit ${err.code ?? 1}\n` : ''}${so}${se}`)); signal.addEventListener('abort', () => child.kill(), { once: true }); });
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: r.slice(0, 2000) } }] });

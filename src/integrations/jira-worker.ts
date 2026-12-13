@@ -13,8 +13,9 @@ import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
-import { branchName, commitHeader, COMMIT_TYPES, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
+import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
+import { GitLabMrs, type MrDiscussion } from './gitlab-mr.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
@@ -31,6 +32,10 @@ import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, tar
  * the issue's branch and the merge request is updated. When no model answers, Kurultay keeps
  * trying for jira.maxWaitMinutes, then comments, moves on and comes back to the issue later –
  * from where it stopped (its work tree, the files written so far and the todo list are kept).
+ *
+ * After the merge request is opened (with the token), every pass also reads its comments: an
+ * unresolved thread – or a plain comment with the mention – is a request for the same branch.
+ * The thread is answered afterwards, and resolved when a commit addressed it.
  */
 
 /** What a run gets from the Jira worker. */
@@ -124,6 +129,24 @@ interface IssueState {
   ci?: CiFollow;
   /** the run now is a fix for a failed pipeline: its round */
   ciFixRound?: number;
+  /** the merge request whose comments are followed (gitlab.followMrComments) */
+  mrNotes?: MrFollow;
+  /** the run now answers these discussions of the merge request */
+  mrRound?: MrAsk[];
+}
+
+interface MrFollow {
+  repo: string;
+  iid: number;
+  /** per discussion: the newest note already handed over or answered */
+  seen: Record<string, number>;
+  /** the notes Kurultay wrote (never read as requests) */
+  mine: number[];
+}
+
+interface MrAsk {
+  id: string;
+  resolvable: boolean;
 }
 
 interface CiFollow {
@@ -280,6 +303,7 @@ export class JiraWorker {
       }
     }
     if (!this.opts.dryRun) await this.followPipelines(out);
+    if (!this.opts.dryRun) await this.followMrComments(out);
     return out;
   }
 
@@ -388,6 +412,62 @@ ${mine[0].excerpt.slice(-1500)}
     return this.doIssue(issue);
   }
 
+  /** The merge request API of a repository's server (the token is known). */
+  private mrApi(repo: string): { gl: GitLabMrs; project: string } {
+    const { base, path } = projectOf(repo, this.gitlab.url);
+    return { gl: new GitLabMrs({ ...this.gitlab, url: base }, this.opts.fetch), project: path };
+  }
+
+  /**
+   * The comments on the merge requests opened before: one look per pass. A thread nobody
+   * resolved – or a plain comment with the mention – that came after what Kurultay already took
+   * is handed to the agent on the same branch; the threads are answered by doIssue afterwards.
+   */
+  private async followMrComments(out: JiraPassResult): Promise<void> {
+    if (this.gitlab.followMrComments === false || !this.gitlab.token) return;
+    for (const [key, st] of Object.entries(this.state().issues)) {
+      if ((this.opts.issue && key !== this.opts.issue) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
+      // a round for the comments that was interrupted: goes on (the issue may have left the Jira query)
+      const interrupted = (st.status === 'working' || st.status === 'waiting') && !!st.mrRound?.length;
+      if (!interrupted && (!st.mrNotes || !['merge-request', 'no-change', 'failed'].includes(st.status))) continue;
+      this.current = key;
+      try {
+        const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followMr(key, st, st.mrNotes!);
+        if (r) out.done.push({ key, ...r });
+      } catch (e) {
+        this.log(`comments\tthe merge request could not be read (${errorMessage(e).slice(0, 200)}) – the next pass looks again`, 'warn');
+      } finally {
+        this.current = undefined;
+      }
+    }
+  }
+
+  private async followMr(key: string, st: IssueState, f: MrFollow): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | undefined> {
+    const { gl, project } = this.mrApi(f.repo);
+    const mr = await gl.detail(project, f.iid);
+    if (mr.state && mr.state !== 'opened') {
+      this.log(`comments\tthe merge request is ${mr.state} – its comments are no longer followed`, 'info');
+      this.save(key, { ...st, mrNotes: undefined });
+      return undefined;
+    }
+    const todo = mrRequests(await gl.discussions(project, f.iid), f, this.client.mention);
+    if (!todo.length) return undefined;
+    // taken before the round: a round that fails is not started again on every look (a new reply hands it over again)
+    const seen = { ...f.seen };
+    for (const d of todo) seen[d.id] = d.notes[d.notes.length - 1].id;
+    const mine = new Set(f.mine);
+    const issue = await this.client.issue(key);
+    this.save(key, {
+      ...st,
+      status: 'working',
+      mrNotes: { ...f, seen },
+      mrRound: todo.map((d) => ({ id: d.id, resolvable: d.resolvable })),
+      requests: todo.map((d) => mrCommentText(d, mine, this.client.mention)),
+    });
+    this.log(`comments\t${plural(todo.length, 'comment')} on the merge request to address: ${todo.map((d) => (d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general')).join(', ')}`, 'change');
+    return this.doIssue(issue);
+  }
+
   private async doIssue(issue: JiraIssue): Promise<Pick<IssueState, 'status' | 'mr' | 'error'>> {
     const prev = this.state().issues[issue.key];
     const resuming = prev?.status === 'working' || prev?.status === 'waiting';
@@ -411,6 +491,35 @@ ${mine[0].excerpt.slice(-1500)}
       write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined });
       return s;
     };
+    // the merge request discussions this run was for: answered, and resolved when a commit addressed them
+    const answerMr = async (body: string, resolved: boolean) => {
+      const asks = cur.mrRound;
+      const f = cur.mrNotes;
+      if (!asks?.length) return;
+      if (f) {
+        const { gl, project } = this.mrApi(f.repo);
+        const seen = { ...f.seen };
+        const mine = [...f.mine];
+        let answered = 0;
+        for (const a of asks) {
+          try {
+            const n = await gl.reply(project, f.iid, a.id, `${body}\n\n— Kurultay`);
+            if (n.id) {
+              mine.push(n.id);
+              seen[a.id] = Math.max(seen[a.id] ?? 0, n.id);
+            }
+            answered++;
+            if (resolved && a.resolvable) await gl.resolve(project, f.iid, a.id);
+          } catch (e) {
+            this.log(`comments\tcould not answer on the merge request (${errorMessage(e).slice(0, 200)})`, 'warn');
+          }
+        }
+        cur.mrNotes = { ...f, seen, mine: mine.slice(-500) };
+        if (answered) this.log(`comments\t${plural(answered, 'thread')} answered${resolved ? ' and resolved' : ' – left open for the reviewer'}`, resolved ? 'ok' : 'info');
+      }
+      write({ mrRound: undefined });
+    };
+    const forMr = () => !!cur.mrRound?.length;
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
     const url = repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
     const wanted = targetBranchFor(issue, this.client.mention);
@@ -480,10 +589,15 @@ ${mine[0].excerpt.slice(-1500)}
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
       const onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
-      // an agent may commit on the branch itself: those commits are part of the work (the merge request has them)
-      const agentCommits = startHead ? (await tree.git(['rev-list', '--count', `${startHead}..HEAD`], { allowFail: true })).stdout.trim() : '';
-      const committed = Number(agentCommits) > 0 ? (await tree.git(['diff', '--name-only', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n').filter(Boolean) : [];
-      if (committed.length) this.log(`the agent committed ${plural(Number(agentCommits), 'time')} on the branch (${listed(committed)}) – kept as they are`, 'info');
+      // an agent may commit on the branch itself: those commits are part of the work (the merge request has
+      // them) – named the Conventional Commits way, the issue key in the body; a header that is not gets renamed
+      const agentCommits = startHead ? Number((await tree.git(['rev-list', '--count', `${startHead}..HEAD`], { allowFail: true })).stdout.trim()) || 0 : 0;
+      const committed = agentCommits > 0 ? (await tree.git(['diff', '--name-only', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n').filter(Boolean) : [];
+      if (agentCommits > 0) {
+        const type = commitHeader(issue.summary, work).split(':')[0];
+        const renamed = await tree.reword(startHead, (msg) => conventionalMessage(msg, issue.key, type));
+        this.log(`the agent committed ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
+      }
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
       const all = await tree.changed();
@@ -506,21 +620,24 @@ ${mine[0].excerpt.slice(-1500)}
       } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
-        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        if (forMr()) await answerMr(`No change was made: ${report.noChange.slice(0, 3000)}`, false);
+        else await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
       if (files.length && (await this.onlyComments(tree, files))) {
         // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
         this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
-        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        if (forMr()) await answerMr(`No change was made: the code needed none${report.noChange ? ` – ${report.noChange.slice(0, 3000)}` : '.'}`, false);
+        else await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
         await tree.git(['--literal-pathspecs', 'checkout', '--', ...files], { allowFail: true });
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
       if (!files.length && !committed.length) {
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
-        await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
+        if (forMr()) await answerMr(`Kurultay worked on this but produced no change (status: ${report.status}). Reply here to hand it over again.`, false);
+        else await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
@@ -543,7 +660,7 @@ ${mine[0].excerpt.slice(-1500)}
           `Changed files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${allFiles.length > 20 ? ` (+${allFiles.length - 20})` : ''}`,
         ].join('\n'),
       );
-      if (this.jira.transition && mr && !cur.ciFixRound) {
+      if (this.jira.transition && mr && !cur.ciFixRound && !forMr()) {
         const moved = await this.client.transition(issue.key, this.jira.transition).catch(() => false);
         if (!moved) this.log(`no transition "${this.jira.transition}" in its workflow`, 'warn');
       }
@@ -552,6 +669,15 @@ ${mine[0].excerpt.slice(-1500)}
       const sha = followCi ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() : '';
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
+      // the comments of the merge request are read by the next passes (the same merge request keeps what was taken)
+      if (this.gitlab.token && this.gitlab.followMrComments !== false && mr?.iid) {
+        const same = cur.mrNotes && cur.mrNotes.iid === mr.iid && cur.mrNotes.repo === url;
+        if (!same) write({ mrNotes: { repo: url, iid: mr.iid, seen: {}, mine: [] } });
+      }
+      if (forMr()) {
+        const head = (await tree.git(['rev-parse', '--short=8', 'HEAD'], { allowFail: true })).stdout.trim();
+        await answerMr(`Done in ${head || 'the latest commit'}: ${allFiles.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${allFiles.length > 10 ? ` (+${allFiles.length - 10})` : ''}.`, true);
+      }
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
@@ -569,6 +695,7 @@ ${mine[0].excerpt.slice(-1500)}
       }
       this.log(`failed – ${error}`, 'fail');
       await this.comment(issue, cur, `Kurultay could not finish this issue: ${error}`);
+      if (forMr()) await answerMr(`Kurultay could not finish this: ${error}. Reply here to hand it over again.`, false).catch(() => undefined);
       return finish({ status: 'failed', error });
     }
   }
@@ -945,4 +1072,32 @@ export function copySharedState(src: string, dst: string): number {
     }
   }
   return n;
+}
+
+/** a comment's text without the mention */
+function withoutMention(body: string, mention: string): string {
+  const m = mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return body.replace(new RegExp(`${m}\\b`, 'gi'), '').trim();
+}
+
+/**
+ * The discussions of a merge request that ask Kurultay for something now: an unresolved thread,
+ * a resolved one that someone answered after Kurultay, or a single comment with the mention –
+ * whose newest note is a person's and newer than what was already taken.
+ */
+export function mrRequests(ds: MrDiscussion[], f: Pick<MrFollow, 'seen' | 'mine'>, mention: string): MrDiscussion[] {
+  const mine = new Set(f.mine);
+  return ds.filter((d) => {
+    const last = d.notes[d.notes.length - 1];
+    if (!last || mine.has(last.id) || last.id <= (f.seen[d.id] ?? 0)) return false;
+    if (d.resolvable) return !d.resolved || d.notes.some((n) => mine.has(n.id));
+    return last.body.toLowerCase().includes(mention.toLowerCase());
+  });
+}
+
+/** A merge request discussion as a request to the agent: where it is, and the whole thread. */
+export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: string): string {
+  const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
+  const thread = d.notes.map((n) => `${mine.has(n.id) ? 'Kurultay' : n.author.name || n.author.username || 'Reviewer'}: ${withoutMention(n.body, mention)}`).join('\n\n');
+  return `Review comment ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}:\n${thread}\n\nMake the change it asks for on this branch. If no change is needed, or it would be wrong, change nothing and say why – that answer goes back to the reviewer.`;
 }

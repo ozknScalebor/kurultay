@@ -289,8 +289,10 @@ jobs:
           "blocked $($exes.Count) programs"
           # the block holds: the app's own runtime cannot reach the internet
           $env:ELECTRON_RUN_AS_NODE = '1'
-          & (Join-Path $app 'Kurultay.exe') -e "fetch('https://github.com',{signal:AbortSignal.timeout(15000)}).then(()=>{console.log('REACHED');process.exit(1)},(e)=>{console.log('blocked: '+e.message);process.exit(0)})"
-          if ($LASTEXITCODE -ne 0) { throw 'a packaged program reached the internet' }
+          # (judged by what it prints: the exit code of a GUI-subsystem exe does not reach PowerShell reliably)
+          $out = & (Join-Path $app 'Kurultay.exe') -e "fetch('https://github.com',{signal:AbortSignal.timeout(15000)}).then(()=>console.log('REACHED'),(e)=>console.log('blocked: '+e.message))" 2>&1 | Out-String
+          $out
+          if ($out -match 'REACHED' -or $out -notmatch 'blocked: ') { throw 'a packaged program reached the internet (or the check did not run)' }
       - name: The bundled agents, run from the package (the Node ones on the app's own Electron)
         run: |
           if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
