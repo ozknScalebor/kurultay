@@ -1,0 +1,312 @@
+## Prepare – fetch · work tree · submodules (0:12) [done]
+0:05 WAIT still working
+0:12 GIT repo: file:///D:/a/_temp/run-work/JR2-jira-untrusted-text-remote.git
+0:12 GIT branch: kurultay/KUR-2 → main (new)
+
+## Project – skills · rules (0:00) [done]
+0:12 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR2-jira-untrusted-text-remote
+
+## Agent (2:35) [done]
+0:12 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:17 SEARCH searching: tree · D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\...…
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:17 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & dir /s /b *.java`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & dir /s /b *.java
+    D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2\src\siparis\Kalem.java
+    D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2\src\siparis\Siparis.java
+    D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2\src\siparis\Urun.java
+    D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2\test\siparis\SiparisTest.java
+0:19 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & type src\siparis\Kalem.java src\siparis\Siparis.java src\siparis\Urun.java test\siparis\SiparisTest.java README.md kurultay.config.json`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & type src\siparis\Kalem.java src\siparis\Siparis.java src\siparis\Urun.java test\siparis\SiparisTest.java README.md kurultay.config.json
+    
+    package siparis;
+    src\siparis\Kalem.java
+    
+    
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+    
+    src\siparis\Siparis.java
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+    
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+0:50 WAIT still working
+0:51 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & git status & git branch --show-current & git log --oneline -3`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & git status & git branch --show-current & git log --oneline -3
+    On branch kurultay/KUR-2
+    Your branch is up to date with 'origin/main'.
+    
+    nothing to commit, working tree clean
+    kurultay/KUR-2
+    36eea6b the project
+0:51 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & java -version 2>&1`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & java -version 2>&1
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+0:57 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & (echo public class Probe { public static void main(String[] a) { double brut = 19.90 * 3; double v1 = brut * (1 - 15 / 100.0); double v2 = brut * (100 - 15) / 100.0; System.out.println("v1=" + v1 + " -> toplam " + Math.round(v1*100)/100.0); System.out.println("v…
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & (echo public class Probe { public static void main(String[] a) { double brut = 19.90 * 3; double v1 = brut * (1 - 15 / 100.0); double v2 = brut * (100 - 15) / 100.0; System.out.println("v1=" + v1 + " -> toplam " + Math.round(v1*100)/100.0); System.out.println("v2=" + v…
+    { was unexpected at this time.
+    
+    Command exited with code 1
+    ! failed
+0:59 WRITE writing Probe.java
+1:01 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac Probe.java & java -cp . Probe & del Probe.java Probe.class`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac Probe.java & java -cp . Probe & del Probe.java Probe.class
+    v1=50.745 -> toplam 50.75
+    v2=50.745 -> toplam 50.75
+1:05 EDIT editing src/siparis/Kalem.java
+    ! failed
+1:09 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "Get-Content src\siparis\Kalem.java | Select-Object -Skip 19 | ForEach-Object { '[' + $_ + ']' }"`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "Get-Content src\siparis\Kalem.java | Select-Object -Skip 19 | ForEach-Object { '[' + $_ + ']' }"
+    []
+    [    public int indirimYuzde() { return indirimYuzde; }]
+    []
+    [    /** The amount of the line after its discount, in lira. */]
+    [    public double tutar() {]
+    [        double brut = urun.birimFiyat() * adet;]
+    [        return brut * (1 - indirimYuzde / 100);]
+    [    }]
+    [}]
+1:15 EDIT editing src/siparis/Kalem.java
+1:27 EDIT editing test/siparis/SiparisTest.java
+    ! failed
+1:34 EDIT editing test/siparis/SiparisTest.java
+1:36 EDIT editing test/siparis/SiparisTest.java
+1:39 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   KUR-2: 3 x 19.90 with 15% line discount
+    ok   discounted line plus non-discounted line
+    ok   100% line discount makes the line free
+    all tests passed
+1:46 EDIT editing src/siparis/Kalem.java
+1:48 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    FAIL KUR-2: 3 x 19.90 with 15% line discount: expected 50.75, got 59.7
+    FAIL discounted line plus non-discounted line: expected 63.83, got 69.8
+    ok   100% line discount makes the line free
+    2 test(s) failed
+    
+    Command exited with code 1
+    ! failed
+1:54 EDIT editing src/siparis/Kalem.java
+1:55 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & git diff & git status --short`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & git diff & git status --short
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   KUR-2: 3 x 19.90 with 15% line discount
+    ok   discounted line plus non-discounted line
+    ok   100% line discount makes the line free
+    all tests passed
+    diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 69250fc..550cf87 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,6 +23,6 @@ public final class Kalem {
+         /** The amount of the line after its discount, in lira. */
+         public double tutar() {
+             double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (100 - indirimYuzde) / 100.0;
+         }
+     }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..c8dcdea 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -15,10 +15,14 @@ public final class SiparisTest {
+     
+         public static void main(String[] args) {
+             Urun kalem = new Urun("Kalem", 12.50);
+    -        Urun defter = new Urun("Defter", 30.00);
+    +        Urun defter = new Urun("Defter", 30.00);
+    +        Urun kitap = new Urun("Kitap", 19.90); // KUR-2 example
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "KUR-2: 3 x 19.90 with 15% line discount");
+    +        esit(63.83, new Siparis().ekle(kitap, 2, 15).ekle(defter, 1).toplam(), "discounted line plus non-discounted line");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "100% line discount makes the line free");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+2:02 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$b=[System.IO.File]::ReadAllBytes('test\siparis\SiparisTest.java'); $crlf=0;$lf=0; for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($i -gt 0 -and $b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output \"CRLF=$crlf LF=$lf\""`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$b=[System.IO.File]::ReadAllBytes('test\siparis\SiparisTest.java'); $crlf=0;$lf=0; for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($i -gt 0 -and $b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output \"CRLF=$crlf LF=$lf\""
+    CRLF=28 LF=4
+2:06 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$p='test\siparis\SiparisTest.java'; $t=[System.IO.File]::ReadAllText($p); $t=$t -replace \"(?<!'r)'n\",\"'r'n\"; [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false)))" & git diff --stat`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$p='test\siparis\SiparisTest.java'; $t=[System.IO.File]::ReadAllText($p); $t=$t -replace \"(?<!`r)`n\",\"`r`n\"; [System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false)))" & git diff --stat
+    The filename, directory name, or volume label syntax is incorrect.
+     src/siparis/Kalem.java        | 2 +-
+     test/siparis/SiparisTest.java | 8 ++++++--
+     2 files changed, 7 insertions(+), 3 deletions(-)
+2:16 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$p='test\siparis\SiparisTest.java'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10).Replace([char]10,[char]13+[char]10); [IO.File]::WriteAllText($p,$t,(New-Object Text.UTF8Encoding($false)))" & git diff test/siparis/…
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -Command "$p='test\siparis\SiparisTest.java'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace([char]13+[char]10,[char]10).Replace([char]10,[char]13+[char]10); [IO.File]::WriteAllText($p,$t,(New-Object Text.UTF8Encoding($false)))" & git diff test/siparis/Siparis…
+    Cannot convert argument "oldChar", with value: "
+    ", for "Replace" to type "System.Char": "Cannot convert value "
+    " to type "System.Char". Error: "String must be exactly one character long.""
+    At line:1 char:68
+    + ... llText($p); $t=$t.Replace([char]13+[char]10,[char]10).Replace([char]1 ...
+    +                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        + CategoryInfo          : NotSpecified: (:) [], MethodException
+        + FullyQualifiedErrorId : MethodArgumentConversionInvalidCastArgument
+     
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..c8dcdea 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -15,10 +15,14 @@ public final class SiparisTest {
+     
+         public static void main(String[] args) {
+             Urun kalem = new Urun("Kalem", 12.50);
+    -        Urun defter = new Urun("Defter", 30.00);
+    +        Urun defter = new Urun("Defter", 30.00);
+    +        Urun kitap = new Urun("Kitap", 19.90); // KUR-2 example
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "KUR-2: 3 x 19.90 with 15% line discount");
+    +        esit(63.83, new Siparis().ekle(kitap, 2, 15).ekle(defter, 1).toplam(), "discounted line plus non-discounted line");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "100% line discount makes the line free");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+2:24 WRITE writing normalize-eol.ps1
+2:25 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -ExecutionPolicy Bypass -File normalize-eol.ps1 & del normalize-eol.ps1 & git diff`
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & powershell -ExecutionPolicy Bypass -File normalize-eol.ps1 & del normalize-eol.ps1 & git diff
+    normalized
+    diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 69250fc..550cf87 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,6 +23,6 @@ public final class Kalem {
+         /** The amount of the line after its discount, in lira. */
+         public double tutar() {
+             double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (100 - indirimYuzde) / 100.0;
+         }
+     }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..c974917 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -16,9 +16,13 @@ public final class SiparisTest {
+         public static void main(String[] args) {
+             Urun kalem = new Urun("Kalem", 12.50);
+             Urun defter = new Urun("Defter", 30.00);
+    +        Urun kitap = new Urun("Kitap", 19.90); // KUR-2 example
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+             esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "KUR-2: 3 x 19.90 with 15% line discount");
+    +        esit(63.83, new Siparis().ekle(kitap, 2, 15).ekle(defter, 1).toplam(), "discounted line plus non-discounted line");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "100% line discount makes the line free");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+2:30 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "KUR-2: satir indirimi siparis toplamina uygulanmiyordu" -m "Kalem.tutar() icinde indirimYuzde …
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "KUR-2: satir indirimi siparis toplamina uygulanmiyordu" -m "Kalem.tutar() icinde indirimYuzde / 100 t…
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   KUR-2: 3 x 19.90 with 15% line discount
+    ok   discounted line plus non-discounted line
+    ok   100% line discount makes the line free
+    all tests passed
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')
+    36eea6b the project
+    M  src/siparis/Kalem.java
+    M  test/siparis/SiparisTest.java
+2:36 RUN running `cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & git config user.name "goose" & git config user.email "goose@local" & git commit -m "KUR-2: satir indirimi siparis toplamina uygulanmiyordu" -m "Kalem.tutar() icinde indirimYuzde / 100 tam sayi bolmesi yapip %15 indirimi 0'a yuvarliyordu; indirim toplam hic yansi…
+    $ cd /d "D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2" & git config user.name "goose" & git config user.email "goose@local" & git commit -m "KUR-2: satir indirimi siparis toplamina uygulanmiyordu" -m "Kalem.tutar() icinde indirimYuzde / 100 tam sayi bolmesi yapip %15 indirimi 0'a yuvarliyordu; indirim toplam hic yansimiyordu…
+    [kurultay/KUR-2 6937168] KUR-2: satir indirimi siparis toplamina uygulanmiyordu
+     2 files changed, 5 insertions(+), 1 deletion(-)
+    6937168 KUR-2: satir indirimi siparis toplamina uygulanmiyordu
+    36eea6b the project
+2:46 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept as they are
+2:46 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:47 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

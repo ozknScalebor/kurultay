@@ -1,0 +1,112 @@
+## Work – 24 steps (0:35) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · .
+    src/  [0]
+      fatura/  [0]
+        Fatura.java  [0]
+    test/  [0]
+      fatura/  [0]
+        FaturaTest.java  [0]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:04 RUN running `type src\fatura\Fatura.java`
+    $ type src\fatura\Fatura.java
+    package fatura;
+    
+    /**
+     * Fatura tutarlar� ve KDV hesab�. Tutarlar kuru� cinsinden tutulur (1 TL = 100 kuru�).
+     * Bu dosya Windows-1254 (T�rk�e) kodlamas�yla kaydedilmi�tir; �yle kalmal�.
+     */
+    public final class Fatura {
+        /** KDV oran�, y�zde olarak (�r. 20). */
+        private final int kdvYuzde;
+    
+        public Fatura(int kdvYuzde) {
+            if (kdvYuzde < 0) throw new IllegalArgumentException("KDV oran� negatif olamaz");
+            this.kdvYuzde = kdvYuzde;
+        }
+    
+        /** KDV tutar�: net tutar�n oran� kadar k�sm�. */
+        public long kdv(long net) {
+            return net * kdvYuzde / 1000;
+        }
+    
+        /** KDV dahil toplam: net tutar art� KDV. */
+        public long kdvDahil(long net) {
+            return net + kdv(net);
+        }
+    
+        /** M��teriye g�sterilen a��klama. */
+        public String aciklama() {
+            return "�denecek tutar (KDV dahil) - ���k, �eker, �ay, g�da";
+        }
+    }
+0:04 RUN running `type test\fatura\FaturaTest.java`
+    $ type test\fatura\FaturaTest.java
+    package fatura;
+    
+    /** Basit testler (�er�eve yok): java -cp out fatura.FaturaTest */
+    public final class FaturaTest {
+        public static void main(String[] args) {
+            Fatura f = new Fatura(20);
+            if (!f.aciklama().startsWith("�denecek")) throw new AssertionError("a��klama: " + f.aciklama());
+            if (f.kdvDahil(0) != 0) throw new AssertionError("s�f�r tutar");
+            System.out.println("t�m testler ge�ti");
+        }
+    }
+0:04 WAIT the agent asks: The agent wants to run: shell · type src\fatura\Fatura.java
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\fatura\Fatura.java
+0:06 WAIT the agent asks: The agent wants to run: shell · type test\fatura\FaturaTest.java
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · type test\fatura\FaturaTest.java
+0:12 RUN running `javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest`
+    $ javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest
+    t�m testler ge�ti
+0:12 WAIT the agent asks: The agent wants to run: shell · javac -encoding windows-1254 -d out src/fatura/*.java ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -encoding windows-1254 -d out src/fatura/*.java ...…
+0:17 EDIT editing src/fatura/Fatura.java
+    ! failed
+0:19 RUN running `python -c "p='src/fatura/Fatura.java'; data=open(p,'rb').read(); new=data.replace(b'net * kdvYuzde / 1000', b'net * kdvYuzde / 100'); assert new!=data, 'bulunamadi'; open(p,'wb').write(new); print('ok')"`
+    $ python -c "p='src/fatura/Fatura.java'; data=open(p,'rb').read(); new=data.replace(b'net * kdvYuzde / 1000', b'net * kdvYuzde / 100'); assert new!=data, 'bulunamadi'; open(p,'wb').write(new); print('ok')"
+    ok
+0:19 WAIT the agent asks: The agent wants to run: shell · python -c "p='src/fatura/Fatura.java'; data=open(p,'rb...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p='src/fatura/Fatura.java'; data=open(p,'rb...…
+0:25 RUN running `python -c "p='test/fatura/FaturaTest.java'; data=open(p,'rb').read(); anchor='        System.out.println'.encode('cp1254'); add=('        if (f.kdv(1000) != 200) throw new AssertionError(\"kdv: \" + f.kdv(1000));\n        if (f.kdvDahil(1000) != 1200) throw new AssertionError(\"kdv dahil: \" + f.kdvDahil(1000));\n').encode('cp1254'); assert anchor in data, 'cikti bulunamadi'; new=data.re…
+    $ python -c "p='test/fatura/FaturaTest.java'; data=open(p,'rb').read(); anchor='        System.out.println'.encode('cp1254'); add=('        if (f.kdv(1000) != 200) throw new AssertionError(\"kdv: \" + f.kdv(1000));\n        if (f.kdvDahil(1000) != 1200) throw new AssertionError(\"kdv dahil: \" + f.kdvDahil(1000));\n').encode('cp1254'); assert anchor in data, 'cikti bulunamadi'; new=data.replace(a…
+    ok
+0:25 WAIT the agent asks: The agent wants to run: shell · python -c "p='test/fatura/FaturaTest.java'; data=open(...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p='test/fatura/FaturaTest.java'; data=open(...…
+0:27 RUN running `javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest`
+    $ javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest
+    t�m testler ge�ti
+0:27 WAIT the agent asks: The agent wants to run: shell · javac -encoding windows-1254 -d out src/fatura/*.java ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -encoding windows-1254 -d out src/fatura/*.java ...…
+0:35 CHANGE 2 files changed in your folder – Discard puts them back
+    src/fatura/Fatura.java +1/-1
+    test/fatura/FaturaTest.java +2/-0

@@ -1,0 +1,180 @@
+## Prepare – fetch · work tree · submodules (0:13) [done]
+0:05 WAIT still working
+0:13 GIT repo: file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git
+0:13 GIT branch: kurultay/KUR-1 → main (new)
+
+## Project – skills · rules (0:00) [done]
+0:13 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR1-jira-fix-remote
+
+## Agent (1:06) [done]
+0:13 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:16 SEARCH searching: tree · .
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:18 RUN running `type src\siparis\Kalem.java src\siparis\Siparis.java src\siparis\Urun.java test\siparis\SiparisTest.java README.md`
+    $ type src\siparis\Kalem.java src\siparis\Siparis.java src\siparis\Urun.java test\siparis\SiparisTest.java README.md
+    
+    package siparis;
+    src\siparis\Kalem.java
+    
+    
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    
+    package siparis;
+    src\siparis\Siparis.java
+    
+    
+    import java.util.ArrayList;
+    
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+0:45 EDIT editing src/siparis/Kalem.java
+0:45 EDIT editing test/siparis/SiparisTest.java
+0:46 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   line amount with 15% discount
+    ok   3 books with 15% discount
+    FAIL 2 books with 15% discount: expected 28.73, got 33.83
+    ok   100% discount
+    FAIL mixed order with a discounted line: expected 53.73, got 58.83
+    2 test(s) failed
+    
+    Command exited with code 1
+    ! failed
+0:53 EDIT editing test/siparis/SiparisTest.java
+0:53 EDIT editing test/siparis/SiparisTest.java
+0:54 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   line amount with 15% discount
+    ok   3 books with 15% discount
+    ok   2 books with 15% discount
+    ok   100% discount
+    ok   mixed order with a discounted line
+    all tests passed
+0:56 RUN running `git status --short && git branch --show-current`
+    $ git status --short && git branch --show-current
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    kurultay/KUR-1
+0:59 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu
+
+Kalem.tutar() icinde indirimYuzde / 100 tam sayi bolmesi oldugu icin
+indirim hic uygulanmiyordu (orn. %15 -> 15/100 = 0). Bolum 100.0 olarak
+duzeltildi; sorunu yakanan birim testleri eklendi (19,90 TL x3 %15 ->
+50,75 TL dahil)."`
+    $ git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu
+    
+    Kalem.tutar() icinde indirimYuzde / 100 tam sayi bolmesi oldugu icin
+    indirim hic uygulanmiyordu (orn. %15 -> 15/100 = 0). Bolum 100.0 olarak
+    duzeltildi; sorunu yakanan birim testleri eklendi (19,90 TL x3 %15 ->
+    50,75 TL dahil)."
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+1:02 RUN running `git status --short & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"`
+    $ git status --short & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')
+    
+    Command exited with code 128
+    ! failed
+1:05 RUN running `git config user.name "goose" & git config user.email "goose@local" & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"`
+    $ git config user.name "goose" & git config user.email "goose@local" & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"
+    On branch kurultay/KUR-1
+    Your branch is up to date with 'origin/main'.
+    
+    Changes not staged for commit:
+      (use "git add <file>..." to update what will be committed)
+      (use "git restore <file>..." to discard changes in working directory)
+    	modified:   src/siparis/Kalem.java
+    	modified:   test/siparis/SiparisTest.java
+    
+    no changes added to commit (use "git add" and/or "git commit -a")
+    
+    Command exited with code 1
+    ! failed
+1:10 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"`
+    $ git add src/siparis/Kalem.java test/siparis/SiparisTest.java & git commit -m "KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi"
+    [kurultay/KUR-1 1ccc6b8] KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi
+     2 files changed, 10 insertions(+), 2 deletions(-)
+1:11 RUN running `git log --oneline -1 & git status --short`
+    $ git log --oneline -1 & git status --short
+    1ccc6b8 KUR-1: satir indirimi siparis toplamina uygulanmiyordu (int bolmesi -> 100.0); sorunu yakanan birim testler eklendi
+1:19 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept as they are
+1:19 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+1:19 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1
