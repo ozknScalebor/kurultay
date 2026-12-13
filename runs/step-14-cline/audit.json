@@ -1,0 +1,189 @@
+{
+  "summary": "3 scenarios: 2 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 823.483,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "3 error(s); models asked: glm-4.5-air@zai, moonshotai/kimi-k3.1-pro@nvidia"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 823.452
+        }
+      ]
+    },
+    {
+      "id": "X1-java-debug-flow",
+      "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 182.078,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "repeated commands",
+          "detail": "[object Object] ×2"
+        },
+        {
+          "turn": 2,
+          "level": "fail",
+          "check": "repeated commands",
+          "detail": "[object Object] ×4"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "test/siparis/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (2 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 80.136
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 48.096
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 52.085
+        }
+      ]
+    },
+    {
+      "id": "X2-cpp-debug-flow",
+      "title": "A bug hunt in C++: told, asked about, more told, then fixed with a test that runs",
+      "agent": "cline",
+      "platform": "win32",
+      "seconds": 128.893,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ring\\.hpp changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/count_|size\\(\\)|N\\b|kapasite|capacity|eleman sayısı|örnek sayısı/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (0 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 68.219
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.051
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/ring.hpp",
+            "tests/test_ring.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 42.132
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+## Work – 5 steps (0:16) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:07 RUN running `Set-Content -LiteralPath "$env:TEMP\olcum_dogrulama\repro2.cpp" -Value @'
+#include <cstdio>
+#include "filter.hpp"
+
+int main() {
+  olcum::Filter f;
+  std::printf("10 eklendi  -> ekranda: %5.2f\n", f.add(10.0));
+  std::printf("20 eklendi  -> ekranda: %5.2f\n", f.add(20.0));
+  std::printf("30 eklendi  -> ekranda: %5.2f\n", f.add(30.0));
+  std::printf("beklenen sonuc: 20.00\n");
+  return 0;
+…
+    $ Set-Content -LiteralPath "$env:TEMP\olcum_dogrulama\repro2.cpp" -Value @'
+    #include <cstdio>
+    #include "filter.hpp"
+    
+    int main() {
+      olcum::Filter f;
+      std::printf("10 eklendi  -> ekranda: %5.2f\n", f.add(10.0));
+      std::printf("20 eklendi  -> ekranda: %5.2f\n", f.add(20.0));
+      std::printf("30 eklendi  -> ekranda: %5.2f\n", f.add(30.0));
+      std::printf("beklenen sonuc: 20.00\n");
+      return 0;
+    }
+    '@; g++ -std=c++17 -Wall -I 'D:\a\_temp\run-work\cpp-olcum\cpp-olcum\src' "$env:TEMP\olcum_dogrulama\repro2.cpp" -o "$env:TEMP\olcum_dogrulama\repro2.exe"; & "$env:TEMP\olcum_dogrulama\repro2.exe"
+0:07 WAIT the agent asks: The agent wants to run: run_commands: Set-Content -LiteralPath "$env:TEMP\olcum_dogrulama\repro2.cpp" -Value @' #include <cstdio> #include "filter.hpp"  in...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Set-Content -LiteralPath "$env:TEMP\olcum_dogrulama\repro2.cpp" -Value @' #include <cstdio> #include "filter.hpp"  in...

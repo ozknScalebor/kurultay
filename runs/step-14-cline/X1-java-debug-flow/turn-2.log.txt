@@ -1,0 +1,36 @@
+## Work – 14 steps (0:47) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:14 RUN running `[object Object]`
+    $ [object Object]
+0:14 WAIT the agent asks: The agent wants to run: run_commands: $demo2 = @' import siparis.*; public class Demo2 {     public static void main(String[] args) {         Urun kitap = ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo2 = @' import siparis.*; public class Demo2 {     public static void main(String[] args) {         Urun kitap = ...
+0:30 RUN running `[object Object]`
+    $ [object Object]
+0:30 WAIT the agent asks: The agent wants to run: run_commands: $demo3 = @' import siparis.*; public class Demo3 {     public static void main(String[
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo3 = @' import siparis.*; public class Demo3 {     public static void main(String[
+0:30 RUN running `[object Object]`
+    $ [object Object]
+    ! failed
+0:30 WAIT the agent asks: The agent wants to run: run_commands: {"}         , ":"demo3 = @'\npublic class Demo3 {\n    public static void main(String[] args) {\n        double dogru...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: run_commands: {"}         , ":"demo3 = @'\npublic class Demo3 {\n    public static void main(String[] args) {\n        double dogru...
+0:36 RUN running `[object Object]`
+    $ [object Object]
+0:36 WAIT the agent asks: The agent wants to run: run_commands: $demo3 = @' public class Demo3 {     public static void main(String[] args) {         double dogru = 19.90 * 3 * (1 -...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo3 = @' public class Demo3 {     public static void main(String[] args) {         double dogru = 19.90 * 3 * (1 -...

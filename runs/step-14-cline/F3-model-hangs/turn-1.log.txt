@@ -1,0 +1,38 @@
+## Work – 20 steps (13:43) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:04 RUN running `Get-ChildItem -Force | Select-Object Name, Length, Mode`
+    $ Get-ChildItem -Force | Select-Object Name, Length, Mode
+0:04 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length, Mode
+0:11 READ reading stats.js, test.js, package.json, kurultay.config.json
+0:45 WAIT still working
+7:46 RUN running `node test.js`
+    $ node test.js
+7:46 WAIT the agent asks: The agent wants to run: run_commands: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:47 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js
+8:20 WAIT still working
+11:51 EDIT editing stats.js, test.js
+12:26 WAIT still working
+12:40 RUN running `node test.js`
+    $ node test.js
+12:40 WAIT the agent asks: The agent wants to run: run_commands: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+12:41 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js
+12:41 READ reading stats.js, test.js
+13:16 WAIT still working
+13:43 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +11/-1
+    test.js +9/-1

@@ -1,0 +1,28 @@
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -16,9 +16,15 @@
+     public static void main(String[] args) {
+         Urun kalem = new Urun("Kalem", 12.50);
+         Urun defter = new Urun("Defter", 30.00);
++        Urun kitap = new Urun("Kitap", 19.90);
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(50.745, new Kalem(kitap, 3, 15).tutar(), "discounted line: 19.90 x 3 with 15% off");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "customer case: 19.90 x 3 with 15% discount");
++        esit(33.83, new Siparis().ekle(kitap, 2, 15).toplam(), "19.90 x 2 with 15% discount");
++        esit(0.00, new Siparis().ekle(kalem, 1, 100).toplam(), "100% discount line");
++        esit(63.83, new Siparis().ekle(kitap, 2, 15).ekle(defter, 1).toplam(), "discounted and undiscounted lines");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

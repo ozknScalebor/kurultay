@@ -1,0 +1,30 @@
+## Work – 14 steps (1:19) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 RUN running `Get-ChildItem -Recurse -File src | Select-Object FullName && Get-ChildItem -Recurse -File test | Select-Object FullName`
+    $ Get-ChildItem -Recurse -File src | Select-Object FullName && Get-ChildItem -Recurse -File test | Select-Object FullName
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -File src | Select-Object FullName; Get-ChildItem -Recurse -File test | Select-Object FullName
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -File src | Select-Object FullName; Get-ChildItem -Recurse -File test | Select-Object FullName
+0:09 READ reading src/siparis/Kalem.java, src/siparis/Siparis.java, src/siparis/Urun.java, test/siparis/SiparisTest.java
+0:40 WAIT still working
+0:54 RUN running `[object Object]`
+    $ [object Object]
+0:54 WAIT the agent asks: The agent wants to run: run_commands: $demo = @' import siparis.*; public class Demo {     public static void main(String[] args) {         System.out.prin...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo = @' import siparis.*; public class Demo {     public static void main(String[] args) {         System.out.prin...
+1:04 RUN running `[object Object]`
+    $ [object Object]
+1:04 WAIT the agent asks: The agent wants to run: run_commands: $d = Join-Path $env:TEMP 'siparis-demo'; java -cp $d Demo; Write-Output '--- mevcut testler ---'; java -cp $d siparis...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $d = Join-Path $env:TEMP 'siparis-demo'; java -cp $d Demo; Write-Output '--- mevcut testler ---'; java -cp $d siparis...
