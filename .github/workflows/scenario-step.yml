@@ -15,6 +15,10 @@ on:
         description: 'bundled agents (comma separated: opencode,qwen,goose,cline,omp)'
         required: true
         default: 'opencode,qwen,goose,cline'
+      repeat:
+        description: 'how many times each scenario runs (its pass rate in the summary)'
+        required: false
+        default: '1'
       os:
         description: 'runner'
         required: true
@@ -71,7 +75,7 @@ jobs:
       - uses: ./.github/actions/real-model-run
         with:
           catalog: samples/scenarios/scenarios.json
-          args: --only ${{ inputs.only }} --agent ${{ matrix.agent }}
+          args: --only ${{ inputs.only }} --agent ${{ matrix.agent }} --repeat ${{ inputs.repeat || '1' }}
           name: step-${{ github.run_number }}-${{ matrix.agent }}
           logs-branch: scenario-logs
           title: Scenario step (${{ matrix.agent }})

@@ -7,6 +7,7 @@ type Audit = {
   diffFiles: (diff: string) => string[];
   auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string, agent?: string) => Finding[];
   auditExpect: (sc: unknown) => Finding[];
+  auditAll: (out: string, title?: string) => { summary: string; results: Array<{ id: string; verdict: string }> };
 };
 const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
 const ev = (type: string, source: string, data: Record<string, unknown> = {}) => ({ ts: Date.now(), type, source, data });
@@ -235,5 +236,26 @@ describe('scenario audit: a merge request review', () => {
     assert.deepEqual(run({ find: [{ path: 'src/ring\\.hpp', from: 11, to: 15, serious: true }] }, { ...found, findings: [{ path: 'src/ring.hpp', line: 13, severity: 'nit', body: 'style' }] }), [['review result', 'ok'], ['problem found', 'fail'], ['nothing published', 'ok']]);
     assert.deepEqual(run({ maxSerious: 0, maxFindings: 3 }, { status: 'draft', findings: [{ path: 'a', line: 1, severity: 'blocker', body: 'wrong' }], posts: 1 }), [['review result', 'ok'], ['false alarms', 'fail'], ['findings', 'ok'], ['nothing published', 'fail']]);
     assert.deepEqual(run({ maxSerious: 0 }, undefined), [['review', 'fail']]);
+  });
+});
+
+describe('scenario audit: a scenario run more than once', () => {
+  it('gives each scenario\'s pass rate (a warning still passes)', async () => {
+    const a = await load();
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const out = mkdtempSync(join(tmpdir(), 'k-rates-'));
+    const put = (id: string, expect: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      mkdirSync(join(out, id), { recursive: true });
+      writeFileSync(join(out, id, 'scenario.json'), JSON.stringify({ id, title: 't', agent: 'goose', expect, turns: [], events: [], ...extra }));
+    };
+    put('J7#1', { maxAsks: 1 });
+    put('J7#2', { maxAsks: 1 }, { events: [{ what: 'the agent asked 1' }, { what: 'the agent asked 2' }] });
+    put('J7#3', { maxAsks: 1 });
+    a.auditAll(out, 'repeat');
+    const md = readFileSync(join(out, 'SCENARIOS.md'), 'utf8');
+    assert.match(md, /\| J7 \| 2\/3 \| 67% \|/);
+    assert.deepEqual(JSON.parse(readFileSync(join(out, 'audit.json'), 'utf8')).rates, { J7: { ok: 2, all: 3 } });
   });
 });

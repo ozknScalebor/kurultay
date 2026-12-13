@@ -325,18 +325,30 @@ export function auditAll(out, title = 'Scenarios') {
   const n = (v) => results.filter((r) => r.verdict === v).length;
   const graded = results.filter((r) => r.solved !== undefined);
   const summary = `${results.length} scenarios: ${n('pass')} pass, ${n('warn')} warn, ${n('fail')} fail${graded.length ? ` · solved (hidden tests): ${graded.filter((r) => r.solved).length}/${graded.length}` : ''}`;
+  // a scenario run more than once (id#1, id#2 …): how often it passed – no failure counts as passed
+  const runs = new Map();
+  for (const r of results) {
+    const m = /^(.*)#\d+$/.exec(r.id);
+    if (!m) continue;
+    const e = runs.get(m[1]) ?? { ok: 0, all: 0 };
+    e.all++;
+    if (r.verdict !== 'fail') e.ok++;
+    runs.set(m[1], e);
+  }
+  const rates = [...runs].map(([id, e]) => `| ${id} | ${e.ok}/${e.all} | ${Math.round((100 * e.ok) / e.all)}% |`);
   const md = [
     `# ${title}`,
     '',
     summary,
     '',
+    ...(rates.length ? ['| Scenario | Passed | Rate |', '|---|---|---|', ...rates, ''] : []),
     '| Scenario | Agent | Verdict | Time | Turns |',
     '|---|---|---|---|---|',
     ...results.map((r) => `| ${r.id} – ${r.title} | ${r.agent ?? '–'} | ${r.verdict === 'pass' ? '✅' : r.verdict === 'warn' ? '⚠️' : '❌'} ${r.verdict} | ${Math.round((r.seconds ?? 0) / 60)} min | ${r.turns.map((t) => `${t.n}: ${t.status ?? '–'}${t.files.length ? ` (${t.files.length} files)` : ''}`).join(' → ') || '–'} |`),
     '',
     ...results.flatMap((r) => [`## ${r.id}${r.agent ? ` (${r.agent})` : ''} – ${r.verdict}`, '', ...r.findings.filter((x) => x.level !== 'ok').map((x) => `- **${x.level}** ${x.turn ? `turn ${x.turn} · ` : ''}${x.check}: ${x.detail}`), ...r.findings.filter((x) => x.level === 'ok').map((x) => `- ok ${x.check}: ${x.detail}`), '']),
   ].join('\n');
-  writeFileSync(join(out, 'audit.json'), JSON.stringify({ summary, results }, null, 2));
+  writeFileSync(join(out, 'audit.json'), JSON.stringify({ summary, results, ...(runs.size ? { rates: Object.fromEntries(runs) } : {}) }, null, 2));
   writeFileSync(join(out, 'SCENARIOS.md'), md);
   return { summary, results };
 }

@@ -224,7 +224,10 @@ async function main() {
   const skip = f.skip ? String(f.skip).split(',') : [];
   const validate = !!f.validate;
   // a catalog check covers the problems graded by tests (a look into a problem has none)
-  const list = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id) && (!validate || s.grade?.run));
+  const chosen = catalog.scenarios.filter((s) => (!only || only.includes(s.id)) && (!groups || groups.includes(s.group)) && !skip.includes(s.id) && (!validate || s.grade?.run));
+  // each scenario more than once (--repeat N): one model answer is not the agent's habit – the summary gives the pass rate
+  const repeat = Math.max(1, Number(f.repeat) || 1);
+  const list = repeat === 1 ? chosen : chosen.flatMap((s) => Array.from({ length: repeat }, (_, i) => ({ ...s, id: `${s.id}#${i + 1}`, fresh: true })));
   mkdirSync(out, { recursive: true });
   const home = process.env.KURULTAY_HOME;
   if (!home) throw new Error('KURULTAY_HOME is not set');
