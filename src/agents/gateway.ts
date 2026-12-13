@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { classifyHttp, toLlmError } from '../llm/client.js';
+import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
 import { estimateTokens } from '../util/text.js';
@@ -302,7 +303,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       const usage = new UsageScanner();
-      const pump = (chunk: Uint8Array): void => { usage.feed(chunk); res.write(chunk); this.touch(key); };
+      // the speed the app shows (Models: tok/s of each model): a streamed piece with something in it is about one token
+      const dec = new TextDecoder();
+      const pump = (chunk: Uint8Array): void => {
+        usage.feed(chunk);
+        res.write(chunk);
+        this.touch(key);
+        if (stream) recordTokens(h.caps.key, streamedPieces(dec.decode(chunk, { stream: true })));
+      };
       if (!first.done && first.value) pump(first.value);
       while (!first.done) {
         const r = await reader.read();
@@ -313,6 +321,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       clearTimeout(timer);
       res.end();
       const u = usage.result(stream);
+      if (!stream) recordTokens(h.caps.key, u.completion ?? 0);
       const durationMs = Date.now() - started;
       this.router.noteSuccess(h, { durationMs, usage: { promptTokens: u.prompt ?? promptTokens, completionTokens: u.completion ?? 0 } });
       this.bus?.emitEvent('llm.response', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, ms: durationMs, in: u.prompt ?? promptTokens, out: u.completion ?? 0, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
@@ -346,6 +355,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
 /** a time as the router's watchdog says it (connectionText reads it) */
 const secs = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);
+
+/** the pieces of a streamed answer that carry something (text, reasoning, a tool call) in a part of the stream */
+export function streamedPieces(text: string): number {
+  return text.match(/"delta":\{[^{}]*?"(?:content|reasoning_content|reasoning|tool_calls)":(?!null|""|\[\])/g)?.length ?? 0;
+}
 
 /** reads the token counts out of an OpenAI answer (the last `usage` of a stream, or of a JSON body) */
 export class UsageScanner {

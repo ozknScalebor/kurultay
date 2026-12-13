@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
-import { LlmGateway, MIN_AGENT_WINDOW, UsageScanner } from '../../src/agents/gateway.js';
+import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner } from '../../src/agents/gateway.js';
+import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
@@ -73,6 +74,17 @@ describe('LLM gateway', () => {
     assert.equal(resp.data!.purpose, 'agent.jira');
     assert.equal(resp.data!.label, 'ABC-1');
     assert.ok((resp.data!.out as number) > 0, 'token counts from the stream');
+  });
+
+  it('the answers that pass through feed the speed the app shows of each model (its bar under Models: it stayed at 0 with the agents)', async () => {
+    resetThroughput();
+    const { g } = await setup({ a: [good('m1'), good('m2')] }, {}, {});
+    const k = g.issueKey({ purpose: 'session' });
+    await chat(g, k, { model: 'm1@a', messages: msg(), stream: true });
+    assert.ok(tokensPerSecond('m1@a') > 0, 'a streamed answer: its pieces');
+    await chat(g, k, { model: 'm2@a', messages: msg(), stream: false });
+    assert.ok(tokensPerSecond('m2@a') > 0, 'an answer in one piece: its completion tokens');
+    assert.equal(streamedPieces('data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":""}}]}\n\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n'), 2, 'only the pieces with something in them');
   });
 
   it('a non-streamed answer passes through as JSON', async () => {

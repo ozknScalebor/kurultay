@@ -122,7 +122,7 @@ describe('scenario harness: each scenario starts from the project of the catalog
       writeFileSync(join(dir, 'a.txt'), 'changed');
       writeFileSync(join(dir, 'new.txt'), 'new');
       assert.equal(h.prepareProject(p, 'r', work, false), dir);
-      assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'a\n');
+      assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8').replace(/\r/g, ''), 'a\n', 'as committed (on Windows git may write CRLF)');
       assert.ok(!existsSync(join(dir, 'new.txt')));
       assert.equal(readFileSync(join(dir, 'deps', 'lib.txt'), 'utf8'), 'installed');
     } finally {

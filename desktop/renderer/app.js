@@ -786,7 +786,7 @@ const capital = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
  * command and its output, the diff) when it is clicked. Full log opens the whole log, as the Jira
  * work shows it.
  */
-function flowLog() {
+function flowLog(opts = {}) {
   let snap;
   // what the user opened or closed (stage id → open); otherwise a running or failed stage is open
   const choice = new Map();
@@ -844,8 +844,29 @@ function flowLog() {
             else openStep.add(key);
             update(snap);
           } }, ...row) : h('div', { class: 'fline' }, ...row),
-          shown ? h('div', { class: 'fdetail mono' }, logLines(l)) : null);
+          shown ? h('div', { class: 'fdetail mono' }, logLines(l)) : diff.length ? editCard(l, diff) : null);
       }));
+  }
+  /** a folded stage keeps its edits in sight: the last files it changed, each with its first lines */
+  function folded(st) {
+    const edits = st.lines.filter((l) => /^(edit|write)$/.test(l.k) && l.logs?.length);
+    if (!edits.length) return null;
+    const last = new Map();
+    for (const l of edits) last.set(l.what, l);
+    const shown = [...last.values()].slice(-3);
+    return h('div', { class: 'fedits' },
+      last.size > shown.length ? h('button', { class: 'linkbtn', type: 'button', onclick: () => opts.viewDiff?.() }, `${last.size - shown.length} more file${last.size - shown.length === 1 ? '' : 's'} – View diff`) : null,
+      shown.map((l) => editCard(l, l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)))));
+  }
+  /** an edit in the flow, where it happened: its first lines; View diff shows all */
+  function editCard(l, diff) {
+    const m = /`([^`]+)`|((?:[\w.-]+\/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{0,6})\b/.exec(l.what);
+    const f = m?.[1] ?? m?.[2] ?? '';
+    const lang = langOfPath(f);
+    const MAX = 12;
+    return h('div', { class: 'ccard', 'data-file': f },
+      h('div', { class: 'diff mono ccbody' }, diff.slice(0, MAX).map((g) => diffLine(g, lang))),
+      diff.length > MAX ? h('button', { class: 'linkbtn ccmore', type: 'button', onclick: () => opts.viewDiff?.() }, `${diff.length - MAX} more lines – View diff`) : null);
   }
   function update(s) {
     snap = s;
@@ -867,7 +888,7 @@ function flowLog() {
           choice.set(st.id, !open);
           update(snap);
         } }, ...head),
-        open ? steps(st) : null);
+        open ? steps(st) : folded(st));
     }));
   }
   return { el, update, stick: () => full?.wl.stick(), full: () => showFull() };
@@ -1350,10 +1371,12 @@ function sessionScreen(id, projectArg, opts = {}) {
    * (Send … to the agent) – the next turn while it works.
    */
   async function showDiff() {
-    const [{ diff }, s0] = await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
+    const [{ diff, live: sofar }, s0] = await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
     const files = parseDiff(diff);
     const turn = s0.turns.find((t) => t.id === s0.diffTurn);
-    const gone = !!turn && (turn.result?.discarded || !turn.result?.applied);
+    const gone = !sofar && !!turn && (turn.result?.discarded || !turn.result?.applied);
+    // while the agent works: what it changed so far, to read – comments when its turn is done
+    const still = gone || !!sofar;
     let comments = s0.diffComments ?? [];
     let editing = null; // { path, line, side, code, draft }
     const key = (c) => `${c.path}\u0000${c.side}\u0000${c.line}`;
@@ -1383,7 +1406,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const line = side === 'old' ? l.old : l.new;
       const here = comments.find((c) => c.path === f.path && c.side === side && c.line === line);
       const c = { path: f.path, line, side, code: l.text };
-      const plus = gone ? h('span') : h('button', { class: 'lc', type: 'button', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} of ${f.path}`, onclick: () => { editing = { ...c, draft: here?.text ?? '' }; paint(); } }, '+');
+      const plus = still ? h('span') : h('button', { class: 'lc', type: 'button', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} of ${f.path}`, onclick: () => { editing = { ...c, draft: here?.text ?? '' }; paint(); } }, '+');
       const row = h('div', { class: `dvl ${l.kind}${here ? ' hascomment' : ''}`, 'data-line': `${f.path}:${side}:${line}` }, plus, h('span', { class: 'n' }, l.old ?? ''), h('span', { class: 'n' }, l.new ?? ''), h('span', { class: 'code' }, `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`));
       const out = [row];
       if (editing && key(editing) === key(c)) {
@@ -1396,7 +1419,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         window.queueMicrotask(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
       } else if (here) {
         out.push(h('div', { class: 'dvc', 'data-comment': `${f.path}:${side}:${line}` }, h('b', {}, `You · ${side === 'old' ? 'removed ' : ''}line ${line}`), h('span', { class: 'txt' }, here.text),
-          gone ? null : h('button', { class: 'linkbtn', type: 'button', onclick: () => { editing = { ...c, draft: here.text }; paint(); } }, 'Edit'),
+          still ? null : h('button', { class: 'linkbtn', type: 'button', onclick: () => { editing = { ...c, draft: here.text }; paint(); } }, 'Edit'),
           h('button', { class: 'linkbtn', type: 'button', onclick: () => save(c, '') }, 'Delete')));
       }
       return out;
@@ -1410,16 +1433,16 @@ function sessionScreen(id, projectArg, opts = {}) {
         return h('button', { type: 'button', onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
       }));
       const top = body.scrollTop;
-      set(body, gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
+      set(body, sofar ? h('div', { class: 'banner dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
         files.length ? files.map((f) => h('div', { class: 'dvfile', 'data-file': f.path },
           h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.lines.filter((l) => l.kind === 'add').length}`), ' ', h('span', { class: 'minus' }, `−${f.lines.filter((l) => l.kind === 'del').length}`))),
           f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.'));
       body.scrollTop = top;
       const files1 = new Set(comments.map((c) => c.path)).size;
-      set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : gone ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
+      set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
         h('span', { class: 'grow' }),
         n ? h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.diffComments.clear', { id }); comments = []; paint(); }) }, 'Clear comments') : null,
-        h('button', { class: 'btn small primary', type: 'button', disabled: !n || gone, onclick: (e) => act(e.currentTarget, async () => {
+        h('button', { class: 'btn small primary', type: 'button', disabled: !n || still, onclick: (e) => act(e.currentTarget, async () => {
           const r = await call('sessions.diffComments.send', { id });
           toast(r.queued ? `${plural(r.sent, 'comment')} – the agent reads them in its next turn.` : `${plural(r.sent, 'comment')} sent to the agent.`);
           close();
@@ -1606,33 +1629,6 @@ function sessionScreen(id, projectArg, opts = {}) {
       h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop'));
   }
 
-  /** The edits of a turn as cards under its steps: per file its changed lines (the first few; View diff shows all). */
-  function changeCards(t) {
-    const edits = (t.log?.stages ?? []).flatMap((x) => x.lines).filter((l) => /^(edit|write)$/.test(l.k) && l.logs?.length);
-    if (!edits.length) return null;
-    const files = new Map();
-    for (const l of edits) {
-      const m = /`([^`]+)`|((?:[\w.-]+\/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{0,6})\b/.exec(l.what);
-      const f = m?.[1] ?? m?.[2] ?? l.what;
-      const lines = l.logs.filter((g) => !/^(\+\+\+|---)/.test(g));
-      files.set(f, [...(files.get(f) ?? []), ...lines]);
-    }
-    const all = [...files];
-    const shown = all.slice(-3);
-    const MAX = 12;
-    return h('div', { class: 'cards' },
-      all.length > shown.length ? h('button', { class: 'linkbtn', type: 'button', onclick: () => showDiff() }, `${plural(all.length - shown.length, 'more file')} – View diff`) : null,
-      shown.map(([f, lines]) => {
-        const lang = langOfPath(f);
-        const plus = lines.filter((g) => g.startsWith('+')).length;
-        const minus = lines.filter((g) => g.startsWith('-')).length;
-        return h('div', { class: 'ccard', 'data-file': f },
-          h('div', { class: 'cchead' }, h('span', { class: 'mono' }, f), h('span', { class: 'grow' }), h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${plus}`), ' ', h('span', { class: 'minus' }, `−${minus}`))),
-          h('div', { class: 'diff mono ccbody' }, lines.slice(0, MAX).map((g) => diffLine(g, lang))),
-          lines.length > MAX ? h('button', { class: 'linkbtn ccmore', type: 'button', onclick: () => showDiff() }, `${lines.length - MAX} more lines – View diff`) : null);
-      }));
-  }
-
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
   /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
@@ -1705,20 +1701,19 @@ function sessionScreen(id, projectArg, opts = {}) {
       const live = data.running && i === data.turns.length - 1;
       let wl = logs.get(t.id);
       if (!wl) {
-        wl = flowLog();
+        wl = flowLog({ viewDiff: () => showDiff() });
         logs.set(t.id, wl);
       }
       wl.update(t.log);
       // a turn: its steps as they come, then the agent's reply (an answer, a plan, a report) and what changed.
       // A question of an earlier version (Ask) has no steps: only its answer
       const q = t.mode === 'question';
-      // the message; the steps, then what waits for an answer; the edits; the reply; what it does now; what changed; the model and the time
+      // the message; the steps with each edit where it happened (one flow); the reply; what waits for an answer, at the bottom; what it does now; what changed; the model and the time
       return h('div', { class: 'turn', 'data-turn': t.id },
         markdownEl(t.text, 'bubble md'),
         q ? null : wl.el,
-        live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
-        q ? null : changeCards(t),
         t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t), live) : renderAnswer(t.answer)) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
+        live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live ? activityRow() : null,
         q ? null : resultBar(t, live),
         h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));

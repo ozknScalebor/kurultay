@@ -40,7 +40,23 @@ export class FolderSnapshot {
   }
 
   /** record the folder as it is now; returns the record's id (a git tree) */
+  // one record at a time: git add of two at once would fight over the store's index (the end of a
+  // turn and a look at its changes while it works)
+  private queue: Promise<unknown> = Promise.resolve();
+
   async take(): Promise<string> {
+    const r = this.queue.then(() => this.record(), () => this.record());
+    this.queue = r.catch(() => undefined);
+    return r;
+  }
+
+  /** the changes since a record, as a diff – a look while the work goes on (nothing is kept, no file is touched) */
+  async preview(before: string): Promise<string> {
+    const after = await this.take();
+    return after === before ? '' : this.git(['diff', '--no-renames', before, after]);
+  }
+
+  private async record(): Promise<string> {
     if (!existsSync(join(this.gitDir, 'HEAD'))) {
       mkdirSync(this.gitDir, { recursive: true });
       await this.git(['init', '-q']);

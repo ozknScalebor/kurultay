@@ -40,7 +40,7 @@ import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpS
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
-import { diffCommentsMessage, planMessage, type DiffComment, type PlanComment } from './comments.js';
+import { diffCommentsMessage, planMessage, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
 import { commitMessageOf, gitBranches, gitCheckout, gitCommit, gitPull, gitPush, gitStage, gitStatus, stagedDiff } from './git-panel.js';
 
 /**
@@ -153,6 +153,8 @@ interface LiveTurn {
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
   refused?: { what: string; done: string; at: number };
+  /** what the turn changed so far, as a diff (View diff while it works) */
+  sofar?: () => Promise<string>;
 }
 
 export interface SessionData {
@@ -1449,6 +1451,7 @@ export class DesktopService extends EventEmitter {
     if (this.running.has(id)) throw new Error('the agent still works – wait until it is done');
     if (t.planSent) throw new Error('this plan was handed on already');
     const text = planMessage(action, t.planComments ?? []);
+    s.notes = [...(s.notes ?? []), SAME_LANGUAGE];
     const r = this.send(id, text, 'task');
     // (the turn is still the plan's: send added the next one after it)
     t.planSent = action;
@@ -1491,6 +1494,7 @@ export class DesktopService extends EventEmitter {
     const mine = (s.diffComments ?? []).filter((x) => x.turn === t?.id);
     if (!t || !mine.length) throw new Error('no comment to send');
     if (t.result?.discarded || !t.result?.applied) throw new Error('these changes are not in the folder any more (discarded) – the comments are about code that is gone');
+    s.notes = [...(s.notes ?? []), SAME_LANGUAGE];
     const r = this.send(id, diffCommentsMessage(mine), 'task');
     delete s.diffComments;
     this.save(s);
@@ -1573,8 +1577,11 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  private diff(id: string) {
+  private async diff(id: string): Promise<{ diff: string; live?: true }> {
     const s = this.get(id);
+    // while a turn works: what it changed so far
+    const sofar = this.running.get(id)?.sofar;
+    if (sofar) return { diff: await sofar().catch(() => ''), live: true };
     const t = [...s.turns].reverse().find((x) => x.result?.diffPath);
     const file = t?.result?.diffPath;
     return { diff: file && existsSync(file) ? readFileSync(file, 'utf8') : '' };
@@ -1760,7 +1767,11 @@ export class DesktopService extends EventEmitter {
         log.step('warn', 'git is not available here – the turn\'s changes cannot be shown or discarded', [errorMessage(e)]);
         return undefined;
       });
-      if (before) writeFileSync(join(t.work, 'before.tree'), before);
+      if (before) {
+        writeFileSync(join(t.work, 'before.tree'), before);
+        const [sn, b] = [snap, before];
+        live.sofar = () => sn.preview(b);
+      }
       ctl.signal.throwIfAborted();
       const said = new AnswerText();
       live.said = said;

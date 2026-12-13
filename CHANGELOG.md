@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **One flow of the work.** Each edit of the agent is shown in the steps, where it happened, instead of in a group under them; a question of the agent (Allow, Reject …) comes at the bottom, right above what the agent does now, not above the edits that came before it. A finished stage folds and keeps its last edits in sight.
+- **View diff while the agent works.** It showed nothing until the turn ended; it now shows what the agent changed so far (to read – comments open when the turn is done).
+- **The agent keeps the language of the conversation after a button.** *Do it*, *Revise the plan* and the comments of *View diff* write in English; an agent that was answering in Turkish then went on in English. It is told to keep answering in the language of the earlier messages.
+- **The model bars follow the agents.** The speed under each model in the sidebar counted only Kurultay's own requests and stayed at 0 while an agent worked; the answers that pass through the gateway count now.
 - **A Jira run goes on after a step Kurultay refused.** Some agents (OpenCode) end their turn without a word at a step that is refused when nobody watches the work – a check file written outside the work tree, say – and Kurultay reported "nothing to change". The agent is now told that nobody can allow the step and goes on without it, inside its folder (twice at most); the refusal is in the work log.
 
 ## v0.5.1

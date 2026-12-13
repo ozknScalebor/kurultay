@@ -37,6 +37,9 @@ function planList(comments: PlanComment[]): string {
  * The message a plan's buttons send: *Revise the plan* asks for the plan again with the comments
  * and no change; *Do it* asks for the work, with the comments when there are some.
  */
+/** with a message a button wrote (in English): the agent goes on in the language of the conversation, not of the button */
+export const SAME_LANGUAGE = '[Kurultay] The message below was written by a button of the app: answer in the language of my earlier messages, not in the language of the button.';
+
 export function planMessage(action: 'revise' | 'do', comments: PlanComment[]): string {
   if (action === 'revise') {
     if (!comments.length) throw new Error('write a comment on a step first');

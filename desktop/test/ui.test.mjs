@@ -86,10 +86,11 @@ function agentScript(r) {
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
   // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
+  if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
   if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
-  if (/^My comments on your changes/.test(user)) return say('Kept as it is: the throw is gone on purpose.');
-  if (/^Revise your plan/.test(user)) return say('## Steps\n1. Write a test for `clamp(42, 0, 10)` first.\n2. Return `Math.min(Math.max(value, min), max)`.\n3. Run `node test.js`.');
+  if (/^My comments on your changes/m.test(user)) return say('Kept as it is: the throw is gone on purpose.');
+  if (/^Revise your plan/m.test(user)) return say('## Steps\n1. Write a test for `clamp(42, 0, 10)` first.\n2. Return `Math.min(Math.max(value, min), max)`.\n3. Run `node test.js`.');
   if (/Implement clamp once more|^Do it$|^Do the plan/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
   if (/Make a plan/.test(user)) return say('## Steps\n1. In `src/mathutil.js` return `Math.min(Math.max(value, min), max)` instead of throwing.\n2. Run `node test.js`.');
   if (/Which file has clamp/.test(user)) return say(`clamp is in src/mathutil.js (answered by ${r.model})`);
@@ -970,6 +971,34 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   // Pull without an upstream: the button is off; an error of git is shown in the panel
   assert.equal(await gp.getByRole('button', { name: 'Pull' }).isDisabled(), true);
   await side.getByRole('tab', { name: 'Session' }).click();
+});
+
+test('one flow: an edit is shown where it happened, a question of the agent is at the bottom; View diff while it works shows what changed so far', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByLabel('Message').fill('Write src/long.js. EDIT, THEN ASK.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const box = w.getByRole('group', { name: 'The agent asks' });
+  await box.waitFor({ timeout: 60_000 });
+  const turn = w.locator('.turn').last();
+  // the edit is in the flow of the steps, under its step – not a group of its own below them
+  const card = turn.locator('.flow .fstep .ccard[data-file="src/long.js"]');
+  await card.waitFor();
+  assert.equal(await turn.locator(':scope > .cards').count(), 0);
+  // the question is the last thing of the turn, right above what the agent does now
+  assert.equal(await turn.locator('.qmsg + .activity').count(), 1);
+  // View diff while the agent works: what it changed so far, to read – no + to comment yet
+  await card.getByRole('button', { name: /more lines – View diff$/ }).click();
+  const dv = w.getByRole('dialog', { name: 'Changes' });
+  await dv.getByText('The agent is still working: this is what it changed so far. Comments open when its turn is done.').waitFor();
+  assert.ok((await dv.locator('.dvl.add').count()) >= 30);
+  assert.equal(await dv.locator('button.lc').count(), 0);
+  await dv.getByRole('button', { name: 'Close' }).click();
+  await shot('09d-one-flow');
+  await box.getByRole('button', { name: /^Allow/ }).click();
+  await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
+  await discardLast(turn);
+  await turn.locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
 });
 
 test('the agent asks before it acts; the question is a message of the session and the answer lets the work go on', async () => {

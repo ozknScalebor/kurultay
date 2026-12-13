@@ -105,6 +105,26 @@ describe('a session while git is in the middle of something', () => {
     assert.equal(lines.filter((l) => l.startsWith('Fatura.java: the agent wrote it as UTF-8')).length, 1, lines.join(' | '));
   });
 
+  it('View diff while the agent works: what it changed so far (the turn has no diff of its own yet); after the turn, the turn\'s', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    kit.script = ({ step }) => [write('a.txt', 'A\n'), runCmd(nodeCmd("require('fs').writeFileSync('b.txt','b')")), say('done')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');
+    const d = (await svc.call('sessions.diff', { id })) as { diff: string; live?: boolean };
+    assert.equal(d.live, true);
+    assert.match(d.diff, /^-a$/m);
+    assert.match(d.diff, /^\+A$/m);
+    // two looks at once and the turn's own record do not fight over the store
+    const both = (await Promise.all([svc.call('sessions.diff', { id }), svc.call('sessions.diff', { id })])) as Array<{ diff: string }>;
+    assert.equal(both[0].diff, d.diff);
+    assert.equal(both[1].diff, d.diff);
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    await ended(id);
+    const after = (await svc.call('sessions.diff', { id })) as { diff: string; live?: boolean };
+    assert.equal(after.live, undefined);
+    assert.match(after.diff, /b\.txt/);
+  });
+
   it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {
     const root = kit.project({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
     kit.script = ({ step }) => [write('a.txt', 'A\n'), write('b.txt', 'B\n'), say('done')][step];

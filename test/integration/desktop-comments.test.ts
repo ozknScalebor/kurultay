@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { askUser, desktopAgentKit, say, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
+import { SAME_LANGUAGE } from '../../src/desktop/comments.js';
 
 /**
  * What the person writes beside the agent's work in a session: comments on the steps of a plan
@@ -58,7 +59,7 @@ describe('desktop: comments on a plan and on lines of a change', () => {
     // Revise: one message with the comments; no file changes; the plan is marked as handed on
     await svc.call('sessions.plan', { id, turn: plan.id, action: 'revise' });
     s = await ended(id, 2);
-    assert.equal(told(), 'Revise your plan with my comments on its steps. Change no files yet – answer with the whole revised plan as a numbered list.\n\nStep 2 (“Return false below zero”): log it, and say which item');
+    assert.equal(told(), `${SAME_LANGUAGE}\n\n` + 'Revise your plan with my comments on its steps. Change no files yet – answer with the whole revised plan as a numbered list.\n\nStep 2 (“Return false below zero”): log it, and say which item');
     assert.equal(s.turns[0].planSent, 'revise');
     assert.equal(s.turns[1].result?.files.length, 0);
     assert.equal(readFileSync(join(root, 'src/stock.js'), 'utf8'), 'export const remove = (s, n) => s - n;\n');
@@ -70,7 +71,7 @@ describe('desktop: comments on a plan and on lines of a change', () => {
     kit.script = ({ step, user }) => (/Do the plan/.test(user) ? [write('src/stock.js', 'export const remove = (s, n) => (s - n < 0 ? false : s - n);\n')][step] : undefined);
     await svc.call('sessions.plan', { id, turn: s.turns[1].id, action: 'do' });
     s = await ended(id, 3);
-    assert.equal(told(), 'Do the plan.');
+    assert.equal(told(), `${SAME_LANGUAGE}\n\nDo the plan.`, 'the button\'s words, and the agent keeps the language of the conversation');
     assert.equal(s.turns[1].planSent, 'do');
     assert.deepEqual(s.turns[2].result?.files.map((f) => f.path), ['src/stock.js']);
   });
@@ -136,7 +137,7 @@ describe('desktop: comments on a plan and on lines of a change', () => {
     const r = (await svc.call('sessions.diffComments.send', { id })) as { sent: number; queued: boolean };
     assert.deepEqual([r.sent, r.queued], [2, false]);
     s = await ended(id, 2);
-    assert.equal(told(), 'My comments on your changes (from View diff) – change the code as they ask; where a comment needs no change, say why:\n\nsrc/a.js:\n- line 2 `TWO`: keep it lower case\n- line 4 `four`: drop this line');
+    assert.equal(told(), `${SAME_LANGUAGE}\n\n` + 'My comments on your changes (from View diff) – change the code as they ask; where a comment needs no change, say why:\n\nsrc/a.js:\n- line 2 `TWO`: keep it lower case\n- line 4 `four`: drop this line');
     assert.deepEqual(s.diffComments, []);
     assert.equal(s.diffTurn, s.turns[1].id, 'View diff shows the newest changes now');
 

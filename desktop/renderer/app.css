@@ -879,3 +879,4 @@ aside.details .stabs button:focus-visible { outline: 2px solid var(--ring); }
 .gitp .gcommit .sha { font-family: 'JetBrains Mono', monospace; color: var(--cyan); flex: none; }
 .gitp .gcommit .subj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
 .gitp .gcreds { display: flex; flex-direction: column; gap: 6px; }
+.flow .ccard { margin: 4px 0 8px 14px; }

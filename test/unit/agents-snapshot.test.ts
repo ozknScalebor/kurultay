@@ -107,6 +107,22 @@ describe('folder snapshot', () => {
     assert.equal(readFileSync(join(root, 'b.txt'), 'utf8'), 'bee\n');
   });
 
+  it('records asked for at once (a look at the changes while the turn ends) are made one after the other: none fails on the store\'s lock', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 300; i++) files[`d/f${i}.txt`] = `${i}\n`;
+    const root = tmpProject(files);
+    try {
+      const snap = new FolderSnapshot(root, join(root, '.kurultay', 'snap.git'));
+      const before = await snap.take();
+      writeFileSync(join(root, 'd', 'f1.txt'), 'changed\n');
+      const all = await Promise.all([...Array(8)].map((_, i) => (i % 2 ? snap.take() : snap.preview(before))));
+      for (const [i, r] of all.entries()) if (i % 2 === 0) assert.match(r, /^\+changed$/m);
+      assert.equal(new Set(all.filter((_, i) => i % 2)).size, 1, 'the same record each time');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('works in a folder that is not a git repository, and an unchanged folder has no changes', async () => {
     const root = tmpProject({ 'main.c': 'int main(){}\n' });
     const snap = new FolderSnapshot(root, join(root, '..', `${root.split(/[\\/]/).pop()}-store`));
