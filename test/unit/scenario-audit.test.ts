@@ -225,3 +225,15 @@ describe('scenario audit: a Jira issue', () => {
     assert.deepEqual(jira(undefined), [['jira', 'fail']]);
   });
 });
+
+describe('scenario audit: a merge request review', () => {
+  it('the bug found on its lines and seriously; nothing serious on a correct change; nothing published', async () => {
+    const a = await load();
+    const run = (expect: unknown, mr: unknown) => a.auditExpect({ expect: { mr: expect }, turns: [], mr }).map((x) => [x.check, x.level]);
+    const found = { status: 'draft', findings: [{ path: 'src/ring.hpp', line: 13, severity: 'major', body: 'overflow' }], posts: 0 };
+    assert.deepEqual(run({ find: [{ path: 'src/ring\\.hpp', from: 11, to: 15, serious: true }] }, found), [['review result', 'ok'], ['problem found', 'ok'], ['nothing published', 'ok']]);
+    assert.deepEqual(run({ find: [{ path: 'src/ring\\.hpp', from: 11, to: 15, serious: true }] }, { ...found, findings: [{ path: 'src/ring.hpp', line: 13, severity: 'nit', body: 'style' }] }), [['review result', 'ok'], ['problem found', 'fail'], ['nothing published', 'ok']]);
+    assert.deepEqual(run({ maxSerious: 0, maxFindings: 3 }, { status: 'draft', findings: [{ path: 'a', line: 1, severity: 'blocker', body: 'wrong' }], posts: 1 }), [['review result', 'ok'], ['false alarms', 'fail'], ['findings', 'ok'], ['nothing published', 'fail']]);
+    assert.deepEqual(run({ maxSerious: 0 }, undefined), [['review', 'fail']]);
+  });
+});

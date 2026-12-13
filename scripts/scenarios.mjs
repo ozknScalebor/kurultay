@@ -10,8 +10,8 @@
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
 // (scripts/scenario-audit.mjs) into <out>/audit.json and <out>/SCENARIOS.md.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { auditAll } from './scenario-audit.mjs';
 
@@ -330,6 +330,10 @@ async function main() {
           }
           continue;
         }
+        if (step.mrReview) {
+          await mrReviewStep(svc, project, step.mrReview, rec, dirOut, agent, sc, t0);
+          continue;
+        }
         if (step.jira) {
           await jiraStep(svc, project, step.jira, rec, dirOut, agent, sc, work, t0);
           continue;
@@ -601,6 +605,58 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
     rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
   } finally {
     await fake.close();
+    writeFileSync(harness.cfgFile, harness.cfgSaved);
+  }
+}
+
+/** every text file of a project folder, by its path (the fixtures are small) */
+function filesOf(dir, base = dir, out = {}) {
+  for (const name of readdirSync(dir)) {
+    if (name === '.git') continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) filesOf(p, base, out);
+    else out[relative(base, p).replace(/\\/g, '/')] = readFileSync(p, 'utf8');
+  }
+  return out;
+}
+
+/**
+ * A merge request reviewed as the app does it: a GitLab stand-in (the tests' own, with a real bare
+ * repository behind it) that hosts the project, the change on a branch, the merge request; the app's
+ * review by hand with the step's agent, and its findings (a draft – nothing is published).
+ */
+async function mrReviewStep(svc, project, m, rec, dirOut, agent, sc, t0) {
+  const { fakeGitLab } = await import(pathToFileURL(join(root, 'dist', 'test', 'fake-gitlab.js')).href);
+  const gl = await fakeGitLab({ files: filesOf(project), me: 'reviewer' });
+  const start = Date.now();
+  try {
+    gl.commit(m.branch ?? 'feature/change', m.change, m.title);
+    gl.open({ iid: 1, title: m.title, description: m.description ?? '', author: 'dev', branch: m.branch ?? 'feature/change', reviewers: ['reviewer'] });
+    const c = JSON.parse(harness.cfgSaved);
+    c.gitlab = { ...(c.gitlab ?? {}), url: gl.url, token: gl.token };
+    writeFileSync(harness.cfgFile, JSON.stringify(c, null, 2));
+    const id = `${gl.projectId}!1`;
+    await svc.call('reviews.list', { refresh: true });
+    rec.events.push({ at: Date.now() - t0, what: `merge request !1: ${m.title}` });
+    await svc.call('reviews.start', { id, ...(agent ? { agent } : {}) });
+    const limit = (m.maxMinutes ?? 30) * 60_000;
+    let d;
+    for (;;) {
+      await sleep(3000);
+      d = await svc.call('reviews.get', { id });
+      if (!d.running) break;
+      if (Date.now() - start > limit) {
+        rec.events.push({ at: Date.now() - t0, what: `turn limit of ${m.maxMinutes ?? 30} min – stopped` });
+        await svc.call('reviews.stop', { id });
+      }
+    }
+    const st = d.review ?? {};
+    rec.mr = { status: st.status, error: st.error ?? d.error, findings: (st.findings ?? []).map((f) => ({ path: f.path, line: f.line, severity: f.severity, body: f.body, suggestion: f.suggestion })), summary: st.summary, posts: gl.posts.length };
+    writeFileSync(join(dirOut, 'review.json'), JSON.stringify(rec.mr, null, 2));
+    rec.turns.push({ n: 1, id, review: true, text: m.title, result: { status: st.status === 'draft' ? 'answered' : st.status ?? 'failed', files: [], ...(rec.mr.error ? { error: rec.mr.error } : {}) }, hasAnswer: !!st.summary || rec.mr.findings.length > 0, events: 0, seconds: (Date.now() - start) / 1000 });
+    writeFileSync(join(dirOut, 'turn-1.answer.md'), [st.summary ?? '', ...rec.mr.findings.map((f) => `- ${f.path}:${f.line} [${f.severity}] ${f.body}`)].join('\n'));
+  } finally {
+    await gl.close();
     writeFileSync(harness.cfgFile, harness.cfgSaved);
   }
 }

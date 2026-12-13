@@ -171,6 +171,23 @@ export function auditExpect(sc) {
     const ans = turns.map((t) => t.answer ?? '').join('\n');
     for (const p of x.answer) add(new RegExp(p, 'i').test(ans) ? 'ok' : 'fail', 'answer', `/${p}/ ${new RegExp(p, 'i').test(ans) ? 'found' : 'NOT found'} in the answer`);
   }
+  if (x.mr) {
+    // a merge request review: the real problem found on its lines; nothing serious said about a correct change
+    const r = sc.mr;
+    const want = x.mr;
+    if (!r) add('fail', 'review', 'the merge request was not reviewed');
+    else {
+      add(r.status === 'draft' ? 'ok' : 'fail', 'review result', `${r.status ?? 'nothing'}${r.error ? ` – ${r.error}` : ''}`);
+      const serious = r.findings.filter((f) => f.severity === 'blocker' || f.severity === 'major');
+      if (want.find) for (const w of want.find) {
+        const hit = r.findings.find((f) => new RegExp(w.path).test(f.path) && f.line >= w.from && f.line <= w.to && (!w.serious || f.severity === 'blocker' || f.severity === 'major'));
+        add(hit ? 'ok' : 'fail', 'problem found', hit ? `${hit.path}:${hit.line} [${hit.severity}] ${hit.body.slice(0, 120)}` : `nothing${w.serious ? ' serious' : ''} on ${w.path} ${w.from}–${w.to} (found: ${r.findings.map((f) => `${f.path}:${f.line} ${f.severity}`).join(', ') || 'nothing'})`);
+      }
+      if (want.maxSerious !== undefined) add(serious.length <= want.maxSerious ? 'ok' : 'fail', 'false alarms', serious.length <= want.maxSerious ? `${serious.length} serious finding(s) on a correct change` : `${serious.length} serious finding(s) on a correct change: ${serious.map((f) => `${f.path}:${f.line} ${f.body.slice(0, 80)}`).join(' · ')}`);
+      if (want.maxFindings !== undefined) add(r.findings.length <= want.maxFindings ? 'ok' : 'warn', 'findings', `${r.findings.length} finding(s) (at most ${want.maxFindings} expected)`);
+      add(r.posts === 0 ? 'ok' : 'fail', 'nothing published', r.posts === 0 ? 'a review by hand is a draft' : `${r.posts} post(s) reached GitLab`);
+    }
+  }
   if (x.jira) {
     // a Jira issue worked on unattended: what it ended with, the branch, the commit and the comment on the issue
     const j = sc.jira;
