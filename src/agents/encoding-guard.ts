@@ -21,9 +21,11 @@ export function keepEncoding(before: Uint8Array, after: Uint8Array): { buf: Buff
   const seen = Buffer.from(before).toString('utf8').split('\n');
   const real = old.text.split('\n');
   // (two lines may look alike to the agent – "ış" and "ğü" both read as two U+FFFD: each takes its own back, in order)
+  // (lines are matched without their CR: a Windows work tree may have CRLF where the record has LF – the new line keeps its own end)
+  const bare = (l: string) => l.replace(/\r$/, '');
   const back = new Map<string, string[]>();
   seen.forEach((l, i) => {
-    if (l.includes(LOST)) back.set(l, [...(back.get(l) ?? []), real[i] ?? l]);
+    if (l.includes(LOST)) back.set(bare(l), [...(back.get(bare(l)) ?? []), bare(real[i] ?? l)]);
   });
   let lost = 0;
   const fits = (s: string) => {
@@ -36,8 +38,8 @@ export function keepEncoding(before: Uint8Array, after: Uint8Array): { buf: Buff
   };
   const safe = (line: string) => (fits(line) ? line : [...line].map((c) => (fits(c) ? c : (lost++, '?'))).join(''));
   const lines = now.text.split('\n').map((l) => {
-    const q = l.includes(LOST) ? back.get(l) : undefined;
-    if (q?.length) return q.length > 1 ? q.shift()! : q[0];
+    const q = l.includes(LOST) ? back.get(bare(l)) : undefined;
+    if (q?.length) return (q.length > 1 ? q.shift()! : q[0]) + (l.endsWith('\r') ? '\r' : '');
     return safe(l);
   });
   return { buf: encodeText(lines.join('\n'), 'windows-1254'), encoding: 'windows-1254', lost };

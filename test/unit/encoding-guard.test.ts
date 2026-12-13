@@ -42,4 +42,12 @@ describe('the encoding of a Turkish file an agent wrote as UTF-8', () => {
     const k = keepEncoding(before, after)!;
     assert.equal(decodeText(k.buf).text, '// ış\n// ğü\nx = 2\n// ış\n');
   });
+
+  it('a record with LF and a work tree with CRLF (git autocrlf on Windows): the lines still find their letters, each keeps the work tree\'s end', () => {
+    const lf = cp(FILE.replace(/\r\n/g, '\n'));
+    const after = asUtf8(cp(FILE), (t) => t.replace('/ 1000', '/ 100'));
+    const k = keepEncoding(lf, after)!;
+    assert.equal(k.lost, 0);
+    assert.deepEqual(k.buf, cp(FILE.replace('/ 1000', '/ 100')));
+  });
 });

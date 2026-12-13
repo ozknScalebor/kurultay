@@ -1252,7 +1252,11 @@ describe('Jira: a Turkish (Windows-1254) file the agent writes back as UTF-8', (
     assert.equal(r.done[0].status, 'merge-request');
     const branch = git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/').trim();
     const committed = execFileSync('git', ['cat-file', 'blob', `${branch}:Fatura.java`], { cwd: bare });
-    assert.deepEqual(committed, cp(text.replace('1000', '100')));
+    // its letters in Windows-1254 (the line ends are git's to choose: core.autocrlf on a Windows machine stores LF)
+    const { decodeText } = await import('../../src/util/encoding.js');
+    const d = decodeText(committed);
+    assert.equal(d.encoding, 'windows-1254');
+    assert.equal(d.text.replace(/\r/g, ''), text.replace('1000', '100').replace(/\r/g, ''));
   });
 });
 
