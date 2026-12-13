@@ -1,0 +1,584 @@
+## Work – 24 steps (2:00) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:05 SEARCH searching: glob
+    D:\a\_temp\run-work\go-humanize\go-humanize\comma_test.go
+    D:\a\_temp\run-work\go-humanize\go-humanize\comma_fuzz_test.go
+    D:\a\_temp\run-work\go-humanize\go-humanize\commaf_test.go
+    D:\a\_temp\run-work\go-humanize\go-humanize\commaf_fuzz_test.go
+    D:\a\_temp\run-work\go-humanize\go-humanize\commaf.go
+    D:\a\_temp\run-work\go-humanize\go-humanize\comma.go
+0:05 READ reading comma.go
+    package humanize
+    
+    import (
+    	"bytes"
+    	"math"
+    	"math/big"
+    	"strconv"
+    	"strings"
+    )
+    
+    // Comma produces a string form of the given number in base 10 with
+    // commas after every three orders of magnitude.
+    //
+    // e.g. Comma(834142) -> 834,142
+    func Comma(v int64) string {
+    	// Shortcut for [0, 7]
+    	if v&^0b111 == 0 {
+    		return string([]byte{byte(v) + 48})
+    	}
+    
+    	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    	if v == math.MinInt64 {
+    		return "-9,223,372,036,854,775,808"
+    	}
+    	// Counting the number of digits.
+    	var count byte = 0
+    	for n := v; n != 0; n = n / 10 {
+    		count++
+    	}
+    
+    	count += (count - 1) / 3
+    	if v < 0 {
+    		v = 0 - v
+    		count++
+    	}
+    	output := make([]byte, count)
+    	j := len(output) - 1
+    
+    	var counter byte = 0
+    	for v > 9 {
+    		output[j] = byte(v%10) + 48
+    		v = v / 10
+    		j--
+    		if counter == 2 {
+    			counter = 0
+    			output[j] = ','
+    			j--
+    		} else {
+    			counter++
+    		}
+    	}
+    
+    	output[j] = byte(v) + 48
+    	if j == 1 {
+    		output[0] = '-'
+    	}
+    	return string(output)
+    }
+    
+    // Commaf produces a string form of the given number in base 10 with
+0:07 READ reading comma_test.go
+    package humanize
+    
+    import (
+    	"math"
+    	"math/big"
+    	"testing"
+    )
+    
+    func TestCommas(t *testing.T) {
+    	testList{
+    		{"0", Comma(0), "0"},
+    		{"10", Comma(10), "10"},
+    		{"100", Comma(100), "100"},
+    		{"1,000", Comma(1000), "1,000"},
+    		{"10,000", Comma(10000), "10,000"},
+    		{"100,000", Comma(100000), "100,000"},
+    		{"10,000,000", Comma(10000000), "10,000,000"},
+    		{"10,100,000", Comma(10100000), "10,100,000"},
+    		{"10,010,000", Comma(10010000), "10,010,000"},
+    		{"10,001,000", Comma(10001000), "10,001,000"},
+    		{"123,456,789", Comma(123456789), "123,456,789"},
+    		{"maxint", Comma(9.223372e+18), "9,223,372,000,000,000,000"},
+    		{"math.maxint", Comma(math.MaxInt64), "9,223,372,036,854,775,807"},
+    		{"math.minint", Comma(math.MinInt64), "-9,223,372,036,854,775,808"},
+    		{"minint", Comma(-9.223372e+18), "-9,223,372,000,000,000,000"},
+    		{"-123,456,789", Comma(-123456789), "-123,456,789"},
+    		{"-10,100,000", Comma(-10100000), "-10,100,000"},
+    		{"-10,010,000", Comma(-10010000), "-10,010,000"},
+    		{"-10,001,000", Comma(-10001000), "-10,001,000"},
+    		{"-10,000,000", Comma(-10000000), "-10,000,000"},
+    		{"-100,000", Comma(-100000), "-100,000"},
+    		{"-10,000", Comma(-10000), "-10,000"},
+    		{"-1,000", Comma(-1000), "-1,000"},
+    		{"-100", Comma(-100), "-100"},
+    		{"-10", Comma(-10), "-10"},
+    	}.validate(t)
+    }
+    
+    func TestCommafWithDigits(t *testing.T) {
+    	testList{
+    		{"1.23, 0", CommafWithDigits(1.23, 0), "1"},
+    		{"1.23, 1", CommafWithDigits(1.23, 1), "1.2"},
+    		{"1.23, 2", CommafWithDigits(1.23, 2), "1.23"},
+    		{"1.23, 3", CommafWithDigits(1.23, 3), "1.230"},
+    		{"1000, 0", CommafWithDigits(1000, 0), "1,000"},
+    		{"1000, 2", CommafWithDigits(1000, 2), "1,000.00"},
+    		{"1000.00, 2", CommafWithDigits(1000.00, 2), "1,000.00"},
+    		{"834142, 2", CommafWithDigits(834142, 2), "834,142.00"},
+    		{"-1000, 2", CommafWithDigits(-1000, 2), "-1,000.00"},
+    	}.validate(t)
+    }
+    
+    func TestCommafs(t *testing.T) {
+    	testList{
+    		{"0", Commaf(0), "0"},
+    		{"10.11", Commaf(10.11), "10.11"},
+    		{"100", Commaf(100), "100"},
+    		{"1,000", Commaf(1000), "1,000"},
+    		{"10,000", Commaf(10000), "10,000"},
+    		{"100,000", Commaf(100000), "100,000"},
+0:40 WAIT still working
+0:44 SEARCH searching: CommaWithSep
+    No files found
+0:44 READ reading comma_fuzz_test.go
+    //go:build go1.18
+    // +build go1.18
+    
+    package humanize_test
+    
+    import (
+    	"math"
+    	"strconv"
+    	"strings"
+    	"testing"
+    
+    	"github.com/dustin/go-humanize"
+    )
+    
+    func FuzzComma(f *testing.F) {
+    	f.Add(int64(0))
+    	f.Add(int64(-1))
+    	f.Add(int64(10))
+    	f.Add(int64(100))
+    	f.Add(int64(1000))
+    	f.Add(int64(-1000))
+    	f.Add(int64(math.MaxInt64))
+    	f.Add(int64(math.MaxInt64) - 1)
+    	f.Add(int64(math.MinInt64))
+    	f.Add(int64(math.MinInt64) + 1)
+    
+    	f.Fuzz(func(t *testing.T, v int64) {
+    		got := humanize.Comma(v)
+    		gotNoCommas := strings.ReplaceAll(got, ",", "")
+    		expected := strconv.FormatInt(v, 10)
+    		if gotNoCommas != expected {
+    			t.Fatalf("%d: got %q, expected %q", v, got, expected)
+    		}
+    
+    		if v < 0 {
+    			if got[0] != '-' {
+    				t.Fatalf("%d: got: %q", v, got)
+    			}
+    			// Remove sign
+    			got = got[1:]
+    		}
+    		// Check that commas are located every 3 digits
+    		l := len(got)
+    		for i := l - 1; i >= 0; i-- {
+    			var ok bool
+    			if (l-1-i)%4 == 3 {
+    				ok = got[i] == ','
+    			} else {
+    				ok = got[i] >= '0' && got[i] <= '9'
+    			}
+    			if !ok {
+    				t.Log(l - 1 - i)
+    				t.Log((l - 1 - i) % 4)
+    				t.Fatalf("%d: got: %q", v, got)
+    			}
+    		}
+    	})
+    }
+0:44 SEARCH searching: testList
+    Found 17 matches
+    D:\a\_temp\run-work\go-humanize\go-humanize\times_test.go:
+      Line 11: 	testList{
+    
+      Line 43: 	testList{
+    
+      Line 51: 	testList{
+    
+      Line 65: 	testList{
+    
+      Line 113: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\ordinals_test.go:
+      Line 8: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\ftoa_test.go:
+      Line 15: 	testList{
+    
+      Line 26: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\common_test.go:
+      Line 7: type testList []struct {
+    
+      Line 11: func (tl testList) validate(t *testing.T) {
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\comma_test.go:
+      Line 10: 	testList{
+    
+      Line 40: 	testList{
+    
+      Line 54: 	testList{
+    
+      Line 108: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\commaf_test.go:
+      Line 19: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\bytes_test.go:
+      Line 111: 	testList{
+    
+    
+    D:\a\_temp\run-work\go-humanize\go-humanize\bigbytes_test.go:
+      Line 104: 	testList{
+    
+1:15 WAIT still working
+1:17 EDIT editing comma.go
+    --- a/comma.go
+    +++ b/comma.go
+    @@ -6,39 +6,52 @@
+    -	// Shortcut for [0, 7]
+    -	if v&^0b111 == 0 {
+    -		return string([]byte{byte(v) + 48})
+    -	}
+    -
+    -	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    -	if v == math.MinInt64 {
+    -		return "-9,223,372,036,854,775,808"
+    -	}
+    -	// Counting the number of digits.
+    -	var count byte = 0
+    -	for n := v; n != 0; n = n / 10 {
+    -		count++
+    -	}
+    -
+    -	count += (count - 1) / 3
+    -	if v < 0 {
+    -		v = 0 - v
+    -		count++
+    -	}
+    -	output := make([]byte, count)
+    -	j := len(output) - 1
+    -
+    -	var counter byte = 0
+    -	for v > 9 {
+    -		output[j] = byte(v%10) + 48
+    -		v = v / 10
+    -		j--
+    -		if counter == 2 {
+    -			counter = 0
+    -			output[j] = ','
+    -			j--
+    -		} else {
+    -			counter++
+    -		}
+    -	}
+    -
+    -	output[j] = byte(v) + 48
+    -	if j == 1 {
+    +	return CommaWithSep(v, ",")
+    +}
+    +
+    +// CommaWithSep works like Comma, but places the given separator after
+    +// every three orders of magnitude instead of a comma, e.g. "." where a
+    +// period is the customary thousands separator.
+    +//
+    +// e.g. CommaWithSep(834142, ".") -> 834.142
+    +func CommaWithSep(v int64, sep string) string {
+    +	// Shortcut for [0, 7]
+    +	if v&^0b111 == 0 {
+    +		return string([]byte{byte(v) + 48})
+    +	}
+    +
+    +	neg := v < 0
+    +
+    +	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    +	if v == math.MinInt64 {
+    +		return "-9" + sep + "223" + sep + "372" + sep + "036" + sep + "854" + sep + "775" + sep + "808"
+    +	}
+    +	if neg {
+    +		v = 0 - v
+    +	}
+    +	// Counting the number of digits.
+    +	var count byte = 0
+    +	for n := v; n != 0; n = n / 10 {
+    +		count++
+    +	}
+    +
+    +	length := int(count) + int((count-1)/3)*len(sep)
+    +	if neg {
+    +		length++
+    +	}
+    +	output := make([]byte, length)
+    +	j := len(output) - 1
+    +
+    +	var counter byte = 0
+    +	for v > 9 {
+    +		output[j] = byte(v%10) + 48
+    +		v = v / 10
+    +		j--
+    +		if counter == 2 {
+    +			counter = 0
+    +			j -= len(sep)
+    +			copy(output[j+1:], sep)
+    +		} else {
+    +			counter++
+    +		}
+    +	}
+    +
+    +	output[j] = byte(v) + 48
+    +	if neg {
+1:25 EDIT editing comma_test.go
+    --- a/comma_test.go
+    +++ b/comma_test.go
+    @@ -4,0 +4,53 @@
+    +func TestCommasWithSep(t *testing.T) {
+    +	testList{
+    +		{"0", CommaWithSep(0, "."), "0"},
+    +		{"10", CommaWithSep(10, "."), "10"},
+    +		{"100", CommaWithSep(100, "."), "100"},
+    +		{"1.000", CommaWithSep(1000, "."), "1.000"},
+    +		{"10.000", CommaWithSep(10000, "."), "10.000"},
+    +		{"100.000", CommaWithSep(100000, "."), "100.000"},
+    +		{"10.000.000", CommaWithSep(10000000, "."), "10.000.000"},
+    +		{"10.100.000", CommaWithSep(10100000, "."), "10.100.000"},
+    +		{"10.010.000", CommaWithSep(10010000, "."), "10.010.000"},
+    +		{"10.001.000", CommaWithSep(10001000, "."), "10.001.000"},
+    +		{"123.456.789", CommaWithSep(123456789, "."), "123.456.789"},
+    +		{"maxint", CommaWithSep(9.223372e+18, "."), "9.223.372.000.000.000.000"},
+    +		{"math.maxint", CommaWithSep(math.MaxInt64, "."), "9.223.372.036.854.775.807"},
+    +		{"math.minint", CommaWithSep(math.MinInt64, "."), "-9.223.372.036.854.775.808"},
+    +		{"minint", CommaWithSep(-9.223372e+18, "."), "-9.223.372.000.000.000.000"},
+    +		{"-123.456.789", CommaWithSep(-123456789, "."), "-123.456.789"},
+    +		{"-10.100.000", CommaWithSep(-10100000, "."), "-10.100.000"},
+    +		{"-10.010.000", CommaWithSep(-10010000, "."), "-10.010.000"},
+    +		{"-10.001.000", CommaWithSep(-10001000, "."), "-10.001.000"},
+    +		{"-10.000.000", CommaWithSep(-10000000, "."), "-10.000.000"},
+    +		{"-100.000", CommaWithSep(-100000, "."), "-100.000"},
+    +		{"-10.000", CommaWithSep(-10000, "."), "-10.000"},
+    +		{"-1.000", CommaWithSep(-1000, "."), "-1.000"},
+    +		{"-100", CommaWithSep(-100, "."), "-100"},
+    +		{"-10", CommaWithSep(-10, "."), "-10"},
+    +		{"space sep", CommaWithSep(1234567890, " "), "1 234 567 890"},
+    +		{"multi-byte sep", CommaWithSep(1234567, "·"), "1·234·567"},
+    +		{"multi-char sep", CommaWithSep(1234567, "--"), "1--234--567"},
+    +		{"empty sep", CommaWithSep(1234567, ""), "1234567"},
+    +		{"comma sep", CommaWithSep(123456789, ","), "123,456,789"},
+    +		{"comma sep minint matches Comma", CommaWithSep(math.MinInt64, ","), Comma(math.MinInt64)},
+    +		{"comma sep maxint matches Comma", CommaWithSep(math.MaxInt64, ","), Comma(math.MaxInt64)},
+    +	}.validate(t)
+    +}
+    +
+    +func TestCommaWithSepMatchesComma(t *testing.T) {
+    +	values := []int64{
+    +		0, 7, 8, 9, 10, 99, 100, 999, 1000, 1001, 999999, 1000000,
+    +		-1, -7, -8, -9, -10, -100, -1000, -123456789,
+    +		math.MaxInt64 - 1, math.MaxInt64,
+    +		math.MinInt64 + 1, math.MinInt64,
+    +	}
+    +
+    +	for _, v := range values {
+    +		got, want := CommaWithSep(v, ","), Comma(v)
+    +		if got != want {
+    +			t.Errorf("CommaWithSep(%d, \",\") = %q, want %q", v, got, want)
+    +		}
+    +	}
+    +}
+    +
+1:28 EDIT editing comma_test.go
+    --- a/comma_test.go
+    +++ b/comma_test.go
+    @@ -6,0 +6,6 @@
+    +
+    +func BenchmarkCommasWithSep(b *testing.B) {
+    +	for i := 0; i < b.N; i++ {
+    +		CommaWithSep(1234567890, ".")
+    +	}
+    +}
+1:30 RUN running `gofmt -l comma.go comma_test.go && go vet ./... && go test -run "Comma" -v ./...`
+    comma.go
+    comma_test.go
+    === RUN   TestCommas
+    --- PASS: TestCommas (0.00s)
+    === RUN   TestCommasWithSep
+    --- PASS: TestCommasWithSep (0.00s)
+    === RUN   TestCommaWithSepMatchesComma
+    --- PASS: TestCommaWithSepMatchesComma (0.00s)
+    === RUN   TestCommafWithDigits
+    --- PASS: TestCommafWithDigits (0.00s)
+    === RUN   TestCommafs
+    --- PASS: TestCommafs (0.00s)
+    === RUN   TestBigCommas
+    --- PASS: TestBigCommas (0.00s)
+    === RUN   TestVeryBigCommas
+    --- PASS: TestVeryBigCommas (0.00s)
+    === RUN   TestParseComma
+    --- PASS: TestParseComma (0.00s)
+    === RUN   TestParseCommaErrors
+    --- PASS: TestParseCommaErrors (0.00s)
+    === RUN   TestParseCommaf
+    --- PASS: TestParseCommaf (0.00s)
+    === RUN   TestParseCommafErrors
+    --- PASS: TestParseCommafErrors (0.00s)
+    === RUN   TestCommafWithDigitsSpecialValues
+    --- PASS: TestCommafWithDigitsSpecialValues (0.00s)
+    === RUN   TestBigCommafs
+    --- PASS: TestBigCommafs (0.00s)
+    === RUN   FuzzComma
+    === RUN   FuzzComma/seed#0
+    === RUN   FuzzComma/seed#1
+    === RUN   FuzzComma/seed#2
+    === RUN   FuzzComma/seed#3
+    === RUN   FuzzComma/seed#4
+    === RUN   FuzzComma/seed#5
+    === RUN   FuzzComma/seed#6
+    === RUN   FuzzComma/seed#7
+    === RUN   FuzzComma/seed#8
+    === RUN   FuzzComma/seed#9
+    --- PASS: FuzzComma (0.00s)
+        --- PASS: FuzzComma/seed#0 (0.00s)
+        --- PASS: FuzzComma/seed#1 (0.00s)
+        --- PASS: FuzzComma/seed#2 (0.00s)
+        --- PASS: FuzzComma/seed#3 (0.00s)
+        --- PASS: FuzzComma/seed#4 (0.00s)
+        --- PASS: FuzzComma/seed#5 (0.00s)
+        --- PASS: FuzzComma/seed#6 (0.00s)
+        --- PASS: FuzzComma/seed#7 (0.00s)
+        --- PASS: FuzzComma/seed#8 (0.00s)
+        --- PASS: FuzzComma/seed#9 (0.00s)
+    === RUN   FuzzBigCommaf
+    === RUN   FuzzBigCommaf/seed#0
+    === RUN   FuzzBigCommaf/seed#1
+    === RUN   FuzzBigCommaf/seed#2
+    === RUN   FuzzBigCommaf/seed#3
+    === RUN   FuzzBigCommaf/seed#4
+    === RUN   FuzzBigCommaf/seed#5
+    === RUN   FuzzBigCommaf/seed#6
+    === RUN   FuzzBigCommaf/seed#7
+    === RUN   FuzzBigCommaf/seed#8
+1:30 WAIT the agent asks: The agent wants to run: gofmt -l comma.go comma_test.go && go vet ./... && go test -run "Comma" -v ./... (D:\a\_temp\run-work\go-humanize\go-humanize)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: gofmt -l comma.go comma_test.go && go vet ./... && go test -run "Comma" -v ./... (D:\a\_temp\run-work\go-humanize\go-humanize)
+1:44 RUN running `gofmt -d comma.go comma_test.go`
+    diff comma.go.orig comma.go
+    --- comma.go.orig
+    +++ comma.go
+    @@ -1,182 +1,182 @@
+    -package humanize
+    -
+    -import (
+    -	"bytes"
+    -	"math"
+    -	"math/big"
+    -	"strconv"
+    -	"strings"
+    -)
+    -
+    -// Comma produces a string form of the given number in base 10 with
+    -// commas after every three orders of magnitude.
+    -//
+    -// e.g. Comma(834142) -> 834,142
+    -func Comma(v int64) string {
+    -	return CommaWithSep(v, ",")
+    -}
+    -
+    -// CommaWithSep works like Comma, but places the given separator after
+    -// every three orders of magnitude instead of a comma, e.g. "." where a
+    -// period is the customary thousands separator.
+    -//
+    -// e.g. CommaWithSep(834142, ".") -> 834.142
+    -func CommaWithSep(v int64, sep string) string {
+    -	// Shortcut for [0, 7]
+    -	if v&^0b111 == 0 {
+    -		return string([]byte{byte(v) + 48})
+    -	}
+    -
+    -	neg := v < 0
+    -
+    -	// Min int64 can't be negated to a usable value, so it has to be special cased.
+    -	if v == math.MinInt64 {
+    -		return "-9" + sep + "223" + sep + "372" + sep + "036" + sep + "854" + sep + "775" + sep + "808"
+    -	}
+    -	if neg {
+    -		v = 0 - v
+    -	}
+    -	// Counting the number of digits.
+    -	var count byte = 0
+    -	for n := v; n != 0; n = n / 10 {
+    -		count++
+    -	}
+    -
+    -	length := int(count) + int((count-1)/3)*len(sep)
+    -	if neg {
+    -		length++
+    -	}
+    -	output := make([]byte, length)
+    -	j := len(output) - 1
+    -
+    -	var counter byte = 0
+    -	for v > 9 {
+    -		output[j] = byte(v%10) + 48
+    -		v = v / 10
+    -		j--
+1:44 WAIT the agent asks: The agent wants to run: gofmt -d comma.go comma_test.go (D:\a\_temp\run-work\go-humanize\go-humanize)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:44 CHANGE you answered: Allow
+    The agent wants to run: gofmt -d comma.go comma_test.go (D:\a\_temp\run-work\go-humanize\go-humanize)
+1:51 RUN running `gofmt -l . ; git config core.autocrlf ; git diff --stat`
+    big.go
+    bigbytes.go
+    bigbytes_test.go
+    bytes.go
+    bytes_test.go
+    comma.go
+    comma_fuzz_test.go
+    comma_test.go
+    commaf.go
+    commaf_fuzz_test.go
+    commaf_test.go
+    common_test.go
+    english\words.go
+    english\words_test.go
+    ftoa.go
+    ftoa_precision_test.go
+    ftoa_test.go
+    humanize.go
+    number.go
+    number_test.go
+    ordinals.go
+    ordinals_test.go
+    si.go
+    si_test.go
+    times.go
+    times_test.go
+    true
+     comma.go      | 31 ++++++++++++++++++++++---------
+     comma_test.go | 59 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+     2 files changed, 81 insertions(+), 9 deletions(-)
+    
+1:51 WAIT the agent asks: The agent wants to run: gofmt -l . ; git config core.autocrlf ; git diff --stat (D:\a\_temp\run-work\go-humanize\go-humanize)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: gofmt -l . ; git config core.autocrlf ; git diff --stat (D:\a\_temp\run-work\go-humanize\go-humanize)
+2:00 CHANGE 2 files changed in your folder – Discard puts them back
+    comma.go +22/-9
+    comma_test.go +59/-0

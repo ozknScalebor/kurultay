@@ -1,0 +1,84 @@
+--- a/include/nanogui/button.h
++++ b/include/nanogui/button.h
+@@ -66,6 +66,12 @@
+     /// Sets the background color of this Button.
+     void setBackgroundColor(const Color &backgroundColor) { mBackgroundColor = backgroundColor; }
+ 
++    /// Returns the corner radius of this Button (``-1`` means use the theme default).
++    float cornerRadius() const { return mCornerRadius; }
++
++    /// Sets the corner radius of this Button (``-1`` means use the theme default).
++    void setCornerRadius(float cornerRadius) { mCornerRadius = cornerRadius; }
++
+     /// Returns the text color of the caption of this Button.
+     const Color &textColor() const { return mTextColor; }
+ 
+@@ -157,6 +163,9 @@
+ 
+     /// The background color of this Button.
+     Color mBackgroundColor;
++
++    /// The corner radius of this Button (``-1`` means use the theme default).
++    float mCornerRadius;
+ 
+     /// The color of the caption text of this Button.
+     Color mTextColor;
+--- a/src/button.cpp
++++ b/src/button.cpp
+@@ -20,7 +20,7 @@
+     : Widget(parent), mCaption(caption), mIcon(icon),
+       mIconPosition(IconPosition::LeftCentered), mPushed(false),
+       mFlags(NormalButton), mBackgroundColor(Color(0, 0)),
+-      mTextColor(Color(0, 0)) { }
++      mCornerRadius(-1.0f), mTextColor(Color(0, 0)) { }
+ 
+ Vector2i Button::preferredSize(NVGcontext *ctx) const {
+     int fontSize = mFontSize == -1 ? mTheme->mButtonFontSize : mFontSize;
+@@ -117,10 +117,13 @@
+         gradBot = mTheme->mButtonGradientBotFocused;
+     }
+ 
++    float cr = mCornerRadius >= 0.0f ? mCornerRadius
++                                     : (float) mTheme->mButtonCornerRadius;
++
+     nvgBeginPath(ctx);
+ 
+     nvgRoundedRect(ctx, mPos.x() + 1, mPos.y() + 1.0f, mSize.x() - 2,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius - 1);
++                   mSize.y() - 2, cr - 1);
+ 
+     if (mBackgroundColor.w() != 0) {
+         nvgFillColor(ctx, Color(mBackgroundColor.head<3>(), 1.f));
+@@ -142,13 +145,13 @@
+     nvgBeginPath(ctx);
+     nvgStrokeWidth(ctx, 1.0f);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + (mPushed ? 0.5f : 1.5f), mSize.x() - 1,
+-                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), mTheme->mButtonCornerRadius);
++                   mSize.y() - 1 - (mPushed ? 0.0f : 1.0f), cr);
+     nvgStrokeColor(ctx, mTheme->mBorderLight);
+     nvgStroke(ctx);
+ 
+     nvgBeginPath(ctx);
+     nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + 0.5f, mSize.x() - 1,
+-                   mSize.y() - 2, mTheme->mButtonCornerRadius);
++                   mSize.y() - 2, cr);
+     nvgStrokeColor(ctx, mTheme->mBorderDark);
+     nvgStroke(ctx);
+ 
+@@ -226,6 +229,7 @@
+     s.set("pushed", mPushed);
+     s.set("flags", mFlags);
+     s.set("backgroundColor", mBackgroundColor);
++    s.set("cornerRadius", mCornerRadius);
+     s.set("textColor", mTextColor);
+ }
+ 
+@@ -237,6 +241,8 @@
+     if (!s.get("pushed", mPushed)) return false;
+     if (!s.get("flags", mFlags)) return false;
+     if (!s.get("backgroundColor", mBackgroundColor)) return false;
++    if (!s.get("cornerRadius", mCornerRadius))
++        mCornerRadius = -1.0f; /* older saves: fall back to theme default */
+     if (!s.get("textColor", mTextColor)) return false;
+     return true;
+ }

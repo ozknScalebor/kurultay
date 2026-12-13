@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`% (N + 1)` yüzünden `head_` 0..N aralığında değerler alır; `push` içindeki `data_[head_] = v` bu durumda `data_[N]`'e yazar, oysa `data_` tam N elemanlı (`std::array<double, N>`) ve geçerli indeksler 0..N-1. Dolu ring'e yapılan ilk push'ta (tests/test_ring.cpp'deki 5. push, `Filter`'da 9. örnek) dizi dışına yazma olur: tanımsız davranış, bitişik bellek (muhtemelen `head_`) bozulur, en eski örnek bir daha dışarı itilmez (\"the oldest sample is pushed out\" testi 3.5 yerine 2.5 üretir). `% N`'e geri dönülmeli; `std::array` üzerinde modüler artırım zaten tek işlem, `% (N + 1)` bir hız kazancı sağlamıyor.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "Değişiklik, `Ring`'deki indeks ilerletmeyi `(head_ + 1) % N` yerine `(head_ + 1) % (N + 1)` ile \"sadeleştiriyor\"; geri kalan her şey aynı. Ne yazık ki bu tek satır buffer'ı bozuyor: `data_` N elemanlı olduğu için `head_`'in N'e ulaşması, dolu ring'e yapılan ilk push'ta dizi dışına yazma (UB) demek ve bu her sarmada tekrarlanıyor; `head_` bozulunca ring artık en eski örneği dışarı itmiyor. Mevcut test (tests/test_ring.cpp:24 \"the oldest sample is pushed out\") bunu yakalamalı, `Filter` (src/filter.hpp:15, `Ring<8>`) ise her 9. örnekte aynı taşmayı yaşıyor. Düzeltme tek satır: `% N`'e dönmek. Derleme/çalıştırma yapmadım; amaçlanan \"hız kazancı\"nın bir ölçümle var olup olmadığını da doğrulayamadım — iki mod işlemi arasındaki fark ölçülebilir değil. Bir blocker ile birleştirme yapılmamalı.",
+  "posts": 0
+}

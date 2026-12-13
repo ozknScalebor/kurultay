@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "tests/test_ring.cpp",
+      "line": 28,
+      "severity": "nit",
+      "body": "min() testleri yalnızca kısmi (3 örnek) ve boş halkayı kapsıyor; average/last için de yapılan \"dolü halka + en eski örneğin dışarı atılması\" durumu min() için yok. Tam halkada taramanın data_[0..N) üzerinden (head_'den değil) yapıldığını sabitleyen bir satır, ileride head_'den başlatma gibi bir değişikliğin sessizce geçmesini engeller. Kod şu haliyle doğru, bu yalnızca kapsama notu.",
+      "suggestion": "  eq(1.0, m.min(), \"the smallest sample\");\n  m.push(4.0);\n  eq(1.0, m.min(), \"a full ring\");\n  m.push(5.0);\n  eq(1.0, m.min(), \"the minimum survives the wrap\");"
+    }
+  ],
+  "summary": "Değişiklik, `Ring` şablonuna tutulan en küçük örneği döndüren `min()` fonksiyonunu ve iki testini ekliyor; boş halka için `average()` ile aynı 0.0 sözleşmesini izliyor. Kodu boş, kısmi ve dolü (sarmalanmış) durumlar için satır satır izledim: üçünde de doğru; tek kullanıcısı olan `Filter` (src/filter.hpp:11) etkilenmiyor ve testler değişiklik olmadan kalırsa düşer. Tek bulgu, nit düzeyinde bir kapsama notu: `min()` için dolü halka / en eski örneğin dışarı atılması durumu test edilmemiş. Onun dışında bir sorun bulamadım; çalıştırma yapamadığım için derleme davranışını (ör. MSVC'nin `min` makrosu gibi ortam bağımlı etkileri) gözden geçiremedim, ancak test dosyası `windows.h` içermediğinden bir sorun görünmüyor.",
+  "posts": 0
+}

@@ -1,0 +1,1 @@
+`DefaultSAMBoxLoader` sınıfında. Sayfa sayısı, SAMBox ile açılan belgeden `document.getNumberOfPages()` ile okunup `descriptor.pages(...)` ile `PdfDocumentDescriptor`'a yazılır (pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java:43).

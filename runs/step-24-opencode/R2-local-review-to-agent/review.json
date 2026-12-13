@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "Bu değişiklik 88 dosyada satır sonu (CRLF→LF) normalizasyonu yapıyor ve tek gerçek içerik değişikliği olarak `src/humanize/bounds.py` adlı yeni modülü ekliyor. Kodun geri kalanını (`number.py`, `time.py`, `filesize.py`, `i18n.py`, testler, `tox.ini`, konfigürasyon dosyaları) satır satır inceledim: eklenen ve silinen satırlar birebir aynı, gizlenmiş bir mantık değişikliği yok; test beklentileri uygulamayla tutarlı.\n\nSes kısıtlı buldum ama tek gerçek sorun yeni modülde: `limit`, `value > high` durumunda `high` yerine `low` döndürüyor — bu değişikliğin işlevsel çekirdeğinde bariz bir hata (blocker). Ayrıca dosya mypy strict ve ruff `required-imports` kurallarını ihlal ettiği için CI'ın lint/mypy adımları düşer (major + minor). Modülün hiçbir çağıranı ve testi yok; o hatalı dalı yakalayacak bir test eklenmeli. Depoda `.gitattributes` olmadığını da gördüm; satır sonu normalizasyonu kalıcı olsun isteniyorsa eklenmesi düşünülebilir (yorum olarak işaretledim, kural gereği biçim konusuna satır yorumu yapmadım). Doğrulayamadıklarım: `.po` dosyalarının içeriğini ve GitHub Actions kilit dosyasının upstream doğrulamasını çalıştırmadan teyit edemedim — içerik farkı görünmüyor, CI'daki \"Translation catalogs up to date\" işi bunu zaten denetliyor.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "Üst sınır aşımında `low` döndürülüyor; docstring \"value limited to the range [low, high]\" diyor ama `limit(10, 0, 5)` 5 yerine 0 döndürüyor. Burada `high` döndürülmeli. (Bu modülün hiçbir çağıranı ve testi yok; bir test bu hatayı hemen yakalardı.)",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "major",
+      "body": "pyproject.toml'da `[tool.mypy] strict = true` ve tox/CI `mypy .` çalıştırıyor; strict modda tipsiz tanım \"Function is missing a type annotation\" hatası verir, yani mypy CI adımı bu dosya yüzünden düşer. Depodaki diğer tüm fonksiyonlar tip ipucu taşıyor.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "def limit(value: float, low: float, high: float) -> float:"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "ruff yapılandırması (`lint.isort.required-imports = [\"from __future__ import annotations\"]`, `lint.extend-select` içinde \"I\") bu içeri aktarmayı her dosyada zorunlu tutuyor (I002); bu dosyada eksik, CI'daki prek/ruff lint adımı hata raporlar.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "from __future__ import annotations"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2026-12-13T23-22-44-c39ef9"
+  },
+  "final": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

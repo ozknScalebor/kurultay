@@ -1,0 +1,1 @@
+`LongColumn.SIZE` sütunu kaldırıldı (pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:46). Tabloda artık Name, Pages ve Last Modified sütunları var; `LongColumn` içeri aktarımı `LAST_MODIFIED` için hâlâ kullanıldığından dokunulmadı.

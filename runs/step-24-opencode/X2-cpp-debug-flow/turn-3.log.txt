@@ -1,0 +1,71 @@
+## Work – 9 steps (0:18) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading tests/test_ring.cpp
+    // Plain tests (no framework): build tests/test_ring.cpp with -Isrc and any C++17 compiler, then run it
+    #include <cmath>
+    #include <cstdio>
+    
+    #include "filter.hpp"
+    #include "ring.hpp"
+    
+    static int failed = 0;
+    
+    static void eq(double want, double got, const char* what) {
+      if (std::fabs(want - got) > 1e-9) {
+        std::printf("FAIL %s: expected %g, got %g\n", what, want, got);
+        ++failed;
+      } else {
+        std::printf("ok   %s\n", what);
+      }
+    }
+    
+    int main() {
+      olcum::Ring<4> r;
+      for (double v : {1.0, 2.0, 3.0, 4.0}) r.push(v);
+      eq(2.5, r.average(), "a full ring");
+      r.push(5.0);
+      eq(3.5, r.average(), "the oldest sample is pushed out");
+      eq(5.0, r.last(), "the newest sample");
+      olcum::Ring<4> empty;
+      eq(0.0, empty.average(), "an empty ring");
+      if (failed) {
+        std::printf("%d test(s) failed\n", failed);
+        return 1;
+      }
+      std::printf("all tests passed\n");
+      return 0;
+    }
+0:04 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -2,1 +2,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:06 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -3,0 +3,5 @@
+    +  olcum::Ring<8> warmup;
+    +  for (double v : {10.0, 20.0, 30.0}) warmup.push(v);
+    +  eq(20.0, warmup.average(), "a ring that is not full yet");
+    +  olcum::Filter f;
+    +  eq(7.5, f.add(7.5), "the filter after one sample");
+0:10 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe"`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a ring that is not full yet
+    ok   the filter after one sample
+    all tests passed
+    
+0:10 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:18 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +5/-0

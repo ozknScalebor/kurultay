@@ -1,0 +1,1 @@
+Kaldırıldı: artık tabloda Name ve Pages sütunları var; `LongColumn` içeri aktarımı da kaldırıldı çünkü artık kullanılmıyor.

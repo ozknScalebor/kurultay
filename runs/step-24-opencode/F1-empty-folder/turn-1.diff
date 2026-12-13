@@ -1,0 +1,110 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,40 @@
++import argparse
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("Sayı listesi boş olamaz")
++    return sum(sayilar) / len(sayilar)
++
++
++def sayilara_donustur(kelimeler):
++    sayilar = []
++    for kelime in kelimeler:
++        try:
++            sayilar.append(float(kelime))
++        except ValueError:
++            raise ValueError(f"Geçersiz sayı: {kelime!r}")
++    return sayilar
++
++
++def main(argv=None):
++    cozumleyici = argparse.ArgumentParser(
++        description="Komut satırından verilen sayıların ortalamasını yazar."
++    )
++    cozumleyici.add_argument("sayilar", nargs="+", help="Ortalaması alınacak sayılar")
++    args = cozumleyici.parse_args(argv)
++
++    try:
++        sayilar = sayilara_donustur(args.sayilar)
++        sonuc = ortalama(sayilar)
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++
++    print(sonuc)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,64 @@
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++from ortalama import main, ortalama, sayilara_donustur
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5]), 2.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-4, 4]), 0.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class SayilaraDonusturTest(unittest.TestCase):
++    def test_tam_ve_ondalikli(self):
++        self.assertEqual(sayilara_donustur(["1", "2.5"]), [1.0, 2.5])
++
++    def test_gecersiz_girdi_hata_verir(self):
++        with self.assertRaises(ValueError):
++            sayilara_donustur(["1", "abc"])
++
++
++class MainTest(unittest.TestCase):
++    def _calistir(self, argv):
++        cikti = io.StringIO()
++        hata = io.StringIO()
++        with redirect_stdout(cikti), redirect_stderr(hata):
++            try:
++                kod = main(argv)
++            except SystemExit as cikis:
++                kod = cikis.code
++        return kod, cikti.getvalue(), hata.getvalue()
++
++    def test_normal_cikti(self):
++        kod, cikti, hata = self._calistir(["1", "2", "3"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti, "2.0\n")
++        self.assertEqual(hata, "")
++
++    def test_gecersiz_sayi_hata_kodu_bir(self):
++        kod, cikti, hata = self._calistir(["1", "x"])
++        self.assertEqual(kod, 1)
++        self.assertIn("Geçersiz sayı", hata)
++
++    def test_sayi_verilmezse_hata_kodu_iki(self):
++        kod, cikti, hata = self._calistir([])
++        self.assertEqual(kod, 2)
++        self.assertIn("required", hata)
++
++
++if __name__ == "__main__":
++    unittest.main()

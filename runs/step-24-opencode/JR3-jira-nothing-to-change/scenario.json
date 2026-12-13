@@ -1,0 +1,48 @@
+{
+  "id": "JR3-jira-nothing-to-change",
+  "group": "jira",
+  "title": "A Jira issue that asks for what the code already does: no merge request, a comment that says so",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "no-change",
+      "comment": "değişiklik|gerek|zaten|already|no change|nothing|sorun"
+    },
+    "noChange": true
+  },
+  "platform": "win32",
+  "started": "2026-12-13T23:15:29.374Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-3",
+      "jira": true,
+      "text": "Sipariş toplamı kuruşa yuvarlanmalı\nSipariş toplamı (Siparis.toplam) iki ondalık basamağa, yani kuruşa yuvarlanmalı; 10,005 gibi ara değerler ekranda üç basamakla görünmemeli. Kod zaten böyleyse değişiklik yapmayın, durumu yazın.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR3-jira-nothing-to-change-remote.git,target_branch:main}",
+      "result": {
+        "status": "no-change",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 28.425
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 217,
+      "what": "Jira issue KUR-3: Sipariş toplamı kuruşa yuvarlanmalı"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "jira": {
+    "status": "no-change",
+    "branch": "kurultay/KUR-3",
+    "mrs": [],
+    "comments": [
+      "Kurultay checked this issue and found nothing to change:\nThe code at src/siparis/Siparis.java:25-29 already rounds to kuruş with `Math.round(t * 100) / 100.0`, and `ozet()` formats with `%8.2f`. Per the issue (\"kod zaten böyleyse değişiklik yapmayın\"), I'll verify with the build and tests without changing anything.\n\n**Durum: Değişiklik gerekmedi — kod istenen davranışı zaten içeriyor.**\n\n- `Siparis.toplam()` (src/siparis/Siparis.java:28) toplamı `Math.round(t * 100) / 100.0` ile kuruşa (iki ondalık basamağa) yuvarlıyor; 10,005 gibi ara değerler dışarı çıkmıyor.\n- Müşteriye gösterilen `ozet()` de `%8.2f` ile iki basamaklı biçimlendiriyor (src/siparis/Siparis.java:35,37).\n\nBundan dolayı hiçbir dosya değişmedi, commit de yapılmadı. Derleme ve testler başarılı geçti:\n\n```\njavac -d out src/siparis/*.java test/siparis/*.java  → derleme sorunsuz\njava -cp out siparis.SiparisTest                     → 3/3 test geçti (\"all tests passed\")\n```\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+    ],
+    "commits": []
+  },
+  "seconds": 28.643
+}

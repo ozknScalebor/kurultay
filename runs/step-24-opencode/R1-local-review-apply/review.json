@@ -1,0 +1,52 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "Doğrulama tamamlandı — `.py` dosyaları da CRLF (tr_TR `.po` ve `filesize.py`'de CR teyit edildi; yalnızca yeni `bounds.py` LF). İncelemedeki her iddia artık doğrudan kanıtlı: dört bulgu (bloklayıcı: `bounds.py:6` yanlış sınır; bloklayıcı: 87 dosyanın LF→CRLF çevrilmesi `update-translations.sh`'ı ve CI'ı kırıyor; minor: ölü modül; minor: lint/mypy kapılarında başarısız) `kurultay` inceleme aracına kaydedildi ve onaylandı. Başka ek adım yok; inceleme tamamlandı.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "Üst sınır aşıldığında yanlış değer dönüyor: `value > high` durumunda fonksiyon `low` döndürüyor, sınırın kendisini (`high`) döndürmesi gerekir. Örneğin `limit(100, 0, 10)` şu an 0 verir; doğru sonuç 10'dur.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "scripts/update-translations.sh",
+      "line": 1,
+      "severity": "blocker",
+      "body": "Bu değişiklik, içeriği birebir aynı olan 87 dosyanın tamamını LF yerine CRLF satır sonlarıyla yeniden yazmış (çalışma dizinindeki dosyalarda `\\r` doğrulandı; diff'te her satır değişmiş görünüyor ama metin aynı). Bu dosya CRLF ile Linux'ta çalışmaz: `set -e\\r` geçersiz seçenek hatası verir, `\\` ile biten devam satırları bozulur; CI'daki `translations` job'ı (`.github/workflows/test.yml`) ve `bash scripts/update-translations.sh` çalıştıran `tests/test_i18n.py::test_update_translations` kırılır. Lütfen dosyaları LF satır sonlarıyla kaydedip değişikliği yalnızca gerçek içerik değişikliğine (src/humanize/bounds.py) indirmeyin; kalıcı çözüm olarak bir `.gitattributes` da düşünülebilir.",
+      "text": "set -e\r"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Yeni modül hiçbir yerden kullanılmıyor: `humanize/__init__.py`'de import'u, `__all__`/`__lazy_modules__` girdisi yok, repoda çağıran kod ve test de yok. Ölü kod olarak birleştirmek yerine ya dosyayı kaldırın ya da bir kullanım noktası ve testiyle birlikte ekleyin.",
+      "text": "def limit(value, low, high):"
+    },
+    {
+      "id": "f4",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Bu haliyle repodaki kalite kapılarını geçemez: modül docstring'i yok (ruff \"D\" seçili → D100), `from __future__ import annotations` eksik (`lint.isort.required-imports` → I002) ve tipsiz `def limit(...)` strict modda `mypy .` çalıştıran `tox -e mypy` job'ında hata verir.",
+      "text": "def limit(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n",
+    "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n",
+    "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+  }
+}
