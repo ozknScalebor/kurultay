@@ -1,0 +1,78 @@
+{
+  "summary": "1 scenarios: 1 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "W1-flow-analyse-ask-do",
+      "title": "A conversation: analyse, ask, ask again, then do one of the things talked about",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 425.421,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/time\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "tests/test_time\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/precisedelta/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/tr_TR|activate/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: nothing changed → 4: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 30.087
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 24.061
+        },
+        {
+          "n": 3,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 52.103
+        },
+        {
+          "n": 4,
+          "status": "done",
+          "files": [
+            "src/humanize/time.py",
+            "tests/test_time.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 318.61
+        }
+      ]
+    }
+  ]
+}
