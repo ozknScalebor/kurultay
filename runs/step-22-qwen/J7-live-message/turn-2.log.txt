@@ -1,0 +1,62 @@
+## Work – 10 steps (0:35) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:04 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -47,1 +47,1 @@
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +                IntColumn.PAGES);
+0:08 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:11 RUN running `type nul > "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties" && mvn -q -P-ci-javafx-provided -am -pl pdfsam-tools/pdfsam-extract -Dtest=ExtractSelectionPaneTest,ExtractParametersBuilderTest,ExtractOptionsPaneTest -Dsurefire.failIfNoSpecifiedTests=false test`
+    Directory: (root)
+    Output (stdout and stderr combined): WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    Initializing JavaFX thread
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 8:17:58 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @2aa5fe93'
+    JavaFX initialized
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5360
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:11 WAIT the agent asks: The agent wants to run: type nul > "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties" && mvn -q -P-ci-javafx-provided -am -pl pdfsam-tools/pdfsam-extract -Dtest=ExtractSelectionPaneTest,ExtractParametersBuilderTest,ExtractOptionsPaneTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Refresh placeholder and run …
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:11 CHANGE you answered: Allow
+    The agent wants to run: type nul > "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties" && mvn -q -P-ci-javafx-provided -am -pl pdfsam-tools/pdfsam-extract -Dtest=ExtractSelectionPaneTest,ExtractParametersBuilderTest,ExtractOptionsPaneTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Refresh placeholder and run extract tests)
+0:29 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    @@ -3,1 +3,1 @@
+    -description: User iterates on pdfsam tool file tables — merge (Size+Last modified) and rotate (Last modified) and extract (Size) removals done 2026-12-13; FileColumn.FOLDER (full parent path, after Name) added to all four table tools 2026-12-13
+    +description: User iterates on pdfsam tool file tables — merge and extract both dropped Size+Last modified 2026-12-13, rotate dropped Last modified; FileColumn.FOLDER (full parent path, after Name) added to all four table tools 2026-12-13
+0:32 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    @@ -18,1 +18,1 @@
+    -The user iterates on the pdfsam tools' file tables one change at a time. As of 2026-12-13: merge (MergeSelectionPane) dropped Size+Last modified, rotate (RotateSelectionPane) dropped Last modified, extract (ExtractSelectionPane) dropped Size (kept Last modified, so its LongColumn import stays), and a new Folder column was added to ALL four table tools — merge, rotate, alternate-mix, extract — as…
+    +The user iterates on the pdfsam tools' file tables one change at a time. As of 2026-12-13: merge (MergeSelectionPane) and extract (ExtractSelectionPane) both dropped Size+Last modified (no LongColumn import left in either), rotate (RotateSelectionPane) dropped Last modified, and a new Folder column was added to ALL four table tools — merge, rotate, alternate-mix, extract — as `FileColumn.FOLDER`…
+0:35 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2

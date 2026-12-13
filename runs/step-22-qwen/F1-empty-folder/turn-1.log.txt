@@ -1,0 +1,132 @@
+## Work – 9 steps (0:36) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:24 EDIT editing ortalama.py
+    --- a/ortalama.py
+    +++ b/ortalama.py
+    @@ -1,0 +1,35 @@
+    +"""Komut satırından verilen sayıların ortalamasını yazan küçük araç.
+    +
+    +Kullanım:
+    +    python ortalama.py <sayı> [<sayı> ...]
+    +"""
+    +
+    +import sys
+    +
+    +
+    +def ortalama(sayilar):
+    +    """Sayı listesinin aritmetik ortalamasını döndürür.
+    +
+    +    Boş liste verilirse ValueError yükseltir.
+    +    """
+    +    if not sayilar:
+    +        raise ValueError("Ortalama için en az bir sayı gerekli")
+    +    return sum(sayilar) / len(sayilar)
+    +
+    +
+    +def main(argv=None):
+    +    argv = sys.argv[1:] if argv is None else argv
+    +    if not argv:
+    +        print("Kullanım: python ortalama.py <sayı> [<sayı> ...]", file=sys.stderr)
+    +        return 2
+    +    try:
+    +        sayilar = [float(s) for s in argv]
+    +    except ValueError:
+    +        print("Hata: tüm girdiler sayı olmalı", file=sys.stderr)
+    +        return 2
+    +    print(ortalama(sayilar))
+    +    return 0
+    +
+    +
+    +if __name__ == "__main__":
+    +    sys.exit(main())
+0:26 EDIT editing test_ortalama.py
+    --- a/test_ortalama.py
+    +++ b/test_ortalama.py
+    @@ -1,0 +1,53 @@
+    +"""ortalama.py için birim testleri.
+    +
+    +Çalıştırma:
+    +    python -m unittest -v
+    +"""
+    +
+    +import io
+    +import unittest
+    +from contextlib import redirect_stderr, redirect_stdout
+    +
+    +from ortalama import main, ortalama
+    +
+    +
+    +class OrtalamaFonksiyonuTest(unittest.TestCase):
+    +    def test_basit_ortalama(self):
+    +        self.assertEqual(ortalama([1, 2, 3]), 2.0)
+    +
+    +    def test_tek_sayi(self):
+    +        self.assertEqual(ortalama([5]), 5.0)
+    +
+    +    def test_ondalikli_ve_negatif_sayilar(self):
+    +        self.assertAlmostEqual(ortalama([-1.5, 2.5, 5.0]), 2.0)
+    +
+    +    def test_bos_liste_hata_verir(self):
+    +        with self.assertRaises(ValueError):
+    +            ortalama([])
+    +
+    +
+    +class MainTest(unittest.TestCase):
+    +    def test_sayilarin_ortalamasini_yazdirir(self):
+    +        tampon = io.StringIO()
+    +        with redirect_stdout(tampon):
+    +            cikis = main(["1", "2", "3", "4"])
+    +        self.assertEqual(cikis, 0)
+    +        self.assertEqual(tampon.getvalue().strip(), "2.5")
+    +
+    +    def test_argumansiz_kullanim_mesaji_verir(self):
+    +        hata = io.StringIO()
+    +        with redirect_stderr(hata):
+    +            cikis = main([])
+    +        self.assertEqual(cikis, 2)
+    +        self.assertIn("Kullanım", hata.getvalue())
+    +
+    +    def test_gecersiz_girdi_hata_mesaji_verir(self):
+    +        hata = io.StringIO()
+    +        with redirect_stderr(hata):
+    +            cikis = main(["1", "abc"])
+    +        self.assertEqual(cikis, 2)
+    +        self.assertIn("sayı", hata.getvalue())
+    +
+    +
+    +if __name__ == "__main__":
+    +    unittest.main()
+0:29 RUN running `python ortalama.py 1 2 3 4 && python -m unittest -v`
+    Directory: D:\a\_temp\run-work\empty-1797193289869\boş proje
+    Output (stdout and stderr combined): 2.5
+    test_argumansiz_kullanim_mesaji_verir (test_ortalama.MainTest.test_argumansiz_kullanim_mesaji_verir) ... ok
+    test_gecersiz_girdi_hata_mesaji_verir (test_ortalama.MainTest.test_gecersiz_girdi_hata_mesaji_verir) ... ok
+    test_sayilarin_ortalamasini_yazdirir (test_ortalama.MainTest.test_sayilarin_ortalamasini_yazdirir) ... ok
+    test_basit_ortalama (test_ortalama.OrtalamaFonksiyonuTest.test_basit_ortalama) ... ok
+    test_bos_liste_hata_verir (test_ortalama.OrtalamaFonksiyonuTest.test_bos_liste_hata_verir) ... ok
+    test_ondalikli_ve_negatif_sayilar (test_ortalama.OrtalamaFonksiyonuTest.test_ondalikli_ve_negatif_sayilar) ... ok
+    test_tek_sayi (test_ortalama.OrtalamaFonksiyonuTest.test_tek_sayi) ... ok
+    
+    ----------------------------------------------------------------------
+    Ran 7 tests in 0.001s
+    
+    OK
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7592
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:29 WAIT the agent asks: The agent wants to run: python ortalama.py 1 2 3 4 && python -m unittest -v [in D:\a\_temp\run-work\empty-1797193289869\boş proje] (Ortalama aracını ve birim testlerini çalıştırır)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: python ortalama.py 1 2 3 4 && python -m unittest -v [in D:\a\_temp\run-work\empty-1797193289869\boş proje] (Ortalama aracını ve birim testlerini çalıştırır)
+0:36 CHANGE 4 files changed in your folder – Discard puts them back
+    __pycache__/ortalama.cpython-312.pyc +0/-0
+    __pycache__/test_ortalama.cpython-312.pyc +0/-0
+    ortalama.py +35/-0
+    test_ortalama.py +53/-0

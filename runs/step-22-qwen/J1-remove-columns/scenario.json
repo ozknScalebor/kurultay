@@ -1,0 +1,123 @@
+{
+  "id": "J1-remove-columns",
+  "group": "java",
+  "title": "Remove two columns of one table (the change at its origin)",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java",
+        "RotateSelectionPane.java",
+        "ExtractSelectionPane.java",
+        "AlternateMixSelectionPane.java"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T19:57:42.122Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T19-57-44-1",
+      "text": "Merge aracındaki dosya tablosundan Size ve Last modified sütunlarını kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T19-57-44-8ba9af-2026-12-13T19-57-44-1\\changes.diff",
+        "tokens": 1041986,
+        "requests": 35
+      },
+      "hasAnswer": true,
+      "events": 72,
+      "seconds": 280.624
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 23944,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 37978,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 39985,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 43987,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 52017,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 70116,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 74118,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 80128,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 88131,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 100156,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 104175,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 106187,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 132213,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 140253,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 156287,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 164294,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 188337,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 196356,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 282.529
+}

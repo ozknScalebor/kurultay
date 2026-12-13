@@ -1,0 +1,599 @@
+## Work – 50 steps (4:57) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:10 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -51,2 +51,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:10 RUN running `dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): File Not Found
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 2524
+    ! failed
+0:10 WAIT the agent asks: The agent wants to run: dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Check i18n placeholder file existence)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Check i18n placeholder file existence)
+0:19 RUN running `if not exist pdfsam-i18n\target\classes\org\pdfsam\i18n mkdir pdfsam-i18n\target\classes\org\pdfsam\i18n && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8772
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:19 WAIT the agent asks: The agent wants to run: if not exist pdfsam-i18n\target\classes\org\pdfsam\i18n mkdir pdfsam-i18n\target\classes\org\pdfsam\i18n && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate empty i18n placeholder file)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: if not exist pdfsam-i18n\target\classes\org\pdfsam\i18n mkdir pdfsam-i18n\target\classes\org\pdfsam\i18n && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate empty i18n placeholder file)
+0:23 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 5836
+    ! failed
+0:23 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test [timeout: 600000ms] (Run pdfsam-rotate module tests with -am)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test [timeout: 600000ms] (Run pdfsam-rotate module tests with -am)
+0:47 RUN running `type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): Messages_iw.properties
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5388
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:47 WAIT the agent asks: The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Create and verify i18n placeholder file)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Create and verify i18n placeholder file)
+0:50 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test`
+    Directory: (root)
+    Output (stdout and stderr combined): WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:06:12.167 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    20:06:16.216 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    20:06:16.218 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@3ed7821
+    20:06:16.226 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    20:06:17.139 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    20:06:22.050 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    20:06:26.396 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOGVIEW_ROWS_NUMBER: org.pdfsam.persistence.PersistenceException
+    20:06:26.400 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:06:26.417 [main] INFO org.pdfsam.core.context.ApplicationPersistentSettings::clean - Persistent application settings deleted
+    20:06:26.427 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:06:26.434 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:06:26.444 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: CLEAR_CONFIRMATION: org.pdfsam.persistence.PersistenceException
+    20:06:26.450 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOCALE: org.pdfsam.persistence.PersistenceException
+    20:06:27.048 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    20:06:27.048 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@70f68288
+    20:06:27.055 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    20:06:27.057 [main] INFO org.pdfsam.core.support.io.ObjectCollectionWriter::to - File C:\Users\RUNNER~1\AppData\Local\Temp\junit-471661867853820747\9497591830699195181.tmp saved
+    20:06:27.331 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    ! failed
+0:50 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test [timeout: 600000ms] (Run pdfsam-rotate module tests with -am)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test [timeout: 600000ms] (Run pdfsam-rotate module tests with -am)
+1:25 WAIT still working
+1:51 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 3276
+    ! failed
+1:51 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Rerun failing toolbar test in isolation)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Rerun failing toolbar test in isolation)
+2:04 RUN running `type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): Messages_iw.properties
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5608
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:04 WAIT the agent asks: The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:04 CHANGE you answered: Allow
+    The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+2:06 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test`
+    Directory: (root)
+    Output (stdout and stderr combined): WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 8:07:27 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @2aa5fe93'
+    [ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 5.050 s <<< FAILURE! -- in org.pdfsam.ui.components.selection.multiple.SelectionTableToolbarTest
+    [ERROR] org.pdfsam.ui.components.selection.multiple.SelectionTableToolbarTest.moveUp(FxRobot) -- Time elapsed: 2.016 s <<< FAILURE!
+    org.opentest4j.AssertionFailedError: expected: <true> but was: <false>
+            at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+            at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+            at org.junit.jupiter.api.AssertTrue.failNotTrue(AssertTrue.java:63)
+            at org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:36)
+            at org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:31)
+            at org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:183)
+            at org.pdfsam.ui.components.selection.multiple.SelectionTableToolbarTest.moveUp(SelectionTableToolbarTest.java:119)
+            at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+            at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+            at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    
+    [ERROR] Failures: 
+    [ERROR]   SelectionTableToolbarTest.moveUp:119 expected: <true> but was: <false>
+    [ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project pdfsam-ui-components: There are test failures.
+    [ERROR] 
+    [ERROR] See D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-reports for the individual test results.
+    [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-ui-components
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 8724
+    ! failed
+2:06 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Rerun failing toolbar test in isolation)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:06 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-ui-components -am -Dtest=SelectionTableToolbarTest -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Rerun failing toolbar test in isolation)
+2:35 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java
+    Showing lines 1-130 of 139 total lines.
+    
+    ---
+    
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 09/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.SplitMenuButton;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveUpButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.RemoveButton;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import static java.util.Arrays.asList;
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.verify;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.ui.components.selection.multiple.SelectionChangedEvent.select;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+2:35 SEARCH searching: Grep: 'pdfsam-(rotate|merge|tools|basic)' in pdfsam-ui-components\pom.xml
+    No matches found for pattern "pdfsam-(rotate|merge|tools|basic)" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml".
+2:44 RUN running `type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): Messages_iw.properties
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 6436
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:44 WAIT the agent asks: The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:44 CHANGE you answered: Allow
+    The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+2:49 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=!SelectionTableToolbarTest" -Dsurefire.failIfNoSpecifiedTests=false test`
+    Directory: (root)
+    Output (stdout and stderr combined): WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:08:12.160 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    20:08:15.964 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    20:08:15.965 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@5460b754
+    20:08:15.973 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    20:08:16.857 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    20:08:21.728 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    20:08:26.024 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOGVIEW_ROWS_NUMBER: org.pdfsam.persistence.PersistenceException
+    20:08:26.028 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:08:26.046 [main] INFO org.pdfsam.core.context.ApplicationPersistentSettings::clean - Persistent application settings deleted
+    20:08:26.055 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:08:26.061 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    20:08:26.068 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: CLEAR_CONFIRMATION: org.pdfsam.persistence.PersistenceException
+    20:08:26.078 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOCALE: org.pdfsam.persistence.PersistenceException
+    20:08:26.680 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    20:08:26.680 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@1d8b0500
+    20:08:26.687 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    20:08:26.689 [main] INFO org.pdfsam.core.support.io.ObjectCollectionWriter::to - File C:\Users\RUNNER~1\AppData\Local\Temp\junit-7284202086426902177\15162100540707183246.tmp saved
+    20:08:26.914 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    ! failed
+2:51 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=!SelectionTableToolbarTest" -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Run rotate tests excluding env-failing toolbar test)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:52 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=!SelectionTableToolbarTest" -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Run rotate tests excluding env-failing toolbar test)
+3:25 WAIT still working
+3:49 RUN running `type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`
+    Directory: (root)
+    Output (stdout and stderr combined): Messages_iw.properties
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5368
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:49 WAIT the agent asks: The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:51 CHANGE you answered: Allow
+    The agent wants to run: type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties (Recreate i18n placeholder after rename step)
+3:52 RUN running `mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=RotateSelectionPaneTest,RotateParametersBuilderTest,RotateOptionsPaneTest,TestCycles" -Dsurefire.failIfNoSpecifiedTests=false test`
+    Directory: (root)
+    Output (stdout and stderr combined): WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:09:12.092 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:09:14.516 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:09:17.761 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:09:20.629 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    20:09:23.834 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 8:09:32 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @2aa5fe93'
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    Initializing JavaFX thread
+    JavaFX initialized
+    20:09:37.134 [main] ERROR org.pdfsam.tools.rotate.RotateSelectionPane::apply - message
+    20:09:37.161 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 608
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:52 WAIT the agent asks: The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=RotateSelectionPaneTest,RotateParametersBuilderTest,RotateOptionsPaneTest,TestCycles" -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Run only rotate module tests with -am)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:53 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -P "!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am "-Dtest=RotateSelectionPaneTest,RotateParametersBuilderTest,RotateOptionsPaneTest,TestCycles" -Dsurefire.failIfNoSpecifiedTests=false test [timeout: 600000ms] (Run only rotate module tests with -am)
+4:25 WAIT still working
+4:34 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    ---
+    name: Rotate tool Last modified column removal (planned)
+    description: User is removing Last modified from pdfsam tool file tables — merge done 2026-12-13 (Size+Last modified), rotate planned next (Last modified only; plan made, no code change yet)
+    type: project
+    category: task_summary
+    keywords:
+      - "Last modified column removal initiative"
+      - "pdfsam file table columns"
+      - "tool selection pane columns"
+      - "RotateSelectionPane"
+      - "MergeSelectionPane"
+    usage_scenarios:
+      - "Apply rotate Last modified column removal plan"
+      - "Extend column removal to split or other tools"
+    ---
+    
+    The user is removing the Last modified column from the pdfsam tools' file tables one tool at a time. On 2026-12-13 the merge tool's table (MergeSelectionPane) already had both Size and Last modified removed; next the user asked (2026-12-13, in Turkish) for a plan — explicitly no code changes yet — to drop only Last modified from the rotate tool's table. Target: RotateSelectionPane, where LongColu…
+    
+    **Why:** The user is slimming each tool's file table; rotate is the follow-up to the already-applied merge change.
+    
+    **How to apply:** When applying the rotate plan or extending the removal to other tools, mirror the merge diff (drop the LongColumn.LAST_MODIFIED argument) and remove only the columns the user names — rotate keeps LongColumn.SIZE, so the LongColumn import stays there.
+    
+4:35 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/i18n-gettext-placeholder.md
+    ---
+    name: pdfsam-i18n needs placeholder Messages_iw.properties without gettext
+    description: gettext is not installed locally, so create an empty pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to pass the antrun Hebrew rename step
+    type: project
+    category: build_configuration
+    keywords:
+      - "gettext not installed locally"
+      - "msgfmt translation generation"
+      - "rename-hebrew-properties antrun step"
+      - "pdfsam-i18n po translations"
+      - "Messages_iw.properties"
+    usage_scenarios:
+      - "Building modules whose -am chain includes pdfsam-i18n"
+      - "Fixing antrun 'Could not find file Messages_iw.properties'"
+      - "Rebuilding after mvn clean"
+    ---
+    
+    gettext is not installed on this machine, so pdfsam-i18n cannot generate translated Messages_*.properties from pdfsam-i18n/po/*.po (only Messages.properties and Messages_en.properties appear under target/classes/org/pdfsam/i18n). The antrun goal `rename-hebrew-properties` then fails: it renames Messages_iw.properties to Messages_he.properties and aborts with "Could not find file ...Messages_iw.pr…
+    
+    Workaround: before building, create an empty placeholder `pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties`. Verified 2026-12-13 that this lets `-pl pdfsam-tools/pdfsam-merge -am` compile and test succeed.
+    
+    **Why:** Machine limitation, not a project bug — CI installs gettext (scoop on Windows, apt on Ubuntu per .github/workflows/build.yml) and generates all translations there.
+    
+    **How to apply:** Recreate the placeholder after every `mvn clean` (it lives under target/ and is deleted). Never commit it to the repo.
+    
+4:43 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-plan.md
+    @@ -2,20 +2,20 @@
+    -name: Rotate tool Last modified column removal (planned)
+    -description: User is removing Last modified from pdfsam tool file tables — merge done 2026-12-13 (Size+Last modified), rotate planned next (Last modified only; plan made, no code change yet)
+    -type: project
+    -category: task_summary
+    -keywords:
+    -  - "Last modified column removal initiative"
+    -  - "pdfsam file table columns"
+    -  - "tool selection pane columns"
+    -  - "RotateSelectionPane"
+    -  - "MergeSelectionPane"
+    -usage_scenarios:
+    -  - "Apply rotate Last modified column removal plan"
+    -  - "Extend column removal to split or other tools"
+    ----
+    -
+    -The user is removing the Last modified column from the pdfsam tools' file tables one tool at a time. On 2026-12-13 the merge tool's table (MergeSelectionPane) already had both Size and Last modified removed; next the user asked (2026-12-13, in Turkish) for a plan — explicitly no code changes yet — to drop only Last modified from the rotate tool's table. Target: RotateSelectionPane, where LongCol…
+    -
+    -**Why:** The user is slimming each tool's file table; rotate is the follow-up to the already-applied merge change.
+    -
+    -**How to apply:** When applying the rotate plan or extending the removal to other tools, mirror the merge diff (drop the LongColumn.LAST_MODIFIED argument) and remove only the columns the user names — rotate keeps LongColumn.SIZE, so the LongColumn import stays there.
+    +name: Rotate tool Last modified column removal (done 2026-12-13)
+    +description: User is removing Last modified from pdfsam tool file tables one tool at a time — merge done 2026-12-13 (Size+Last modified), rotate done 2026-12-13 (Last modified only)
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "Last modified column removal initiative"
+    +  - "pdfsam file table columns"
+    +  - "tool selection pane columns"
+    +  - "RotateSelectionPane"
+    +  - "MergeSelectionPane"
+    +usage_scenarios:
+    +  - "Extend column removal to split or other tools"
+    +  - "Answering which tools still show Last modified"
+    +---
+    +
+    +The user is removing the Last modified column from the pdfsam tools' file tables one tool at a time. Both steps are applied as of 2026-12-13: merge (MergeSelectionPane, Size+Last modified) and rotate (RotateSelectionPane, Last modified only — LongColumn.LAST_MODIFIED dropped from the super(...) call; LongColumn import stays because LongColumn.SIZE remains). Rotate change verified 2026-12-13 with…
+    +
+    +**Why:** The user is slimming each tool's file table; merge and rotate are done.
+    +
+    +**How to apply:** When extending the removal to split or other tools, mirror the same diff (drop the LongColumn.LAST_MODIFIED argument) and remove only the columns the user names; check whether LongColumn.SIZE survives so the import decision is correct.
+4:45 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/i18n-gettext-placeholder.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/i18n-gettext-placeholder.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/i18n-gettext-placeholder.md
+    @@ -24,1 +24,1 @@
+    -**How to apply:** Recreate the placeholder after every `mvn clean` (it lives under target/ and is deleted). Never commit it to the repo.
+    +**How to apply:** Recreate the placeholder before EVERY build whose module chain includes pdfsam-i18n — the antrun `<move>` renames it to Messages_he.properties, so each successful pdfsam-i18n build consumes it (observed 2026-12-13: recreated once, next `-am` run failed again). It also lives under target/ so `mvn clean` deletes it. Never commit it to the repo.
+4:49 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/testfx-robot-click-flaky.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/testfx-robot-click-flaky.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/testfx-robot-click-flaky.md
+    @@ -1,0 +1,21 @@
+    +---
+    +name: TestFX robot-click tests flake in pdfsam-ui-components on this machine
+    +description: One random robot.clickOn-based TestFX test per run fails with isHit() false in pdfsam-ui-components — environment flake, not a regression
+    +type: project
+    +category: testing_standard
+    +keywords:
+    +  - "TestFX robot click flaky"
+    +  - "HitTestListener isHit false"
+    +  - "SelectionTableToolbarTest"
+    +  - "SingleSelectionPaneToolbarTest"
+    +  - "flaky ui-components tests"
+    +usage_scenarios:
+    +  - "Triaging -am test failures located in pdfsam-ui-components"
+    +  - "Verifying changes in a tool module when ui-components tests block the build"
+    +---
+    +
+    +On 2026-12-13, full `-am` test runs through pdfsam-ui-components failed once per run on a robot-click test: `SelectionTableToolbarTest.moveUp` failed twice including an isolated rerun, then a fresh run failed `SingleSelectionPaneToolbarTest.clear` — a test that passed in the first run. The failure signature is always `assertTrue(listener.isHit())` false after `robot.clickOn(...)`, i.e. the robot…
+    +
+    +**Why:** Robot clicks are timing/desktop-session sensitive here; failing tests differ from run to run, so they are environment flakes rather than regressions from local edits.
+    +
+    +**How to apply:** When a tool-module change needs verification and pdfsam-ui-components blocks the build, exclude the flaky test with `-Dtest=!SelectionTableToolbarTest` plus `-Dsurefire.failIfNoSpecifiedTests=false`, or run only the target module's test classes via `-Dtest=<class1>,<class2>`; report the flake instead of treating it as a real failure.
+4:57 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2
