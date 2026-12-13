@@ -2,7 +2,7 @@
  * A small but real ACP agent for the desktop tests: it stands in for a bundled agent (KURULTAY_TEST_AGENT).
  * It talks to the Kurultay gateway like the real ones (OpenAI chat with tools, streamed), runs the
  * tool calls the (mock) model makes and reports them over ACP:
- *   write_file {path, content}   – writes in the session folder (kind edit, with the file)
+ *   write_file {path, content}   – writes in the session folder (kind edit, with the file); stopOnReject: the turn ends when it is refused
  *   run_command {command}        – asks permission (kind execute), then runs it in the session folder
  *   run_parallel {commands}      – several commands as steps of their own, asked at the same time (as Goose does)
  *   todo {items:[{content,status}]} – a plan update
@@ -210,7 +210,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     const path = abs(String(a.path));
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `write ${String(a.path)}`, kind: 'edit', status: 'in_progress', locations: [{ path }], rawInput: a });
     const perm = await permission(s, c.id, `write ${String(a.path)}`, 'edit', [path]);
-    if (!perm) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'the user refused'; }
+    if (!perm) {
+      update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' });
+      if (a.stopOnReject) s.endNow = true;
+      return 'the user refused';
+    }
     const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, String(a.content ?? ''));

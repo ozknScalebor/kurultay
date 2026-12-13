@@ -354,6 +354,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         }
         return pick('allow_once');
       }
+      this.emit('event', req.sessionId, { type: 'refused', step, why: inside ? 'not done – nobody watches this work and only edits and commands are allowed in it' : 'not done – nobody watches this work and it is outside the work folder' });
       return pick('reject_once');
     }
     if (this.opts.permissions === 'auto') return pick('allow_once');

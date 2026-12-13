@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A Jira run goes on after a step Kurultay refused.** Some agents (OpenCode) end their turn without a word at a step that is refused when nobody watches the work – a check file written outside the work tree, say – and Kurultay reported "nothing to change". The agent is now told that nobody can allow the step and goes on without it, inside its folder (twice at most); the refusal is in the work log.
+
 ## v0.5.1
 
 - **A step that never ends no longer holds a turn for ever.** A turn waited without limit while the agent had a step open: a step it aborted, asked for again and then never ran (seen with OpenCode), or a build whose tests hung. A step allowed but never started now counts as doing nothing (stopped after 10 minutes with its name), and a running command with no word of the agent is stopped after 30 minutes – the turn says which step it was, and the next message starts a working agent.

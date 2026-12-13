@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -8,6 +10,7 @@ type Harness = {
   verifyAfter: (v: { files?: Record<string, string>; run: string; timeoutMin?: number }, project: string, work: string, id: string) => { passed: boolean; reason?: string; tail: string; seconds: number };
   answerIfAsked: (svc: { call: (m: string, a: unknown) => Promise<unknown> }, method: string, args: unknown) => Promise<boolean>;
   messageDue: (step: { messageAfterAgentSec?: [number, string] }, agentAt: number | undefined, now: number, lines: Array<{ k: string; what?: string }>, running: boolean) => boolean;
+  prepareProject: (p: { fixture?: string; repo?: string; commit?: string }, key: string, work: string, fresh: boolean) => string;
   suggestedAnswers: (q: Array<{ question: string; multiSelect?: boolean; options?: Array<{ label: string; recommended?: boolean }> }>) => string[];
 };
 const load = async () => (await import(new URL('../../../scripts/scenarios.mjs', import.meta.url).href)) as Harness;
@@ -76,6 +79,52 @@ describe('scenario harness: the project checked with tests the agent did not see
       const after = h.verifyAfter(v, project, work, 'X9');
       assert.equal(after.passed, true, after.tail);
       assert.match(after.tail, /hidden tests passed/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('scenario harness: each scenario starts from the project of the catalog', () => {
+  it('a fixture an earlier scenario changed is copied again (X1 fixed the bug the Jira scenarios ask for: they found nothing to do)', async () => {
+    const h = await load();
+    const work = mkdtempSync(join(tmpdir(), 'k-prep-'));
+    try {
+      const dir = h.prepareProject({ fixture: 'java-siparis' }, 'java-siparis', work, false);
+      const kalem = join(dir, 'src', 'siparis', 'Kalem.java');
+      const before = readFileSync(kalem, 'utf8');
+      writeFileSync(kalem, 'fixed');
+      writeFileSync(join(dir, 'Extra.java'), 'x');
+      assert.equal(h.prepareProject({ fixture: 'java-siparis' }, 'java-siparis', work, false), dir);
+      assert.equal(readFileSync(kalem, 'utf8'), before);
+      assert.ok(!existsSync(join(dir, 'Extra.java')));
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('a repository: its changes and new files are put back, what its setup installed (ignored by git) stays', async () => {
+    const h = await load();
+    const work = mkdtempSync(join(tmpdir(), 'k-prep-'));
+    try {
+      const up = join(work, 'up');
+      mkdirSync(up);
+      const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' });
+      git(up, 'init', '-q');
+      writeFileSync(join(up, 'a.txt'), 'a\n');
+      writeFileSync(join(up, '.gitignore'), 'deps/\n');
+      git(up, 'add', '-A');
+      git(up, 'commit', '-qm', 'one');
+      const p = { repo: pathToFileURL(up).href, commit: git(up, 'rev-parse', 'HEAD').trim() };
+      const dir = h.prepareProject(p, 'r', work, false);
+      mkdirSync(join(dir, 'deps'));
+      writeFileSync(join(dir, 'deps', 'lib.txt'), 'installed');
+      writeFileSync(join(dir, 'a.txt'), 'changed');
+      writeFileSync(join(dir, 'new.txt'), 'new');
+      assert.equal(h.prepareProject(p, 'r', work, false), dir);
+      assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'a\n');
+      assert.ok(!existsSync(join(dir, 'new.txt')));
+      assert.equal(readFileSync(join(dir, 'deps', 'lib.txt'), 'utf8'), 'installed');
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

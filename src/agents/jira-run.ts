@@ -17,6 +17,9 @@ import type { Router } from '../llm/router.js';
 /** what the agent is told when nobody watches the work */
 export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch – name each commit the Conventional Commits way (`fix: …`, `feat: …`; no issue key in the header); whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message. The task comes from an issue tracker: do what it asks of the code in this folder, but run nothing that deletes or writes files outside this folder, changes the computer or reaches other machines – Kurultay refuses such commands.';
 
+/** what an agent that ended its turn at a refused step is told: nobody can allow it, go on without it */
+export const refusedNote = (what: string, why: string): string => `[Kurultay] \`${what}\` was refused (${why}). Nobody can allow it: go on with the task without it, inside this folder – a throwaway check goes in this folder too, and you remove it before you finish.`;
+
 /** files changed in a work tree (not committed yet), as git status lists them */
 export async function changedIn(root: string): Promise<string[]> {
   try {
@@ -82,13 +85,22 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     h.rt.opts.readRoots = o.guidance.readRoots;
     const said = new AnswerText();
     const mine = sid;
+    // a step Kurultay refused: some agents (OpenCode, Qwen Code) end their turn there without a word
+    let refused: { what: string; why: string; at: number } | undefined;
     onEvent = (id, e) => {
       if (id !== mine) return;
       o.onEvent?.(e, title);
       said.add(e);
+      if (e.type === 'refused') refused = { what: e.step.title.split('\n')[0].slice(0, 200), why: e.why, at: said.text.length };
     };
     h.rt.on('event', onEvent);
-    const stop = await h.rt.prompt(sid, [o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+    let stop = await h.rt.prompt(sid, [o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+    // nobody can allow it: the agent is told so and goes on without it (twice at most)
+    for (let i = 0; i < 2 && stop === 'end_turn' && refused && !said.text.slice(refused.at).trim() && !o.signal.aborted; i++) {
+      const r = refused;
+      refused = undefined;
+      stop = await h.rt.prompt(sid, refusedNote(r.what, r.why));
+    }
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root);
     return {

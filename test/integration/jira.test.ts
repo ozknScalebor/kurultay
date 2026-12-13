@@ -681,6 +681,65 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay|\.opencode/, 'no state folder is committed');
   });
 
+  it('a step Kurultay refuses, at which the agent ends its turn without a word: the agent is told nobody can allow it and goes on (twice at most)', async () => {
+    const { startMockServer } = await import('../../src/mock/server.js');
+    const { AgentHost, agentFor } = await import('../../src/agents/host.js');
+    const { jiraAgentRun, jiraModel } = await import('../../src/agents/jira-run.js');
+    const { createApp } = await import('../../src/app.js');
+    const { TEST_AGENT } = await import('../desktop-agent.js');
+    const prevAgent = process.env.KURULTAY_TEST_AGENT;
+    process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+    closers.push(() => {
+      if (prevAgent === undefined) delete process.env.KURULTAY_TEST_AGENT;
+      else process.env.KURULTAY_TEST_AGENT = prevAgent;
+    });
+    const outside = join(tmpProject({}), 'Probe.java');
+    // stubborn: how many times the agent writes outside its folder again after it was told
+    let stubborn = 0;
+    const mock = await startMockServer([{ id: 'mock-coder-strong', quality: 'good', tools: true, ctx: 65536, handler: (r) => {
+      if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+      const at = r.messages.map((x) => x.role).lastIndexOf('user');
+      const user = String(r.messages[at].content);
+      const first = !r.messages.slice(at + 1).some((x) => x.role === 'tool');
+      if (!first) return { content: '' };
+      const told = user.startsWith('[Kurultay] `write ');
+      if (!told || stubborn-- > 0) return { content: '', toolCall: { name: 'write_file', args: { path: outside, content: 'class Probe {}\n', stopOnReject: true } } };
+      return { content: '', toolCall: { name: 'write_file', args: { path: 'src/fix.txt', content: 'fixed\n' } } };
+    } }]);
+    closers.push(() => void mock.close());
+    const home = tmpProject({});
+    const cfg = join(home, 'config.json');
+    writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }] }));
+    const go = async () => {
+      const root = tmpProject({ 'src/a.txt': 'a\n' });
+      git(root, 'init', '-q');
+      git(root, 'add', '-A');
+      git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+      const app = await createApp({ root, config: cfg, requireModels: true });
+      const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'test' });
+      const events: string[] = [];
+      try {
+        const r = await jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, onEvent: (e) => { if (e.type === 'refused') events.push(e.why); } });
+        return { r, events };
+      } finally {
+        await host.close().catch(() => undefined);
+      }
+    };
+    const a = await go();
+    assert.deepEqual(a.r.changedFiles, ['src/fix.txt'], 'it went on and did the work in its folder');
+    assert.equal(a.r.noChange, undefined);
+    assert.deepEqual(a.events, ['not done – nobody watches this work and it is outside the work folder'], 'the refusal is an event (the work log shows it)');
+    assert.ok(!existsSync(outside), 'nothing was written outside the folder');
+    const notes = () => mock.log.filter((e) => JSON.stringify(e.body.messages).includes('Nobody can allow it: go on with the task without it')).length;
+    assert.ok(notes() >= 1, 'the agent was told');
+    // an agent that keeps trying it: told twice, then the run ends with no change
+    stubborn = 5;
+    const b = await go();
+    assert.deepEqual(b.r.changedFiles, []);
+    assert.equal(b.events.length, 3, 'the first try and two more after being told – no more');
+    assert.ok(b.r.noChange);
+  });
+
   it('Server/Cloud search fallback, error hints, an existing merge request, a status check that gets no answer', async () => {
     const res = (code: number, v: unknown) => new Response(JSON.stringify(v), { status: code, headers: { 'content-type': 'application/json' } });
     const urls: string[] = [];

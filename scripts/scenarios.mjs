@@ -47,7 +47,15 @@ export function prepareProject(p, key, work, fresh) {
   const dir = join(work, fresh ? `${key}-${Date.now()}` : key, p.dir ?? key);
   // a folder left half made by a failed fetch is not reused: the next scenario would run on nothing
   const ready = join(work, `.${key}.ready`);
-  if (existsSync(dir) && !fresh && (!p.repo || existsSync(ready))) return dir;
+  // a scenario starts from the project as it is in the catalog: what an earlier scenario changed in it
+  // (X1 fixes the bug the Jira scenarios ask for) is put back – a repository by git (what its setup
+  // installed, ignored by git, stays), a fixture (small) copied again
+  if (existsSync(dir) && !fresh && p.repo && existsSync(ready)) {
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    git('reset', '-q', '--hard');
+    git('clean', '-qfd');
+    return dir;
+  }
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   if (p.repo) {
