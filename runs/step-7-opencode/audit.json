@@ -1,0 +1,123 @@
+{
+  "summary": "4 scenarios: 3 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail?",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 24.481,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.7",
+          "seconds": 24.039
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 16.031,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.7",
+          "seconds": 16.027
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 2707.101,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ NOT found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.7",
+          "seconds": 2705.753
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 56.142,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.7",
+          "seconds": 56.137
+        }
+      ]
+    }
+  ]
+}

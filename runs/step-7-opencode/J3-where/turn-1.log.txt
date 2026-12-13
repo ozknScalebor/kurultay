@@ -1,0 +1,66 @@
+## Work – 5 steps (0:55) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.7 (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:11 INFO Find PDF page count reading class
+    <task id="ses_d9195779fffehsEjO0YhOY4svE" state="completed">
+    <task_result>
+    I have traced the complete flow. Here is the full research report.
+    
+    # Findings: Where the PDF page count is read when adding a file to the selection table
+    
+    ## Direct answer
+    
+    The class that actually reads the number of pages is **`DefaultSAMBoxLoader`**:
+    
+    - **Class:** `org.pdfsam.service.pdf.DefaultSAMBoxLoader`
+    - **File:** `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java`
+    - **Method:** `accept(PDDocument document, PdfDocumentDescriptor descriptor)` (lines 41–54)
+    - **Exact line:** **line 43** → `descriptor.pages(document.getNumberOfPages());`
+    
+    Note: the PDF parsing library used is **SAMBox** (`org.sejda.sambox.pdmodel.PDDocument`), the Sejda fork of Apache PDFBox, so `getNumberOfPages()` resolves to SAMBox's `PDDocument`, not Apache PDFBox.
+    
+    Important nuance: the selection table component itself never computes the page count. There is no class named `PdfSelectionTable` in this repo; the table is `org.pdfsam.ui.components.selection.multiple.SelectionTable`, and it binds its "Pages" column to an observable property on the row's `PdfDocumentDescriptor`, which `DefaultSAMBoxLoader` populates in the background.
+    
+    ## Complete event flow when a file is added
+    
+    1. **Add button** – `SelectionTableToolbar.AddButton.loadDocuments(ActionEvent)` (lines 97–106)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java`
+       Creates descriptors via `PdfDocumentDescriptor.newDescriptorNoPassword(...)` and broadcasts a `PdfLoadRequest` (lines 101–104). Drag-and-drop goes through `FilesDroppedEvent` → `FilesDropController` (pdfsam-gui) instead.
+    
+    2. **Table adds the row** – `SelectionTable.onLoadDocumentsRequest(PdfLoadRequest)` (lines 538–554)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java`
+       Wraps each descriptor in `SelectionTableRowData` and adds it to the table immediately (page count still 0 at this point).
+    
+    3. **Load controller** – `PdfLoadController.request(PdfLoadRequest)` (lines 75–80)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\PdfLoadController.java`
+       `@EventListener` that invokes `loadService.load(...)` on a background executor (line 79).
+    
+    4. **Service wiring** – `ServicesConfig.loadService()` (lines 66–69)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\main\java\org\pdfsam\gui\configuration\ServicesConfig.java`
+       Registers `new DefaultPdfLoadService(Arrays.asList(new DefaultSAMBoxLoader(), new BookmarksLevelSAMBoxLoader()))`.
+    
+    5. **Actual parse + page count read** – `DefaultPdfLoadService.load(...)` (lines 70–97)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultPdfLoadService.java`
+       Parses the file with `PDFParser.parse(new BufferedSeekableSource(new FileChannelSeekableSource(...)), password)` (lines 80–82, SAMBox parser) and then calls each loader; `DefaultSAMBoxLoader.accept` then executes **line 43: `descriptor.pages(document.getNumberOfPages())`** — the page-count read.
+    
+    6. **Page count storage** – `PdfDocumentDescriptor` (pages property)
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java`
+       - Backing field: `ObservableAtomicReference<Integer> pages` (line 54)
+       - Setter `pages(int)` (lines 97–99) — called by the loader
+       - Getter `pages()` returning `ObservableValue<Integer>` (lines 105–107)
+    
+    7. **Display in the table** – `IntColumn.PAGES`
+       `D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java`
+       - `getObservableValue(SelectionTableRowData data)` (lines 44–46) → `return data.descriptor().pages();`
+       - The "Pages" table column binds to this observable value, so it auto-updates once the background load completes.
+    
+    ## Related secondary consumers (same descriptor property, not loaders)
+    
+    - `SelectionTableRowData.calculateSelectedPages()` (lines 64–85) — uses `descriptor.pages().getValue()` to compute selected pages; also listens on `descriptor.pages()` (line 51).
+    - `SelectionTable.copySelectedToClipboard()` (line 644) — reads `item.descriptor().pages().getValue()`.
+    - `SingleSelectionPane.java` line 114 — single-file selection pane shows `d.pages().getValue()` (single-file tools don't use the table).
+    - `SummaryTab.java` line 111 (pdfsam-gui) — info panel.
+    
+    ## Other `getNumberOfPages` hits (unrelated to the selection table)
+0:45 WAIT still working
