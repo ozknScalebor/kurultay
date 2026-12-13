@@ -269,6 +269,24 @@ async function main() {
           }
           continue;
         }
+        if (step.files) {
+          // files written into the project before the next step (a change not committed yet)
+          for (const [rel, text] of Object.entries(step.files)) {
+            mkdirSync(dirname(join(project, rel)), { recursive: true });
+            writeFileSync(join(project, rel), text);
+          }
+          continue;
+        }
+        if (step.localReview) {
+          const sent = await localReview(svc, project, step, rec, dirOut, agent);
+          if (sent) {
+            await drive(svc, sent, step, rec, dirOut, project, t0);
+            // the files as the agent left them
+            rec.review.final = Object.fromEntries(Object.keys(rec.review.before).map((p) => [p, existsSync(join(project, p)) ? readFileSync(join(project, p), 'utf8') : null]));
+            writeFileSync(join(dirOut, 'review.json'), JSON.stringify(rec.review, null, 2));
+          }
+          continue;
+        }
         if (step.send) {
           // no mode: the agent reads from the message whether to answer, plan or change
           if (!id) id = (await svc.call('sessions.start', { project, text: step.send })).id;
@@ -308,6 +326,56 @@ async function main() {
   const audit = auditAll(out, f.title ? String(f.title) : 'Scenarios');
   log(`audit: ${audit.summary}`);
   process.exit(0);
+}
+
+/**
+ * A local review of the project by the agent, as the Review › Local screen does it: its findings,
+ * then Apply all (the fixes go into the files) and/or a finding sent to the agent (a session that
+ * fixes it: returned, to be driven as a turn). Kept in rec.review and review.json.
+ */
+async function localReview(svc, project, step, rec, dirOut, agent) {
+  await svc.call('projects.add', { path: project }).catch(() => undefined);
+  await svc.call('local.start', { root: project, scope: step.localReview === 'branch' ? 'branch' : 'uncommitted', ...(step.target ? { target: step.target } : {}), ...(agent ? { agent } : {}) });
+  const limit = Date.now() + (step.maxMinutes ?? 30) * 60_000;
+  let st;
+  for (;;) {
+    await sleep(3000);
+    st = (await svc.call('local.get', { root: project })).review;
+    if (st && st.status !== 'running') break;
+    if (Date.now() > limit) {
+      await svc.call('local.stop', { root: project });
+      break;
+    }
+  }
+  const files = (paths) => Object.fromEntries([...new Set(paths)].map((p) => [p, existsSync(join(project, p)) ? readFileSync(join(project, p), 'utf8') : null]));
+  const review = {
+    status: st?.status,
+    error: st?.error,
+    agent: st?.agent,
+    summary: st?.summary,
+    findings: (st?.findings ?? []).map((f) => ({ id: f.id, path: f.path, line: f.line, severity: f.severity, body: f.body, text: f.text, suggestion: f.suggestion })),
+  };
+  review.before = files(review.findings.map((f) => f.path));
+  if (step.apply && review.findings.some((f) => f.suggestion !== undefined)) {
+    const r = await svc.call('local.applyAll', { root: project }).catch((e) => ({ error: e.message }));
+    review.applied = { done: r.done ?? 0, skipped: r.skipped ?? [], error: r.error };
+    review.after = files(review.findings.map((f) => f.path));
+  }
+  let session;
+  if (step.toAgent) {
+    // the most serious open finding, as a user sends the one that matters first
+    const rank = { blocker: 0, major: 1, minor: 2, nit: 3 };
+    const open = ((await svc.call('local.get', { root: project })).review?.findings ?? []).filter((f) => f.state === 'open').sort((a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9))[0];
+    if (open) {
+      const r = await svc.call('local.toAgent', { root: project, finding: open.id });
+      session = r.session;
+      review.sent = { id: open.id, session };
+    }
+  }
+  rec.review = review;
+  writeFileSync(join(dirOut, 'review.json'), JSON.stringify(review, null, 2));
+  log(`  review ${review.status}: ${review.findings.length} findings, ${review.findings.filter((f) => f.suggestion !== undefined).length} with a fix${review.applied ? ` · applied ${review.applied.done}` : ''}${session ? ' · one sent to the agent' : ''}`);
+  return session;
 }
 
 /** The settings a scenario runs with (the turn limit, maxMinutes, is the harness's own). */

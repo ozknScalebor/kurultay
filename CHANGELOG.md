@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Skills of the repository reach the agent.** The skills a project carries (`.agents/skills`, `.claude/skills`, `.opencode/skills` …) are named to the agent with the user's own, like the skills of Kurultay's Skills screen: the agents run without their own skill search, so none of them saw these before. Review skills go to reviews only; a skill's keywords and file patterns are shown beside its name.
+- **Windows:** the agents are told that Unix tools (`tail`, `grep`, `head` …) may not be there.
+- **Longer answers for known models.** A model whose family publishes its window (GLM, Qwen, Kimi …) may write a quarter of it, up to 16k tokens, before a probe – 4096 cut an agent's edit of a long file in the middle and the turn ended with nothing written.
+- **Review: the merge requests come faster and nothing waits for them.** The pages of the list are read four at a time; the side panel shows the rest of the app at once and adds the merge requests when they come; the work trees of closed merge requests are taken away in the background.
+- **Side panel:** the place icons are smaller and have room between them – the chosen one and the one under the mouse no longer run into each other.
+
 ## v0.5.0
 
 - **Ready-made agents do the work.** A desktop session, a Jira issue and a review are done by a coding agent bundled with Kurultay – OpenCode by default, Goose, Cline and one more ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)) – instead of Kurultay's own agent. Kurultay starts the agent, talks to it over the Agent Client Protocol and shows its steps, its plan and its questions as before. *Settings › Agents* chooses the agent of sessions, of the Jira work and of reviews; the menu beside *Run* and *Review* picks another one for one run.

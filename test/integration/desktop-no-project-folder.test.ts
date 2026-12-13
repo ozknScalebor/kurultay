@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { projectSlug } from '../../src/config.js';
@@ -73,11 +73,25 @@ describe('desktop: nothing of Kurultay in the project folder', () => {
     const id = await start(root, 'Say the numbers');
     await ended(id);
     const told = firstMessage();
-    assert.match(told, /^\[Kurultay\] Instructions the user wrote for this project in Kurultay/);
+    assert.match(told, /^\[Kurultay\] Instructions for this project – the user wrote them in Kurultay/);
     assert.match(told, /## Skill: house-rules\nHOUSE-RULE-4711/, 'an "always" skill in full');
     assert.match(told, /- release-notes: How release notes are written here \(.*release-notes[\\/]SKILL\.md\)/, 'the others by name, with the file');
     assert.ok(!told.includes('RELEASE-NOTES-BODY'));
     assert.match(told, /Say the numbers$/);
+    // imported skills (global and for the project) and the skills the repository carries reach a new session too
+    const from = kit.project({ 'imp-global/SKILL.md': '---\nname: imp-global\ndescription: Imported for every project\nalways: true\n---\nIMPORTED-GLOBAL-BODY\n', 'imp-project/SKILL.md': '---\nname: imp-project\ndescription: Imported for this project\n---\nIMPORTED-PROJECT-BODY\n' });
+    assert.deepEqual(await svc.call('skills.import', { scope: 'global', project: '', folder: join(from, 'imp-global') }), { imported: ['imp-global'] });
+    assert.deepEqual(await svc.call('skills.import', { scope: 'project', project: root, folder: join(from, 'imp-project') }), { imported: ['imp-project'] });
+    mkdirSync(join(root, '.agents', 'skills', 'repo-carried'), { recursive: true });
+    writeFileSync(join(root, '.agents', 'skills', 'repo-carried', 'SKILL.md'), '---\nname: repo-carried\ndescription: Comes with the repository\n---\nREPO-BODY\n');
+    const id2 = await start(root, 'Once more');
+    await ended(id2);
+    const told2 = firstMessage();
+    assert.match(told2, /## Skill: imp-global\nIMPORTED-GLOBAL-BODY/);
+    assert.match(told2, /- imp-project: Imported for this project \(/);
+    assert.match(told2, /- repo-carried: Comes with the repository \(.*\.agents[\\/]skills[\\/]repo-carried[\\/]SKILL\.md\)/);
+    rmSync(join(root, '.agents'), { recursive: true, force: true });
+    rmSync(join(kit.home, 'skills', 'imp-global'), { recursive: true, force: true });
     // the next message of the same session does not repeat them: the agent has them
     await svc.call('sessions.send', { id, text: 'Again' });
     await until(async () => ((await kit.session(svc, id)).running ? undefined : true), 60_000, 'the second turn');

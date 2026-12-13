@@ -631,6 +631,30 @@ describe('review: the less common build files and paths', () => {
     }) as typeof fetch;
     const r = await new GitLabMrs({ url: 'https://git.example', token: 't' }, doFetch).open();
     assert.deepEqual([r.more, r.items.length, asked, r.items[0].id, r.items.at(-1)!.title], [true, 20, 20, '7!1', 'MR 20']);
+    // a server that says how many pages there are: the rest are read a few at a time, in their order
+    let open = 0;
+    let most = 0;
+    const counted = (async (input: string | URL | Request) => {
+      const page = Number(new URL(String(input)).searchParams.get('page'));
+      open++;
+      most = Math.max(most, open);
+      await new Promise((res) => setTimeout(res, 30));
+      open--;
+      return new Response(JSON.stringify([{ iid: page, project_id: 7, title: `MR ${page}`, references: { full: `team/app!${page}` } }]), { status: 200, headers: { 'content-type': 'application/json', 'x-total-pages': '9', 'x-next-page': page < 9 ? String(page + 1) : '' } });
+    }) as typeof fetch;
+    const started = Date.now();
+    const all = await new GitLabMrs({ url: 'https://git.example', token: 't' }, counted).open();
+    assert.deepEqual(all.items.map((m) => m.iid), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.equal(all.more, false);
+    assert.equal(most, 4, 'four pages at a time – not one after another, not all at once');
+    assert.ok(Date.now() - started < 9 * 30, `${Date.now() - started} ms: faster than one page after another`);
+    // more pages than are read: the server has more
+    const many = (async (input: string | URL | Request) => {
+      const page = Number(new URL(String(input)).searchParams.get('page'));
+      return new Response(JSON.stringify([{ iid: page, project_id: 7, title: `MR ${page}` }]), { status: 200, headers: { 'content-type': 'application/json', 'x-total-pages': '30' } });
+    }) as typeof fetch;
+    const cut = await new GitLabMrs({ url: 'https://git.example', token: 't' }, many).open();
+    assert.deepEqual([cut.items.length, cut.more], [20, true]);
     assert.equal(gitlabBase({ repo: 'not a url' }), undefined);
     assert.equal(gitlabBase({ repo: 'git@git.example:team/app.git' }), 'https://git.example');
     assert.equal(gitlabBase({}), undefined);

@@ -164,6 +164,9 @@ export function gitlabBase(cfg: GitLabConfig): string | undefined {
   }
 }
 
+/** how many pages of a list are read at the same time */
+const PARALLEL_PAGES = 4;
+
 export class GitLabMrs {
   private readonly api: string;
   private readonly base: string;
@@ -203,20 +206,36 @@ export class GitLabMrs {
     return (await (await this.request(path, { signal })).json()) as T;
   }
 
-  /** Every page of a list (the server gives the next page's number in a header), up to `maxPages`. */
+  /**
+   * Every page of a list, up to `maxPages`. When the server says how many pages there are, the
+   * rest are read a few at a time (a company's GitLab may have hundreds of open merge requests:
+   * one page after another took seconds); otherwise each page names the next one.
+   */
   private async pages<T>(path: string, signal?: AbortSignal, maxPages = 20): Promise<{ items: T[]; more: boolean }> {
-    const items: T[] = [];
-    let page = '1';
-    for (let n = 0; n < maxPages; n++) {
-      const r = await this.request(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, { signal });
+    const url = (page: string | number) => `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`;
+    const read = async (page: string | number): Promise<{ list: T[]; r: Response }> => {
+      const r = await this.request(url(page), { signal });
       const list = (await r.json()) as T[];
-      if (!Array.isArray(list)) break;
-      items.push(...list);
-      const next = r.headers.get('x-next-page')?.trim();
-      if (!next) return { items, more: false };
-      page = next;
+      return { list: Array.isArray(list) ? list : [], r };
+    };
+    const first = await read(1);
+    const items: T[] = [...first.list];
+    const total = Number(first.r.headers.get('x-total-pages')?.trim());
+    if (Number.isInteger(total) && total > 0) {
+      const last = Math.min(total, maxPages);
+      for (let from = 2; from <= last; from += PARALLEL_PAGES) {
+        const batch = await Promise.all(Array.from({ length: Math.min(PARALLEL_PAGES, last - from + 1) }, (_, i) => read(from + i)));
+        for (const b of batch) items.push(...b.list);
+      }
+      return { items, more: total > maxPages };
     }
-    return { items, more: true };
+    let next = first.r.headers.get('x-next-page')?.trim();
+    for (let n = 1; next && n < maxPages; n++) {
+      const b = await read(next);
+      items.push(...b.list);
+      next = b.r.headers.get('x-next-page')?.trim();
+    }
+    return { items, more: !!next };
   }
 
   /** Who the token belongs to (for "mine" and "for me to review"). */

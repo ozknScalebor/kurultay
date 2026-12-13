@@ -462,6 +462,47 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(git(bare, 'ls-tree', '--name-only', 'kurultay/LT-1'), /1\.txt\n2\.txt/);
   });
 
+  it('notes added in the app reach the agent: before the start in the task, while it works as one more run, later as a follow-up', async () => {
+    const bare = remote();
+    const issue: FakeIssue = { key: 'NT-1', summary: 'notes', description: '@kurultay make a.txt' };
+    const fake = await fakeServers([issue]);
+    const home = tmpProject({});
+    const tasks: string[] = [];
+    // the notes of the app (Notes / the issue's note box): pending ones are not handed over yet
+    let pending: string[] = ['Use UTF-8 without BOM'];
+    const taken: string[][] = [];
+    let done = 0;
+    const goals = { pending: (key: string) => (key === 'NT-1' ? [...pending] : []), take: () => void (taken.push(pending), (pending = [])), done: () => void done++ };
+    const worker = new JiraWorker({
+      config: configFile(home, fake.url, bare),
+      home,
+      goals,
+      run: async (root, task) => {
+        tasks.push(task);
+        writeFileSync(join(root, `${tasks.length}.txt`), 'x\n');
+        // a note written while the agent works
+        if (tasks.length === 1) pending = ['Also write b.txt'];
+        return ok([`${tasks.length}.txt`]);
+      },
+    });
+    const r = await worker.pass();
+    assert.equal(r.done[0].status, 'merge-request');
+    assert.match(tasks[0], /Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\nUse UTF-8 without BOM/);
+    assert.equal(tasks.length, 2, 'the note written during the work is one more run');
+    assert.match(tasks[1], /# New request\nThe work done so far is already in the work tree[\s\S]*Note added by the user in Kurultay[\s\S]*\nAlso write b\.txt/);
+    assert.deepEqual(taken, [['Use UTF-8 without BOM'], ['Also write b.txt']], 'each note is handed over once');
+    assert.equal(done, 1, 'handed over notes are done with the work');
+    assert.match(git(bare, 'ls-tree', '--name-only', 'kurultay/NT-1'), /1\.txt\n2\.txt/);
+    // nothing new: nothing to do
+    assert.equal((await worker.pass()).done.length, 0);
+    // a note on the finished issue: the work goes on with it
+    pending = ['Rename a.txt to c.txt'];
+    const again = await worker.pass();
+    assert.equal(again.done.length, 1);
+    assert.match(tasks[2], /# Follow-up[\s\S]*Note added by the user in Kurultay[\s\S]*\nRename a\.txt to c\.txt/);
+    assert.ok(!tasks[2].includes('Use UTF-8 without BOM'), 'an earlier note is not given again');
+  });
+
   it('no model answers: keeps trying, comments after maxWaitMinutes, goes on with the next issue and later continues from where it stopped', async () => {
     const bare = remote();
     const fake = await fakeServers([

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
@@ -103,6 +104,8 @@ export interface ReviewsDeps {
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
   listTtlMs?: number;
+  /** takes a work tree away (tests hold it to see that nothing waits for it) */
+  removeTree?: (dir: string) => Promise<void>;
 }
 
 const SEVERITY_WORDS: Record<string, Record<Severity, string>> = {
@@ -203,6 +206,8 @@ function diffBudget(app: App): number {
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
   private listing?: Promise<void>;
+  /** the work trees of closed merge requests being taken away */
+  private pruning?: Promise<void>;
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
   private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[] }>();
   /** the change of a merge request at a commit, file by file (for the lines a comment stands on): the last few read */
@@ -301,7 +306,8 @@ export class Reviews {
       const me = prev?.me ?? (await c.me(signal).catch(() => undefined));
       const r = await c.open(signal);
       this.cache = { at: Date.now(), items: r.items, more: r.more, me };
-      this.prune(r.items, r.more);
+      // in the background: taking a large work tree away takes seconds, and the list must not wait for it
+      this.pruning ??= this.prune(r.items, r.more).finally(() => (this.pruning = undefined));
     } catch (e) {
       const text = errorMessage(e);
       // the list of the last look stays, with why this one failed
@@ -342,23 +348,19 @@ export class Reviews {
   }
 
   /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
-  private prune(open: MergeRequestInfo[], more: boolean): void {
+  private async prune(open: MergeRequestInfo[], more: boolean): Promise<void> {
     if (more) return;
     const dir = join(reviewsDir(), 'trees');
     const keep = new Set(open.map((m) => this.treeName(m.project, m.iid)));
     let names: string[] = [];
     try {
-      names = readdirSync(dir);
+      names = await readdir(dir);
     } catch {
       return;
     }
     for (const n of names) {
       if (keep.has(n) || [...this.running.values()].some((r) => this.treeName(r.state.project, r.state.iid) === n)) continue;
-      try {
-        rmSync(join(dir, n), { recursive: true, force: true });
-      } catch {
-        /* in use: the next look takes it */
-      }
+      await (this.deps.removeTree ?? ((d: string) => rm(d, { recursive: true, force: true })))(join(dir, n)).catch(() => undefined /* in use: the next look takes it */);
     }
   }
 

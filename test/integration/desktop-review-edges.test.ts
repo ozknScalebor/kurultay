@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
@@ -524,16 +524,43 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     gl.shut(7);
     const l = await list(svc);
     assert.deepEqual(l.items.map((m) => m.iid).sort(), [1, 2, 3, 4, 8]);
+    // taken away in the background, after the list came
+    await until(async () => !existsSync(tree(5)) && !existsSync(tree(6)), 10_000, 'the trees of the closed ones to go');
     assert.deepEqual([5, 6, 7, 2].map((iid) => existsSync(tree(iid))), [false, false, true, true]);
     // the record of a review stays (the history of the queue links to it)
     assert.ok(existsSync(stateFile(5)) && existsSync(stateFile(6)));
     release();
     await until(async () => !((await svc.call('reviews.list', {})) as { running: string[] }).running.length, 60_000, 'the review of the closed merge request to end');
     await list(svc);
-    assert.equal(existsSync(tree(7)), false, 'taken away at the next look');
+    await until(async () => !existsSync(tree(7)), 10_000, 'taken away at the next look');
     // the clone itself still works for the next review
     script = (step) => [finish('Tamam.')][step];
     const st = await review(svc, 2);
     assert.deepEqual([st.status, st.error], ['draft', undefined]);
+  });
+
+  it('the list of merge requests does not wait while the work trees of closed ones are taken away (a large one takes seconds)', { timeout: 60_000 }, async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const asked: string[] = [];
+    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0, reviewRemoveTree: async (dir) => {
+      asked.push(dir);
+      await held;
+      rmSync(dir, { recursive: true, force: true });
+    } });
+    svcs.push(s);
+    await setup(s);
+    await list(s);
+    assert.ok(existsSync(tree(2)));
+    gl.shut(2);
+    const l = await list(s);
+    assert.ok(!l.items.some((m) => m.iid === 2), 'the list came while the tree is still being taken away');
+    await until(async () => asked.length === 1, 10_000, 'the tree to be taken away');
+    assert.equal(asked[0], tree(2));
+    // a look while one is taken away does not start a second removal
+    await list(s);
+    assert.equal(asked.length, 1);
+    release();
+    await until(async () => !existsSync(tree(2)), 10_000, 'the tree to go');
   });
 });

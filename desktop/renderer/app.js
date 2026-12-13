@@ -184,7 +184,18 @@ const PLACES = [
 
 async function loadSide(refreshJira = false) {
   const p = place();
-  const [status, projects, jira, queue, goals, asks, skills, reviews, local] = await Promise.all([
+  // the merge requests come from the GitLab server (many pages may take seconds): read when the Review
+  // place is open, and drawn when they come – the rest of the panel does not wait for them
+  const reviewsNow = p === 'review' && reviewFilter.get().source !== 'local';
+  const reviews = reviewsNow
+    ? call('reviews.list', { refresh: refreshJira })
+        .catch((e) => ({ configured: true, items: [], error: e.message }))
+        .then((r) => {
+          S.reviews = r;
+          renderSide();
+        })
+    : undefined;
+  const [status, projects, jira, queue, goals, asks, skills, local] = await Promise.all([
     call('status.get').catch(() => null),
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
@@ -192,13 +203,12 @@ async function loadSide(refreshJira = false) {
     p === 'notes' ? call('goals.list').catch(() => null) : S.goals,
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
-    // the merge requests come from the GitLab server: read when the Review place is open
-    p === 'review' && reviewFilter.get().source !== 'local' ? call('reviews.list', { refresh: refreshJira }).catch((e) => ({ configured: true, items: [], error: e.message })) : S.reviews,
     p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
   ]);
-  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, reviews, local });
+  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, local });
   renderSide();
   S.screen?.status?.();
+  await reviews;
 }
 
 /** While the models are tested no new work starts: the boxes are closed, and say so. */

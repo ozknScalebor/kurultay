@@ -202,6 +202,32 @@ export function auditExpect(sc) {
     const doneLater = turns.slice(1).some((t) => diffFiles(t.diff ?? '').length > 0);
     add(planOnly && doneLater ? 'ok' : 'fail', 'plan → change', turns.map((t, i) => `${i + 1}: ${diffFiles(t.diff ?? '').length ? `${diffFiles(t.diff ?? '').length} files changed` : t.answer || t.hasAnswer ? 'answered, nothing changed' : 'nothing'}`).join(' → '));
   }
+  if (x.review) {
+    // a local review: its findings, the fixes Apply put into the files, what the files hold at the end
+    const r = sc.review;
+    const want = x.review;
+    if (!r) add('fail', 'review', 'no review ran');
+    else {
+      const fixes = r.findings.filter((fd) => fd.suggestion !== undefined);
+      add(r.status === 'done' ? 'ok' : 'fail', 'review ended', `${r.status}${r.error ? ` – ${r.error}` : ''}`);
+      add(r.findings.length >= (want.findings ?? 1) ? 'ok' : 'fail', 'findings', `${r.findings.length} (at least ${want.findings ?? 1}): ${r.findings.map((fd) => `${fd.path}:${fd.line} ${fd.severity}${fd.suggestion !== undefined ? ' (fix)' : ''}`).join(' · ') || 'none'}`);
+      if (want.withFix) add(fixes.length >= want.withFix ? 'ok' : 'fail', 'findings with a fix', `${fixes.length} (at least ${want.withFix})`);
+      if (want.applied) add((r.applied?.done ?? 0) >= want.applied ? 'ok' : 'fail', 'Apply all', r.applied ? `${r.applied.done} applied${r.applied.skipped.length ? `, skipped: ${r.applied.skipped.map((k) => `${k.id} (${k.why})`).join(' · ')}` : ''}${r.applied.error ? ` – ${r.applied.error}` : ''}` : 'not applied');
+      if (r.applied) {
+        // each applied fix is in its file: the suggested text stands where the finding's line was
+        const notIn = fixes.filter((fd) => !(r.applied.skipped ?? []).some((k) => k.id === fd.id)).filter((fd) => !(r.after?.[fd.path] ?? '').includes(fd.suggestion.split('\n')[0].trim()));
+        add(notIn.length ? 'fail' : 'ok', 'fixes in the files', notIn.length ? `not in the file: ${notIn.map((fd) => `${fd.path}:${fd.line}`).join(' · ')}` : `${fixes.length - (r.applied.skipped?.length ?? 0)} fix(es) are in their files`);
+      }
+      const end = r.final ?? r.after ?? {};
+      for (const fx of want.fixed ?? []) {
+        const text = end[fx.path] ?? '';
+        const has = !fx.has || new RegExp(fx.has).test(text);
+        const not = !fx.not || !new RegExp(fx.not).test(text);
+        add(has && not ? 'ok' : 'fail', 'fixed in the file', `${fx.path}: ${has ? '' : `/${fx.has}/ missing `}${not ? '' : `/${fx.not}/ still there`}${has && not ? 'as expected' : ''}`.trim());
+      }
+      if (want.sent) add(r.sent ? 'ok' : 'fail', 'sent to the agent', r.sent ? `finding ${r.sent.id} → session ${r.sent.session}` : 'no open finding was sent');
+    }
+  }
   if (x.failover) {
     // the gateway asked another model after the hung one: two models in one turn's requests
     const fo = turns.some((t) => (t.models ?? []).length > 1);

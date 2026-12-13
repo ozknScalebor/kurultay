@@ -140,6 +140,27 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(a.auditExpect({ expect: { failover: true }, turns: [{ n: 1, models: ['a@x'] }] }), 'failover'), ['fail']);
   });
 
+  it('a local review: its findings, Apply all, the fixes in their files, a finding sent to the agent', async () => {
+    const a = await load();
+    const bug = 'def clamp(v, lo, hi):\n    if v > hi:\n        return lo\n    return v\n';
+    const fixedText = bug.replace('return lo', 'return hi');
+    const want = { findings: 1, withFix: 1, applied: 1, fixed: [{ path: 'c.py', has: 'def clamp', not: '> hi:\\s*\\n\\s*return lo\\b' }] };
+    const finding = { id: 'f1', path: 'c.py', line: 3, severity: 'major', body: 'Returns the lower bound.', text: '        return lo', suggestion: '        return hi' };
+    const good = a.auditExpect({ expect: { review: want }, turns: [], review: { status: 'done', findings: [finding], before: { 'c.py': bug }, applied: { done: 1, skipped: [] }, after: { 'c.py': fixedText } } });
+    assert.deepEqual(good.map((f) => [f.check, f.level]), [['review ended', 'ok'], ['findings', 'ok'], ['findings with a fix', 'ok'], ['Apply all', 'ok'], ['fixes in the files', 'ok'], ['fixed in the file', 'ok']]);
+    // Apply said done but the file does not hold the fix; the bug is still there
+    const lost = a.auditExpect({ expect: { review: want }, turns: [], review: { status: 'done', findings: [finding], before: { 'c.py': bug }, applied: { done: 1, skipped: [] }, after: { 'c.py': bug } } });
+    assert.deepEqual(levels(lost, 'fixes in the files'), ['fail']);
+    assert.match(lost.find((f) => f.check === 'fixed in the file')!.detail, /still there/);
+    // nothing found, nothing to apply
+    const none = a.auditExpect({ expect: { review: want }, turns: [], review: { status: 'failed', error: 'no model answers', findings: [], before: {} } });
+    assert.deepEqual(['review ended', 'findings', 'findings with a fix', 'Apply all', 'fixed in the file'].map((c) => levels(none, c)[0]), ['fail', 'fail', 'fail', 'fail', 'fail']);
+    // sent to the agent: the file as the agent left it decides
+    const sent = a.auditExpect({ expect: { review: { findings: 1, sent: true, fixed: want.fixed } }, turns: [], review: { status: 'done', findings: [{ ...finding, suggestion: undefined }], before: { 'c.py': bug }, sent: { id: 'f1', session: 's1' }, final: { 'c.py': fixedText } } });
+    assert.deepEqual(['sent to the agent', 'fixed in the file'].map((c) => levels(sent, c)[0]), ['ok', 'ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect: { review: want }, turns: [] }), 'review'), ['fail'], 'no review ran');
+  });
+
   it('real-world problems: the hidden tests, and the catalog check', async () => {
     const a = await load();
     const solved = a.auditExpect({ expect: { solved: true }, turns: [], grade: { passed: true, changed: true, applied: true, seconds: 12 } });

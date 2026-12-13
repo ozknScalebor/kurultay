@@ -57,6 +57,10 @@ describe('known context windows', () => {
     assert.equal(knownContextWindow('my-own-model'), undefined);
     assert.equal(defaultCapabilities('moonshotai/kimi-k3.1-pro', 'e').contextWindow, 262_144, 'an unprobed model gets its family window');
     assert.equal(defaultCapabilities('my-own-model', 'e').contextWindow, 32_768);
+    // an agent's edit of a long file needs more than 4096 tokens: a known family writes as a probed model of it does
+    assert.equal(defaultCapabilities('glm-4.5-air', 'e').maxOutputTokens, 16_384);
+    assert.equal(defaultCapabilities('qwen2.5-coder-1.5b-instruct-q4_k_m.gguf', 'e').maxOutputTokens, 8192);
+    assert.equal(defaultCapabilities('my-own-model', 'e').maxOutputTokens, 4096, 'an unknown window is a guess: short answers until a probe');
   });
 });
 

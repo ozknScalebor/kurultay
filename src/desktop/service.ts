@@ -203,6 +203,8 @@ export interface DesktopOptions {
   quickLimitMs?: number;
   /** how long a list of merge requests is good for before it is read again (default 60 s) */
   reviewListTtlMs?: number;
+  /** takes a merge request's work tree away (tests) */
+  reviewRemoveTree?: (dir: string) => Promise<void>;
   /** how long one answer of the quick test may take (default 30 s) */
   quickAnswerMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
@@ -471,6 +473,7 @@ export class DesktopService extends EventEmitter {
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       onEnd: (id, st) => this.reviewEnded(id, st),
       listTtlMs: opts.reviewListTtlMs,
+      ...(opts.reviewRemoveTree ? { removeTree: opts.reviewRemoveTree } : {}),
     });
     this.local = new LocalReviews({
       config: () => this.userConfig(),

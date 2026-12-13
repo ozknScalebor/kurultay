@@ -48,13 +48,17 @@ export interface CapabilitiesFile {
 }
 
 export function defaultCapabilities(model: string, endpoint: string): ModelCapabilities {
+  const known = knownContextWindow(model);
   return {
     key: `${model}@${endpoint}`,
     model,
     endpoint,
     reachable: true,
-    contextWindow: knownContextWindow(model) ?? 32_768,
-    maxOutputTokens: 4096,
+    contextWindow: known ?? 32_768,
+    // a family whose window is published writes as much as a probed model of it (a quarter of the
+    // window, up to 16k): 4096 cuts an agent's edit of a long file in the middle. An unknown model's
+    // window is a guess – it may run less – so its answers stay short until it is probed.
+    maxOutputTokens: known ? Math.max(4096, Math.min(16_384, Math.floor(known / 4))) : 4096,
     nativeTools: true,
     jsonMode: false,
     streaming: true,
