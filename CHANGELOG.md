@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A big folder is recorded fast on Windows too.** Before a turn Kurultay records the project folder (what Discard puts back). A folder with thousands of files git does not know (an unignored `node_modules`) took up to a minute on Windows, one small object file per file; such files now go into one pack first, and the record is the same.
+
 - **Comments on a plan's steps.** An answer with a numbered plan that changes nothing is shown as a plan card: each step takes a comment (kept with the session), *Revise the plan* sends the comments for a new plan without touching a file, and *Do it* asks for the work, with the comments.
 - **Comments on lines of a change.** *View diff* shows the line numbers of each file; the + beside any line – new or removed – opens a comment on it, and *Send N comments to the agent* hands them over as one message with the file, the line and its code (the next turn while the agent works). Comments on discarded changes cannot be sent; those on older changes are dropped.
 - **The Git panel.** The Session card has a *Git* tab: the branch against its upstream, the changed files with their status and line counts, stage per file or all, a commit message written by a model from what is staged, commit, pull (fast-forward only), push (a new branch gets its upstream), switch branch, and the last commits. A server that asks for a sign-in is answered in the panel; what is typed stays in memory. Nothing changes the repository while a session works in the folder.

@@ -56,12 +56,11 @@ describe('a session while git is in the middle of something', () => {
       for (let f = 0; f < 100; f++) writeFileSync(join(dir, `f${f}.js`), `module.exports = ${d * 100 + f};\n`);
     }
     kit.script = ({ step }) => [write('a.txt', 'A\n'), say('done')][step];
-    const t0 = Date.now();
     const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
     const s = await ended(id);
     assert.equal(s.status, 'done', JSON.stringify(s.turns[0].result));
     assert.deepEqual(s.turns[0].result?.files.map((f) => f.path), ['a.txt']);
-    assert.ok(Date.now() - t0 < 45_000, `4000 untracked files took ${Date.now() - t0} ms`);
+    // (how fast: the record keeps them in one pack – agents-snapshot.test.ts; a time limit here only measured the runner)
   });
 
   it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {
