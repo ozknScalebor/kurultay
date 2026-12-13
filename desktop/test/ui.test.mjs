@@ -794,6 +794,9 @@ test('a plan when asked for one: nothing changed; comments on its steps, Revise 
   const planId = await turn.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan');
   const card = w.locator(`[data-plan="${planId}"]`);
   assert.match(await card.locator('.phead').textContent(), /^Plan2 steps$/);
+  // the steps take comments once the turn has ended (its answer is shown while it still finishes)
+  await w.locator('.pill', { hasText: 'Done' }).waitFor({ timeout: 60_000 });
+  await card.getByRole('button', { name: 'Comment on step 2' }).waitFor();
   assert.equal(await card.getByRole('button', { name: /^Comment on step \d$/ }).count(), 2);
   assert.equal(await card.getByRole('button', { name: 'Revise the plan' }).isDisabled(), true, 'nothing to revise without a comment');
   // the side card shows the plan's steps (no todo list in a plan)
@@ -831,6 +834,7 @@ test('a plan when asked for one: nothing changed; comments on its steps, Revise 
   assert.match(await revised.locator('.bubble').textContent(), /^Revise your plan with my comments on its steps\./);
   await card.getByText('Sent to the agent to revise the plan with 1 comment.').waitFor();
   assert.equal(await card.getByRole('button').count(), 0, 'the first plan has no buttons any more');
+  await card2.getByRole('button', { name: 'Comment on step 3' }).waitFor({ timeout: 60_000 });
   assert.equal(await card2.getByRole('button', { name: /^Comment on step \d$/ }).count(), 3);
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'revising changes nothing');
   // Do it: the agent does the plan
