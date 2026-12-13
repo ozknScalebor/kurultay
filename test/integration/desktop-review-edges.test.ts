@@ -557,10 +557,15 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.ok(!l.items.some((m) => m.iid === 2), 'the list came while the tree is still being taken away');
     await until(async () => asked.length === 1, 10_000, 'the tree to be taken away');
     assert.equal(asked[0], tree(2));
-    // a look while one is taken away does not start a second removal
+    // a look while one is taken away does not start a second removal at the same time …
+    assert.ok(existsSync(tree(3)));
+    gl.shut(3);
     await list(s);
     assert.equal(asked.length, 1);
     release();
     await until(async () => !existsSync(tree(2)), 10_000, 'the tree to go');
+    // … but what it found closed is taken away after it
+    await until(async () => !existsSync(tree(3)), 10_000, 'the tree of the merge request closed meanwhile to go');
+    assert.deepEqual(asked, [tree(2), tree(3)]);
   });
 });

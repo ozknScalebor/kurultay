@@ -206,8 +206,9 @@ function diffBudget(app: App): number {
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
   private listing?: Promise<void>;
-  /** the work trees of closed merge requests being taken away */
+  /** the work trees of closed merge requests being taken away, and the list of the look after it */
   private pruning?: Promise<void>;
+  private pruneNext?: { open: MergeRequestInfo[]; more: boolean };
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
   private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[] }>();
   /** the change of a merge request at a commit, file by file (for the lines a comment stands on): the last few read */
@@ -307,7 +308,7 @@ export class Reviews {
       const r = await c.open(signal);
       this.cache = { at: Date.now(), items: r.items, more: r.more, me };
       // in the background: taking a large work tree away takes seconds, and the list must not wait for it
-      this.pruning ??= this.prune(r.items, r.more).finally(() => (this.pruning = undefined));
+      this.schedulePrune(r.items, r.more);
     } catch (e) {
       const text = errorMessage(e);
       // the list of the last look stays, with why this one failed
@@ -345,6 +346,19 @@ export class Reviews {
       };
     });
     return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
+  }
+
+  /** One removal at a time; a look while one runs is taken after it (with the newest list). */
+  private schedulePrune(open: MergeRequestInfo[], more: boolean): void {
+    this.pruneNext = { open, more };
+    if (this.pruning) return;
+    this.pruning = (async () => {
+      while (this.pruneNext) {
+        const n = this.pruneNext;
+        this.pruneNext = undefined;
+        await this.prune(n.open, n.more);
+      }
+    })().finally(() => (this.pruning = undefined));
   }
 
   /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
