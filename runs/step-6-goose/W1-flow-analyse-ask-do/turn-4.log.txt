@@ -1,0 +1,605 @@
+## Work – 70 steps (4:26) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:28 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('src/humanize/time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[93:262])))"`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('src/humanize/time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[93:262])))"
+       1 def naturaldelta(
+       2     value: dt.timedelta | float,
+       3     months: bool = True,
+       4     minimum_unit: str = "seconds",
+       5 ) -> str:
+       6     """Return a natural representation of a timedelta or number of seconds.
+       7 
+       8     This is similar to `naturaltime`, but does not add tense to the result.
+       9 
+      10     The timedelta will be rounded to the nearest unit that makes sense.
+      11 
+      12     Args:
+      13         value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+      14         months (bool): If `True`, then a number of months (based on 30.5 days) will be
+      15             used for fuzziness between years.
+      16         minimum_unit (str): The lowest unit that can be used.
+      17 
+      18     Returns:
+      19         str (str or `value`): A natural representation of the amount of time
+      20             elapsed unless `value` is not datetime.timedelta or cannot be
+      21             converted to int (cannot be float due to 'inf' or 'nan').
+      22             In that case, a `value` is returned unchanged.
+      23 
+      24     Raises:
+      25         OverflowError: If `value` is too large to convert to datetime.timedelta.
+      26 
+      27     Examples:
+      28         Compare two timestamps in a custom local timezone::
+      29 
+      30         ```pycon
+      31         >>> import datetime as dt
+      32         >>> from dateutil.tz import gettz
+      33 
+      34         >>> berlin = gettz("Europe/Berlin")
+      35         >>> now = dt.datetime.now(tz=berlin)
+      36         >>> later = now + dt.timedelta(minutes=30)
+      37 
+      38         >>> naturaldelta(later - now)
+      39         '30 minutes'
+      40 
+      41         ```
+      42 
+      43     """
+      44     import datetime as dt
+      45 
+      46     tmp = Unit[minimum_unit.upper()]
+      47     if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+      48         msg = f"Minimum unit '{minimum_unit}' not supported"
+      49         raise ValueError(msg)
+      50     min_unit = tmp
+      51 
+      52     if isinstance(value, dt.timedelta):
+      53         delta = value
+      54     else:
+      55         try:
+      56             int(value)  # Explicitly don't support string such as "NaN" or "inf"
+      57             value = float(value)
+      58             delta = dt.timedelta(seconds=value)
+      59         except (ValueError, TypeError):
+      60             return str(value)
+0:28 RUN running `python -m pytest --version 2>&1 & python -m mypy --version 2>&1`
+    $ python -m pytest --version 2>&1 & python -m mypy --version 2>&1
+    C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe: No module named pytest
+    C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe: No module named mypy
+    
+    Command exited with code 1
+    ! failed
+0:28 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+0:28 WAIT the agent asks: The agent wants to run: shell · python -m pytest --version 2>&1 & python -m mypy --ver...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m pytest --version 2>&1 & python -m mypy --ver...…
+0:59 RUN running `python -m pip install pytest 2>&1 | tail -2`
+    $ python -m pip install pytest 2>&1 | tail -2
+    ERROR: Could not find a version that satisfies the requirement pytest (from versions: none)
+    ERROR: No matching distribution found for pytest
+0:59 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[1:40])))" & findstr /n "naturaldelta" tests\test_time.py | more +0`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[1:40])))" & findstr /n "naturaldelta" tests\test_time.py | more +0
+       1 
+       2 from __future__ import annotations
+       3 
+       4 import datetime as dt
+       5 import typing
+       6 
+       7 import pytest
+       8 from freezegun import freeze_time
+       9 
+      10 import humanize
+      11 from humanize import time
+      12 
+      13 ONE_DAY_DELTA = dt.timedelta(days=1)
+      14 
+      15 # In seconds
+      16 ONE_MICROSECOND = 1 / 1000000
+      17 FOUR_MICROSECONDS = 4 / 1000000
+      18 ONE_MILLISECOND = 1 / 1000
+      19 FOUR_MILLISECONDS = 4 / 1000
+      20 MICROSECONDS_101_943 = 101943 / 1000000  # 101.94 milliseconds
+      21 MILLISECONDS_1_337 = 1337 / 1000  # 1.337 seconds
+      22 ONE_HOUR = 3600
+      23 ONE_DAY = 24 * ONE_HOUR
+      24 ONE_YEAR = 365.25 * ONE_DAY
+      25 FROZEN_DATE = "2010-02-02"
+      26 
+      27 with freeze_time(FROZEN_DATE):
+      28     NOW = dt.datetime.now()
+      29     NOW_UTC = dt.datetime.now(tz=dt.UTC)
+      30     NOW_UTC_PLUS_01_00 = dt.datetime.now(tz=dt.timezone(offset=dt.timedelta(hours=1)))
+      31     TODAY = dt.date.today()
+      32     TOMORROW = TODAY + ONE_DAY_DELTA
+      33     YESTERDAY = TODAY - ONE_DAY_DELTA
+      34 
+      35 
+      36 class FakeDate:
+      37     def __init__(self, year: int, month: int, day: int) -> None:
+      38         self.year, self.month, self.day = year, month, day
+      39 
+    88:def test_naturaldelta_nomonths(test_input: dt.timedelta, expected: str) -> None:
+    89:    assert humanize.naturaldelta(test_input, months=False) == expected
+    140:def test_naturaldelta(test_input: float | dt.timedelta, expected: str) -> None:
+    141:    assert humanize.naturaldelta(test_input) == expected
+    143:        assert humanize.naturaldelta(-test_input) == expected
+    154:def test_naturaldelta_non_finite(value: float, expected: str) -> None:
+    156:    assert humanize.naturaldelta(value) == expected
+    159:def test_naturaldelta_too_large_value_raises() -> None:
+    162:        humanize.naturaldelta(1e30)
+    368:def test_naturaldelta_minimum_unit_default(seconds: float, expected: str) -> None:
+    373:    assert humanize.naturaldelta(delta) == expected
+    411:def test_naturaldelta_minimum_unit_explicit(
+    418:    assert humanize.naturaldelta(delta, minimum_unit=minimum_unit) == expected
+    419:    assert humanize.naturaldelta(seconds, minimum_unit=minimum_unit) == expected
+    858:        humanize.naturaldelta(1, minimum_unit="years")
+    
+0:59 WAIT the agent asks: The agent wants to run: shell · python -m pip install pytest 2>&1 | tail -2
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m pip install pytest 2>&1 | tail -2
+1:00 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:02 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+1:19 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[64:165])))"`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[64:165])))"
+       1     date_tests = [now - td(seconds=x) for x in int_tests]
+       2     td_tests = [td(seconds=x) for x in int_tests]
+       3     results = [(now - td(seconds=x), td(seconds=x)) for x in int_tests]
+       4     for t in (int_tests, date_tests, td_tests):
+       5         for arg, result in zip(t, results):
+       6             date, d = time._date_and_delta(arg)
+       7             assert_equal_datetime(date, result[0])
+       8             assert_equal_timedelta(d, result[1])
+       9     assert time._date_and_delta("NaN") == (None, "NaN")
+      10 
+      11 
+      12 # Tests for the public interface of humanize.time
+      13 
+      14 
+      15 @pytest.mark.parametrize(
+      16     "test_input, expected",
+      17     [
+      18         (dt.timedelta(days=7), "7 days"),
+      19         (dt.timedelta(days=31), "31 days"),
+      20         (dt.timedelta(days=230), "230 days"),
+      21         (dt.timedelta(days=400), "1 year, 35 days"),
+      22     ],
+      23 )
+      24 def test_naturaldelta_nomonths(test_input: dt.timedelta, expected: str) -> None:
+      25     assert humanize.naturaldelta(test_input, months=False) == expected
+      26 
+      27 
+      28 @pytest.mark.parametrize(
+      29     "test_input, expected",
+      30     [
+      31         (0, "a moment"),
+      32         (1, "a second"),
+      33         (23.5, "23 seconds"),
+      34         (30, "30 seconds"),
+      35         (dt.timedelta(microseconds=13), "a moment"),
+      36         (dt.timedelta(minutes=1, seconds=29), "a minute"),
+      37         (dt.timedelta(minutes=1, seconds=30), "2 minutes"),
+      38         (dt.timedelta(minutes=1, seconds=59), "2 minutes"),
+      39         (dt.timedelta(minutes=2), "2 minutes"),
+      40         (dt.timedelta(minutes=59), "59 minutes"),
+      41         (dt.timedelta(minutes=59, seconds=30), "an hour"),
+      42         (dt.timedelta(hours=1, minutes=29), "an hour"),
+      43         # Round to nearest, ties to even.
+      44         # See https://en.wikipedia.org/wiki/IEEE_754#Rounding_rules
+      45         (dt.timedelta(hours=1, minutes=30), "2 hours"),
+      46         (dt.timedelta(hours=2, minutes=30), "2 hours"),
+      47         (dt.timedelta(hours=3, minutes=30), "4 hours"),
+      48         (dt.timedelta(hours=23, minutes=50, seconds=50), "a day"),
+      49         (dt.timedelta(days=1), "a day"),
+      50         (dt.timedelta(days=500), "1 year, 4 months"),
+      51         (dt.timedelta(days=365 * 2 + 35), "2 years"),
+      52         (dt.timedelta(seconds=1), "a second"),
+      53         (dt.timedelta(seconds=30), "30 seconds"),
+      54         (dt.timedelta(days=364), "a year"),
+      55         (dt.timedelta(days=365 + 364), "2 years"),
+      56         # regression tests for bugs in post-release humanize
+      57         (dt.timedelta(days=10000), "27 years"),
+      58         (dt.timedelta(days=365 + 35), "1 year, 1 month"),
+      59         (dt.timedelta(days=365 * 2 + 65), "2 years"),
+      60         (dt.timedelta(days=365 + 4), "1 year, 4 days"),
+1:19 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[360:420])))"`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[360:420])))"
+       1         (2, "2 seconds"),
+       2         (4, "4 seconds"),
+       3         (ONE_HOUR + FOUR_MILLISECONDS, "an hour"),
+       4         (ONE_DAY + FOUR_MILLISECONDS, "a day"),
+       5         (ONE_YEAR + FOUR_MICROSECONDS, "a year"),
+       6     ],
+       7 )
+       8 def test_naturaldelta_minimum_unit_default(seconds: float, expected: str) -> None:
+       9     # Arrange
+      10     delta = dt.timedelta(seconds=seconds)
+      11 
+      12     # Act / Assert
+      13     assert humanize.naturaldelta(delta) == expected
+      14 
+      15 
+      16 @pytest.mark.parametrize(
+      17     "minimum_unit, seconds, expected",
+      18     [
+      19         ("seconds", ONE_MICROSECOND, "a moment"),
+      20         ("seconds", FOUR_MICROSECONDS, "a moment"),
+      21         ("seconds", ONE_MILLISECOND, "a moment"),
+      22         ("seconds", FOUR_MILLISECONDS, "a moment"),
+      23         ("seconds", MICROSECONDS_101_943, "a moment"),  # 0.10194 s
+      24         ("seconds", MILLISECONDS_1_337, "a second"),  # 1.337 s
+      25         ("seconds", 2, "2 seconds"),
+      26         ("seconds", 4, "4 seconds"),
+      27         ("seconds", ONE_HOUR + FOUR_MILLISECONDS, "an hour"),
+      28         ("seconds", ONE_DAY + FOUR_MILLISECONDS, "a day"),
+      29         ("seconds", ONE_YEAR + FOUR_MICROSECONDS, "a year"),
+      30         ("milliseconds", FOUR_MICROSECONDS, "0 milliseconds"),
+      31         ("milliseconds", ONE_MILLISECOND, "1 millisecond"),
+      32         ("milliseconds", FOUR_MILLISECONDS, "4 milliseconds"),
+      33         ("milliseconds", MICROSECONDS_101_943, "101 milliseconds"),  # 101.94 ms
+      34         ("milliseconds", MILLISECONDS_1_337, "a second"),  # 1,337 ms
+      35         ("milliseconds", 2, "2 seconds"),
+      36         ("milliseconds", 4, "4 seconds"),
+      37         ("milliseconds", ONE_HOUR + FOUR_MILLISECONDS, "an hour"),
+      38         ("milliseconds", ONE_YEAR + FOUR_MICROSECONDS, "a year"),
+      39         ("microseconds", ONE_MICROSECOND, "1 microsecond"),
+      40         ("microseconds", FOUR_MICROSECONDS, "4 microseconds"),
+      41         ("microseconds", FOUR_MILLISECONDS, "4 milliseconds"),
+      42         ("microseconds", MICROSECONDS_101_943, "101 milliseconds"),  # 101,940 µs
+      43         ("microseconds", MILLISECONDS_1_337, "a second"),  # 1,337,000 µs
+      44         ("microseconds", 2, "2 seconds"),
+      45         ("microseconds", 4, "4 seconds"),
+      46         ("microseconds", ONE_HOUR + FOUR_MILLISECONDS, "an hour"),
+      47         ("microseconds", ONE_DAY + FOUR_MILLISECONDS, "a day"),
+      48         ("microseconds", ONE_YEAR + FOUR_MICROSECONDS, "a year"),
+      49     ],
+      50 )
+      51 def test_naturaldelta_minimum_unit_explicit(
+      52     minimum_unit: str, seconds: float, expected: str
+      53 ) -> None:
+      54     # Arrange
+      55     delta = dt.timedelta(seconds=seconds)
+      56 
+      57     # Act / Assert
+      58     assert humanize.naturaldelta(delta, minimum_unit=minimum_unit) == expected
+      59     assert humanize.naturaldelta(seconds, minimum_unit=minimum_unit) == expected
+      60 
+1:19 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+1:20 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:22 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+1:55 WAIT still working
+2:03 EDIT editing src/humanize/time.py
+    ! failed
+2:10 EDIT editing src/humanize/time.py
+    ! failed
+2:14 RUN running `python -c "d=open('src/humanize/time.py','rb').read(); print('CRLF:', d.count(b'\r\n'), 'LF-only:', d.count(b'\n')-d.count(b'\r\n'), 'CR-only:', d.count(b'\r')-d.count(b'\r\n'))"`
+    $ python -c "d=open('src/humanize/time.py','rb').read(); print('CRLF:', d.count(b'\r\n'), 'LF-only:', d.count(b'\n')-d.count(b'\r\n'), 'CR-only:', d.count(b'\r')-d.count(b'\r\n'))"
+    CRLF: 701 LF-only: 0 CR-only: 0
+2:14 WAIT the agent asks: The agent wants to run: shell · python -c "d=open('src/humanize/time.py','rb').read();...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:14 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "d=open('src/humanize/time.py','rb').read();...…
+2:28 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %r'%(i+1,l) for i,l in enumerate(src[418:440])))" & python -c "d=open('tests/test_time.py','rb').read(); print('CRLF:', d.count(b'\r\n'), 'LF:', d.count(b'\n')-d.count(b'\r\n'))"`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('tests/test_time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %r'%(i+1,l) for i,l in enumerate(src[418:440])))" & python -c "d=open('tests/test_time.py','rb').read(); print('CRLF:', d.count(b'\r\n'), 'LF:', d.count(b'\n')-d.count(b'\r\n'))"
+       1 '    assert humanize.naturaldelta(seconds, minimum_unit=minimum_unit) == expected'
+       2 ''
+       3 ''
+       4 '@freeze_time(FROZEN_DATE)'
+       5 '@pytest.mark.parametrize('
+       6 '    "seconds, expected",'
+       7 '    ['
+       8 '        (ONE_MICROSECOND, "now"),'
+       9 '        (FOUR_MICROSECONDS, "now"),'
+      10 '        (ONE_MILLISECOND, "now"),'
+      11 '        (FOUR_MILLISECONDS, "now"),'
+      12 '        (2, "2 seconds ago"),'
+      13 '        (4, "4 seconds ago"),'
+      14 '        (ONE_HOUR + FOUR_MILLISECONDS, "an hour ago"),'
+      15 '        (ONE_DAY + FOUR_MILLISECONDS, "a day ago"),'
+      16 '        (ONE_YEAR + FOUR_MICROSECONDS, "a year ago"),'
+      17 '    ],'
+      18 ')'
+      19 'def test_naturaltime_minimum_unit_default(seconds: float, expected: str) -> None:'
+      20 '    # Arrange'
+      21 '    datetime = NOW - dt.timedelta(seconds=seconds)'
+      22 ''
+    CRLF: 884 LF: 0
+2:28 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:28 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+3:00 WAIT still working
+3:07 WRITE writing D:/a/_temp/run-work/humanize/_tr_demo/patch_short.py
+3:07 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py (D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:09 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py (D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py)
+3:11 RUN running `set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py`
+    $ set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\patch_short.py
+    patched src/humanize/time.py: 4 replacements
+    patched tests/test_time.py: 1 replacements
+3:11 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:13 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+3:26 WRITE writing D:/a/_temp/run-work/humanize/_tr_demo/verify_short.py
+3:26 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py (D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:27 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py (D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py)
+3:30 RUN running `python -m py_compile src\humanize\time.py tests\test_time.py && echo SYNTAX_OK && set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py`
+    $ python -m py_compile src\humanize\time.py tests\test_time.py && echo SYNTAX_OK && set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\verify_short.py
+    SYNTAX_OK 
+    passed 180/180
+    stub removed
+3:30 WAIT the agent asks: The agent wants to run: shell · python -m py_compile src\humanize\time.py tests\test_t...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:31 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m py_compile src\humanize\time.py tests\test_t...…
+3:34 RUN running `python -c "import dateutil.tz" 2>&1 & set PYTHONUTF8=1&& python -X utf8 -c "
+import doctest, sys, os
+sys.path.insert(0, 'src')
+open('src/humanize/_version.py', 'w').write('__version__ = version = \"0.0.0.dev0+demo\"\n')
+import humanize.time as t
+r = doctest.testmod(t, verbose=False)
+print(r)
+os.remove('src/humanize/_version.py')
+sys.exit(r.failed)
+"`
+    $ python -c "import dateutil.tz" 2>&1 & set PYTHONUTF8=1&& python -X utf8 -c "
+    import doctest, sys, os
+    sys.path.insert(0, 'src')
+    open('src/humanize/_version.py', 'w').write('__version__ = version = \"0.0.0.dev0+demo\"\n')
+    import humanize.time as t
+    r = doctest.testmod(t, verbose=False)
+    print(r)
+    os.remove('src/humanize/_version.py')
+    sys.exit(r.failed)
+    "
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+3:34 WAIT the agent asks: The agent wants to run: shell · python -c "import dateutil.tz" 2>&1 & set PYTHONUTF8=1...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:35 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "import dateutil.tz" 2>&1 & set PYTHONUTF8=1...…
+3:38 WRITE writing D:/a/_temp/run-work/humanize/_tr_demo/run_doctest.py
+3:38 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py (D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:39 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py (D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py)
+3:41 RUN running `set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py`
+    $ set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py
+    dateutil available: False
+    **********************************************************************
+    File "D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py", line 128, in humanize.time.naturaldelta
+    Failed example:
+        from dateutil.tz import gettz
+    Exception raised:
+        Traceback (most recent call last):
+          File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\doctest.py", line 1368, in __run
+            exec(compile(example.source, filename, "single",
+          File "<doctest humanize.time.naturaldelta[1]>", line 1, in <module>
+            from dateutil.tz import gettz
+        ModuleNotFoundError: No module named 'dateutil'
+    **********************************************************************
+    File "D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py", line 130, in humanize.time.naturaldelta
+    Failed example:
+        berlin = gettz("Europe/Berlin")
+    Exception raised:
+        Traceback (most recent call last):
+          File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\doctest.py", line 1368, in __run
+            exec(compile(example.source, filename, "single",
+          File "<doctest humanize.time.naturaldelta[2]>", line 1, in <module>
+            berlin = gettz("Europe/Berlin")
+                     ^^^^^
+        NameError: name 'gettz' is not defined
+    **********************************************************************
+    File "D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py", line 131, in humanize.time.naturaldelta
+    Failed example:
+        now = dt.datetime.now(tz=berlin)
+    Exception raised:
+        Traceback (most recent call last):
+          File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\doctest.py", line 1368, in __run
+            exec(compile(example.source, filename, "single",
+          File "<doctest humanize.time.naturaldelta[3]>", line 1, in <module>
+            now = dt.datetime.now(tz=berlin)
+                                     ^^^^^^
+        NameError: name 'berlin' is not defined
+    **********************************************************************
+    File "D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py", line 132, in humanize.time.naturaldelta
+    Failed example:
+        later = now + dt.timedelta(minutes=30)
+    Exception raised:
+        Traceback (most recent call last):
+          File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\doctest.py", line 1368, in __run
+            exec(compile(example.source, filename, "single",
+          File "<doctest humanize.time.naturaldelta[4]>", line 1, in <module>
+            later = now + dt.timedelta(minutes=30)
+                    ^^^
+        NameError: name 'now' is not defined. Did you mean: '_now'?
+    **********************************************************************
+    File "D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py", line 134, in humanize.time.naturaldelta
+    Failed example:
+        naturaldelta(later - now)
+    Exception raised:
+        Traceback (most recent call last):
+          File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\doctest.py", line 1368, in __run
+            exec(compile(example.source, filename, "single",
+          File "<doctest humanize.time.naturaldelta[5]>", line 1, in <module>
+            naturaldelta(later - now)
+                         ^^^^^
+        NameError: name 'later' is not defined. Did you mean: 'iter'?
+    ! failed
+3:41 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:43 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+3:51 WRITE writing D:/a/_temp/run-work/humanize/_tr_demo/run_doctest.py
+3:51 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py (D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:53 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py (D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py)
+3:56 RUN running `set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py`
+    $ set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\humanize\_tr_demo\run_doctest.py
+    doctest results: TestResults(failed=0, attempted=33)
+3:56 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:57 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 D:\a\_temp\run-work\...…
+4:02 RUN running `set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('src/humanize/time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[74:135])))"`
+    $ set PYTHONUTF8=1&& python -X utf8 -c "import io; src=io.open('src/humanize/time.py',encoding='utf-8').read().splitlines(); print(chr(10).join('%4d %s'%(i+1,l) for i,l in enumerate(src[74:135])))"
+       1 
+       2     if not now:
+       3         now = _now()
+       4     if isinstance(value, dt.datetime):
+       5         date = value
+       6         delta = now - value
+       7     elif isinstance(value, dt.timedelta):
+       8         date = now - value
+       9         delta = value
+      10     else:
+      11         try:
+      12             value = value if precise else round(value)
+      13             delta = dt.timedelta(seconds=value)
+      14             date = now - delta
+      15         except (ValueError, TypeError):
+      16             return None, value
+      17     return date, _abs_timedelta(delta)
+      18 
+      19 
+      20 def naturaldelta(
+      21     value: dt.timedelta | float,
+      22     months: bool = True,
+      23     minimum_unit: str = "seconds",
+      24     short: bool = False,
+      25 ) -> str:
+      26     """Return a natural representation of a timedelta or number of seconds.
+      27 
+      28     This is similar to `naturaltime`, but does not add tense to the result.
+      29 
+      30     The timedelta will be rounded to the nearest unit that makes sense.
+      31 
+      32     Args:
+      33         value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+      34         months (bool): If `True`, then a number of months (based on 30.5 days) will be
+      35             used for fuzziness between years.
+      36         minimum_unit (str): The lowest unit that can be used.
+      37         short (bool): If `True`, return a compact, locale-independent form,
+      38             like `'3h'` instead of `'3 hours'`.
+      39 
+      40     Returns:
+      41         str (str or `value`): A natural representation of the amount of time
+      42             elapsed unless `value` is not datetime.timedelta or cannot be
+      43             converted to int (cannot be float due to 'inf' or 'nan').
+      44             In that case, a `value` is returned unchanged.
+      45 
+      46     Raises:
+      47         OverflowError: If `value` is too large to convert to datetime.timedelta.
+      48 
+      49     Examples:
+      50         Compare two timestamps in a custom local timezone::
+      51 
+      52         ```pycon
+      53         >>> import datetime as dt
+      54         >>> from dateutil.tz import gettz
+      55 
+      56         >>> berlin = gettz("Europe/Berlin")
+      57         >>> now = dt.datetime.now(tz=berlin)
+      58         >>> later = now + dt.timedelta(minutes=30)
+      59 
+      60         >>> naturaldelta(later - now)
+4:02 RUN running `findstr /n "naturaldelta(" src\humanize\time.py src\humanize\__init__.py tests\test_benchmarks.py | findstr /v "def naturaldelta" | findstr /v "naturaldelta_"`
+    $ findstr /n "naturaldelta(" src\humanize\time.py src\humanize\__init__.py tests\test_benchmarks.py | findstr /v "def naturaldelta" | findstr /v "naturaldelta_"
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+4:02 WAIT the agent asks: The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:03 CHANGE you answered: Allow
+    The agent wants to run: shell · set PYTHONUTF8=1&& python -X utf8 -c "import io; src=i...…
+4:03 WAIT the agent asks: The agent wants to run: shell · findstr /n "naturaldelta(" src\humanize\time.py src\hu...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:05 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "naturaldelta(" src\humanize\time.py src\hu...…
+4:07 RUN running `findstr /sn "naturaldelta" src\humanize\time.py | findstr /v "def " | findstr /v "naturaldelta_\|minimum_unit\|>>>"`
+    $ findstr /sn "naturaldelta" src\humanize\time.py | findstr /v "def " | findstr /v "naturaldelta_\|minimum_unit\|>>>"
+    src\humanize\time.py:26:    "naturaldelta",
+    src\humanize\time.py:134:        >>> naturaldelta(later - now)
+    src\humanize\time.py:142:        >>> naturaldelta(dt.timedelta(hours=3), short=True)
+    src\humanize\time.py:144:        >>> naturaldelta(dt.timedelta(minutes=90), short=True)
+    src\humanize\time.py:146:        >>> naturaldelta(dt.timedelta(days=45), short=True)
+    src\humanize\time.py:148:        >>> naturaldelta(dt.timedelta(days=400), short=True)
+    src\humanize\time.py:366:    delta = naturaldelta(delta, months, minimum_unit)
+4:07 WAIT the agent asks: The agent wants to run: shell · findstr /sn "naturaldelta" src\humanize\time.py | find...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:09 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /sn "naturaldelta" src\humanize\time.py | find...…
+4:13 RUN running `git status --short 2>&1 & git diff --stat 2>&1`
+    $ git status --short 2>&1 & git diff --stat 2>&1
+     M src/humanize/time.py
+     M tests/test_time.py
+     src/humanize/time.py |  63 +++++++++++++++++++++++++++
+     tests/test_time.py   | 118 +++++++++++++++++++++++++++++++++++++++++++++++++++
+     2 files changed, 181 insertions(+)
+4:13 WAIT the agent asks: The agent wants to run: shell · git status --short 2>&1 & git diff --stat 2>&1
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:15 CHANGE you answered: Allow
+    The agent wants to run: shell · git status --short 2>&1 & git diff --stat 2>&1
+4:26 CHANGE 2 files changed in your folder – Discard puts them back
+    src/humanize/time.py +63/-0
+    tests/test_time.py +118/-0
