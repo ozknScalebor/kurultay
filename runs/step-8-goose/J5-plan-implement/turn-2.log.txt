@@ -1,0 +1,900 @@
+## Work – 107 steps (20:32) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:05 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    ! failed
+0:07 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    ! failed
+0:10 RUN running `python -c "data=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java','rb').read(); print(repr(data[1500:2400])); print('has CRLF:', b'\r\n' in data)"`
+    $ python -c "data=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java','rb').read(); print(repr(data[1500:2400])); print('has CRLF:', b'\r\n' in data)"
+    b'util.function.Consumer;\r\n\r\nimport static org.apache.commons.lang3.StringUtils.trim;\r\nimport static org.pdfsam.i18n.I18nContext.i18n;\r\n\r\n/**\r\n * Selection panel for the rotate module.\r\n *\r\n * @author Andrea Vacondio\r\n */\r\npublic class RotateSelectionPane extends MultipleSelectionPane\r\n        implements TaskParametersBuildStep<RotateParametersBuilder> {\r\n\r\n    private s…
+    has CRLF: True
+0:10 WAIT the agent asks: The agent wants to run: shell · python -c "data=open(r'D:\a\_temp\run-work\pdfsam\pdfs...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data=open(r'D:\a\_temp\run-work\pdfsam\pdfs...…
+0:18 RUN running `python -c "
+p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'
+data = open(p, 'rb').read()
+old = b')),\r\n                LongColumn.LAST_MODIFIED);'
+new = b'));'
+assert data.count(old) == 1, 'unexpected match count: %d' % data.count(old)
+open(p, 'wb').write(data.replace(old, new))
+print('replaced OK')
+"`
+    $ python -c "
+    p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'
+    data = open(p, 'rb').read()
+    old = b')),\r\n                LongColumn.LAST_MODIFIED);'
+    new = b'));'
+    assert data.count(old) == 1, 'unexpected match count: %d' % data.count(old)
+    open(p, 'wb').write(data.replace(old, new))
+    print('replaced OK')
+    "
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+0:18 WAIT the agent asks: The agent wants to run: shell · python -c "…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "…
+0:20 RUN running `python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b')),\r\n                LongColumn.LAST_MODIFIED);'; new = b'));'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('replaced OK')"`
+    $ python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b')),\r\n                LongColumn.LAST_MODIFIED);'; new = b'));'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('replaced OK')"
+    replaced OK
+0:20 WAIT the agent asks: The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+0:26 RUN running `python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+320])); print('LAST_MODIFIED occurrences:', data.count(b'LAST_MODIFIED'))"`
+    $ python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+320])); print('LAST_MODIFIED occurrences:', data.count(b'LAST_MODIFIED'))"
+    b'public RotateSelectionPane(String ownerModule) {\r\n        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,\r\n                IntColumn.PAGES,\r\n                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)"));\r\n    }\r\n\r\n    @Ove'
+    LAST_MODIFIED occurrences: 0
+0:26 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+0:32 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test`
+    $ mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+    Command exited with code 1
+    ! failed
+0:32 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+0:44 RUN running `java -version 2>&1 & echo --- & dir /b "C:\Program Files\Java" 2>nul & dir /b "C:\Program Files\Eclipse Adoptium" 2>nul & echo JAVA_HOME=%JAVA_HOME% & if exist "%USERPROFILE%\.m2\toolchains.xml" (echo toolchains.xml EXISTS) else (echo toolchains.xml MISSING)`
+    $ java -version 2>&1 & echo --- & dir /b "C:\Program Files\Java" 2>nul & dir /b "C:\Program Files\Eclipse Adoptium" 2>nul & echo JAVA_HOME=%JAVA_HOME% & if exist "%USERPROFILE%\.m2\toolchains.xml" (echo toolchains.xml EXISTS) else (echo toolchains.xml MISSING)
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    --- 
+    JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64 
+    toolchains.xml EXISTS
+0:44 WAIT the agent asks: The agent wants to run: shell · java -version 2>&1 & echo --- & dir /b "C:\Program Fil...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: shell · java -version 2>&1 & echo --- & dir /b "C:\Program Fil...…
+0:46 RUN running `type "%USERPROFILE%\.m2\toolchains.xml" & echo --- & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul`
+    $ type "%USERPROFILE%\.m2\toolchains.xml" & echo --- & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>--- 
+    11.0.33-100000001
+    17.0.21-100000002
+    21.0.13-100000002.0
+    25.0.5-100000002.0
+    8.0.514-1
+0:46 WAIT the agent asks: The agent wants to run: shell · type "%USERPROFILE%\.m2\toolchains.xml" & echo --- & d...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: shell · type "%USERPROFILE%\.m2\toolchains.xml" & echo --- & d...…
+0:48 RUN running `dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0" & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\java.exe"`
+    $ dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0" & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\java.exe"
+    x64
+    x64.complete
+    java.exe
+0:48 WAIT the agent asks: The agent wants to run: shell · dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspo...…
+0:52 RUN running `python -c "p = r'C:\Users\runneradmin\.m2\toolchains.xml'; data = open(p, 'rb').read(); print('runneradmin exists:', len(data) > 0)" 2>nul & echo %USERPROFILE%`
+    $ python -c "p = r'C:\Users\runneradmin\.m2\toolchains.xml'; data = open(p, 'rb').read(); print('runneradmin exists:', len(data) > 0)" 2>nul & echo %USERPROFILE%
+    runneradmin exists: True
+    C:\Users\runneradmin
+0:52 WAIT the agent asks: The agent wants to run: shell · python -c "p = r'C:\Users\runneradmin\.m2\toolchains.x...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p = r'C:\Users\runneradmin\.m2\toolchains.x...…
+0:54 RUN running `python -c "p = r'C:\Users\runneradmin\.m2\toolchains.xml'; data = open(p, 'rb').read(); entry = b'''  <toolchain>\r\n    <type>jdk</type>\r\n    <provides>\r\n      <version>25</version>\r\n      <vendor>temurin</vendor>\r\n      <id>temurin_25</id>\r\n    </provides>\r\n    <configuration>\r\n      <jdkHome>C:\\hostedtoolcache\\windows\\Java_Temurin-Hotspot_jdk\\25.0.5-100000002.0\\x64<…
+    $ python -c "p = r'C:\Users\runneradmin\.m2\toolchains.xml'; data = open(p, 'rb').read(); entry = b'''  <toolchain>\r\n    <type>jdk</type>\r\n    <provides>\r\n      <version>25</version>\r\n      <vendor>temurin</vendor>\r\n      <id>temurin_25</id>\r\n    </provides>\r\n    <configuration>\r\n      <jdkHome>C:\\hostedtoolcache\\windows\\Java_Temurin-Hotspot_jdk\\25.0.5-100000002.0\\x64</jdkHom…
+    toolchain added
+0:54 WAIT the agent asks: The agent wants to run: shell · python -c "p = r'C:\Users\runneradmin\.m2\toolchains.x...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p = r'C:\Users\runneradmin\.m2\toolchains.x...…
+0:58 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test`
+    $ mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    
+    Command exited with code 1
+    ! failed
+0:58 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:58 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test
+1:15 RUN running `dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" | findstr /i "iw he" & echo --- & dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n" 2>nul | findstr /i "iw he" & echo --- & findstr /n /i "iw he antrun rename" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml"`
+    $ dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" | findstr /i "iw he" & echo --- & dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n" 2>nul | findstr /i "iw he" & echo --- & findstr /n /i "iw he antrun rename" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml"
+    he.po
+    --- 
+    --- 
+    2:<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    19:                <groupId>org.apache.maven.plugins</groupId>
+    50:                <groupId>org.apache.maven.plugins</groupId>
+    51:                <artifactId>maven-antrun-plugin</artifactId>
+    54:                        <id>rename-hebrew-properties</id>
+    61:                                <move file="${project.build.outputDirectory}/org/pdfsam/i18n/Messages_iw.properties" tofile="${project.build.outputDirectory}/org/pdfsam/i18n/Messages_he.properties" />
+1:15 WAIT the agent asks: The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:16 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\...…
+1:19 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml" & echo === & dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n" 2>nul`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml" & echo === & dir /b "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n" 2>nul
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>Internationalization for PDFsam</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-i18n</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam internationalization</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.googlecode.gettext-commons</groupId>
+                    <artifactId>gettext-maven-plugin</artifactId>
+                    <version>1.2.4</version>
+                    <configuration>
+                        <keysFile>pdfsam.pot</keysFile>
+                        <poDirectory>po</poDirectory>
+                        <targetBundle>org.pdfsam.i18n.Messages</targetBundle>
+                        <outputFormat>properties</outputFormat>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>gettext-dist</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>dist</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>rename-hebrew-properties</id>
+                            <phase>process-resources</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+1:19 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po...…
+1:32 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true`
+    $ mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    09:08:11.573 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    09:08:20.774 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    09:08:20.776 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@3ed7821
+    09:08:20.809 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    09:08:21.692 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    09:08:29.802 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [ERROR] COMPILATION ERROR : 
+    [ERROR] error: module not found: javafx.base
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project pdfsam-themes: Compilation failure
+    [ERROR] error: module not found: javafx.base
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-themes
+    
+    Command exited with code 1
+    ! failed
+1:32 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:32 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven...…
+2:05 WAIT still working
+2:10 RUN running `findstr /n /i "javafx javafx.platform classifier os.detected" "D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml"`
+    $ findstr /n /i "javafx javafx.platform classifier os.detected" "D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml"
+    61:                    <artifactId>javafx-monocle</artifactId>
+    163:            <id>ci-javafx-provided</id>
+    175:                        <artifactId>javafx-base</artifactId>
+    176:                        <version>${javafx.version}</version>
+    181:                        <artifactId>javafx-controls</artifactId>
+    182:                        <version>${javafx.version}</version>
+    187:                        <artifactId>javafx-media</artifactId>
+    188:                        <version>${javafx.version}</version>
+    193:                        <artifactId>javafx-graphics</artifactId>
+    194:                        <version>${javafx.version}</version>
+    284:                            --add-opens javafx.base/com.sun.javafx.logging=ALL-UNNAMED
+    285:                            --add-opens javafx.graphics/com.sun.glass.ui=ALL-UNNAMED
+    286:                            --add-opens javafx.graphics/com.sun.glass.ui.delegate=ALL-UNNAMED
+    287:                            --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
+    288:                            --add-opens javafx.graphics/com.sun.javafx.util=ALL-UNNAMED</argLine>
+    302:        <javafx.version>25.0.5</javafx.version>
+    359:                <artifactId>javafx-base</artifactId>
+    360:                <version>${javafx.version}</version>
+    364:                <artifactId>javafx-controls</artifactId>
+    365:                <version>${javafx.version}</version>
+    369:                <artifactId>javafx-graphics</artifactId>
+    370:                <version>${javafx.version}</version>
+    374:                <artifactId>javafx-media</artifactId>
+    375:                <version>${javafx.version}</version>
+    402:                <artifactId>javafx-monocle</artifactId>
+    408:                <artifactId>javafx-swing</artifactId>
+    409:                <version>${javafx.version}</version>
+2:10 WAIT the agent asks: The agent wants to run: shell · findstr /n /i "javafx javafx.platform classifier os.de...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:10 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n /i "javafx javafx.platform classifier os.de...…
+2:12 RUN running `python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml', 'rb').read(); i = data.find(b'ci-javafx-provided'); j = data.find(b'</profile>', i); print(data[i:j].decode())"`
+    $ python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml', 'rb').read(); i = data.find(b'ci-javafx-provided'); j = data.find(b'</profile>', i); print(data[i:j].decode())"
+    ci-javafx-provided</id>
+                <activation>
+                    <property>
+                        <name>env.CI</name>
+                        <value>true</value>
+                    </property>
+                </activation>
+    
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-base</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-controls</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-media</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-graphics</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            
+2:12 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:12 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+2:22 RUN running `dir "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5" 2>nul & echo === & dir "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-graphics\25.0.5" 2>nul | findstr /i "jar"`
+    $ dir "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5" 2>nul & echo === & dir "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-graphics\25.0.5" 2>nul | findstr /i "jar"
+     Volume in drive C is Windows
+     Volume Serial Number is 4CDA-EECE
+    
+     Directory of C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5
+    
+    12/13/2026  09:07 AM    <DIR>          .
+    12/13/2026  09:07 AM    <DIR>          ..
+    12/13/2026  09:07 AM           749,085 javafx-base-25.0.5-win.jar
+    12/13/2026  09:07 AM                40 javafx-base-25.0.5-win.jar.sha1
+    12/13/2026  09:07 AM               302 javafx-base-25.0.5.jar
+    12/13/2026  09:07 AM                40 javafx-base-25.0.5.jar.sha1
+    12/13/2026  09:07 AM               881 javafx-base-25.0.5.pom
+    12/13/2026  09:07 AM                40 javafx-base-25.0.5.pom.sha1
+    12/13/2026  09:07 AM               245 _remote.repositories
+                   7 File(s)        750,633 bytes
+                   2 Dir(s)  31,319,404,544 bytes free
+    === 
+    12/13/2026  09:08 AM         6,099,182 javafx-graphics-25.0.5-win.jar
+    12/13/2026  09:08 AM                40 javafx-graphics-25.0.5-win.jar.sha1
+    12/13/2026  09:08 AM               306 javafx-graphics-25.0.5.jar
+    12/13/2026  09:08 AM                40 javafx-graphics-25.0.5.jar.sha1
+2:22 WAIT the agent asks: The agent wants to run: shell · dir "C:\Users\runneradmin\.m2\repository\org\openjfx\j...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:22 CHANGE you answered: Allow
+    The agent wants to run: shell · dir "C:\Users\runneradmin\.m2\repository\org\openjfx\j...…
+2:26 RUN running `findstr /s /n /i "classifier javafx.platform os.name maven.compiler.release release" D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\pom.xml D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\pom.xml & echo === & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\.mvn 2>nul & type D:\a\_temp\run-work\pdfsam\pdfsam\.mvn\maven.config 2>nul`
+    $ findstr /s /n /i "classifier javafx.platform os.name maven.compiler.release release" D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\pom.xml D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\pom.xml & echo === & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\.mvn 2>nul & type D:\a\_temp\run-work\pdfsam\pdfsam\.mvn\maven.config 2>nul
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:33:            <id>basic-release-all</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:36:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:189:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:256:                                                ${project.build.directory}/pdfsam-basic-${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}-${os.detected.classifier}.msi
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:262:                                                ${project.build.directory}/pdfsam-basic-${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}-${os.detected.classifier}.msix
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:383:                                    <finalName>pdfsam-basic-${project.version}-${os.detected.classifier}</finalName>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:403:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:418:                                    <finalName>pdfsam-basic-${project.version}-${os.detected.classifier}</finalName>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:507:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:522:                                    <finalName>pdfsam-basic-${project.version}-${os.detected.classifier}</finalName>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml:659:                                            <file>${project.build.directory}/pdfsam-basic-${project.version}-${os.detected.classifier}.dmg</file>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:95:            <id>basic-release</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:98:                    <name>release</name>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:119:                            <release>25</release>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:124:                        <artifactId>maven-release-plugin</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:239:                    <release>25</release>
+    === 
+    
+    Command exited with code 1
+    ! failed
+2:26 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /i "classifier javafx.platform os.name m...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:28 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /i "classifier javafx.platform os.name m...…
+2:32 RUN running `dir /b /s D:\a\_temp\run-work\pdfsam\pdfsam\.github 2>nul & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes`
+    $ dir /b /s D:\a\_temp\run-work\pdfsam\pdfsam\.github 2>nul & dir /b D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\dependabot.yml
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\FUNDING.yml
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\build.yml
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\release.yml
+    LICENSE.txt
+    pom.xml
+    src
+    target
+2:32 WAIT the agent asks: The agent wants to run: shell · dir /b /s D:\a\_temp\run-work\pdfsam\pdfsam\.github 2>...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:32 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b /s D:\a\_temp\run-work\pdfsam\pdfsam\.github 2>...…
+2:33 RUN running `type D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\build.yml`
+    $ type D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\build.yml
+    name: build
+    
+    on: [push]
+    
+    permissions:
+      contents: read
+      
+    jobs:
+      build:
+        runs-on: ${{ matrix.os }}
+        strategy:
+          matrix:
+            os: [ macos-latest, ubuntu-latest, macos-15-intel, windows-latest ]
+        name: build ${{ matrix.os }}
+    
+        steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+            persist-credentials: false
+        - name: Set up JDK
+          uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          with:
+            java-version: '25'
+            distribution: 'liberica'
+            java-package: 'jdk+fx'
+            cache: 'maven'
+        - name: Print Java version
+          run: java -version
+        - name: Install gettext on Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: sudo apt-get update && sudo apt-get install -y gettext
+    
+        - name: Build with Maven Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify
+    
+        - name: Build with Maven MacOS intel
+          if: matrix.os == 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots -DskipTests verify
+    
+        - name: Install scoop on Windows
+          if: matrix.os == 'windows-latest'
+          uses: MinoruSekine/setup-scoop@371e1c778465fed5ee2101c415bead47553e1a07 # v5.0.0
+    
+        - name: Install gettext on Windows
+          if: matrix.os == 'windows-latest'
+          run: scoop install gettext
+    
+        - name: Build with Maven
+          if: matrix.os != 'ubuntu-latest' && matrix.os != 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots verify
+2:33 WAIT the agent asks: The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:34 CHANGE you answered: Allow
+    The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflo...…
+2:43 RUN running `python -c "import zipfile; z = zipfile.ZipFile(r'C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar'); print(z.namelist())" & dir /b "C:\hostedtoolcache\windows" 2>nul`
+    $ python -c "import zipfile; z = zipfile.ZipFile(r'C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar'); print(z.namelist())" & dir /b "C:\hostedtoolcache\windows" 2>nul
+    ['META-INF/', 'META-INF/MANIFEST.MF']
+    CodeQL
+    go
+    Java_Temurin-Hotspot_jdk
+    node
+    PyPy
+    Python
+    Ruby
+    stack
+2:43 WAIT the agent asks: The agent wants to run: shell · python -c "import zipfile; z = zipfile.ZipFile(r'C:\Us...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:44 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "import zipfile; z = zipfile.ZipFile(r'C:\Us...…
+2:54 RUN running `findstr /n /i "jdk fx javafx liberica zulu build" D:\a\_temp\run-work\pdfsam\pdfsam\CONTRIBUTING.md D:\a\_temp\run-work\pdfsam\pdfsam\README.md`
+    $ findstr /n /i "jdk fx javafx liberica zulu build" D:\a\_temp\run-work\pdfsam\pdfsam\CONTRIBUTING.md D:\a\_temp\run-work\pdfsam\pdfsam\README.md
+    D:\a\_temp\run-work\pdfsam\pdfsam\README.md:5:![Build Status](https://github.com/torakiki/pdfsam/actions/workflows/build.yml/badge.svg)
+    D:\a\_temp\run-work\pdfsam\pdfsam\README.md:20:PDFsam Basic is written using JavaFX. Since version 4 it is released as a self-contained application and bundles a jlinked JDK while version 3 requires a Java Runtime Environment 8 with JavaFx installed in order to run.
+    D:\a\_temp\run-work\pdfsam\pdfsam\README.md:26:Build
+    D:\a\_temp\run-work\pdfsam\pdfsam\README.md:28:This is a [simple guide](https://github.com/torakiki/pdfsam/wiki/Build-and-run) that can help you to build PDFsam Basic
+2:54 WAIT the agent asks: The agent wants to run: shell · findstr /n /i "jdk fx javafx liberica zulu build" D:\a...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:54 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n /i "jdk fx javafx liberica zulu build" D:\a...…
+3:00 RUN running `type "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom"`
+    $ type "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom"
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <modelVersion>4.0.0</modelVersion>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-base</artifactId>
+      <version>25.0.5</version>
+      <name>javafx base</name>
+      <description>OpenJFX javafx-base</description>
+      <url>https://openjdk.java.net/projects/openjfx/</url>
+      <parent>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx</artifactId>
+        <version>25.0.5</version>
+      </parent>
+      <dependencies>
+        <dependency>
+          <groupId>org.openjfx</groupId>
+          <artifactId>javafx-base</artifactId>
+          <version>25.0.5</version>
+          <classifier>${javafx.platform}</classifier>
+        </dependency>
+      </dependencies>
+    </project>
+3:00 WAIT the agent asks: The agent wants to run: shell · type "C:\Users\runneradmin\.m2\repository\org\openjfx\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:00 CHANGE you answered: Allow
+    The agent wants to run: shell · type "C:\Users\runneradmin\.m2\repository\org\openjfx\...…
+3:03 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true -Djavafx.platform=win`
+    $ mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true -Djavafx.platform=win
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    09:09:35.708 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    09:09:39.595 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    09:09:39.596 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@3ed7821
+    09:09:39.605 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    09:09:40.490 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    09:09:45.287 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [ERROR] COMPILATION ERROR : 
+    [ERROR] error: module not found: javafx.base
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project pdfsam-themes: Compilation failure
+    [ERROR] error: module not found: javafx.base
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-themes
+    
+    Command exited with code 1
+    ! failed
+3:03 WAIT the agent asks: The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:04 CHANGE you answered: Allow
+    The agent wants to run: shell · mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven...…
+3:34 RUN running `set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true -Djavafx.platform=win`
+    $ set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true -Djavafx.platform=win
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    09:10:07.231 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    09:10:15.199 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    09:10:15.200 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@433348bc
+    09:10:15.208 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    09:10:16.170 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    09:10:22.614 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    09:10:34.425 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOGVIEW_ROWS_NUMBER: org.pdfsam.persistence.PersistenceException
+    09:10:34.435 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    09:10:34.487 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    09:10:34.466 [main] INFO org.pdfsam.core.context.ApplicationPersistentSettings::clean - Persistent application settings deleted
+    09:10:34.552 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::set - Unable to save persistent property: org.pdfsam.persistence.PersistenceException
+    09:10:34.571 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: CLEAR_CONFIRMATION: org.pdfsam.persistence.PersistenceException
+    09:10:34.583 [main] ERROR org.pdfsam.core.context.ApplicationPersistentSettings::get - Unable to get persistent property: LOCALE: org.pdfsam.persistence.PersistenceException
+    09:10:35.305 [main] DEBUG org.pdfsam.eventstudio.Stations::lambda$getStation$0 - Created station Station[hidden.station]
+    09:10:35.305 [main] DEBUG org.pdfsam.eventstudio.Station::addAll - Station[hidden.station]: Adding 1 reflective listeners for org.pdfsam.i18n.I18nContext@786ff1cb
+    09:10:35.313 [main] DEBUG org.pdfsam.i18n.I18nContext::loadBundles - Locale set to en
+    09:10:35.314 [main] INFO org.pdfsam.core.support.io.ObjectCollectionWriter::to - File C:\Users\RUNNER~1\AppData\Local\Temp\junit-14076721915296053187\8555646850969844939.tmp saved
+    09:10:35.950 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    ! failed
+3:34 WAIT the agent asks: The agent wants to run: shell · set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am tes...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:35 CHANGE you answered: Allow
+    The agent wants to run: shell · set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am tes...…
+4:05 WAIT still working
+18:44 RUN running `set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win`
+    $ set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win
+    java.lang.module.InvalidModuleDescriptorException: Unsupported major.minor version 69.0
+    	at java.base/jdk.internal.module.ModuleInfo.invalidModuleDescriptor(ModuleInfo.java:1212)
+    	at java.base/jdk.internal.module.ModuleInfo.doRead(ModuleInfo.java:193)
+    	at java.base/jdk.internal.module.ModuleInfo.read(ModuleInfo.java:145)
+    	at java.base/java.lang.module.ModuleDescriptor.read(ModuleDescriptor.java:2531)
+    	at jdk.jartool/sun.tools.jar.Main.addExtendedModuleAttributes(Main.java:2084)
+    	at jdk.jartool/sun.tools.jar.Main.update(Main.java:1024)
+    	at jdk.jartool/sun.tools.jar.Main.run(Main.java:354)
+    	at jdk.jartool/sun.tools.jar.JarToolProvider.run(JarToolProvider.java:37)
+    	at java.base/java.util.spi.ToolProvider.run(ToolProvider.java:138)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+    	at org.codehaus.plexus.archiver.jar.JarToolModularJarArchiver.postCreateArchive(JarToolModularJarArchiver.java:132)
+    	at org.codehaus.plexus.archiver.AbstractArchiver.createArchive(AbstractArchiver.java:920)
+    	at org.apache.maven.archiver.MavenArchiver.createArchive(MavenArchiver.java:603)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.createArchive(AbstractJarMojo.java:333)
+    	at org.apache.maven.plugins.jar.AbstractJarMojo.execute(AbstractJarMojo.java:358)
+    	at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo(DefaultBuildPluginManager.java:126)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2(MojoExecutor.java:328)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute(MojoExecutor.java:316)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:212)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:174)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.access$000(MojoExecutor.java:75)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor$1.run(MojoExecutor.java:162)
+    	at org.apache.maven.plugin.DefaultMojosExecutionStrategy.execute(DefaultMojosExecutionStrategy.java:39)
+    	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:159)
+    	at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject(LifecycleModuleBuilder.java:105)
+    	at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject(LifecycleModuleBuilder.java:73)
+    	at org.apache.maven.lifecycle.internal.builder.singlethreaded.SingleThreadedBuilder.build(SingleThreadedBuilder.java:53)
+    	at org.apache.maven.lifecycle.internal.LifecycleStarter.execute(LifecycleStarter.java:118)
+    	at org.apache.maven.DefaultMaven.doExecute(DefaultMaven.java:261)
+    	at org.apache.maven.DefaultMaven.doExecute(DefaultMaven.java:173)
+    	at org.apache.maven.DefaultMaven.execute(DefaultMaven.java:101)
+    	at org.apache.maven.cli.MavenCli.execute(MavenCli.java:919)
+    	at org.apache.maven.cli.MavenCli.doMain(MavenCli.java:285)
+    	at org.apache.maven.cli.MavenCli.main(MavenCli.java:207)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+    	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.launchEnhanced(Launcher.java:255)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.launch(Launcher.java:201)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode(Launcher.java:362)
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.main(Launcher.java:314)
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    
+    Command exited with code 1
+    ! failed
+18:44 WAIT the agent asks: The agent wants to run: shell · set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am ins...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+18:45 CHANGE you answered: Allow
+    The agent wants to run: shell · set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am ins...…
+19:01 RUN running `set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win`
+    $ set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win
+    [ERROR] COMPILATION ERROR : 
+    [ERROR] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:[51,109] ')' or ',' expected
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project pdfsam-rotate: Compilation failure
+    [ERROR] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:[51,109] ')' or ',' expected
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-rotate
+    
+    Command exited with code 1
+    ! failed
+19:01 WAIT the agent asks: The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:01 CHANGE you answered: Allow
+    The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+19:35 WAIT still working
+19:40 RUN running `python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b'12-)\"));'; new = b'12-\)\")));'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('paren fixed')"`
+    $ python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b'12-)\"));'; new = b'12-\)\")));'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('paren fixed')"
+    <string>:1: SyntaxWarning: invalid escape sequence '\)'
+    paren fixed
+19:40 WAIT the agent asks: The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:41 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+19:45 RUN running `python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+330])); print('backslash present:', b'\x5c)' in data)"`
+    $ python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+330])); print('backslash present:', b'\x5c)' in data)"
+    b'public RotateSelectionPane(String ownerModule) {\r\n        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,\r\n                IntColumn.PAGES,\r\n                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-\\)")));\r\n    }\r\n\r\n    @Override\r\n '
+    backslash present: True
+19:45 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:45 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+19:49 RUN running `python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b'12-\x5c)\")' ; new = b'12-)\")'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('backslash removed')"`
+    $ python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; data = open(p, 'rb').read(); old = b'12-\x5c)\")' ; new = b'12-)\")'; n = data.count(old); assert n == 1, 'unexpected match count: %d' % n; open(p, 'wb').write(data.replace(old, new)); print('backslash removed')"
+    backslash removed
+19:49 WAIT the agent asks: The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:49 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p = r'D:\a\_temp\run-work\pdfsam\pdfsam\pdf...…
+19:51 RUN running `python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+320])); print('backslash present:', b'\x5c' in data)"`
+    $ python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java', 'rb').read(); i = data.find(b'public RotateSelectionPane'); print(repr(data[i:i+320])); print('backslash present:', b'\x5c' in data)"
+    b'public RotateSelectionPane(String ownerModule) {\r\n        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,\r\n                IntColumn.PAGES,\r\n                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));\r\n    }\r\n\r\n    @Ov'
+    backslash present: False
+19:51 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:51 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'D:\a\_temp\run-work\pdfsam\pd...…
+19:54 RUN running `set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win`
+    $ set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -q -pl pdfsam-tools/pdfsam-rotate -am install -DskipTests -Dmaven.antrun.skip=true -Djavafx.platform=win
+    (no output)
+19:54 WAIT the agent asks: The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+19:55 CHANGE you answered: Allow
+    The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+20:09 RUN running `set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -pl pdfsam-tools/pdfsam-rotate test -Djavafx.platform=win -Dmaven.antrun.skip=true 2>&1 | findstr /i "Tests run ERROR FAIL RotateSelectionPane BUILD"`
+    $ set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64& set CI=& mvn -pl pdfsam-tools/pdfsam-rotate test -Djavafx.platform=win -Dmaven.antrun.skip=true 2>&1 | findstr /i "Tests run ERROR FAIL RotateSelectionPane BUILD"
+    [INFO] Building PDFsam rotate tool 6.0.12-SNAPSHOT
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateOptionsPaneTest.java: Some input files use unchecked or unsafe operations.
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateOptionsPaneTest.java: Recompile with -Xlint:unchecked for details.
+    [INFO] Running org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.713 s -- in org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    [INFO] Running org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.132 s -- in org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Running org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    09:26:44.623 [main] ERROR org.pdfsam.tools.rotate.RotateSelectionPane::apply - message
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.349 s -- in org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    [INFO] Running org.pdfsam.tools.rotate.TestCycles
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.959 s -- in org.pdfsam.tools.rotate.TestCycles
+    [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+20:09 WAIT the agent asks: The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+20:09 CHANGE you answered: Allow
+    The agent wants to run: shell · set JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-...…
+20:32 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2

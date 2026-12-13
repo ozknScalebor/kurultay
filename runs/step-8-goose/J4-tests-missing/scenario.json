@@ -1,0 +1,73 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "agent": "goose",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T09:04:12.347Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T09-04-12-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 146793,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 16,
+      "seconds": 86.206
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4018,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12022,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 14024,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24044,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 26047,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 32077,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 34078,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 38081,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 60137,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 86.21
+}

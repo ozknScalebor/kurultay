@@ -1,0 +1,81 @@
+{
+  "id": "J2-why",
+  "group": "java",
+  "title": "A question about a problem",
+  "agent": "goose",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T09:03:08.415Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T09-03-10-1",
+      "text": "Merge aracında bir PDF ekledikten sonra Pages sütunu bir süre boş kalıyor, sonra doluyor. Bunun nedeni ne olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 82636,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 17,
+      "seconds": 62.152
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 13815,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 15825,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 17834,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 21836,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 23845,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 27857,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 29859,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 33868,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 35882,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 43893,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 45896,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 63.93
+}

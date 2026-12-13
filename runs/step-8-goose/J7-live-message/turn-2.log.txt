@@ -1,0 +1,105 @@
+## Work – 18 steps (0:35) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:10 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:10 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:14 RUN running `python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); line=b'import org.pdfsam.ui.components.selection.multiple.LongColumn;'; nl=d.find(b'\n', d.find(line))+1; assert line+d[nl-2:nl]==line+b'\r\n', d[nl-30:nl+30]; d2=d[:d.find(line)]+d[nl:]; open(p,'wb').write(d2); print('remo…
+    $ python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); line=b'import org.pdfsam.ui.components.selection.multiple.LongColumn;'; nl=d.find(b'\n', d.find(line))+1; assert line+d[nl-2:nl]==line+b'\r\n', d[nl-30:nl+30]; d2=d[:d.find(line)]+d[nl:]; open(p,'wb').write(d2); print('removed', r…
+    removed b'\r\nimport org.pdfsam.ui.components.selection.multiple.LongColumn;\r\n'
+0:15 WAIT the agent asks: The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+0:18 RUN running `python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; print(open(p, encoding='utf-8').read())"`
+    $ python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; print(open(p, encoding='utf-8').read())"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES);
+        }
+    
+        @Override
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+                }
+            } catch (ConversionException e) {
+                LOG.error(e.getMessage());
+                onError.accept(e.getMessage());
+            }
+        }
+0:18 WAIT the agent asks: The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+0:25 RUN running `python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); old=b'FileColumn.NAME,\r\n                IntColumn.PAGES);'; new=b'FileColumn.NAME, IntColumn.PAGES);'; assert d.count(old)==1; open(p,'wb').write(d.replace(old,new)); print('joined')"`
+    $ python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); old=b'FileColumn.NAME,\r\n                IntColumn.PAGES);'; new=b'FileColumn.NAME, IntColumn.PAGES);'; assert d.count(old)==1; open(p,'wb').write(d.replace(old,new)); print('joined')"
+    joined
+0:25 WAIT the agent asks: The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+0:29 RUN running `cmd /c "findstr /s /n /c:"LongColumn" /c:"LAST_MODIFIED" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\*.java" & python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); i=d.find(b'super('); print(repr(d[i:i+110]))"`
+    $ cmd /c "findstr /s /n /c:"LongColumn" /c:"LAST_MODIFIED" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\*.java" & python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; d=open(p,'rb').read(); i=d.find(b'super('); print(repr(d[i:i+110]))"
+    b'super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);\r\n    }\r\n\r\n'
+0:29 WAIT the agent asks: The agent wants to run: shell · cmd /c "findstr /s /n /c:"LongColumn" /c:"LAST_MODIFIE...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · cmd /c "findstr /s /n /c:"LongColumn" /c:"LAST_MODIFIE...…
+0:35 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

@@ -1,0 +1,50 @@
+{
+  "id": "J8-stop-agent",
+  "group": "java",
+  "title": "Pause while the agent works",
+  "agent": "goose",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "win32",
+  "started": "2026-12-13T09:28:42.028Z",
+  "turns": [],
+  "models": [],
+  "events": [
+    {
+      "at": 8013,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 10016,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12018,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 16018,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 18020,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22022,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 32050,
+      "what": "stop pressed"
+    },
+    {
+      "at": 32052,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "error": "Error: nothing waits for an answer\n    at DesktopService.reply (file:///D:/a/kurultay/kurultay/dist/src/desktop/service.js:1589:19)\n    at DesktopService.call (file:///D:/a/kurultay/kurultay/dist/src/desktop/service.js:424:29)\n    at drive (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:422:17)\n    at async main (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:295:9)\n    at async file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:457:81",
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 32.053
+}

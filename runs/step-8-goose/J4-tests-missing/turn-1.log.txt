@@ -1,0 +1,533 @@
+## Work – 32 steps (1:25) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [2K]
+      doc/  [0]
+        third-party/  [0]
+          adobe-xmp/  [0]
+          bouncy-castle/  [0]
+          commons-io/  [0]
+          commons-lang/  [0]
+          event-studio/  [0]
+          fontbox/  [0]
+          hibernate-validator/  [0]
+          ikonli/  [0]
+          jackson/  [0]
+          jakarta-el/  [0]
+          jakarta-inject/  [0]
+          jakarta-validation/  [0]
+          jboss-logging/  [0]
+          metadata-extractor/  [0]
+          rxjava/  [0]
+          sambox/  [0]
+          sejda/  [0]
+          sejda-injector/  [0]
+          sejda-io/  [0]
+          slf4j/  [0]
+          thumbnailator/  [0]
+          tinylog/  [0]
+          twelve-monkeys/  [0]
+      src/  [945]
+        assembly/  [42]
+          resources/  [0]
+          portable-linux.xml  [14]
+          portable-win.xml  [14]
+          portable.xml  [14]
+        deb/  [105]
+          control/  [0]
+          doc/  [0]
+          icon.svg  [93]
+          pdfsam-basic.desktop  [12]
+        dmg/  [34]
+          resources/  [0]
+          Icon.icns  [0]
+          notarize_dmg.sh  [34]
+        main/  [0]
+          java/  [0]
+          resources/  [0]
+        msi/  [607]
+          CA/  [0]
+          resources/  [0]
+          AddLine.CA.dll  [0]
+          Build.cmd  [46]
+          SignDll.cmd  [11]
+          SignExe.cmd  [32]
+          culture.wxl  [21]
+          exitDlg.wxs  [28]
+          featuresTree.wxs  [49]
+          pdfsam.wxs  [148]
+          pdfsamVariables.wxi  [26]
+          requirementsDlg.wxs  [39]
+          sign.txt  [1]
+          verifyWithLanguageDlg.wxs  [206]
+        msix/  [138]
+0:03 RUN running `dir /s /b *SelectionTable*Test* 2>nul & dir /s /b *SelectionTest* 2>nul`
+    $ dir /s /b *SelectionTable*Test* 2>nul & dir /s /b *SelectionTest* 2>nul
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    
+    Command exited with code 1
+    ! failed
+0:03 WAIT the agent asks: The agent wants to run: shell · dir /s /b *SelectionTable*Test* 2>nul & dir /s /b *Sel...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b *SelectionTable*Test* 2>nul & dir /s /b *Sel...…
+0:06 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components...…
+    multiple/  [2K]
+      move/  [379]
+        MoveSelectedRequest.java  [34]
+        MoveType.java  [151]
+        MultipleSelectionAndFocus.java  [86]
+        SelectionAndFocus.java  [61]
+        SingleSelectionAndFocus.java  [47]
+      DuplicateSelectedEvent.java  [30]
+      DuplicateType.java  [29]
+      FileColumn.java  [92]
+      IndexColumn.java  [65]
+      IntColumn.java  [82]
+      LoadingColumn.java  [127]
+      LongColumn.java  [133]
+      MultipleSelectionPane.java  [114]
+      PaceColumn.java  [83]
+      PageRangesColumn.java  [84]
+      ReverseColumn.java  [52]
+      SelectedPagesColumn.java  [88]
+      SelectionChangedEvent.java  [116]
+      SelectionTable.java  [767]
+      SelectionTableColumn.java  [109]
+      SelectionTableRowData.java  [105]
+      SelectionTableToolbar.java  [231]
+      TableColumnProvider.java  [32]
+      TooltippedTableCell.java  [56]
+      TooltippedTextFieldTableCell.java  [101]
+    single/  [509]
+      SingleSelectionPane.java  [345]
+      SingleSelectionPaneToolbar.java  [107]
+      TaskParametersBuilderSingleSelectionPane.java  [57]
+    LoadingStatusIndicatorUpdater.java  [74]
+    PasswordFieldPopup.java  [119]
+    PasswordFieldPopupSkin.java  [58]
+    RemoveSelectedEvent.java  [29]
+    SetPaceRequest.java  [35]
+    SetPageRangesRequest.java  [35]
+    ShowPasswordFieldPopupRequest.java  [39]
+    ToolbarButton.java  [34]
+    
+0:06 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components...…
+    multiple/  [2K]
+      move/  [343]
+        MoveSelectedRequestTest.java  [34]
+        MoveTypeTest.java  [187]
+        MultipleSelectionAndFocusTest.java  [78]
+        SingleSelectionAndFocusTest.java  [44]
+      FileColumnTest.java  [78]
+      IntegerColumnTest.java  [64]
+      LoadingColumnTest.java  [72]
+      LongColumnTest.java  [75]
+      MockFileExplorer.java  [91]
+      MultipleSelectionPaneTest.java  [105]
+      PaceColumnTest.java  [51]
+      PageRangesColumnTest.java  [54]
+      SelectedPagesColumnTest.java  [54]
+      SelectionChangedEventTest.java  [121]
+      SelectionTableRowDataTest.java  [118]
+      SelectionTableTest.java  [691]
+      SelectionTableToolbarTest.java  [138]
+      SelectionTableToolbarWithoutMoveTest.java  [67]
+      SelectionTableWithoutDuplicateTest.java  [93]
+      SelectionTableWithoutMoveTest.java  [115]
+    single/  [552]
+      SingleSelectionPaneTest.java  [465]
+      SingleSelectionPaneToolbarTest.java  [87]
+    LoadingStatusIndicatorUpdaterTest.java  [99]
+    PasswordFieldPopupTest.java  [85]
+    ShowPasswordFieldPopupRequestTest.java  [51]
+    
+0:12 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+    import javafx.stage.Window;
+    import javafx.util.Duration;
+    import org.kordamp.ikonli.Ikon;
+    import org.kordamp.ikonli.javafx.FontIcon;
+0:12 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:14 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 11/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.application.Platform;
+    import javafx.beans.value.WritableIntegerValue;
+    import javafx.collections.FXCollections;
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.ListCell;
+    import javafx.scene.control.ListView;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.text.Text;
+    import javafx.stage.Stage;
+    import org.apache.commons.lang3.StringUtils;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.BeforeAll;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.core.context.BooleanPersistentProperty;
+    import org.pdfsam.core.support.EncryptionUtils;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.i18n.SetLocaleRequest;
+    import org.pdfsam.model.io.NativeOpenFileRequest;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.ui.SetDestinationRequest;
+    import org.pdfsam.model.ui.ShowLogMessagesRequest;
+    import org.pdfsam.model.ui.ShowPdfDescriptorRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveType;
+    import org.testfx.api.FxRobot;
+0:14 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:22 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\select…
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\mul…
+    
+    /*
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+     * This file is part of the PDF Split And Merge source code
+    
+    
+     * Created on 28/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.event.ActionEvent;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.SplitMenuButton;
+    import javafx.scene.control.ToolBar;
+    import javafx.scene.control.Tooltip;
+    import javafx.stage.FileChooser;
+    import org.apache.commons.lang3.StringUtils;
+    import org.pdfsam.core.io.Choosers;
+    import org.pdfsam.eventstudio.annotation.EventListener;
+    import org.pdfsam.eventstudio.annotation.EventStation;
+    import org.pdfsam.model.io.FileType;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfFilesListLoadRequest;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.tool.ToolBound;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.ToolbarButton;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveType;
+    import org.pdfsam.ui.components.support.Style;
+    
+    import java.nio.file.Path;
+    import java.util.List;
+    
+    import static java.util.Optional.ofNullable;
+    import static org.apache.commons.lang3.StringUtils.defaultString;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Toolbar for the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    class SelectionTableToolbar extends ToolBar implements ToolBound {
+0:22 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\u…
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\compo…
+    
+    /*
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+     * This file is part of the PDF Split And Merge source code
+    
+     * Created on 09/ago/2014
+    
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.SplitMenuButton;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveUpButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.RemoveButton;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import static java.util.Arrays.asList;
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.verify;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.ui.components.selection.multiple.SelectionChangedEvent.select;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+0:22 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:24 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:31 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\component…
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selec…
+    
+    /*
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+     * This file is part of the PDF Split And Merge source code
+    
+    
+    
+     * Created on 08/ago/2014
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+    
+     *
+    
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.property.SimpleIntegerProperty;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    
+    import java.io.File;
+    
+    import static org.assertj.core.api.Assertions.assertThat;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ClearEventStudioExtension.class)
+    public class SelectionTableRowDataTest {
+    
+        @Test
+        public void empty() throws ConversionException {
+            PdfDocumentDescriptor descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+            SelectionTableRowData victim = new SelectionTableRowData(descriptor);
+            assertTrue(victim.toPageRangeSet().isEmpty());
+        }
+    
+        @Test
+        public void invalidate() {
+0:31 RUN running `cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && git log --oneline -5 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java && git log -S "public void duplicate()" --oneline -5 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java`
+    $ cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && git log --oneline -5 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java && git log -S "public void duplicate()" --oneline -5 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    The system cannot find the path specified.
+    
+    Command exited with code 1
+    ! failed
+0:31 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-comp...…
+0:32 WAIT the agent asks: The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && gi...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && gi...…
+0:37 RUN running `cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && git log --oneline -8 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java & git log -S "public void duplicate()" --oneline --all -3 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java`
+    $ cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && git log --oneline -8 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java & git log -S "public void duplicate()" --oneline --all -3 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    The system cannot find the path specified.
+    a47cd53 [maven-release-plugin] prepare for next development iteration
+0:37 WAIT the agent asks: The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && gi...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam" && gi...…
+0:58 RUN running `cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam\pdfsam-ui-components\src\test" && findstr /s /m /c:"SetPaceRequest" *.java & echo ---- & findstr /s /m /c:"DuplicateSelectedEvent" *.java & echo ---- & findstr /s /m /c:"onDuplicate" *.java & echo ---- & findstr /s /m /c:"DuplicateType" *.java`
+    $ cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam\pdfsam-ui-components\src\test" && findstr /s /m /c:"SetPaceRequest" *.java & echo ---- & findstr /s /m /c:"DuplicateSelectedEvent" *.java & echo ---- & findstr /s /m /c:"onDuplicate" *.java & echo ---- & findstr /s /m /c:"DuplicateType" *.java
+    The system cannot find the path specified.
+    ---- 
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateSelectedEvent.java
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    ---- 
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    ---- 
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateSelectedEvent.java
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateType.java
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+0:58 WAIT the agent asks: The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam\pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam\pdfsam...…
