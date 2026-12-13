@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, GUIDANCE_HEAD } from '../../src/agents/guidance.js';
+import { agentGuidance, GUIDANCE_HEAD, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -80,12 +80,13 @@ describe('agents: what a new session is told about the project (skills, rules, c
     assert.ok(!agentGuidance(root, state, { extraPaths: [imported], includeUser: false, platform: 'linux' }).text.includes('my-habits'));
   });
 
-  it('rules (not the review ones) in full, the build commands; the computer always – on Windows with a note about Unix tools', () => {
+  it('rules (not the review ones) in full, the build commands; the computer and the language of the answers always – on Windows with a note about Unix tools', () => {
     const root = tmpProject({ 'a.txt': 'x\n' });
     made.push(root);
     const state = stateOf(root);
     // nothing written in Kurultay: still the computer the commands run on (the agents did not all take it into account)
-    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.`);
+    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.\n\n${LANGUAGE_NOTE}`);
+    assert.match(LANGUAGE_NOTE, /^## Language\nAnswer in the language the person writes in/);
     assert.match(agentGuidance(root, state, { includeUser: false, platform: 'darwin' }).text, /## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones/);
     const win = agentGuidance(root, state, { includeUser: false, platform: 'win32' }).text;
     assert.match(win, /## This computer runs Windows\nCommands run on Windows: Unix tools such as tail/);

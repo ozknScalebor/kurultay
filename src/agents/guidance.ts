@@ -43,6 +43,12 @@ export interface GuidanceOptions {
 /** the first line of what Kurultay tells a new agent session */
 export const GUIDANCE_HEAD = '[Kurultay] Instructions for this project – the user wrote them in Kurultay, or they are about this computer. Follow the ones that apply.';
 
+/**
+ * The language of the answers: the agents' own prompts, the tools and these instructions are in English,
+ * and some agents answered a Turkish message in English.
+ */
+export const LANGUAGE_NOTE = '## Language\nAnswer in the language the person writes in (their message, or the text of the issue) – also when the code, the tools or these instructions are in English.';
+
 export function platformNote(platform: NodeJS.Platform = process.platform): string {
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
   if (platform === 'darwin') return '## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones (sed -i needs an argument, no GNU-only options).';
@@ -68,6 +74,7 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
     used += s.length;
   };
   add(platformNote(opts.platform ?? process.platform));
+  add(LANGUAGE_NOTE);
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   for (const s of skills.filter((x) => x.always)) add(`## Skill: ${s.name}\n${body(s.path)}`);
