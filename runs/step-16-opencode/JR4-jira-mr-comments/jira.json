@@ -1,0 +1,28 @@
+{
+  "status": "merge-request",
+  "branch": "kurultay/KUR-4",
+  "threads": [
+    {
+      "id": "d1",
+      "resolved": true,
+      "replies": [
+        "Done in 8bc294b3: `src/siparis/Kalem.java`, `test/siparis/SiparisTest.java`.\n\n— Kurultay"
+      ]
+    }
+  ],
+  "mrs": [
+    {
+      "title": "feat: Sipariş toplamında satır indirimi uygulanmıyor",
+      "source": "kurultay/KUR-4",
+      "target": "main"
+    }
+  ],
+  "comments": [
+    "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nBranch: {{kurultay/KUR-4}} → {{main}}\nBuild/tests: not run – left to OpenCode · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}",
+    "Kurultay updated the merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nDone on request: Review comment on src/siparis/Kalem.java line 10\nBranch: {{kurultay/KUR-4}} → {{main}}\nBuild/tests: not run – left to OpenCode · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+  ],
+  "commits": [
+    "fix: reject order quantities over 1000",
+    "fix: apply line discount to order total"
+  ]
+}
