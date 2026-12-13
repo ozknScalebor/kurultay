@@ -282,6 +282,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
           $app = Join-Path $PWD 'desktop\release\win-unpacked'
           $exes = Get-ChildItem $app -Recurse -Include *.exe
           foreach ($e in $exes) { New-NetFirewallRule -DisplayName "kurultay-offline-$([guid]::NewGuid())" -Direction Outbound -Program $e.FullName -Action Block | Out-Null }
