@@ -20,6 +20,8 @@ const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core
 const ident = (cwd: string) => {
   run(cwd, 'config', 'user.name', 'Dev');
   run(cwd, 'config', 'user.email', 'dev@example.com');
+  // the files as written (Windows runners check out with autocrlf=true)
+  run(cwd, 'config', 'core.autocrlf', 'false');
 };
 /** a repository with one commit (and its identity) */
 function repo(files: Record<string, string> = { 'a.txt': 'a\n' }): string {
