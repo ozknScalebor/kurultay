@@ -566,6 +566,8 @@ export class LocalReviews {
       `Fix this finding of a review of ${what}:`,
       `${f.path}:${f.line} (${f.severity}) – ${f.body.trim()}`,
       f.suggestion ? `The reviewer suggested for that line:\n\`\`\`\n${f.suggestion}\n\`\`\`` : '',
+      // the finding is in the review's language: so is the answer the user reads
+      `Write your answer in ${this.language()}.`,
     ]
       .filter(Boolean)
       .join('\n\n');

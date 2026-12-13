@@ -255,7 +255,7 @@ describe('desktop service: a local review', () => {
     assert.deepEqual(sent.findings.map((f) => [f.state, f.session]), [['sent', sent.session], ['open', undefined]]);
     const sess = (await svc.call('sessions.get', { id: sent.session })) as { project: string; turns: Array<{ text: string }> };
     assert.equal(sess.project, proj);
-    assert.equal(sess.turns[0]!.text, 'Fix this finding of a review of the changes not committed yet:\n\nsrc/math.js:2 (minor) – Swapped bounds return the value unclamped.');
+    assert.equal(sess.turns[0]!.text, 'Fix this finding of a review of the changes not committed yet:\n\nsrc/math.js:2 (minor) – Swapped bounds return the value unclamped.\n\nWrite your answer in Turkish.');
     await until(async () => !((await svc.call('sessions.get', { id: sent.session })) as { running: boolean }).running, 120_000, 'the session turn');
     const second = (await svc.call('local.toAgent', { root: proj, finding: 'f2' })) as LocalReviewState & { session: string };
     assert.equal(second.session, sent.session, 'the same session');
