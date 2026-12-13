@@ -1,0 +1,44 @@
+## Work – 23 steps (2:26) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 SEARCH searching: search_codebase: SelectionTable, selection.*table.*test, class .*SelectionTable
+0:05 RUN running `Get-ChildItem -Recurse -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src' | Select-Object -ExpandProperty FullName`
+    $ Get-ChildItem -Recurse -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src' | Select-Object -ExpandProperty FullName
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src' | Select-Object -Expan...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src' | Select-Object -Expan...
+0:10 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple' -File | Select-Object Name, Length | Format-Table -AutoSize && Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple' -File | Select-Object Name, Length | Format-Table -AutoSize`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple' -File | Select-Object Name, Length | Format-Table -AutoSize && Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple' -File | Select-Object Name, Length | Format-Table -AutoSize
+0:10 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selectio...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selectio...
+0:12 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+0:20 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java, pdfsam-ui-components/src/test/java/org/pdfsam…
+0:20 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move' -File | Select-Object Name | Format-Table -AutoSize && Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move' -File | Select-Object Name | Format-Table -AutoSize && Get-ChildIte…
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move' -File | Select-Object Name | Format-Table -AutoSize && Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move' -File | Select-Object Name | Format-Table -AutoSize && Get-ChildItem 'D:\a…
+0:20 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selectio...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selectio...
+0:50 WAIT still working
+0:55 READ reading pdfsam-test/src/main/java/org/pdfsam/test/HitTestListener.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateType.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateSelectedEvent.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/PageRangesColumnTest.java, pdfsam-ui-comp…
+1:25 WAIT still working
+1:33 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LongColumnTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/LoadingColumnTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/MockFileE…
+1:38 SEARCH searching: search_codebase: SetPaceRequest, FilesDroppedEvent, DuplicateSelectedEvent, class DefaultEventStudio|void broadcast
+1:48 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name && Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml' -Pattern '<module>' | ForEach-Object { $_.Line.Trim() }`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name && Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml' -Pattern '<module>' | ForEach-Object { $_.Line.Trim() }
+1:48 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name; Select-String -Pat...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:48 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name; Select-String -Pat...
+2:20 WAIT still working
