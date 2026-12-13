@@ -248,7 +248,7 @@ export function deletePath(o: Record<string, unknown>, path: string): void {
 const SHOWN = new Set([
   'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
   'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
-  'verify.build', 'verify.test', 'skills.paths', 'mcp.servers',
+  'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
   'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url', 'review.language',
   'update.url', 'update.check',

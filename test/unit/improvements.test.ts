@@ -241,7 +241,9 @@ describe('settings: every setting in settings.json and on the screen', () => {
     const shown = SETTINGS_CATALOG.filter((d) => !d.advanced).map((d) => d.path);
     assert.ok(shown.length >= 20 && shown.length <= 40, `a short list on the screen (${shown.length})`);
     for (const p of ['llm.quickStructured', 'update.token', 'jira.describeBranch']) assert.ok(!shown.includes(p), `${p} is for special cases`);
-    for (const p of ['agents.session', 'agents.jira', 'agents.review', 'verify.build', 'verify.test', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
+    for (const p of ['agents.session', 'agents.jira', 'agents.review', 'skills.paths', 'mcp.servers', 'jira.intervalMinutes', 'llm.timeoutMs']) assert.ok(shown.includes(p), p);
+    // the agents find a project's build and test commands themselves: kept for special cases, off the screen
+    for (const p of ['verify.build', 'verify.test']) assert.ok(!shown.includes(p), p);
     // the bundled agents: which one does what, OpenCode by default
     for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen', 'goose', 'cline', 'omp']]);
     // nothing of Kurultay's own agent is offered any more

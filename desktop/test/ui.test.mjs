@@ -482,30 +482,38 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   const rows = w.getByRole('list', { name: 'Bundled agents' }).getByRole('listitem');
   await rows.nth(3).waitFor();
   assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
-  assert.deepEqual(await w.locator('.agentrow[data-agent="opencode"] .uses .chip').allTextContents(), ['Sessions', 'Jira', 'Reviews'], 'OpenCode does everything by default');
-  for (const id of ['qwen', 'goose', 'cline', 'omp']) assert.equal(await w.locator(`.agentrow[data-agent="${id}"] .uses .chip`).count(), 0, id);
+  // which agent does what is said once, by the choices under it – not again as chips in the list
+  assert.equal(await w.locator('.agentrow .chip').count(), 0);
   // Check starts the agent and stops it again
   await w.getByRole('button', { name: 'Check Goose' }).click();
   await w.locator('.agentrow[data-agent="goose"] .agentstate.c-ok', { hasText: /^✓ works · 1\.0\.0 · \d+\.\d s$/ }).waitFor({ timeout: 30_000 });
   // every choice has its ⓘ with the values and the file
   for (const label of ['Project sessions', 'Jira issues', 'Reviews', 'Model of the Jira work', 'Ask before']) assert.equal(await w.locator(`button.info[data-about="${label}"]`).count(), 1, label);
-  await w.locator('button.info[data-about="Jira issues"]').hover();
+  // the explanation shows when the pointer is on the setting's name (its i shows only then)
+  await w.locator('.setrow[data-path="agents.jira"] label').hover();
   assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*goose – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
+  const iOf = () => w.locator('.setrow[data-path="agents.jira"] button.info').evaluate((b) => window.getComputedStyle(b).opacity);
+  for (let i = 0; i < 40 && (await iOf()) !== '1'; i++) await w.waitForTimeout(25);
+  assert.equal(await iOf(), '1');
+  await w.locator('.pagehead').hover();
+  for (let i = 0; i < 40 && (await iOf()) !== '0'; i++) await w.waitForTimeout(25);
+  assert.equal(await iOf(), '0', 'the i is out of sight when the row is not pointed at');
   // Agent Core: each agent's own settings, from its pinned version, in its own groups
   const coreCard = w.getByRole('region', { name: 'Agent Core' });
   const coreTabs = coreCard.getByRole('tablist', { name: 'Agent Core' });
   await coreTabs.getByRole('tab').nth(3).waitFor();
   assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
-  assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6 · read from opencode serve/);
+  assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
   await coreCard.locator('button.info[data-about="compaction.auto"]').hover();
   assert.match(await tip.innerText(), /Enable automatic compaction when context is full[\s\S]*Default: true[\s\S]*agentCore\.opencode › "compaction\.auto"/);
   await coreCard.getByLabel('compaction.auto', { exact: true }).selectOption('false');
-  // what Kurultay decides is locked, with the reason
-  const provider = coreCard.locator('.corerow[data-key="provider"]');
-  assert.equal(await provider.locator('textarea').isDisabled(), true);
-  assert.match(await provider.locator('.corelock').textContent(), /local gateway/);
+  // what Kurultay decides is not listed: one line says how many, its explanation why
+  assert.equal(await coreCard.locator('.corerow[data-key="provider"]').count(), 0);
+  await coreCard.locator('.corefixed', { hasText: /^\d+ settings set by Kurultay/ }).hover();
+  assert.match(await tip.innerText(), /cannot be changed here[\s\S]*local gateway[\s\S]*read from opencode serve/);
+  await shot('05c-agent-core');
   await coreCard.getByRole('button', { name: 'Save OpenCode settings' }).click();
   await toast(/OpenCode: saved – used the next time it starts/);
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, { opencode: { 'compaction.auto': false } });
@@ -529,15 +537,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
     await coreCard.getByLabel(`Find a setting of ${id}`, { exact: true }).waitFor();
   }
   await coreCard.locator('.corerow[data-key="thinking"]').waitFor({ state: 'attached' });
-  // Oh My Pi: hundreds of settings, the ones Kurultay decides locked with the reason
+  // Oh My Pi: hundreds of settings; the ones Kurultay decides (what it asks before) are not among them
   await coreTabs.getByRole('tab', { name: 'Oh My Pi' }).click();
-  await coreCard.getByLabel('Find a setting of Oh My Pi', { exact: true }).fill('Tool Approval');
-  await coreCard.locator('.corerow[data-key="tools.approvalMode"]').waitFor();
-  assert.match(await coreCard.locator('.corerow[data-key="tools.approvalMode"]').innerText(), /Ask before/);
+  await coreCard.getByLabel('Find a setting of Oh My Pi', { exact: true }).waitFor();
+  assert.equal(await coreCard.locator('.corerow[data-key="tools.approvalMode"]').count(), 0);
   await w.getByLabel('Jira issues', { exact: true }).selectOption('goose');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-all');
   await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
-  await w.getByLabel('Build command (every project)', { exact: true }).fill('make all');
   // Editor: the theme and the size of the work area's text
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: '125 %' }).click();
@@ -562,12 +568,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
-  assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions, s.verify.build], ['goose', 'opencode', 'ask-all', 'make all']);
+  assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions], ['goose', 'opencode', 'ask-all']);
   assert.deepEqual(s.mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
-  // the agents' list follows the choice
+  // the choice is kept
   await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
-  await w.locator('.agentrow[data-agent="goose"] .uses .chip', { hasText: 'Jira' }).waitFor();
-  assert.deepEqual(await w.locator('.agentrow[data-agent="opencode"] .uses .chip').allTextContents(), ['Sessions', 'Reviews']);
+  assert.equal(await w.getByLabel('Jira issues', { exact: true }).inputValue(), 'goose');
   await shot('05b-agents');
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
@@ -580,7 +585,6 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('MCP servers', { exact: true }).fill('{}');
   await w.getByLabel('Jira issues', { exact: true }).selectOption('opencode');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-commands');
-  await w.getByLabel('Build command (every project)', { exact: true }).fill('');
   await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved\.$/);
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();

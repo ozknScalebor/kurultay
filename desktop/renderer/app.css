@@ -456,19 +456,13 @@ aside.details section { display: flex; flex-direction: column; gap: 7px; }
 .coregroup { border: 1px solid var(--line); border-radius: var(--r); padding: 0 12px; }
 .coregroup > summary { cursor: pointer; padding: 10px 0; font-size: 13px; }
 .coregroup[open] > summary { border-bottom: 1px solid var(--line); }
-.corerow .corekey { display: block; font-size: 11px; margin-top: 2px; }
-.corerow.locked label { color: var(--text2); }
-.corelock { grid-column: 1 / -1; display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--text2); line-height: 1.5; padding-bottom: 4px; }
-.corelock svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
 .corelaunch pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; background: var(--chip); padding: 8px; border-radius: var(--r); font-size: 12px; }
 .corelaunch h3 { margin: 10px 0 4px; font-size: 13px; }
 .agentpick { width: auto; height: 28px; padding: 0 8px; font-size: 12.5px; }
-.agentrow { display: grid; grid-template-columns: minmax(100px, 160px) minmax(70px, 100px) minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.agentrow { display: grid; grid-template-columns: minmax(100px, 160px) minmax(70px, 100px) minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .agentrow:first-child { border-top: 0; }
-.agentrow .uses { display: flex; gap: 6px; flex-wrap: wrap; }
-.agentrow .uses .chip { height: 22px; }
 .agentrow .agentstate { overflow-wrap: anywhere; }
-@media (max-width: 720px) { .agentrow { grid-template-columns: 1fr auto; } .agentrow .uses, .agentrow .agentstate { grid-column: 1 / -1; } }
+@media (max-width: 720px) { .agentrow { grid-template-columns: 1fr auto; } .agentrow .agentstate { grid-column: 1 / -1; } }
 .modelnames .r { display: flex; gap: 8px; align-items: center; }
 .modelnames .r input { flex: 1; }
 .testpanel { border-radius: var(--rc); background: var(--panel); border: 1px solid var(--line2); font-size: 13px; }
@@ -880,3 +874,9 @@ aside.details .stabs button:focus-visible { outline: 2px solid var(--ring); }
 .gitp .gcommit .subj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
 .gitp .gcreds { display: flex; flex-direction: column; gap: 6px; }
 .flow .ccard { margin: 4px 0 8px 14px; }
+
+/* settings: the i of a setting shows when the row is pointed at (its name shows the explanation too) */
+.setrow button.info { opacity: 0; transition: opacity .12s; }
+.setrow:hover button.info, .setrow button.info:focus-visible, .corefixed button.info { opacity: 1; }
+.setrow label { cursor: help; }
+.corefixed { display: inline-flex; align-items: center; gap: 6px; cursor: help; }
