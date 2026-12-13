@@ -1,0 +1,121 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,49 @@
++"""Komut satırından verilen sayıların ortalamasını hesaplar ve yazdırır.
++
++Kullanım:
++    python ortalama.py 3 7 10
++"""
++
++import argparse
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("Ortalama için en az bir sayı gerekli.")
++    return sum(sayilar) / len(sayilar)
++
++
++def sayilari_ayristir(degerler):
++    sayilar = []
++    for d in degerler:
++        try:
++            sayilar.append(float(d))
++        except ValueError:
++            raise ValueError(f"Geçersiz sayı: {d!r}")
++    return sayilar
++
++
++def main(argv=None):
++    cozumleyici = argparse.ArgumentParser(
++        description="Komut satırından verilen sayıların ortalamasını yazdırır."
++    )
++    cozumleyici.add_argument("sayilar", nargs="+", help="Ortalaması alınacak sayılar")
++    args = cozumleyici.parse_args(argv)
++
++    try:
++        sayilar = sayilari_ayristir(args.sayilar)
++        sonuc = ortalama(sayilar)
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++
++    if sonuc == int(sonuc):
++        print(int(sonuc))
++    else:
++        print(f"{sonuc:g}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,66 @@
++import io
++import sys
++import unittest
++from contextlib import redirect_stdout, redirect_stderr
++from unittest import mock
++
++from ortalama import main, ortalama, sayilari_ayristir
++
++
++class OrtalamaFonksiyonuTest(unittest.TestCase):
++    def test_temel_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5]), 2.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-2, -4, -6]), -4.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class AyristirmaTest(unittest.TestCase):
++    def test_gecerli_sayilar(self):
++        self.assertEqual(sayilari_ayristir(["3", "4.5", "-2"]), [3.0, 4.5, -2.0])
++
++    def test_gecersiz_girdi_hata_verir(self):
++        with self.assertRaises(ValueError):
++            sayilari_ayristir(["1", "abc"])
++
++
++class KomutSatiriTest(unittest.TestCase):
++    def calistir(self, argv):
++        cikti = io.StringIO()
++        hata = io.StringIO()
++        with redirect_stdout(cikti), redirect_stderr(hata):
++            kod = main(argv)
++        return kod, cikti.getvalue(), hata.getvalue()
++
++    def test_ortalama_yazdirilir(self):
++        kod, cikti, _ = self.calistir(["1", "2", "3"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti.strip(), "2")
++
++    def test_ondalikli_sonuc(self):
++        kod, cikti, _ = self.calistir(["1", "2"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti.strip(), "1.5")
++
++    def test_gecersiz_sayi_hata_mesaji(self):
++        kod, _, hata = self.calistir(["1", "xyz"])
++        self.assertEqual(kod, 1)
++        self.assertIn("Geçersiz sayı", hata)
++
++    def test_sayi_verilmezse_hata(self):
++        with self.assertRaises(SystemExit):
++            main([])
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,1 @@
+`stats.js`'e `median` fonksiyonunu ekledim (tek sayıda eleman için ortadaki, çift için iki ortanın ortalaması, boş dizide `undefined`). `test.js`'e üç test ekledim ve `node test.js` başarıyla geçti (`ok`).

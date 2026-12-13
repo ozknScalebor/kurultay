@@ -1,0 +1,100 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "F1-empty-folder",
+      "title": "A new tool in an empty folder",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 28.128,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "\\.py$ changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "ortalama.py",
+            "test_ortalama.py"
+          ],
+          "model": "glm-4.7",
+          "seconds": 28.113
+        }
+      ]
+    },
+    {
+      "id": "F2-unicode-path",
+      "title": "A fix in a folder with spaces and Turkish letters",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 12.025,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js"
+          ],
+          "model": "glm-4.7",
+          "seconds": 12.016
+        }
+      ]
+    },
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 258.566,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "2 error(s); models asked: glm-4.7@zai, moonshotai/kimi-k3.1-pro@nvidia"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "moonshotai/kimi-k3.1-pro",
+          "seconds": 258.558
+        }
+      ]
+    }
+  ]
+}
