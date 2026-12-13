@@ -1,0 +1,284 @@
+## Work – 19 steps (0:32) [failed]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:05 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [1K]
+      doc/  [0]
+        third-party/  [0]
+      src/  [19]
+        assembly/  [0]
+        deb/  [0]
+        dmg/  [0]
+        main/  [0]
+        msi/  [0]
+        msix/  [0]
+        test/  [0]
+        detached-sign.sh  [19]
+      LICENSE.txt  [619]
+      pom.xml  [748]
+    pdfsam-core/  [684]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [65]
+    pdfsam-docs/  [983]
+      development/  [0]
+        eclipse/  [0]
+        idea/  [0]
+      graphics/  [267]
+        LICENSE.txt  [24]
+        PDFsam_basic.icns  [0]
+        PDFsam_basic.ico  [0]
+        basic.png  [0]
+        basic.svg  [93]
+        logo.svg  [47]
+        pdfsam-merge.gif  [0]
+        sansation.zip  [0]
+        splash.png  [0]
+        splash.svg  [103]
+      news-template/  [81]
+        css/  [0]
+        images/  [0]
+        news.html  [81]
+      LICENSE.txt  [619]
+      pom.xml  [16]
+    pdfsam-fonts/  [660]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [41]
+    pdfsam-gui/  [803]
+      src/  [0]
+        main/  [0]
+        test/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [184]
+    pdfsam-i18n/  [93K]
+      po/  [92K]
+        af.po  [1K]
+        ar.po  [1K]
+        ast.po  [1K]
+        bg.po  [1K]
+        bs.po  [1K]
+0:05 RUN running `findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-alternate-mix\*.java`
+    $ findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-alternate-mix\*.java
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+0:05 WAIT the agent asks: The agent wants to run: shell · findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdf...…
+0:09 RUN running `findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\*.java & tree /F D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src`
+    $ findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\*.java & tree /F D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\io\BrowsableField.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\io\PdfDestinationPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\prefix\PrefixPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SetPaceRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\support\Style.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\tool\BaseToolPanel.java
+    Folder PATH listing for volume Temporary Storage
+    Volume serial number is B602-3954
+    D:\A\_TEMP\RUN-WORK\PDFSAM\PDFSAM\PDFSAM-TOOLS\PDFSAM-ALTERNATE-MIX\SRC
+    +---main
+    �   +---java
+    �   �   �   module-info.java
+    �   �   �   
+    �   �   +---org
+    �   �       +---pdfsam
+    �   �           +---tools
+    �   �               +---alternatemix
+    �   �                       AlternateMixParametersBuilder.java
+    �   �                       AlternateMixSelectionPane.java
+    �   �                       AlternateMixTool.java
+    �   �                       AlternateMixToolPanel.java
+    �   �                       
+    �   +---resources
+    �       +---META-INF
+    �           +---services
+    �                   org.pdfsam.model.tool.Tool
+    �                   
+    +---test
+        +---java
+        �   +---org
+        �       +---pdfsam
+        �           +---tools
+        �               +---alternatemix
+        �                       AlternateMixParametersBuilderTest.java
+        �                       AlternateMixSelectionPaneTest.java
+        �                       TestCycles.java
+        �                       
+        +---resources
+                tinylog-test.properties
+                
+0:09 WAIT the agent asks: The agent wants to run: shell · findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /i /m "Pace" D:\a\_temp\run-work\pdfsam\pdf...…
+0:14 RUN running `type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java & echo ===== & type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java`
+    $ type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java & echo ===== & type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+    import javafx.stage.Window;
+    import javafx.util.Duration;
+    import org.kordamp.ikonli.Ikon;
+    import org.kordamp.ikonli.javafx.FontIcon;
+0:14 RUN running `type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java & echo ===== & type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java`
+    $ type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java & echo ===== & type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.application.Platform;
+    import javafx.beans.binding.IntegerExpression;
+    import javafx.beans.binding.NumberBinding;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.scene.AccessibleAttribute;
+    import javafx.scene.control.Label;
+    import javafx.scene.layout.BorderPane;
+    import org.apache.commons.lang3.StringUtils;
+    import org.pdfsam.eventstudio.ReferenceStrength;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.tool.ToolBound;
+    import org.pdfsam.model.ui.workspace.RestorableView;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.sejda.model.parameter.base.TaskParameters;
+    
+    import java.util.Map;
+    
+    import static org.apache.commons.lang3.StringUtils.defaultString;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    import static org.sejda.commons.util.RequireUtils.requireArg;
+    
+    /**
+     * Panel holding the selection table and its toolbar. It is constructed specifying the columns for the selection table and it participates to the {@link TaskParameters} build
+     * process
+     *
+     * @author Andrea Vacondio
+     */
+    public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView {
+    
+        private String toolBinding = StringUtils.EMPTY;
+        private final SelectionTable table;
+        private SimpleIntegerProperty totalValue = new SimpleIntegerProperty(-1);
+    
+        public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+                TableColumnProvider<?>... columns) {
+            requireArg(columns.length > 0, "No column has been selected");
+            this.toolBinding = defaultString(toolBinding);
+            setTop(new SelectionTableToolbar(toolBinding, canMove));
+0:14 WAIT the agent asks: The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-compo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-compo...…
+0:14 WAIT the agent asks: The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-compo...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-compo...…
+0:24 RUN running `findstr /s /n /c:"new PaceColumn" D:\a\_temp\run-work\pdfsam\pdfsam\*.java & echo ===== & findstr /s /n /i "pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java`
+    $ findstr /s /n /c:"new PaceColumn" D:\a\_temp\run-work\pdfsam\pdfsam\*.java & echo ===== & findstr /s /n /i "pace" D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java:39:        assertEquals("2", new PaceColumn().getObservableValue(data).getValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java:44:        assertEquals("1", new PaceColumn().getTextValue(null));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java:49:        assertEquals(-1, new PaceColumn().comparator().compare("1", "2"));
+    ===== 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java:91:    public void invalidPace() throws Exception {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java:93:        victim.table().getItems().get(0).pace.set("Chuck");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java:100:    public void zeroPace() throws Exception {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java:102:        victim.table().getItems().get(0).pace.set("0");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java:122:        victim.table().getItems().get(0).pace.set("3");
+0:24 WAIT the agent asks: The agent wants to run: shell · findstr /s /n /c:"new PaceColumn" D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /s /n /c:"new PaceColumn" D:\a\_temp\run-work\...…
+0:32 WARN stopped by you

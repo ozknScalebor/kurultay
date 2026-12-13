@@ -1,0 +1,203 @@
+## Work – 30 steps (0:58) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:02 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:04 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:07 RUN running `powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java' | Select-Object -Skip 19 -First 30"`
+    $ powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java' | Select-Object -Skip 19 -First 30"
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+0:07 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:07 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+0:10 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:12 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:14 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:23 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    ! failed
+0:33 RUN running `powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; Select-String -Path $f -Pattern 'LongColumn' | ForEach-Object { \"$($_.LineNumber): $($_.Line)\" }; $bytes=[System.IO.File]::ReadAllBytes($f); $nonAscii=($bytes | Where-Object {$_ -gt 127}).Count; \"non-ascii bytes: $nonAscii\""`
+    $ powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; Select-String -Path $f -Pattern 'LongColumn' | ForEach-Object { \"$($_.LineNumber): $($_.Line)\" }; $bytes=[System.IO.File]::ReadAllBytes($f); $nonAscii=($bytes | Where-Object {$_ -gt 127}).Count; \"non-ascii bytes: $nonAscii\""
+    25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    non-ascii bytes: 0
+0:33 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:33 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+0:36 RUN running `powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; (Get-Content $f) | Where-Object { $_ -notmatch 'LongColumn' } | Set-Content $f"`
+    $ powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; (Get-Content $f) | Where-Object { $_ -notmatch 'LongColumn' } | Set-Content $f"
+    (no output)
+0:36 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:37 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+0:39 RUN running `powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java' | Select-Object -Skip 19 -First 30"`
+    $ powershell -Command "Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java' | Select-Object -Skip 19 -First 30"
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+    
+        }
+    
+        @Override
+0:39 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:39 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content 'D:\a\_temp\run-work\...…
+0:46 RUN running `powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; $c=[System.IO.File]::ReadAllText($f); $c=$c -replace 'IntColumn\.PAGES\);\r\n\r\n    \}', ('IntColumn.PAGES);' + \"'r'n\" + '    }'); [System.IO.File]::WriteAllText($f, $c)"`
+    $ powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java'; $c=[System.IO.File]::ReadAllText($f); $c=$c -replace 'IntColumn\.PAGES\);\r\n\r\n    \}', ('IntColumn.PAGES);' + \"`r`n\" + '    }'); [System.IO.File]::WriteAllText($f, $c)"
+    (no output)
+0:46 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:47 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$f='D:\a\_temp\run-work\pdfsam\pd...…
+0:49 RUN running `type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java`
+    $ type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+        }
+    
+        @Override
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+                }
+            } catch (ConversionException e) {
+                LOG.error(e.getMessage());
+                onError.accept(e.getMessage());
+            }
+        }
+    }
+0:49 WAIT the agent asks: The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pd...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:49 CHANGE you answered: Allow
+    The agent wants to run: shell · type D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pd...…
+0:52 RUN running `findstr /S /N "LongColumn.LAST_MODIFIED" D:\a\_temp\run-work\pdfsam\pdfsam\*.java`
+    $ findstr /S /N "LongColumn.LAST_MODIFIED" D:\a\_temp\run-work\pdfsam\pdfsam\*.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:52:                LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:55:        assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:73:        assertEquals(Long.MAX_VALUE, LongColumn.LAST_MODIFIED.getObservableValue(data).getValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:117:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:64:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:65:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+0:52 WAIT the agent asks: The agent wants to run: shell · findstr /S /N "LongColumn.LAST_MODIFIED" D:\a\_temp\ru...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:53 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /S /N "LongColumn.LAST_MODIFIED" D:\a\_temp\ru...…
+0:58 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

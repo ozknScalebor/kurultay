@@ -1,0 +1,72 @@
+{
+  "summary": "2 scenarios: 2 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "J7-live-message",
+      "title": "A message while the agent works",
+      "agent": "goose",
+      "platform": "win32",
+      "seconds": 140.269,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ExtractSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "message while working",
+          "detail": "the message was the next turn"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 138.362
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 138.364
+        }
+      ]
+    },
+    {
+      "id": "J8-stop-agent",
+      "title": "Pause while the agent works",
+      "agent": "goose",
+      "platform": "win32",
+      "seconds": 34.132,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.127
+        }
+      ]
+    }
+  ]
+}

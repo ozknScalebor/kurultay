@@ -1,0 +1,60 @@
+{
+  "id": "J8-stop-agent",
+  "group": "java",
+  "title": "Pause while the agent works",
+  "agent": "goose",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "win32",
+  "started": "2026-12-13T09:54:25.097Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T09-54-25-1",
+      "text": "Alternate mix aracının dosya tablosundan Pace sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 36488,
+        "requests": 4,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 9,
+      "stopLatency": 2.015,
+      "seconds": 34.127
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6030,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 10044,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 14057,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 16068,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 26104,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 32115,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 34.132
+}
