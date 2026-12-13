@@ -1,0 +1,80 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,29 @@
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("Sayı listesi boş olamaz")
++    return sum(sayilar) / len(sayilar)
++
++
++def ayristir(argumanlar):
++    try:
++        return [float(a) for a in argumanlar]
++    except ValueError:
++        raise ValueError("Tüm argümanlar sayı olmalıdır")
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    try:
++        sonuc = ortalama(ayristir(argv))
++    except ValueError as hata:
++        print(f"Hata: {hata}", file=sys.stderr)
++        return 1
++    print(sonuc)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,45 @@
++import unittest
++
++from ortalama import ayristir, main, ortalama
++
++
++class OrtalamaTesti(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5)
++
++    def test_ondalikli(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5]), 2.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-4, 4]), 0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++class AyristirmaTesti(unittest.TestCase):
++    def test_gecerli_sayilar(self):
++        self.assertEqual(ayristir(["1", "2.5"]), [1.0, 2.5])
++
++    def test_gecersiz_arguman_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ayristir(["abc"])
++
++
++class MainTesti(unittest.TestCase):
++    def test_komut_satiri_basarili(self):
++        self.assertEqual(main(["1", "2", "3"]), 0)
++
++    def test_komut_satiri_gecersiz_arguman(self):
++        self.assertEqual(main(["x"]), 1)
++
++    def test_komut_satiri_bos(self):
++        self.assertEqual(main([]), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()

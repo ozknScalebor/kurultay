@@ -1,0 +1,103 @@
+## Work – 5 steps (0:19) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:04 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\python\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h
+0:05 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\window.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\widget.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\vscrollpanel.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\toolbutton.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\theme.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\tabwidget.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\tabheader.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\stackedwidget.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\slider.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\screen.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\python.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\progressbar.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\popupbutton.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\popup.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\opengl.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\object.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\nanogui.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\messagedialog.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\layout.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\label.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\imageview.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\imagepanel.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\graph.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\glutil.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\glcanvas.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\formhelper.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\entypo.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\common.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\combobox.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\colorwheel.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\colorpicker.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\checkbox.h
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\button.h
+0:06 READ reading src/textbox.cpp
+    /*
+        src/textbox.cpp -- Fancy text box with builtin regular
+        expression-based validation
+    
+        The text box widget was contributed by Christian Schueller.
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    
+    #include <nanogui/window.h>
+    #include <nanogui/screen.h>
+    #include <nanogui/textbox.h>
+    #include <nanogui/opengl.h>
+    #include <nanogui/theme.h>
+    #include <nanogui/serializer/core.h>
+    #include <regex>
+    #include <iostream>
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    TextBox::TextBox(Widget *parent,const std::string &value)
+        : Widget(parent),
+          mEditable(false),
+          mSpinnable(false),
+          mCommitted(true),
+          mValue(value),
+          mDefaultValue(""),
+          mAlignment(Alignment::Center),
+          mUnits(""),
+          mFormat(""),
+          mUnitsImage(-1),
+          mValidFormat(true),
+          mValueTemp(value),
+          mCursorPos(-1),
+          mSelectionPos(-1),
+          mMousePos(Vector2i(-1,-1)),
+          mMouseDownPos(Vector2i(-1,-1)),
+          mMouseDragPos(Vector2i(-1,-1)),
+          mMouseDownModifier(0),
+          mTextOffset(0),
+          mLastClick(0) {
+        if (mTheme) mFontSize = mTheme->mTextBoxFontSize;
+        mIconExtraScale = 0.8f;// widget override
+    }
+    
+    void TextBox::setEditable(bool editable) {
+        mEditable = editable;
+        setCursor(editable ? Cursor::IBeam : Cursor::Arrow);
+    }
+    
+    void TextBox::setTheme(Theme *theme) {
+        Widget::setTheme(theme);
+        if (mTheme)
+            mFontSize = mTheme->mTextBoxFontSize;
+    }

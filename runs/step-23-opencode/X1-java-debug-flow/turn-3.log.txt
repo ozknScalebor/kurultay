@@ -1,0 +1,39 @@
+## Work – 10 steps (0:38) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:22 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,1 +1,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+0:23 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -2,0 +2,3 @@
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.745, new Siparis().ekle(kitap, 3, 15).kalemler().get(0).tutar(), "discounted line amount");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% discount");
+0:25 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   discounted line amount
+    ok   three books with 15% discount
+    ok   an empty order
+    all tests passed
+    
+0:25 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+0:29 RUN running `'new siparis.Siparis().ekle(new siparis.Urun("Kitap", 19.90), 3, 15).ozet()' | jshell --class-path out -q -`
+    (no output)
+0:32 RUN running `'System.out.println(new siparis.Siparis().ekle(new siparis.Urun("Kitap", 19.90), 3, 15).ozet());' | jshell --class-path out -q -`
+    Kitap        x3      50.75 TL
+    Toplam               50.75 TL
+    
+0:38 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +3/-0

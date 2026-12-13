@@ -1,0 +1,21 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T21:01:09.739Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "error": "Error: EBUSY: resource busy or locked, rmdir 'D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi'\n    at rmdirSync (node:fs:1193:11)\n    at _rmdirSync (node:internal/fs/rimraf:236:5)\n    at rimrafSync (node:internal/fs/rimraf:194:7)\n    at rmSync (node:fs:1239:10)\n    at prepareProject (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:59:3)\n    at main (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:272:36)\n    at async file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:718:81",
+  "seconds": 0
+}

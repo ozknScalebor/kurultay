@@ -1,0 +1,8 @@
+## Work – 3 steps (0:22) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:13 RUN running `'System.out.println(19.9*3); System.out.println(19.9*3*(1-15/100)); System.out.println(19.9*3*(1-15/100.0)); System.out.println(String.format("%.2f", 19.9*3*(1-15/100.0)));' | jshell -q -`
+    59.699999999999996
+    59.699999999999996
+    50.745
+    50.75

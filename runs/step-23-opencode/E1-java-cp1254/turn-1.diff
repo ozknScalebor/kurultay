@@ -1,0 +1,22 @@
+--- a/src/fatura/Fatura.java
++++ b/src/fatura/Fatura.java
+@@ -15,7 +15,7 @@
+ 
+     /** KDV tutarı: net tutarın oranı kadar kısmı. */
+     public long kdv(long net) {
+-        return net * kdvYuzde / 1000;
++        return net * kdvYuzde / 100;
+     }
+ 
+     /** KDV dahil toplam: net tutar artı KDV. */
+--- a/test/fatura/FaturaTest.java
++++ b/test/fatura/FaturaTest.java
+@@ -6,6 +6,8 @@
+         Fatura f = new Fatura(20);
+         if (!f.aciklama().startsWith("Ödenecek")) throw new AssertionError("açıklama: " + f.aciklama());
+         if (f.kdvDahil(0) != 0) throw new AssertionError("sıfır tutar");
++        if (f.kdv(100000) != 20000) throw new AssertionError("kdv: " + f.kdv(100000));
++        if (f.kdvDahil(100000) != 120000) throw new AssertionError("kdv dahil: " + f.kdvDahil(100000));
+         System.out.println("tüm testler geçti");
+     }
+ }

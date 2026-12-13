@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "**Kapanış:**\n\nBu değişikliğin büyük bölümü (~80 dosya) satır sonu normalizasyonu gibi içeriksel farkı olmayan yeniden yazımlar; gerçek işlevsel değişiklikler `filesize.py` ve `number.py`'deki yuvarlama taşması (rounding carry) düzeltmeleri ile yeni eklenen `src/humanize/clamp.py`'dir. Yuvarlama düzeltmelerini ilgili test durumlarıyla tek tek elle doğruladım (decimal/binary/gnu yolları, negatif değerler, üst sınır ve `\"kMGTPEZYRQ\"` taşma koruması) — bunlar doğru ve testlerle kapsanıyor; CI'nin referans verdiği `compile-translations` tox ortamı da mevcut.\n\nTek gerçek sorun: yeni `clamp.py` modülü `value > high` durumunda `high` yerine `low` döndürüyor (bkz. yorum). Modül hiçbir yerden import edilmediği için hata çalışma zamanında patlamıyor ve testlerden kaçıyor; ya düzeltilip pakete bağlanmalı ya da dosya çıkarılmalı.\n\nDiff'e sığmayan dosyaların (özellikle 37 `.po` kataloğu) tam eski/yeni karşılaştırmasını yapamadım; mevcut içeriklerini okuyarak tutarlılıklarını kontrol ettim, ancak `.po` dosyalarında satır sonları dışında bir değişiklik kalmadığını garanti edemem — yine de CI'daki \"Translation catalogs up to date\" işi bunu yakalar.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "major",
+      "body": "`value > high` durumunda `low` döndürülüyor; bu, docstring'deki \"Return value limited to the range [low, high]\" sözüyle çelişir — `clamp(15, 0, 10)` 10 yerine 0 döndürür. Ayrıca bu modül hiçbir yerden import edilmiyor (public `humanize.clamp`, `number.py` içindeki farklı imzalı fonksiyon), bu yüzden testler bu hatayı yakalamıyor; dosya ayrıca tip anotasyonu içermediği için strict mypy (`disallow_untyped_defs`) altında da hata verir. Ya `high` döndürülüp modül `__init__.py`'ye bağlanıp tip anotasyonları eklenmeli ya da dosya tamamen çıkarılmalı.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2026-12-13T21-48-57-d0fd82"
+  },
+  "final": {
+    "src/humanize/clamp.py": null
+  }
+}

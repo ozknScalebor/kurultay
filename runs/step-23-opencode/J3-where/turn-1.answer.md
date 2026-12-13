@@ -1,0 +1,1 @@
+`DefaultSAMBoxLoader` sınıfında (pdfsam-service, `org.pdfsam.service.pdf`), pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java:43 satırında `descriptor.pages(document.getNumberOfPages())` ile okunup `PdfDocumentDescriptor`'a yazılıyor; seçim tablosu bu değeri descriptor üzerinden gösteriyor.

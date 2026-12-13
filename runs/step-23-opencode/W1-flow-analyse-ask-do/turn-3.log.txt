@@ -1,0 +1,248 @@
+## Work – 7 steps (0:34) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading src/humanize/i18n.py
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+    ) -> gettext_module.NullTranslations:
+        """Activate internationalisation.
+    
+        Set `locale` as the current locale for the calling thread. Search for locale
+        in directory `path`.
+    
+        Args:
+            locale (str | None): Language name, e.g. `en_GB`. If `None`, defaults to no
+                translation. Similar to calling ``deactivate()``.
+            path (str | pathlib.Path): Path to search for locales.
+    
+        Returns:
+            gettext.NullTranslations: Translation object for the selected locale.
+    
+        Raises:
+            FileNotFoundError: If humanize cannot find the locale folder.
+        """
+        if locale is None or locale.startswith("en"):
+            _CURRENT.locale = None
+            return _TRANSLATIONS[None]
+    
+        if path is None:
+            path = _get_default_locale_path()
+    
+        if path is None:
+            msg = (
+                "Humanize cannot determinate the default location of the 'locale' folder. "
+                "You need to pass the path explicitly."
+            )
+            raise FileNotFoundError(msg)
+        if locale not in _TRANSLATIONS:
+            translation = gettext_module.translation("humanize", path, [locale])
+            _TRANSLATIONS[locale] = translation
+        _CURRENT.locale = locale
+        return _TRANSLATIONS[locale]
+    
+    
+    def deactivate() -> None:
+        """Deactivate internationalisation for the calling thread."""
+        _CURRENT.locale = None
+    
+    
+    def _gettext(message: str) -> str:
+        """Get translation.
+    
+        Args:
+            message (str): Text to translate.
+    
+        Returns:
+            str: Translated text.
+        """
+        return get_translation().gettext(message)
+    
+    
+    def _pgettext(msgctxt: str, message: str) -> str:
+        """Fetches a particular translation.
+    
+        It works with `msgctxt` .po modifiers and allows duplicate keys with different
+0:03 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "EB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "ZB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "YB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "RB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "QB"
+0:09 SEARCH searching: glob
+    No files found
+0:12 SEARCH searching: activate|\.mo|msgfmt|path
+    Found 72 matches
+    D:\a\_temp\run-work\humanize\humanize\tests\test_time.py:
+      Line 39:         self.year, self.month, self.day = year, month, day
+    
+      Line 42:         return f"{self.year}-{self.month}-{self.day}"
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:
+      Line 10: from pathlib import Path
+    
+      Line 25:     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, one: str
+    
+      Line 27:     for command in ("bash", "xgettext", "msgmerge", "msgfmt"):
+    
+      Line 33:     destination = tmp_path / "src" / "humanize"
+    
+      Line 36:     for path in source.glob("*.py"):
+    
+      Line 37:         shutil.copy2(path, destination)
+    
+      Line 40:     binary = catalog.with_suffix(".mo")
+    
+      Line 41:     subprocess.run(["msgfmt", "--check", "-o", str(binary), str(catalog)], check=True)
+    
+      Line 49:                     cwd=tmp_path,
+    
+      Line 56:             humanize.activate(locale)
+    
+      Line 66:         humanize.deactivate()
+    
+      Line 82:         humanize.i18n.activate("lv")
+    
+      Line 86:         humanize.i18n.activate("ru_RU")
+    
+      Line 91:         humanize.i18n.activate("si_LK")
+    
+      Line 95:         humanize.i18n.activate("bn_BD")
+    
+      Line 99:         humanize.i18n.activate("tr_TR")
+    
+      Line 105:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 108:         humanize.i18n.deactivate()
+    
+      Line 126:         humanize.activate("fa_IR")
+    
+      Line 130:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 132:         humanize.deactivate()
+    
+      Line 141:         humanize.i18n.activate("de_DE")
+    
+      Line 149:         humanize.i18n.activate("fr_FR")
+    
+      Line 154:         humanize.i18n.activate("pt_BR")
+    
+      Line 157:         humanize.i18n.activate("tr_TR")
+    
+      Line 164:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+0:18 SEARCH searching: compile|msgfmt|translations
+    Found 68 matches
+    D:\a\_temp\run-work\humanize\humanize\tox.ini:
+      Line 21:     {[testenv:compile-translations]commands}
+    
+      Line 53: [testenv:compile-translations]
+    
+      Line 58:     pybabel --quiet compile --directory src/humanize/locale --domain humanize
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:
+      Line 24: def test_update_translations(
+    
+      Line 27:     for command in ("bash", "xgettext", "msgmerge", "msgfmt"):
+    
+      Line 41:     subprocess.run(["msgfmt", "--check", "-o", str(binary), str(catalog)], check=True)
+    
+      Line 48:                     ["bash", str(root / "scripts" / "update-translations.sh")],
+    
+      Line 105:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 130:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 164:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 183:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 286:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 317:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 328:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 350:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 373:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 398:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 471:             pytest.skip("Generate .mo with tox -e compile-translations")
+    
+      Line 488:         pytest.skip("Generate .mo with tox -e compile-translations")
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\.gitignore:
+      Line 1: # Byte-compiled / optimized / DLL files
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\number.py:
+      Line 126:         gender (str): Gender for translations. Accepts either "male" or "female".
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\test.yml:
+      Line 59:   translations:
+    
+      Line 71:       - name: Update translations
+    
+      Line 73:           scripts/update-translations.sh
+    
+      Line 79:               "Run scripts/update-translations.sh and commit the .po changes."

@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "**Kapanış:** Bu değişikliğin esas olarak iki bileşeni var: 87 dosyada satır sonu/boşluk normalizasyonu (inceleyebildiğim tüm diff'lerde eski ve yeni içerik karakter olarak aynı; dengeli +22490/−22483 sayıları ve 7'lik fark tamamen yeni eklenen `clamp.py`'den geliyor, bu da başka işlevsel değişiklik olmadığını doğruluyor) ve tek gerçek içerik değişikliği olan 7 satırlık yeni `src/humanize/clamp.py` modülü.\n\nModül üç sorunla geldi: **blocker** — `value > high` durumunda `low` döndürüyor (`clamp(10, 0, 5)` → `0`); **major** — türlendirilmemiş imza `strict = true` ile çalışan `mypy .`'ı düşürür; **minor** — ruff `required-imports` kuralı gereği `from __future__ import annotations` eksik. Ayrıca modül hiçbir yerden import edilmiyor (`humanize.clamp` hâlâ `humanize.number.clamp`'ten geliyor, ki o tamamen farklı bir fonksiyon) ve hiçbir test onu kapsamıyor — bu yüzden blocker hata testlerde yakalanmıyor. Kullanıma alınmadan önce mantığı düzeltilmeli, türlendirilmeli ve en azından sınır durumları için test eklenmeli.\n\nDoğrulayamadıklarım: git komutu çalıştıramadığım için `.po` dosyaları ile diff'i gösterilmeyen `number.py`, `time.py`, testler ve `tox.ini`'in HEAD ile karşılaştırmasını yapamadım; ancak içerikleri yerinde okuduğumda tutarlı ve bozulmamış durumdalardı, add/remove dengesi de içerik-aynı değişimle uyumlu.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/clamp.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value` üst sınırı aştığında `high` yerine `low` döndürülüyor; fonksiyonun belgelendiği davranış (\"limited to the range [low, high]\") bozuk. Örneğin `clamp(10, 0, 5)` beklenen `5` iken `0` döndürür.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/clamp.py",
+      "line": 1,
+      "severity": "major",
+      "body": "İmza türlendirilmemiş. Proje `pyproject.toml`'da `[tool.mypy] strict = true` ile `mypy .` çalıştırıyor (tox.ini'deki mypy ortamı, CI'daki lint job). Bu dosya `no-untyped-def` hatası üretir ve CI düşer; depodaki diğer tüm fonksiyonlar tam türlüdür.",
+      "text": "def clamp(value, low, high):",
+      "suggestion": "def clamp(value: float, low: float, high: float) -> float:"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/clamp.py",
+      "line": 2,
+      "severity": "minor",
+      "body": "Projedeki diğer tüm .py dosyalarında bulunan `from __future__ import annotations` bu dosyada yok; ruff `lint.isort.required-imports` kuralı (pyproject.toml) bunu zorunlu kılar ve prek/lint CI adımı I002 ile düşer. Docstring'in hemen altına eklenmeli.",
+      "text": "    \"\"\"Return value limited to the range [low, high].\"\"\"",
+      "suggestion": "from __future__ import annotations"
+    }
+  ],
+  "before": {
+    "src/humanize/clamp.py": "def clamp(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 3,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/clamp.py": "def clamp(value: float, low: float, high: float) -> float:\nfrom __future__ import annotations\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

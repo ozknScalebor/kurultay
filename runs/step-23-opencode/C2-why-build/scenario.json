@@ -1,0 +1,45 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail?",
+  "agent": "opencode",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T20:59:55.447Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T20-59-55-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 14933,
+        "requests": 3
+      },
+      "hasAnswer": true,
+      "events": 6,
+      "seconds": 14.032
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6107,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 8109,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 14.127
+}

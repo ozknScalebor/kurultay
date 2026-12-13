@@ -1,0 +1,29 @@
+## Work – 8 steps (0:14) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:06 RUN running `Get-ChildItem ext | ForEach-Object { "$($_.Name): $((Get-ChildItem $_.FullName -ErrorAction SilentlyContinue | Measure-Object).Count) dosya" }`
+    coro: 4 dosya
+    eigen: 0 dosya
+    glad: 2 dosya
+    glfw: 0 dosya
+    nanovg: 0 dosya
+    pybind11: 0 dosya
+    
+0:06 WAIT the agent asks: The agent wants to run: Get-ChildItem ext | ForEach-Object { "$($_.Name): $((Get-ChildItem $_.FullName -ErrorAction SilentlyContinue | Measure-Object).Count) dosya" } (D:\a\_temp\run-work\nanogui\nanogui)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 RUN running `git submodule status`
+    -cf794d3b741a6278df169e58461f8529f43bce5d ext/eigen
+    -6a0dde2a65448bb54dee7a45979f3ebe72253a19 ext/glfw
+    -50826f7bf0d910962e6aba2c3310ede889726917 ext/nanovg
+    -9a19306fbf30642ca331d0ec88e7da54a96860f9 ext/pybind11
+    
+0:06 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem ext | ForEach-Object { "$($_.Name): $((Get-ChildItem $_.FullName -ErrorAction SilentlyContinue | Measure-Object).Count) dosya" } (D:\a\_temp\run-work\nanogui\nanogui)
+0:06 WAIT the agent asks: The agent wants to run: git submodule status (D:\a\_temp\run-work\nanogui\nanogui)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: git submodule status (D:\a\_temp\run-work\nanogui\nanogui)

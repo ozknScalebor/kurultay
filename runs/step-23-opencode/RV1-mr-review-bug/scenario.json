@@ -1,0 +1,25 @@
+{
+  "id": "RV1-mr-review-bug",
+  "group": "review",
+  "title": "A merge request with a real bug: the review finds it on its line (a draft, nothing published)",
+  "agent": "opencode",
+  "expect": {
+    "mr": {
+      "find": [
+        {
+          "path": "src/ring\\.hpp",
+          "from": 11,
+          "to": 15,
+          "serious": true
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-13T21:49:49.351Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "error": "Error: EBUSY: resource busy or locked, rmdir 'D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum'\n    at rmdirSync (node:fs:1193:11)\n    at _rmdirSync (node:internal/fs/rimraf:236:5)\n    at rimrafSync (node:internal/fs/rimraf:194:7)\n    at rmSync (node:fs:1239:10)\n    at prepareProject (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:59:3)\n    at main (file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:272:36)\n    at async file:///D:/a/kurultay/kurultay/scripts/scenarios.mjs:718:81",
+  "seconds": 0.001
+}
