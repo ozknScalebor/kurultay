@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { unattendedCommandRisk } from '../../src/agents/command-guard.js';
+import { commandOf } from '../../src/agents/driver.js';
 
 /** The commands of a run nobody watches (the Jira work), whose task comes from an issue anyone could write. */
 
@@ -80,5 +81,14 @@ describe('commands nobody watches', () => {
       ['dd if=/dev/zero of=/dev/sda', /raw data/],
     ];
     for (const [c, why] of cases) assert.match(unattendedCommandRisk(c, posix) ?? '', why, c);
+  });
+
+  it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
+    const step = (input: unknown, title = 'run') => commandOf({ input, title });
+    assert.equal(step({ command: 'mvn test' }), 'mvn test');
+    assert.equal(step({ commands: ['make', 'make test'] }), 'make && make test');
+    assert.equal(step({ commands: [{ command: 'mvn -q test', requires_approval: true }, { command: 'rm -rf ~/projects' }] }), 'mvn -q test && rm -rf ~/projects');
+    assert.equal(step({}, '$ ls -la'), 'ls -la');
+    assert.ok(unattendedCommandRisk(step({ commands: [{ command: 'rm -rf ~/projects' }] }), posix), 'not hidden behind an object');
   });
 });

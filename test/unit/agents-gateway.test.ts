@@ -97,6 +97,24 @@ describe('LLM gateway', () => {
     assert.equal(router.slotsFor('a').inUse, 0, 'its slot is free again');
   });
 
+  it('the agent gives up waiting for the first byte before the gateway does: the model is counted as timed out, the agent\'s retry goes to the next one', async () => {
+    const { g, router } = await setup({ a: [good('slow', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'slow@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } }, { firstByteMs: 60_000, gaveUpMs: 300 });
+    const k = g.issueKey({ purpose: 'session' });
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 500);
+    await assert.rejects(chat(g, k, { model: 'auto', messages: msg(), stream: true }, ctl.signal));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(router.get('slow@a')!.health.circuitOpenUntil > Date.now(), 'quarantined: it did not answer');
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg(), stream: true })).model, 'ok@b', 'the retry goes to the next model');
+    // an agent that hangs up at once (Stop) says nothing about the model
+    const { g: g2, router: r2 } = await setup({ a: [good('slow2', { handler: () => ({ hangMs: 20_000 }) })] }, {}, { firstByteMs: 60_000, gaveUpMs: 5_000 });
+    const c2 = new AbortController();
+    setTimeout(() => c2.abort(), 200);
+    await assert.rejects(chat(g2, g2.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }, c2.signal));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(r2.get('slow2@a')!.health.circuitOpenUntil <= Date.now(), true);
+  });
+
   it('429 and 5xx move on to the next model; a request the model rejects (400) goes back to the agent', async () => {
     const { g } = await setup({ a: [good('busy', { handler: () => ({ status: 429, error: 'slow down' }) })], b: [good('ok')] }, { 'busy@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
     const k = g.issueKey({ purpose: 'session' });

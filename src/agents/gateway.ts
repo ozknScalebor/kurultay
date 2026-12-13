@@ -54,6 +54,8 @@ export interface GatewayOptions {
   firstByteMs?: number;
   /** longest gap between two chunks once an answer streams (default: the router's idle limit) */
   idleMs?: number;
+  /** the agent hung up after waiting this long for a first byte: counted as the model's timeout (default 60 s) */
+  gaveUpMs?: number;
 }
 
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
@@ -317,7 +319,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       return 'done';
     } catch (e) {
       clearTimeout(timer);
-      if (outer.signal.aborted) { if (!res.writableEnded) res.end(); return 'done'; }
+      if (outer.signal.aborted) {
+        // the agent gave up waiting before the first byte (its own client timeout is often shorter than
+        // ours): the model did not answer – it is counted so, or the agent's retry would wait on it again
+        const waited = Date.now() - started;
+        if (!sent && waited >= (this.opts.gaveUpMs ?? 60_000)) this.fail(h, new LlmError(`timeout (${h.caps.key}): no first token in ${secs(waited)} – the agent stopped waiting`, 'timeout', undefined, h.caps.key), key);
+        if (!res.writableEnded) res.end();
+        return 'done';
+      }
       const err = fired ? new LlmError(`timeout (${h.caps.key}): ${fired}`, 'timeout', undefined, h.caps.key) : toLlmError(e, h.caps.key);
       this.fail(h, err, key);
       if (sent) { res.destroy(err); return 'done'; } // tokens already reached the agent: it sees a broken stream and retries

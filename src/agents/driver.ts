@@ -337,11 +337,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
 /** the command line of a step: its raw input (command, cmd, commands) or, failing that, its title */
 export function commandOf(step: Pick<ToolStep, 'input' | 'title'>): string {
-  const raw = step.input as Record<string, unknown> | undefined;
+  return commandIn(step.input) ?? step.title.replace(/^\$\s*/, '');
+}
+
+/** the command line in a step's input: command, cmd, script, or commands – a list of texts or of {command} (Cline) */
+export function commandIn(input: unknown): string | undefined {
+  const raw = input as Record<string, unknown> | undefined;
   const v = raw && typeof raw === 'object' ? raw.command ?? raw.cmd ?? raw.commands ?? raw.script : undefined;
-  if (Array.isArray(v)) return v.map(String).join(' && ');
+  const one = (x: unknown): string => (typeof x === 'string' ? x : x && typeof x === 'object' ? String((x as Record<string, unknown>).command ?? (x as Record<string, unknown>).cmd ?? JSON.stringify(x)) : String(x));
+  if (Array.isArray(v)) return v.length ? v.map(one).join(' && ') : undefined;
   if (typeof v === 'string' && v.trim()) return v;
-  return step.title.replace(/^\$\s*/, '');
+  return undefined;
 }
 
 /** "45 s", "10 min" */

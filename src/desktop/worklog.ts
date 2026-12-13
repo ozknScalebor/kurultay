@@ -1,6 +1,6 @@
 import type { JiraLineKind } from '../integrations/jira-progress.js';
 import { describePurpose, describeTool } from '../ui/activity.js';
-import { commandOf as commandOfStep, type AgentEvent } from '../agents/driver.js';
+import { commandIn, commandOf as commandOfStep, type AgentEvent } from '../agents/driver.js';
 import type { KEvent } from '../util/events.js';
 import { plural } from '../util/text.js';
 
@@ -539,7 +539,7 @@ export class WorkLog {
       return a.startsWith(`${r}/`) ? a.slice(r.length + 1) : a;
     };
     const input = (st.input && typeof st.input === 'object' ? st.input : {}) as Record<string, unknown>;
-    const cmd = typeof input.command === 'string' ? input.command : Array.isArray(input.commands) ? (input.commands as unknown[]).map(String).join(' && ') : undefined;
+    const cmd = commandIn(input);
     const files = [...new Set(st.paths.map(rel))];
     const created = st.diffs?.length ? st.diffs.some((d) => d.oldText === null || d.oldText === undefined) : /^(write|create)/i.test(st.title);
     const k = st.kind === 'edit' ? (created ? 'write' : 'edit') : st.kind === 'execute' ? 'run' : st.kind === 'read' ? 'read' : st.kind === 'search' ? 'search' : st.kind === 'think' ? 'info' : 'tool';

@@ -176,6 +176,13 @@ describe('desktop: work log', () => {
     assert.equal(toolKind('mcp_call'), 'tool');
   });
 
+  it('a command given as a list of {command} (Cline) is shown as written, not as [object Object]', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'tool', step: { id: 'c1', title: 'run_commands', kind: 'execute', status: 'pending', paths: [], input: { commands: [{ command: 'javac -d out src/*.java', requires_approval: true }] } } }, 'Cline');
+    const line = log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'run');
+    assert.deepEqual([line?.what, line?.logs[0]], ['running `javac -d out src/*.java`', '$ javac -d out src/*.java']);
+  });
+
   it('a step Kurultay refused without asking anyone is in the log as a warning, with why and the command', () => {
     const log = new WorkLog('session', () => 0);
     log.onAgentEvent({ type: 'refused', step: { id: 'c9', title: 'shell', kind: 'execute', status: 'pending', paths: [], input: { command: 'rm -rf ~/projects' } }, why: 'not run – nobody watches this work and the command rm on something outside the work folder' }, 'OpenCode');
