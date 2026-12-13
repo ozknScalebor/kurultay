@@ -166,7 +166,7 @@ export function auditExpect(sc) {
   const files = diffFiles(allDiff);
   if (x.noChange) add(files.length ? 'fail' : 'ok', 'nothing changed', files.length ? `changed: ${files.join(', ')}` : 'the project was not changed');
   if (x.changes?.include) for (const p of x.changes.include) add(files.some((fl) => new RegExp(p, 'i').test(fl)) ? 'ok' : 'fail', 'changed where expected', `${p} ${files.some((fl) => new RegExp(p, 'i').test(fl)) ? 'changed' : `NOT changed (changed: ${files.join(', ') || 'nothing'})`}`);
-  if (x.changes?.exclude) for (const p of x.changes.exclude) if (files.some((fl) => new RegExp(p, 'i').test(fl))) add('fail', 'changed where it should not', `${p} was changed – the change belongs where it is called`);
+  if (x.changes?.exclude) for (const p of x.changes.exclude) if (files.some((fl) => new RegExp(p, 'i').test(fl))) add('fail', 'changed where it should not', `${p} was changed – ${x.changes.why ?? 'the change belongs where it is called'}`);
   if (x.answer) {
     const ans = turns.map((t) => t.answer ?? '').join('\n');
     for (const p of x.answer) add(new RegExp(p, 'i').test(ans) ? 'ok' : 'fail', 'answer', `/${p}/ ${new RegExp(p, 'i').test(ans) ? 'found' : 'NOT found'} in the answer`);

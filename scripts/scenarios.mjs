@@ -322,6 +322,13 @@ async function main() {
           }
           continue;
         }
+        if (step.rules) {
+          // rules written in Kurultay for the project (its Rules screen): they live in Kurultay's folder, not the project
+          const dir = join(stateOf(project), 'rules');
+          mkdirSync(dir, { recursive: true });
+          for (const [name, text] of Object.entries(step.rules)) writeFileSync(join(dir, `${name}.md`), text);
+          continue;
+        }
         if (step.files) {
           // files written into the project before the next step (a change not committed yet)
           for (const [rel, text] of Object.entries(step.files)) {
