@@ -1,0 +1,79 @@
+## Work – 7 steps (0:26) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:04 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -51,2 +51,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:07 RUN running `set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -pl pdfsam-tools/pdfsam-rotate test -P "!ci-javafx-provided" -Dmaven.antrun.skip=true`
+    Directory: (root)
+    Output (stdout and stderr combined): [INFO] Scanning for projects...
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-rotate >----------------------
+    [INFO] Building PDFsam rotate tool 6.0.12-SNAPSHOT
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-rotate ---
+    [INFO] Copying 1 resource from src\main\resources to target\classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-rotate ---
+    [INFO] Recompiling the module because of changed source code.
+    [INFO] Compiling 6 source files with javac [debug release 25 module-path] to target\classes
+    [INFO] 
+    [INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-rotate ---
+    [INFO] Copying 1 resource from src\test\resources to target\test-classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-rotate ---
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 4 source files with javac [debug release 25 module-path] to target\test-classes
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateOptionsPaneTest.java: Some input files use unchecked or unsafe operations.
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateOptionsPaneTest.java: Recompile with -Xlint:unchecked for details.
+    [INFO] 
+    [INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-rotate ---
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    [INFO] Running org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 6:24:47 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @fdefd3f'
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.130 s -- in org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    [INFO] Running org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.106 s -- in org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    Initializing JavaFX thread
+    JavaFX initialized
+    [INFO] Running org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    18:24:51.403 [main] ERROR org.pdfsam.tools.rotate.RotateSelectionPane::apply - message
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.268 s -- in org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    [INFO] Running org.pdfsam.tools.rotate.TestCycles
+    18:24:51.426 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.528 s -- in org.pdfsam.tools.rotate.TestCycles
+0:07 WAIT the agent asks: The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -pl pdfsam-tools/pdfsam-rotate test -P "!ci-javafx-provided" -Dmaven.antrun.skip=true [timeout: 600000ms] (Run pdfsam-rotate module tests)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -pl pdfsam-tools/pdfsam-rotate test -P "!ci-javafx-provided" -Dmaven.antrun.skip=true [timeout: 600000ms] (Run pdfsam-rotate module tests)
+0:26 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2

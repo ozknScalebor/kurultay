@@ -1,0 +1,40 @@
+{
+  "id": "J8-stop-agent",
+  "group": "java",
+  "title": "Pause while the agent works",
+  "agent": "qwen",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "win32",
+  "started": "2026-12-13T18:35:18.227Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T18-35-18-1",
+      "text": "Alternate mix aracının dosya tablosundan Pace sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 117265,
+        "requests": 5,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 11,
+      "stopLatency": 2.007,
+      "seconds": 36.112
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 34107,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 36.115
+}
