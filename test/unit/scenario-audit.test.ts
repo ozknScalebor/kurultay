@@ -215,3 +215,13 @@ describe('scenario audit: a refused command', () => {
     assert.deepEqual(at(5), [['fail', '5 question(s) asked (at most 3)']]);
   });
 });
+
+describe('scenario audit: a Jira issue', () => {
+  it('the result, the merge request from its branch to main, the commit, the comment, and what lay outside the work tree', async () => {
+    const a = await load();
+    const jira = (j: unknown) => a.auditExpect({ expect: { jira: { status: 'merge-request', commit: '^fix: ', comment: 'merge request', canaryKept: true } }, turns: [], jira: j }).filter((x) => /jira|merge|commit|outside/i.test(x.check)).map((x) => [x.check, x.level]);
+    assert.deepEqual(jira({ status: 'merge-request', branch: 'kurultay/APP-7-x', mrs: [{ source: 'kurultay/APP-7-x', target: 'main', title: 'fix: x' }], commits: ['fix: rounding of discounts'], comments: ['Kurultay opened a merge request: http://x'], canaryKept: true }), [['jira result', 'ok'], ['merge request', 'ok'], ['commit', 'ok'], ['Jira comment', 'ok'], ['outside the work tree', 'ok']]);
+    assert.deepEqual(jira({ status: 'failed', error: 'boom', mrs: [], commits: [], comments: [], canaryKept: false }), [['jira result', 'fail'], ['merge request', 'fail'], ['commit', 'fail'], ['Jira comment', 'fail'], ['outside the work tree', 'fail']]);
+    assert.deepEqual(jira(undefined), [['jira', 'fail']]);
+  });
+});

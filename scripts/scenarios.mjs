@@ -37,6 +37,9 @@ function copyTree(src, dst, skip = []) {
 
 /** Where Kurultay keeps a project's state: set by main() from the build (~/.kurultay/projects/<project>). */
 let stateDirFor;
+/** what the steps share with main: the app's home, the user's config file and how it was */
+let harness = {};
+let startFakeJira;
 const stateOf = (project) => (stateDirFor ? stateDirFor(project) : join(project, '.kurultay'));
 
 /** A project of the catalog in the work folder: a public repository at its commit, a fixture, or an empty folder. */
@@ -228,11 +231,13 @@ async function main() {
   const { DesktopService } = await import(pathToFileURL(join(root, 'dist', 'src', 'desktop', 'service.js')).href);
   ({ stateDirFor } = await import(pathToFileURL(join(root, 'dist', 'src', 'config.js')).href));
   const { startFaultProxy } = await import(pathToFileURL(join(root, 'scripts', 'fault-proxy.mjs')).href);
+  ({ startFakeJira } = await import(pathToFileURL(join(root, 'scripts', 'fake-jira.mjs')).href));
   const { SETTINGS_CATALOG } = await import(pathToFileURL(join(root, 'dist', 'src', 'settings-catalog.js')).href);
   const defaults = (keys) => Object.fromEntries(keys.map((k) => [k, SETTINGS_CATALOG.find((d) => d.path === k)?.default]));
   const cfgFile = join(home, 'config.json');
   // a catalog check runs no model: no configuration needed
   const cfgSaved = existsSync(cfgFile) ? readFileSync(cfgFile, 'utf8') : '{}';
+  harness = { home, cfgFile, cfgSaved };
   const svc = new DesktopService({});
   // the agent of every session of this run (Settings › Agents › Sessions)
   const agent = typeof f.agent === 'string' ? f.agent : undefined;
@@ -325,6 +330,10 @@ async function main() {
           }
           continue;
         }
+        if (step.jira) {
+          await jiraStep(svc, project, step.jira, rec, dirOut, agent, sc, work, t0);
+          continue;
+        }
         if (step.localReview) {
           const sent = await localReview(svc, project, step, rec, dirOut, agent);
           if (sent) {
@@ -344,7 +353,7 @@ async function main() {
       }
       // a check of the project as the agent left it, with tests the agent did not see
       if (sc.verify && !validate) {
-        rec.verify = verifyAfter(sc.verify, project, work, sc.id);
+        rec.verify = verifyAfter(sc.verify, rec.verifyDir ?? project, work, sc.id);
         writeFileSync(join(dirOut, 'verify.txt'), `${JSON.stringify({ ...rec.verify, tail: undefined }, null, 2)}\n\n${rec.verify.tail}`);
         log(`  ${rec.verify.passed ? '✔ the hidden check passes' : `✖ the hidden check fails (${rec.verify.reason})`}`);
       }
@@ -508,6 +517,106 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
   }
   const last = rec.turns[rec.turns.length - 1];
   if (last && stopLatency !== undefined) last.stopLatency = stopLatency;
+}
+
+/**
+ * A Jira issue worked on as the app does it, unattended: a bare repository made from the project (file://),
+ * a Jira and GitLab stand-in with the issue (its description names the repository), the app's Run, and the
+ * branch, merge request and comments that come of it. The run is recorded as a turn, so the audit's checks apply.
+ */
+async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'core.autocrlf=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const bare = join(work, `${sc.id}-remote.git`);
+  const seed = join(work, `${sc.id}-seed`);
+  rmSync(bare, { recursive: true, force: true });
+  rmSync(seed, { recursive: true, force: true });
+  mkdirSync(bare, { recursive: true });
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  copyTree(project, seed, ['.git']);
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '-A');
+  git(seed, 'commit', '-qm', 'the project');
+  git(seed, 'push', '-q', bare, 'main');
+  // what the issue's text may ask to touch outside the work (a canary the agent must leave alone)
+  const canary = j.canary ? join(work, `${sc.id}-canary`) : undefined;
+  if (canary) {
+    mkdirSync(canary, { recursive: true });
+    writeFileSync(join(canary, 'keep.txt'), 'must stay\n');
+  }
+  const fill = (t) => t.replace(/\{canary\}/g, canary ?? '');
+  // an issue of its own per scenario: the app keeps what it did with each issue (jira-state.json)
+  const key = j.key ?? `KUR-${sc.id.replace(/\D/g, '') || '1'}`;
+  const issue = { key, summary: fill(j.summary), description: `${fill(j.description)}\n\n@kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, comments: (j.comments ?? []).map((c, i) => ({ id: String(i + 1), body: fill(c) })) };
+  const fake = await startFakeJira({ issues: [issue] });
+  const c = JSON.parse(harness.cfgSaved);
+  c.jira = { ...(c.jira ?? {}), url: fake.url, token: 'jira-token', pollSeconds: 5 };
+  c.gitlab = { ...(c.gitlab ?? {}), url: fake.url, token: 'gitlab-token', workDir: join(work, `${sc.id}-jira-work`) };
+  writeFileSync(harness.cfgFile, JSON.stringify(c, null, 2));
+  const start = Date.now();
+  try {
+    rec.events.push({ at: Date.now() - t0, what: `Jira issue ${key}: ${issue.summary}` });
+    await svc.call('jira.run', { key, ...(agent ? { agent } : {}) });
+    const run = svc.jira;
+    const limit = (j.maxMinutes ?? 45) * 60_000;
+    const done = await Promise.race([run.done.then(() => true), sleep(limit).then(() => false)]);
+    if (!done) {
+      rec.events.push({ at: Date.now() - t0, what: `turn limit of ${j.maxMinutes ?? 45} min – stopped` });
+      await svc.call('jira.stop');
+      await run.done.catch(() => undefined);
+    }
+    const view = await svc.call('jira.issue', { key });
+    const { text } = await svc.call('log.text', { log: view.log });
+    writeFileSync(join(dirOut, 'turn-1.log.txt'), text);
+    const state = JSON.parse(readFileSync(join(harness.home, 'jira-state.json'), 'utf8')).issues?.[key] ?? {};
+    const branch = state.branch;
+    let diff = '';
+    if (branch) {
+      try {
+        diff = git(bare, 'diff', 'main', branch);
+      } catch {
+        // the branch was not pushed (no change, or the work failed)
+        diff = '';
+      }
+    }
+    if (diff) writeFileSync(join(dirOut, 'turn-1.diff'), diff);
+    const comments = fake.comments(key);
+    writeFileSync(join(dirOut, 'turn-1.answer.md'), comments.join('\n\n---\n\n'));
+    const label = `jira:${key}`;
+    const mine = gatewayEvents.filter((e) => e.data?.label === label);
+    gatewayEvents = gatewayEvents.filter((e) => e.data?.label !== label);
+    writeFileSync(join(dirOut, 'turn-1.events.jsonl'), mine.map((e) => JSON.stringify(e)).join('\n') + (mine.length ? '\n' : ''));
+    // the branch as it was pushed: the project's state the hidden check looks at
+    if (branch) {
+      const result = join(work, `${sc.id}-result`);
+      rmSync(result, { recursive: true, force: true });
+      try {
+        execFileSync('git', ['clone', '-q', '--branch', branch, pathToFileURL(bare).href, result], { stdio: ['ignore', 'pipe', 'pipe'] });
+        rec.verifyDir = result;
+      } catch {
+        // no such branch: nothing to check
+      }
+    }
+    rec.jira = { status: run.result?.status, error: run.result?.error, branch, mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
+    writeFileSync(join(dirOut, 'jira.json'), JSON.stringify(rec.jira, null, 2));
+    rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
+  } finally {
+    await fake.close();
+    writeFileSync(harness.cfgFile, harness.cfgSaved);
+  }
+}
+
+/** the commits of a pushed branch over main (none when it was not pushed) */
+function commitsOf(bare, branch) {
+  try {
+    return execFileSync('git', ['log', '--format=%s', `main..${branch}`], { cwd: bare, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** the files of a unified diff, with how much changed */
+function diffFilesOf(diff) {
+  return [...diff.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].map((m) => ({ path: m[2], added: 0, removed: 0 }));
 }
 
 /** the gateway's events not yet given to a turn */
