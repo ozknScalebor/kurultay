@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
 import { unifiedDiff } from '../util/diff.js';
+import { keepEncoding } from './encoding-guard.js';
+import { decodeText } from '../util/encoding.js';
 
 const run = promisify(execFile);
 
@@ -25,6 +27,8 @@ export interface SnapshotDiff {
   files: Array<{ path: string; status: 'added' | 'modified' | 'deleted' }>;
   /** unified diff of the text files */
   diff: string;
+  /** Windows-1254 files an agent wrote back as UTF-8: put back in their encoding (and how many characters could not be known again) */
+  reencoded?: Array<{ path: string; encoding: string; lost: number }>;
 }
 
 export class FolderSnapshot {
@@ -100,35 +104,54 @@ export class FolderSnapshot {
     }
     const rec = new CheckpointRecorder(this.root);
     const chunks: string[] = [];
+    const reencoded: NonNullable<SnapshotDiff['reencoded']> = [];
     for (const f of files) {
-      const old = f.status === 'added' ? null : await this.blob(before, f.path);
+      if (f.status !== 'modified') continue;
       const abs = join(this.root, f.path);
-      const now = f.status === 'deleted' || !existsSync(abs) ? null : readText(abs);
-      if (old === undefined || now === undefined) continue; // binary or too large: listed, not kept
+      try {
+        const old = await this.raw(before, f.path);
+        const k = old && existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
+        if (k) {
+          writeFileSync(abs, k.buf);
+          reencoded.push({ path: f.path, encoding: k.encoding, lost: k.lost });
+        }
+      } catch {
+        /* left as the agent wrote it */
+      }
+    }
+    for (const f of files) {
+      const old = f.status === 'added' ? null : await this.raw(before, f.path);
+      const abs = join(this.root, f.path);
+      const now = f.status === 'deleted' || !existsSync(abs) ? null : readBytes(abs);
+      // binary or too large: listed, not kept
+      if (old === undefined || now === undefined || (old && old.includes(0))) continue;
+      // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
-      chunks.push(unifiedDiff(f.path, old ?? undefined, now ?? undefined));
+      chunks.push(unifiedDiff(f.path, old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined));
     }
     const diff = chunks.filter(Boolean).join('');
     if (out) {
       rec.save(out.checkpoint, out.label);
       writeFileSync(out.diff, diff);
     }
-    return { files, diff };
+    return { files, diff, ...(reencoded.length ? { reencoded } : {}) };
   }
 
-  /** a file's text in a record; undefined when it is binary or too large */
-  private async blob(tree: string, path: string): Promise<string | null | undefined> {
+  /** a file's bytes in a record */
+  private async raw(tree: string, path: string): Promise<Buffer | undefined> {
     try {
-      const text = await this.git(['show', `${tree}:${path}`], { maxBuffer: MAX_FILE * 2 });
-      return text.length > MAX_FILE || text.includes('\0') ? undefined : text;
+      const r = await run('git', ['--git-dir', this.gitDir, ...GIT_OPTS, 'cat-file', 'blob', `${tree}:${path}`], { cwd: this.root, maxBuffer: MAX_FILE * 2, windowsHide: true, encoding: 'buffer' });
+      return r.stdout.length > MAX_FILE ? undefined : r.stdout;
     } catch {
-      return null;
+      return undefined;
     }
   }
+
+
 }
 
-function readText(abs: string): string | undefined {
+function readBytes(abs: string): Buffer | undefined {
   const b = readFileSync(abs);
   if (b.length > MAX_FILE || b.includes(0)) return undefined;
-  return b.toString('utf8');
+  return b;
 }

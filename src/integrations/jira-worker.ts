@@ -1,5 +1,7 @@
 import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { keepEncoding } from '../agents/encoding-guard.js';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from './inbox.js';
@@ -610,6 +612,19 @@ ${mine[0].excerpt.slice(-1500)}
       const untracked = new Set(await tree.untracked());
       const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
       const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
+      // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
+      for (const f of files) {
+        try {
+          if (!startHead || !existsSync(join(tree.dir, f))) continue;
+          const old = execFileSync('git', ['-C', tree.dir, 'cat-file', 'blob', `${startHead}:${f}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 8 * 1024 * 1024 });
+          const k = keepEncoding(old, readFileSync(join(tree.dir, f)));
+          if (!k) continue;
+          writeFileSync(join(tree.dir, f), k.buf);
+          this.log(`${f}: the agent wrote it as UTF-8 – put back in its encoding (${k.encoding})${k.lost ? `; ${plural(k.lost, 'character')} on the lines it changed could not be known again ("?")` : ''}`, k.lost ? 'warn' : 'info');
+        } catch {
+          /* a new file, or one git cannot show: as the agent wrote it */
+        }
+      }
       if (leftovers.length) this.log(`not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';

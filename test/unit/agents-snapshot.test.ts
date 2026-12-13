@@ -3,13 +3,33 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
+import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
 import { FolderSnapshot } from '../../src/agents/snapshot.js';
 import { tmpProject } from '../helpers.js';
 
 /** What an agent changed in a turn, from a private record of the folder – the turn's diff and what Discard puts back. */
 
 describe('folder snapshot', () => {
+  it('a checkpoint keeps the bytes of a file that is not UTF-8 (Windows-1254): Discard writes them back as they were; a UTF-8 one stays text', () => {
+    const root = tmpProject({}, { prefix: 'k-snap-cp-' });
+    const cp1254 = Buffer.from([0x2f, 0x2f, 0x20, 0xd6, 0x64, 0x65, 0xfd, 0x0d, 0x0a]); // "// Ödeı\r\n"
+    writeFileSync(join(root, 'tr.java'), 'changed\n');
+    writeFileSync(join(root, 'u.txt'), 'new\n');
+    const rec = new CheckpointRecorder(root);
+    rec.record('tr.java', cp1254, Buffer.from('changed\n'));
+    rec.record('u.txt', Buffer.from('ş\n', 'utf8'), 'new\n');
+    const file = join(root, '..', `${root.split(/[\\/]/).pop()}-cp.json`);
+    const cp = rec.save(file, 'bytes');
+    assert.equal(typeof cp.files['tr.java'].beforeBytes, 'string');
+    assert.equal(cp.files['u.txt'].beforeBytes, undefined);
+    assert.equal(cp.files['u.txt'].before, 'ş\n');
+    assert.deepEqual(modifiedSince(root, readCheckpoint(file)!), []);
+    const r = rewindCheckpoint(root, file);
+    assert.deepEqual(r.restored.sort(), ['tr.java', 'u.txt']);
+    assert.deepEqual(readFileSync(join(root, 'tr.java')), cp1254, 'byte for byte');
+    assert.equal(readFileSync(join(root, 'u.txt'), 'utf8'), 'ş\n');
+  });
+
   /** the loose object files of a git store (a pack holds the rest) */
   const loose = (store: string) => readdirSync(join(store, 'objects')).filter((d) => /^[0-9a-f]{2}$/.test(d)).reduce((n, d) => n + readdirSync(join(store, 'objects', d)).length, 0);
   const tree = (root: string, store: string) => {

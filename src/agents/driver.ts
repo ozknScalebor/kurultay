@@ -63,10 +63,14 @@ export interface RuntimeOptions extends LaunchContext {
   activity?: () => { open: number; at: number };
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
   stuckMs?: number;
+  /** a step that runs (a command) without an end or any word of the agent this long is taken for hung (default 30 min) */
+  commandMs?: number;
 }
 
 /** how long a turn may show no sign of work before Kurultay takes it for stuck */
 export const STUCK_MS = 10 * 60_000;
+/** how long a running step (a build, the tests) may go on with no word of the agent */
+export const COMMAND_MS = 30 * 60_000;
 
 /** the agent stopped doing anything in a turn: it was stopped and its process ended */
 export class AgentStuckError extends Error {}
@@ -128,6 +132,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** per session: when the agent last told something, the steps it has running, the questions open */
   private lastAt = new Map<string, number>();
   private openSteps = new Map<string, Set<string>>();
+  /** per open step: when the agent last told about it, and whether it ever ran (a step allowed but never started is not a long command) */
+  private stepClock = new Map<string, { at: number; ran: boolean; title: string }>();
   private asking = new Map<string, number>();
   init?: AcpInitResult;
 
@@ -216,11 +222,30 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // work for a long while – nothing told, no model request open or made, no step running, no question
       // waiting for an answer – the turn ends with an error instead of waiting for ever
       const stuck = new Promise<never>((_, reject) => {
+        const commandMs = this.opts.commandMs ?? COMMAND_MS;
         timer = setInterval(() => {
-          if (this.asking.get(sessionId) || this.openSteps.get(sessionId)?.size) return;
+          if (this.asking.get(sessionId)) return;
           const gw = this.opts.activity?.();
           if (gw?.open) return;
-          const quiet = Date.now() - Math.max(this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
+          const now = Date.now();
+          const open = this.openSteps.get(sessionId);
+          if (open?.size) {
+            // a step allowed (or announced) that never started, or a command that runs on and on with no word
+            // of the agent (seen: a step OpenCode aborted and asked again, then never ran; a build that hung)
+            for (const id of open) {
+              const c = this.stepClock.get(id);
+              if (!c) continue;
+              const quiet = now - Math.max(c.at, this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
+              if (quiet < (c.ran ? commandMs : stuckMs)) continue;
+              const what = c.title.split('\n')[0].slice(0, 120);
+              reject(new AgentStuckError(c.ran
+                ? `${this.spec.title} waited ${spanText(quiet)} on a step that did not end (${what}) – no word of the agent, no model request – so Kurultay stopped it. Send the message again to go on.`
+                : `${this.spec.title} did not start a step for ${spanText(quiet)} (${what}) – no model request, no question open – so Kurultay stopped it. Send the message again to go on.`));
+              return;
+            }
+            return;
+          }
+          const quiet = now - Math.max(this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
           if (quiet < stuckMs) return;
           reject(new AgentStuckError(`${this.spec.title} did nothing for ${spanText(quiet)} – no model request, no step running, no question open – so Kurultay stopped it. Send the message again to go on.`));
         }, Math.max(20, Math.min(30_000, Math.floor(stuckMs / 4))));
@@ -237,6 +262,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     } finally {
       clearInterval(timer);
       this.turnsRunning.delete(sessionId);
+      for (const id of this.openSteps.get(sessionId) ?? []) this.stepClock.delete(id);
       this.openSteps.delete(sessionId);
     }
   }
@@ -279,8 +305,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         this.steps.set(id, step);
         // a step running (or about to): the agent is working even when nothing else happens for a while
         const open = this.openSteps.get(sid) ?? new Set<string>();
-        if (step.status === 'completed' || step.status === 'failed') open.delete(id);
-        else open.add(id);
+        if (step.status === 'completed' || step.status === 'failed') {
+          open.delete(id);
+          this.stepClock.delete(id);
+        } else {
+          open.add(id);
+          this.stepClock.set(id, { at: Date.now(), ran: step.status === 'in_progress' || !!this.stepClock.get(id)?.ran, title: step.title });
+        }
         this.openSteps.set(sid, open);
         emit({ type: 'tool', step });
         return;

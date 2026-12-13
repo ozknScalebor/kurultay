@@ -29,6 +29,8 @@ export interface AgentHostOptions {
   permissions?: () => PermissionPolicy;
   /** a turn showing no sign of work this long is stopped (default: STUCK_MS; tests set it short) */
   stuckMs?: number;
+  /** a running step with no end or word of the agent this long is taken for hung (default 30 min) */
+  commandMs?: number;
 }
 
 export interface RunOptions {
@@ -187,6 +189,7 @@ export class AgentHost {
       askPermission: o.askPermission,
       activity: () => g.activity(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
+      ...(this.opts.commandMs !== undefined ? { commandMs: this.opts.commandMs } : {}),
       settings: this.opts.settings?.(agent),
       // agents that take MCP servers only from their settings file find Kurultay's there
       ...(mcp.length ? { mcpServers: mcp } : {}),

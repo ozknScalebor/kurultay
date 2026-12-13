@@ -1220,3 +1220,39 @@ describe('Jira: the agent\'s own commits', () => {
     assert.match(git(bare, 'show', 'kurultay/CC-1:calc.c'), /fixed/);
   });
 });
+
+describe('Jira: a Turkish (Windows-1254) file the agent writes back as UTF-8', () => {
+  it('is committed in its own encoding, with its letters', async () => {
+    const { encodeText } = await import('../../src/util/encoding.js');
+    const cp = (t: string) => encodeText(t, 'windows-1254');
+    const base = tmpProject({}, { prefix: 'k-jira-cp-' });
+    const bare = join(base, 'app.git');
+    mkdirSync(bare);
+    git(bare, 'init', '-q', '--bare', '-b', 'main');
+    const seed = join(base, 'seed');
+    mkdirSync(seed);
+    git(seed, 'init', '-q', '-b', 'main');
+    const text = '// Ödenecek tutar: ışık\r\nint oran = 1000;\r\n';
+    writeFileSync(join(seed, 'Fatura.java'), cp(text));
+    git(seed, 'add', '.');
+    git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', 'commit', '-qm', 'init');
+    git(seed, 'push', '-q', bare, 'main');
+    const fake = await fakeServers([{ key: 'TR-1', summary: 'Oran yanlış', description: '@kurultay oranı düzelt' }]);
+    const home = tmpProject({});
+    const worker = new JiraWorker({
+      config: configFile(home, fake.url, bare),
+      home,
+      run: async (root) => {
+        const t = readFileSync(join(root, 'Fatura.java'), 'utf8');
+        writeFileSync(join(root, 'Fatura.java'), t.replace('1000', '100'), 'utf8');
+        return ok(['Fatura.java']);
+      },
+    });
+    const r = await worker.pass();
+    assert.equal(r.done[0].status, 'merge-request');
+    const branch = git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/').trim();
+    const committed = execFileSync('git', ['cat-file', 'blob', `${branch}:Fatura.java`], { cwd: bare });
+    assert.deepEqual(committed, cp(text.replace('1000', '100')));
+  });
+});
+

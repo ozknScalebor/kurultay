@@ -218,6 +218,8 @@ export interface DesktopOptions {
   agentPlatform?: NodeJS.Platform;
   /** tests: how long an agent turn may show no sign of work before it is stopped */
   agentStuckMs?: number;
+  /** a running step of an agent with no end or word this long is taken for hung (tests; default 30 min) */
+  agentCommandMs?: number;
   /** takes a merge request's work tree away (tests) */
   reviewRemoveTree?: (dir: string) => Promise<void>;
   /** how long one answer of the quick test may take (default 30 s) */
@@ -1782,7 +1784,7 @@ export class DesktopService extends EventEmitter {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
-      const files = before ? await this.turnChanges(snap, before, t) : [];
+      const files = before ? await this.turnChanges(snap, before, t, log) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
@@ -1811,7 +1813,7 @@ export class DesktopService extends EventEmitter {
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: why };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
       if (snap && before && t.work && !t.result.files.length) {
-        const files = await this.turnChanges(snap, before, t).catch(() => [] as FileChange[]);
+        const files = await this.turnChanges(snap, before, t, log).catch(() => [] as FileChange[]);
         if (files.length) {
           t.result = { ...t.result, files, applied: true, diffPath: join(t.work, 'changes.diff') };
           log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
@@ -1843,8 +1845,10 @@ export class DesktopService extends EventEmitter {
   }
 
   /** the files a turn changed (and its checkpoint and diff for Discard and View diff) */
-  private async turnChanges(snap: FolderSnapshot, before: string, t: Turn): Promise<FileChange[]> {
+  private async turnChanges(snap: FolderSnapshot, before: string, t: Turn, log?: WorkLog): Promise<FileChange[]> {
     const d = await snap.since(before, { checkpoint: join(t.work!, 'checkpoint.json'), diff: join(t.work!, 'changes.diff'), label: `${basename(t.work!)}: ${t.text.split('\n')[0].slice(0, 120)}` });
+    // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding
+    for (const r of d.reencoded ?? []) log?.step(r.lost ? 'warn' : 'info', `${r.path}: the agent wrote it as UTF-8 – put back in its encoding (${r.encoding})${r.lost ? `; ${plural(r.lost, 'character')} on the lines it changed could not be known again and are "?" – look at them` : ''}`);
     if (!d.files.length) return [];
     const counted = new Map(diffFiles(d.diff).map((f) => [f.path, f]));
     return d.files.map((f) => counted.get(f.path) ?? { path: f.path, added: 0, removed: 0 });
@@ -2166,7 +2170,7 @@ export class DesktopService extends EventEmitter {
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
         if (label) this.runEvents.get(label)?.(e);
       });
-      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}) });
+      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}), ...(this.opts.agentCommandMs !== undefined ? { commandMs: this.opts.agentCommandMs } : {}) });
     }
     return this.host;
   }

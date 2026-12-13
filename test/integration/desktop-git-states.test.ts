@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
-import { desktopAgentKit, git, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
+import { desktopAgentKit, git, nodeCmd, runCmd, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
+import { encodeText } from '../../src/util/encoding.js';
 
 /**
  * A session in a project whose git is in the middle of something: a merge with a conflict, a rebase,
@@ -61,6 +62,26 @@ describe('a session while git is in the middle of something', () => {
     assert.equal(s.status, 'done', JSON.stringify(s.turns[0].result));
     assert.deepEqual(s.turns[0].result?.files.map((f) => f.path), ['a.txt']);
     // (how fast: the record keeps them in one pack – agents-snapshot.test.ts; a time limit here only measured the runner)
+  });
+
+  it('a Turkish (Windows-1254) file the agent writes back as UTF-8: put back in its encoding, the log says so; Discard gives the very bytes back', async () => {
+    const cp = (t: string) => encodeText(t, 'windows-1254');
+    const text = '// Ödenecek tutar: ışık, şeker\r\nint oran = 1000;\r\n';
+    const root = kit.project({ 'Fatura.java': 'x' });
+    writeFileSync(join(root, 'Fatura.java'), cp(text));
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'cp1254');
+    // what an agent whose tools read and write UTF-8 does: the letters become U+FFFD in the file
+    kit.script = ({ step }) => [runCmd(nodeCmd("const fs=require('fs');const t=fs.readFileSync('Fatura.java','utf8');fs.writeFileSync('Fatura.java',t.replace('1000','100'),'utf8')")), say('done')][step];
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'fix the rate' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    const s = await ended(id);
+    assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text.replace('1000', '100')), 'the letters and the encoding are back; the change stays');
+    const lines = s.turns[0].log.stages.flatMap((x) => x.lines).map((l) => l.what);
+    assert.ok(lines.includes('Fatura.java: the agent wrote it as UTF-8 – put back in its encoding (windows-1254)'), lines.join(' | '));
+    await svc.call('sessions.discard', { id, mode: 'all' });
+    assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text), 'Discard: the very bytes of before');
   });
 
   it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {

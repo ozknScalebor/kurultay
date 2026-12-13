@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path';
 export interface CheckpointFile {
   /** content before Kurultay touched the file; null = the file did not exist */
   before: string | null;
+  /** the content before, as bytes, when it is not UTF-8 text (a Windows-1254 file): what is written back */
+  beforeBytes?: string;
   /** sha256 of the content Kurultay left; null = Kurultay deleted the file */
   afterHash: string | null;
 }
@@ -27,7 +29,18 @@ export interface Checkpoint {
   rewoundAt?: string;
 }
 
-export const hashText = (s: string): string => createHash('sha256').update(s).digest('hex');
+/** sha256 of a file's content (text as its UTF-8 bytes) */
+export const hashText = (s: string | Uint8Array): string => createHash('sha256').update(s).digest('hex');
+const isUtf8 = (b: Uint8Array) => {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(b);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** what a checkpoint puts back for a file: its bytes */
+const beforeOf = (f: CheckpointFile): Buffer | null => (f.before === null ? null : f.beforeBytes !== undefined ? Buffer.from(f.beforeBytes, 'base64') : Buffer.from(f.before, 'utf8'));
 
 export class CheckpointRecorder {
   private readonly files: Record<string, CheckpointFile> = {};
@@ -37,8 +50,11 @@ export class CheckpointRecorder {
   constructor(private readonly root: string) {}
 
   /** A change that is already in the folder: what the file was before, and what it is now (null: no file). */
-  record(path: string, before: string | null, after: string | null): void {
-    this.files[path] = { before, afterHash: after === null ? null : hashText(after) };
+  record(path: string, before: string | Uint8Array | null, after: string | Uint8Array | null): void {
+    // bytes that are not UTF-8 (a Windows-1254 file) are kept as they are: text would lose its letters
+    const raw = before !== null && typeof before !== 'string' && !isUtf8(before) ? Buffer.from(before) : undefined;
+    const text = before === null ? null : typeof before === 'string' ? before : Buffer.from(before).toString('utf8');
+    this.files[path] = { before: text, ...(raw ? { beforeBytes: raw.toString('base64') } : {}), afterHash: after === null ? null : hashText(after) };
   }
 
   get size(): number {
@@ -69,13 +85,14 @@ export function modifiedSince(root: string, cp: Checkpoint): string[] {
       const abs = join(root, p);
       let now: string | null;
       try {
-        now = existsSync(abs) ? hashText(readFileSync(abs, 'utf8')) : null;
+        now = existsSync(abs) ? hashText(readFileSync(abs)) : null;
       } catch {
         // not a file any more (a folder in its place): not as the change left it
         return true;
       }
       // as the change left it, or already put back as it was before (a Discard that could not finish): not the person's edit
-      return now !== f.afterHash && now !== (f.before === null ? null : hashText(f.before));
+      const was = beforeOf(f);
+      return now !== f.afterHash && now !== (was === null ? null : hashText(was));
     })
     .map(([p]) => p);
 }
@@ -104,7 +121,7 @@ export function rewindCheckpoint(root: string, file: string, opts: { force?: boo
         if (existsSync(abs)) unlinkSync(abs);
       } else {
         mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, f.before);
+        writeFileSync(abs, beforeOf(f)!);
       }
       restored.push(p);
     } catch (e) {

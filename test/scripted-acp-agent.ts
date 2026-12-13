@@ -268,6 +268,17 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });
     return new Promise<string>(() => undefined);
   }
+  // a step that is allowed but never starts (OpenCode: a step it aborted, asked again, then never ran)
+  if (c.name === 'never_start') {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'dir', kind: 'execute', status: 'pending' });
+    await permission(s, c.id, 'dir', 'execute', []);
+    return new Promise<string>(() => undefined);
+  }
+  // a command that runs and never ends (a build whose tests hang)
+  if (c.name === 'run_forever') {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'mvn test', kind: 'execute', status: 'in_progress' });
+    return new Promise<string>(() => undefined);
+  }
   if (c.name === 'ask_user') {
     const ok = await permission(s, c.id, String(a.question ?? 'a question'), 'other', []);
     return ok ? 'the user said yes' : 'the user said no';

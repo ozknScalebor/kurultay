@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A step that never ends no longer holds a turn for ever.** A turn waited without limit while the agent had a step open: a step it aborted, asked for again and then never ran (seen with OpenCode), or a build whose tests hung. A step allowed but never started now counts as doing nothing (stopped after 10 minutes with its name), and a running command with no word of the agent is stopped after 30 minutes – the turn says which step it was, and the next message starts a working agent.
+- **Turkish (Windows-1254) files keep their encoding.** An agent whose tools read and write UTF-8 turned every Turkish letter of such a file into U+FFFD and wrote it back as UTF-8. After a turn (and before a Jira commit) the file gets its encoding back: the lines the agent did not change keep their letters; a character on a changed line that could not be known again is "?" and the work log says so. Discard of such a file writes back its very bytes (it wrote the letters as U+FFFD before).
+
 - **A big folder is recorded fast on Windows too.** Before a turn Kurultay records the project folder (what Discard puts back). A folder with thousands of files git does not know (an unignored `node_modules`) took up to a minute on Windows, one small object file per file; such files now go into one pack first, and the record is the same.
 
 - **Comments on a plan's steps.** An answer with a numbered plan that changes nothing is shown as a plan card: each step takes a comment (kept with the session), *Revise the plan* sends the comments for a new plan without touching a file, and *Do it* asks for the work, with the comments.
