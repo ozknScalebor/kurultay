@@ -856,7 +856,8 @@ test('a session chooses its model; the picker shows the usage and the performanc
   // the weak model calls no tools: an agent cannot work with it – said in the turn, and the strong one answers
   await w.locator('.answer', { hasText: 'answered by mock-coder-strong' }).waitFor({ timeout: 60_000 });
   const turn = w.locator('.turn').last();
-  await turn.locator('.fstage .sth').click();
+  // the answer can show while the turn still runs (its steps open): open them once it is done, or the click closes them
+  await turn.locator('.fstage.st-done .sth[aria-expanded="false"]').click();
   await turn.locator('.fstep', { hasText: /^Mock-coder-weak \(your choice\) cannot work with an agent – it does not call tools natively; mock-coder-strong works on it$/ }).waitFor();
   await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^mock-coder-weak$/ }).waitFor();
   // a question: its answer, and nothing changed
