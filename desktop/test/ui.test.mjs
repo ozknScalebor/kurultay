@@ -244,6 +244,48 @@ const errors = [];
 const bare = remote();
 
 const shot = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+
+/**
+ * One family of controls (the design system): every visible button 28 or 32 px high (36 for the few
+ * large ones), every field and select 28 or 32 px, control corners of 9 px, control text 12–14 px,
+ * selects with the app's chevron (not the system's arrow), icons of one set (Lucide: 1.75 stroke,
+ * 14 / 16 / 18 px), card headings in the text colour – not the link blue.
+ */
+const designCheck = async (where) => {
+  const bad = await w.evaluate(() => {
+    const out = [];
+    const shown = (el) => el.offsetParent && el.getBoundingClientRect().width > 0 && !el.closest('.modal-back[hidden], [hidden]');
+    const css = (el) => window.getComputedStyle(el);
+    const name = (el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 24)}"`;
+    for (const el of document.querySelectorAll('button.btn, button.iconbtn, .side a.ri')) {
+      if (!shown(el)) continue;
+      const hgt = Math.round(el.getBoundingClientRect().height);
+      if (![28, 32, 36].includes(hgt)) out.push(`${name(el)}: ${hgt} px high`);
+      if (css(el).borderTopLeftRadius !== '9px') out.push(`${name(el)}: corner ${css(el).borderTopLeftRadius}`);
+      const fs = parseFloat(css(el).fontSize);
+      if (el.classList.contains('btn') && (fs < 12 || fs > 14)) out.push(`${name(el)}: text ${fs} px`);
+    }
+    for (const el of document.querySelectorAll('input.inp, select, .side .sfind')) {
+      if (!shown(el) || el.type === 'checkbox' || el.classList.contains('switch')) continue;
+      const hgt = Math.round(el.getBoundingClientRect().height);
+      if (![28, 32].includes(hgt)) out.push(`${name(el)}: ${hgt} px high`);
+      if (el.tagName === 'SELECT' && (css(el).appearance !== 'none' || !/svg/.test(css(el).backgroundImage))) out.push(`${name(el)}: the system's arrow`);
+    }
+    for (const svg of document.querySelectorAll('.iconbtn svg, .side a.ri svg, .btn svg')) {
+      if (!shown(svg.parentElement)) continue;
+      const sw = svg.getAttribute('stroke-width');
+      const size = svg.getAttribute('width');
+      if (sw && sw !== '1.75') out.push(`an icon in ${name(svg.closest('button, a'))}: stroke ${sw}`);
+      if (!['14', '16', '18'].includes(size)) out.push(`an icon in ${name(svg.closest('button, a'))}: ${size} px`);
+    }
+    const text = css(document.documentElement).getPropertyValue('--text').trim().toUpperCase();
+    const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+    for (const h2 of document.querySelectorAll('.card h2, .setcard h2')) if (shown(h2) && css(h2).color !== rgb(text)) out.push(`heading "${h2.textContent.trim()}" in ${css(h2).color}`);
+    return out;
+  });
+  assert.deepEqual(bad, [], `the design system on ${where}`);
+};
+
 const pick = (p) => app.evaluate((_, path) => (globalThis.__kurultayPick = path), p);
 // the toast that matches (an earlier one may still be on screen); on a timeout the last one says what happened
 const toast = async (re) => {
@@ -386,6 +428,7 @@ test('settings: models, save, quick test, full probe', async () => {
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
   await shot('02-models');
+  await designCheck('the models settings');
 });
 
 test('settings: Jira and GitLab with their tests', async () => {
@@ -573,6 +616,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
   await shot('05-general-light');
+  await designCheck('the agents settings, light');
   // the colours are OpenChamber's own themes: warm paper with an orange accent, warm ink in the dark
   const palette = () => w.evaluate(() => { const c = window.getComputedStyle(document.documentElement); return ['--bg', '--side', '--text', '--primary', '--user-bubble'].map((v) => c.getPropertyValue(v).trim().toUpperCase()); });
   assert.deepEqual(await palette(), ['#FDFCFA', '#F7F6F4', '#262521', '#B35017', '#F3E9E3']);
@@ -715,6 +759,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the changes in the side panel while they wait for Apply
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
   await shot('06-work-done');
+  await designCheck('a finished session');
   await w.locator('.turns').getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
   // the changed line is tinted, the code in it coloured as JavaScript (from the file's name)
@@ -965,6 +1010,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Write it with the agent' }).click();
   await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
   await shot('09f-git-panel');
+  await designCheck('the Git panel');
   // nothing of the panel sticks out: every button within it, no sideways scrolling
   const insidePanel = async (when) => {
     const r = await w.evaluate(() => {
@@ -981,7 +1027,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   // the changed files in a pane of their own, in a smaller type
   const pane = gp.getByRole('group', { name: 'Changed files' });
   assert.equal(await pane.locator('.gfile').count(), 2);
-  assert.deepEqual(await pane.evaluate((el) => [window.getComputedStyle(el).overflowY, window.getComputedStyle(el).maxHeight, window.getComputedStyle(el.querySelector('.gfile')).fontSize]), ['auto', '260px', '11px']);
+  assert.deepEqual(await pane.evaluate((el) => [window.getComputedStyle(el).overflowY, window.getComputedStyle(el).maxHeight, window.getComputedStyle(el.querySelector('.gfile')).fontSize]), ['auto', '260px', '12px']);
   // main is a shared branch: the commit is asked first – Cancel commits nothing
   await gp.getByRole('button', { name: 'Commit 1 file' }).click();
   const onMain = w.getByRole('alertdialog', { name: 'Commit on main?' });
@@ -1253,6 +1299,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   assert.deepEqual(await w.locator('.desc .cb[data-lang="js"] .tk-n').allTextContents(), ['5', '0', '10', '5']);
   assert.ok(fake.comments.some((c) => /merge request/.test(c)));
   await shot('11-jira-issue');
+  await designCheck('a Jira issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
   await w.getByRole('button', { name: 'Open MR' }).click();
   // in the log, the merge request's step has a button and its link opens too
@@ -1273,7 +1320,8 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
   assert.equal(await w.locator('.side .item', { hasText: 'ABC-9' }).locator('.smark.waiting').count(), 1);
   await w.getByRole('tab', { name: /^Merge request/ }).click();
-  assert.equal(await w.locator('.table .tr:not(.th)').count(), 1);
+  // the list is drawn again with the filter: wait for it, not for the next frame
+  await w.waitForFunction(() => document.querySelectorAll('.table .tr:not(.th)').length === 1);
   await w.getByRole('tab', { name: /^All/ }).click();
   // watching: the setting is kept; the waiting issue is done, and can be stopped while it runs
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
@@ -1377,6 +1425,7 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   await w.getByRole('heading', { name: 'imported', exact: true }).waitFor();
   await w.waitForFunction(() => [...(document.querySelector('select[aria-label="Applies to"]')?.options ?? [])].some((o) => o.textContent.includes('(Jira repository)')));
   await shot('13-skills');
+  await designCheck('the skills');
 });
 
 test('notes on an issue, and a question with no project', async () => {
@@ -1727,6 +1776,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.deepEqual(await groups(), ['Draft – not published 1', 'Unreviewed 1', 'Reviewed 1']);
   assert.equal(mrPosts.length, 0, 'a draft: nothing went to GitLab');
   await shot('49-review-draft');
+  await designCheck('a review draft');
 
   // edit the finding, then publish
   await f.getByRole('button', { name: 'Edit' }).click();
