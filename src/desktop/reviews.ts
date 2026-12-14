@@ -72,6 +72,8 @@ export interface ReviewState {
   agent?: string;
   /** the agent chosen for this one review (none: the one of Settings › Agents) */
   use?: AgentId;
+  /** the model chosen for this review (a model name); none: the best free one */
+  useModel?: string;
   steps?: number;
   languages: ChangeLanguage[];
   skills: Array<{ name: string; builtin: boolean; source: string }>;
@@ -433,7 +435,7 @@ export class Reviews {
 
   /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
   /** a review starts (`agent`: the agent of this one review; none: Settings › Agents › Reviews) */
-  start(id: string, mode: 'manual' | 'queue', agent?: AgentId): ReviewState {
+  start(id: string, mode: 'manual' | 'queue', agent?: AgentId, model?: string): ReviewState {
     const live = this.running.get(id);
     if (live) return live.state;
     this.deps.notTesting('start a review');
@@ -460,6 +462,7 @@ export class Reviews {
       removed: 0,
       findings: [],
       ...(agent ? { use: agent } : {}),
+      ...(model ? { useModel: model } : {}),
     };
     const ctl = new AbortController();
     const run = { ctl, state: st, done: Promise.resolve() };
@@ -691,6 +694,7 @@ export class Reviews {
       task,
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
+      ...(st.useModel ? { model: st.useModel } : {}),
       onComment,
       signal,
       onEvent: track,

@@ -7,10 +7,14 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
+import { extractEntry, pickEntry, zipEntries } from '../../src/desktop/unzip.js';
+import { deflateRawSync } from 'node:zlib';
 import { tmpProject } from '../helpers.js';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const EXE = Buffer.from('MZ new version of Kurultay '.repeat(4000));
+/** an exe that does not pack small (as a real one): the same bytes every run */
+const NOISE = Buffer.concat(Array.from({ length: 2000 }, (_, i) => createHash('sha256').update(`kurultay ${i}`).digest()));
 const manifest = (over: Record<string, unknown> = {}) => JSON.stringify({ version: '9.0.0', exe: 'Kurultay.exe', sha256: sha(EXE), size: EXE.length, notes: 'better', ...over });
 
 type Login = 'none' | 'bearer' | 'basic' | 'page';
@@ -20,7 +24,7 @@ type Login = 'none' | 'bearer' | 'basic' | 'page';
  * token; "basic" wants user name and token; "page" sends a sign-in web page (HTTP 200, HTML)
  * to a request without the token – what Confluence does for a page that is not public.
  */
-function server(state: { login: Login; manifest: string; exe: Buffer; seen: string[] }) {
+function server(state: { login: Login; manifest: string; exe: Buffer; seen: string[]; parts?: Record<string, Buffer> }) {
   const ok = (req: IncomingMessage) => {
     const a = req.headers.authorization ?? '';
     if (state.login === 'none') return true;
@@ -38,6 +42,9 @@ function server(state: { login: Login; manifest: string; exe: Buffer; seen: stri
     if (req.url === '/att/Kurultay.json') return void res.writeHead(200, { 'content-type': 'application/json' }).end(state.manifest);
     if (req.url === '/att/Kurultay.exe') return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(state.exe);
     if (req.url === '/att/plain.json') return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end('<!DOCTYPE html><p>sign in</p>');
+    // the parts of a zipped update, by their file names next to the update file (a query as Confluence adds it)
+    const part = /^\/att\/([^?]+)/.exec(req.url ?? '')?.[1];
+    if (part && state.parts?.[part]) return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(state.parts[part]);
     res.writeHead(404).end();
   });
   return s;
@@ -278,8 +285,146 @@ describe('updates: putting the new exe in place', () => {
   });
 });
 
+const script = async () => (await import(new URL('../../../scripts/update-manifest.mjs', import.meta.url).href)) as {
+  zipOne: (name: string, data: Buffer) => Buffer;
+  cutParts: (zip: Buffer, bytes: number, stem?: string) => Array<{ file: string; data: Buffer; size: number; sha256: string }>;
+  crc32: (b: Buffer) => number;
+  writeParts: (exe: string, out: string, mb: number) => Array<{ file: string; size: number; sha256: string }>;
+  manifestFor: (exe: string, o: { version: string; notes?: string; published?: string; parts?: Array<{ file: string; size: number; sha256: string }> }) => Record<string, unknown>;
+};
+
+describe('updates: the update file names its parts', () => {
+  it('reads the parts (a file or a full URL, size, SHA-256) and names what is wrong in them', () => {
+    const h = sha('x');
+    const m = parseManifest(manifest({ parts: [{ file: 'Kurultay.zip.001', size: 10, sha256: h.toUpperCase() }, { url: 'https://other/att/Kurultay.zip.002', size: '5', sha256: h }] }));
+    assert.deepEqual(m.parts, [{ file: 'Kurultay.zip.001', size: 10, sha256: h }, { file: 'https://other/att/Kurultay.zip.002', size: 5, sha256: h }]);
+    assert.equal(parseManifest(manifest()).parts, undefined, 'without parts: the exe itself');
+    assert.throws(() => parseManifest(manifest({ parts: [] })), /"parts" is not a list of parts/);
+    assert.throws(() => parseManifest(manifest({ parts: 'Kurultay.zip.001' })), /"parts" is not a list of parts/);
+    assert.throws(() => parseManifest(manifest({ parts: [{ size: 1, sha256: h }] })), /part 1 of the update file has no "file"/);
+    assert.throws(() => parseManifest(manifest({ parts: [{ file: 'a', size: 1, sha256: h }, { file: 'b', size: 0, sha256: h }] })), /part 2 \(b\) has no "size"/);
+    assert.throws(() => parseManifest(manifest({ parts: [{ file: 'a', size: 1, sha256: 'nope' }] })), /part 1 \(a\) has no "sha256"/);
+  });
+});
+
+describe('updates: the zip of an update', () => {
+  /** a zip by hand: stored or deflated entries, a folder, ZIP64 records – what 7-Zip and others write */
+  function handZip(entries: Array<{ name: string; data: Buffer; method?: 0 | 8 }>, zip64 = false): Buffer {
+    const chunks: Buffer[] = [];
+    const cen: Buffer[] = [];
+    let at = 0;
+    for (const e of entries) {
+      const body = e.method === 8 ? deflateRawSync(e.data) : e.data;
+      const name = Buffer.from(e.name, 'utf8');
+      const loc = Buffer.alloc(30);
+      loc.writeUInt32LE(0x04034b50, 0);
+      loc.writeUInt16LE(e.method ?? 0, 8);
+      loc.writeUInt32LE(zip64 ? 0xffffffff : body.length, 18);
+      loc.writeUInt32LE(zip64 ? 0xffffffff : e.data.length, 22);
+      loc.writeUInt16LE(name.length, 26);
+      chunks.push(loc, name, body);
+      const extra = zip64 ? Buffer.alloc(4 + 24) : Buffer.alloc(0);
+      if (zip64) {
+        extra.writeUInt16LE(1, 0);
+        extra.writeUInt16LE(24, 2);
+        extra.writeBigUInt64LE(BigInt(e.data.length), 4);
+        extra.writeBigUInt64LE(BigInt(body.length), 12);
+        extra.writeBigUInt64LE(BigInt(at), 20);
+      }
+      const c = Buffer.alloc(46);
+      c.writeUInt32LE(0x02014b50, 0);
+      c.writeUInt16LE(0x800, 8);
+      c.writeUInt16LE(e.method ?? 0, 10);
+      c.writeUInt32LE(zip64 ? 0xffffffff : body.length, 20);
+      c.writeUInt32LE(zip64 ? 0xffffffff : e.data.length, 24);
+      c.writeUInt16LE(name.length, 28);
+      c.writeUInt16LE(extra.length, 30);
+      c.writeUInt32LE(zip64 ? 0xffffffff : at, 42);
+      cen.push(c, name, extra);
+      at += loc.length + name.length + body.length;
+    }
+    const cd = Buffer.concat(cen);
+    const tail: Buffer[] = [];
+    if (zip64) {
+      const e64 = Buffer.alloc(56);
+      e64.writeUInt32LE(0x06064b50, 0);
+      e64.writeBigUInt64LE(44n, 4);
+      e64.writeBigUInt64LE(BigInt(entries.length), 24);
+      e64.writeBigUInt64LE(BigInt(entries.length), 32);
+      e64.writeBigUInt64LE(BigInt(cd.length), 40);
+      e64.writeBigUInt64LE(BigInt(at), 48);
+      const locator = Buffer.alloc(20);
+      locator.writeUInt32LE(0x07064b50, 0);
+      locator.writeBigUInt64LE(BigInt(at + cd.length), 8);
+      locator.writeUInt32LE(1, 16);
+      tail.push(e64, locator);
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(zip64 ? 0xffff : entries.length, 8);
+    end.writeUInt16LE(zip64 ? 0xffff : entries.length, 10);
+    end.writeUInt32LE(zip64 ? 0xffffffff : cd.length, 12);
+    end.writeUInt32LE(zip64 ? 0xffffffff : at, 16);
+    return Buffer.concat([...chunks, cd, ...tail, end]);
+  }
+  const dir = tmpProject({}, { prefix: 'k-upd-zip-' });
+  const put = (name: string, b: Buffer) => { writeFileSync(join(dir, name), b); return join(dir, name); };
+
+  it('the release\'s zip: one deflated entry, its CRC – read back as written', async () => {
+    const { zipOne, crc32 } = await script();
+    assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926, 'the CRC-32 check value');
+    const z = put('rel.zip', zipOne('Kurultay.exe', EXE));
+    const entries = await zipEntries(z);
+    assert.deepEqual(entries.map((e) => [e.name, e.method, e.size]), [['Kurultay.exe', 8, EXE.length]]);
+    assert.ok(entries[0].compressedSize < EXE.length, 'deflated');
+    await extractEntry(z, entries[0], join(dir, 'out.exe'));
+    assert.deepEqual(readFileSync(join(dir, 'out.exe')), EXE);
+  });
+
+  it('stored and deflated entries, a folder in the zip, ZIP64 records, an empty file', async () => {
+    const z = put('many.zip', handZip([{ name: 'Kurultay/', data: Buffer.alloc(0) }, { name: 'Kurultay/readme.txt', data: Buffer.from('hi') }, { name: 'Kurultay/Kurultay.exe', data: EXE, method: 8 }, { name: 'empty.txt', data: Buffer.alloc(0) }]));
+    const entries = await zipEntries(z);
+    assert.deepEqual(entries.map((e) => e.name), ['Kurultay/', 'Kurultay/readme.txt', 'Kurultay/Kurultay.exe', 'empty.txt']);
+    const exe = pickEntry(entries, 'Kurultay.exe')!;
+    assert.equal(exe.name, 'Kurultay/Kurultay.exe', 'the same name in a folder');
+    await extractEntry(z, exe, join(dir, 'a.exe'));
+    assert.deepEqual(readFileSync(join(dir, 'a.exe')), EXE);
+    await extractEntry(z, pickEntry(entries, 'kurultay/README.TXT')!, join(dir, 'r.txt'));
+    assert.equal(readFileSync(join(dir, 'r.txt'), 'utf8'), 'hi', 'stored, the path in any case');
+    await extractEntry(z, pickEntry(entries, 'empty.txt')!, join(dir, 'e.txt'));
+    assert.equal(readFileSync(join(dir, 'e.txt'), 'utf8'), '');
+    const z64 = put('z64.zip', handZip([{ name: 'Kurultay.exe', data: EXE, method: 8 }, { name: 'b.txt', data: Buffer.from('bee') }], true));
+    const e64 = await zipEntries(z64);
+    assert.deepEqual(e64.map((e) => [e.name, e.size]), [['Kurultay.exe', EXE.length], ['b.txt', 3]]);
+    await extractEntry(z64, e64[1], join(dir, 'b.txt'));
+    assert.equal(readFileSync(join(dir, 'b.txt'), 'utf8'), 'bee', 'the offset from the ZIP64 field');
+    await extractEntry(z64, e64[0], join(dir, 'b.exe'));
+    assert.deepEqual(readFileSync(join(dir, 'b.exe')), EXE);
+  });
+
+  it('which entry is the exe: the name, the name in a folder, else the only .exe – two .exe of other names: none', async () => {
+    const e = (name: string) => ({ name, method: 0, compressedSize: 1, size: 1, offset: 0 });
+    assert.equal(pickEntry([e('setup/Other.exe')], 'Kurultay.exe')?.name, 'setup/Other.exe', 'the only exe');
+    assert.equal(pickEntry([e('a.exe'), e('b.exe')], 'Kurultay.exe'), undefined);
+    assert.equal(pickEntry([e('x/'), e('notes.txt')], 'Kurultay.exe'), undefined);
+  });
+
+  it('not a zip, a part missing at the end (no end record), a way of packing it cannot unpack: says so', async () => {
+    await assert.rejects(() => zipEntries(put('no.zip', Buffer.from('MZ not a zip at all'))), /not a zip file \(no end record\) – a part may be missing or broken/);
+    const { zipOne, cutParts } = await script();
+    const parts = cutParts(zipOne('Kurultay.exe', NOISE), 20_000);
+    await assert.rejects(() => zipEntries(put('cut.zip', Buffer.concat(parts.slice(0, -1).map((p) => p.data)))), /no end record/);
+    const odd = handZip([{ name: 'Kurultay.exe', data: EXE }]);
+    // method 14 (LZMA) in the central directory
+    const cdAt = odd.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    odd.writeUInt16LE(14, cdAt + 10);
+    const z = put('lzma.zip', odd);
+    await assert.rejects(async () => extractEntry(z, (await zipEntries(z))[0], join(dir, 'x.exe')), /packed in a way Kurultay cannot unpack \(method 14\)/);
+  });
+});
+
 describe('updates: the updater', () => {
-  const state = { login: 'page' as Login, manifest: manifest(), exe: EXE, seen: [] as string[] };
+  const state = { login: 'page' as Login, manifest: manifest(), exe: EXE, seen: [] as string[], parts: {} as Record<string, Buffer> };
   let srv: Server;
   let base = '';
   before(async () => {
@@ -376,6 +521,63 @@ describe('updates: the updater', () => {
     }
   });
 
+  it('an update zipped in parts: each part downloaded by its name next to the update file and checked, joined, the exe unpacked and checked – nothing else left', async () => {
+    const { zipOne, cutParts } = await script();
+    const parts = cutParts(zipOne('Kurultay.exe', NOISE), 20_000) as Array<{ file: string; data: Buffer; size: number; sha256: string }>;
+    assert.ok(parts.length >= 2, `${parts.length} parts`);
+    state.parts = Object.fromEntries(parts.map((p) => [p.file, p.data]));
+    state.manifest = manifest({ sha256: sha(NOISE), size: NOISE.length, parts: parts.map((p) => ({ file: p.file, size: p.size, sha256: p.sha256 })) });
+    state.login = 'bearer';
+    state.seen = [];
+    const dir = tmpProject({ 'Kurultay.exe': 'old' }, { prefix: 'k-upd-parts-' });
+    const exe = join(dir, 'Kurultay.exe');
+    const { u, changes } = make({ exe });
+    const st = await u.check();
+    assert.equal(st.state, 'ready', st.error);
+    assert.deepEqual(readFileSync(`${exe}.download`), NOISE, 'the exe out of the zip');
+    assert.deepEqual(readdirSync(dir).sort(), ['Kurultay.exe', 'Kurultay.exe.download'], 'no zip, no part left');
+    assert.equal(readFileSync(exe, 'utf8'), 'old');
+    // one after the other, with the sign-in that worked for the update file
+    assert.deepEqual(state.seen.filter((x) => /Kurultay\.zip/.test(x)), parts.map((p) => `/att/${p.file} Bearer`));
+    assert.ok(changes.some((c) => c.state === 'downloading' && c.progress === 1), 'progress over all the parts');
+    assert.ok(changes.filter((c) => c.state === 'downloading').length >= 3, 'progress as it goes');
+  });
+
+  it('a part that is not the one of the update file (another version uploaded), a part too large or missing: named, and nothing replaced or left', async () => {
+    const { zipOne, cutParts } = await script();
+    const parts = cutParts(zipOne('Kurultay.exe', NOISE), 20_000) as Array<{ file: string; data: Buffer; size: number; sha256: string }>;
+    const listed = parts.map((p) => ({ file: p.file, size: p.size, sha256: p.sha256 }));
+    state.login = 'none';
+    const dir = tmpProject({ 'Kurultay.exe': 'old' }, { prefix: 'k-upd-badpart-' });
+    const exe = join(dir, 'Kurultay.exe');
+    const run = async (files: Record<string, Buffer>, list = listed) => {
+      state.parts = files;
+      state.manifest = manifest({ sha256: sha(NOISE), size: NOISE.length, parts: list });
+      return make({ exe }).u.check();
+    };
+    const good = Object.fromEntries(parts.map((p) => [p.file, p.data]));
+    const second = parts[1].file;
+    let st = await run({ ...good, [second]: Buffer.from(parts[1].data).fill(7, 0, 10) });
+    assert.equal(st.state, 'error');
+    assert.match(st.error ?? '', new RegExp(`part 2 of ${parts.length} \\(${second.replace('.', '\\.')}\\): its SHA-256 .* upload the parts of one version together`));
+    st = await run({ ...good, [second]: Buffer.concat([parts[1].data, Buffer.from('x')]) });
+    assert.match(st.error ?? '', /part 2 of \d+ \(Kurultay\.zip\.002\) is larger than the update file says/);
+    st = await run({ ...good, [second]: parts[1].data.subarray(1) });
+    assert.match(st.error ?? '', /part 2 of \d+ \(Kurultay\.zip\.002\) has \d+ bytes, the update file says/);
+    const { [second]: _gone, ...without } = good;
+    st = await run(without);
+    assert.match(st.error ?? '', /Kurultay\.zip\.002: HTTP 404 – no such file/);
+    // the parts are right but the exe in them is not the one the update file names
+    state.parts = good;
+    state.manifest = manifest({ sha256: sha('other'), size: NOISE.length, parts: listed });
+    st = await make({ exe }).u.check();
+    assert.match(st.error ?? '', /the SHA-256 of the exe in the zip/);
+    assert.equal(readFileSync(exe, 'utf8'), 'old');
+    assert.deepEqual(readdirSync(dir), ['Kurultay.exe'], 'nothing left behind');
+    state.parts = {};
+    state.manifest = manifest();
+  });
+
   it('needs an address, and says what the server wants', async () => {
     let st = await make({ url: '' }).u.check();
     assert.equal(st.state, 'error');
@@ -390,6 +592,33 @@ describe('updates: the updater', () => {
 describe('updates: the update file of a release', () => {
   type Script = { notesOf: (c: string, v: string, max?: number) => string; manifestFor: (exe: string, o: { version: string; notes?: string; published?: string }) => Record<string, unknown> };
   const load = async () => (await import(new URL('../../../scripts/update-manifest.mjs', import.meta.url).href)) as Script;
+
+  it('with --parts: the exe zipped and cut into parts next to the update file, listed in it; joined they are the zip', async () => {
+    const { writeParts, manifestFor } = await script();
+    const dir = tmpProject({}, { prefix: 'k-upd-wparts-' });
+    const exe = join(dir, 'Kurultay.exe');
+    writeFileSync(exe, NOISE);
+    const parts = writeParts(exe, join(dir, 'Kurultay.json'), 0.01);
+    assert.deepEqual(parts.map((p) => p.file), parts.map((_, i) => `Kurultay.zip.${String(i + 1).padStart(3, '0')}`));
+    assert.ok(parts.every((p, i) => p.size === (i < parts.length - 1 ? Math.round(0.01 * 1024 * 1024) : p.size)), 'every part but the last of the size asked');
+    const joined = Buffer.concat(parts.map((p) => readFileSync(join(dir, p.file))));
+    assert.ok(parts.every((p) => sha(readFileSync(join(dir, p.file))) === p.sha256));
+    writeFileSync(join(dir, 'joined.zip'), joined);
+    const entries = await zipEntries(join(dir, 'joined.zip'));
+    await extractEntry(join(dir, 'joined.zip'), entries[0], join(dir, 'back.exe'));
+    assert.deepEqual(readFileSync(join(dir, 'back.exe')), NOISE);
+    const m = parseManifest(JSON.stringify(manifestFor(exe, { version: '9.0.0', parts })));
+    assert.deepEqual(m.parts, parts.map((p) => ({ file: p.file, size: p.size, sha256: p.sha256 })));
+    assert.deepEqual([m.exe, m.size, m.sha256], ['Kurultay.exe', NOISE.length, sha(NOISE)]);
+    // the command line writes them next to Kurultay.json
+    const out = join(dir, 'cli', 'Kurultay.json');
+    mkdirSync(join(dir, 'cli'));
+    const { execFileSync } = await import('node:child_process');
+    execFileSync(process.execPath, [new URL('../../../scripts/update-manifest.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), exe, '--version', '9.0.0', '--out', out, '--parts', '0.02'], { stdio: 'pipe' });
+    const written = parseManifest(readFileSync(out, 'utf8'));
+    assert.ok(written.parts!.length >= 2);
+    assert.ok(written.parts!.every((p) => existsSync(join(dir, 'cli', p.file))));
+  });
 
   it('writes what the app reads: version, exe, SHA-256, size and notes', async () => {
     const { manifestFor, notesOf } = await load();

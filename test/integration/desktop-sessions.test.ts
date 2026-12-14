@@ -85,6 +85,40 @@ describe('desktop sessions with a bundled agent', () => {
     assert.ok(!steps(three.turns[2].log).some((l) => /the agent asks/.test(l.what)), 'allowed for the rest of the session: not asked');
   });
 
+  it('"Always allow" covers every command of the session, not only the one the agent remembers – also after a restart', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    let asked = 0;
+    kit.script = ({ step, user }) => {
+      const n = /second/.test(user) ? 2 : /third/.test(user) ? 3 : 1;
+      return step === 0 ? runCmd(nodeCmd(`require('fs').writeFileSync('ran${n}.txt','${n}')`)) : step === 1 ? say(`ran ${n}`) : undefined;
+    };
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the first' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+    const q = (await kit.session(svc, id)).ask!.questions[0];
+    assert.deepEqual(q.options.map((o) => [o.label, o.description]), [['Allow', 'this time'], ['Always allow', 'every command for the rest of this session'], ['Reject', 'the agent does not do it']]);
+    await svc.call('sessions.reply', { id, answers: ['Always allow'] });
+    const one = await ended(id);
+    assert.deepEqual(one.turns[0].result?.files.map((f) => f.path), ['ran1.txt']);
+    assert.deepEqual((await kit.session(svc, id) as { allowed?: string[] }).allowed, ['execute']);
+    // another command: the agent asks again (it kept the first command only) – Kurultay answers it
+    const stop = setInterval(async () => { if ((await kit.session(svc, id)).ask) { asked++; await svc.call('sessions.reply', { id, answers: ['Reject'] }); } }, 50);
+    try {
+      await svc.call('sessions.send', { id, text: 'Run the second' });
+      const two = await ended(id, 2);
+      assert.deepEqual(two.turns[1].result?.files.map((f) => f.path), ['ran2.txt']);
+      assert.ok(!steps(two.turns[1].log).some((l) => /the agent asks/.test(l.what)), 'not asked');
+      // a new Kurultay keeps the choice (the session is saved)
+      await svc.dispose();
+      svc = kit.service();
+      await svc.call('sessions.send', { id, text: 'Run the third' });
+      const three = await ended(id, 3);
+      assert.deepEqual(three.turns[2].result?.files.map((f) => f.path), ['ran3.txt']);
+    } finally {
+      clearInterval(stop);
+    }
+    assert.equal(asked, 0, 'nobody was asked');
+  });
+
   it('an agent that ends its turn at a rejected command, silently: it is told to say it itself, in the person\'s language', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     const told: string[] = [];

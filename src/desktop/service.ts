@@ -38,10 +38,10 @@ import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } fro
 import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
 import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
-import { findingsInText, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ClosingWord, findingsInText, REVIEW_NUDGE, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
-import { commitMessageOf, gitBranches, gitCheckout, gitCommit, gitPull, gitPush, gitStage, gitStatus, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -179,6 +179,8 @@ export interface SessionData {
   agent?: { id: AgentId; sessionId?: string };
   /** comments on lines of the last changes (View diff), not sent yet */
   diffComments?: DiffComment[];
+  /** kinds of steps allowed for the rest of the session ("Always allow"): not asked again, whatever the agent remembers */
+  allowed?: string[];
 }
 
 export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
@@ -635,7 +637,9 @@ export class DesktopService extends EventEmitter {
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
       case 'git.commit':
-        return this.gitDo(s('project'), (root) => gitCommit(root, s('message')));
+        return this.gitCommitOn(s('project'), s('message'), p.anyway === true);
+      case 'git.branch':
+        return this.gitDo(s('project'), (root) => gitCreateBranch(root, s('name')));
       case 'git.branches':
         return gitBranches(this.gitRoot(s('project')));
       case 'git.checkout':
@@ -697,7 +701,7 @@ export class DesktopService extends EventEmitter {
         return this.reviews.get(s('id'), p.refresh === true);
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
-        return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')));
+        return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
       case 'reviews.stop':
         return this.reviews.stop(s('id'));
       case 'reviews.publish':
@@ -713,7 +717,7 @@ export class DesktopService extends EventEmitter {
       case 'local.get':
         return { project: await this.local.project(s('root')), review: this.local.state(s('root')) ?? null };
       case 'local.start':
-        return this.local.start(s('root'), localScope(p), this.agentArg(s('agent')));
+        return this.local.start(s('root'), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
       case 'local.stop':
         return this.local.stop(s('root'));
       case 'local.apply':
@@ -1341,13 +1345,14 @@ export class DesktopService extends EventEmitter {
     const rows = this.profileRows();
     const quick = this.checks().models;
     const jm = this.jiraModel();
+    const held = this.host?.held() ?? new Map<string, string>();
     const models = cfg.endpoints
       .filter((e) => !e.disabled && !e.rolesOnly)
       .flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`))
       .map((key) => {
         const r = currentRow(key, rows, quick);
         const name = short(key);
-        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined };
+        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: this.workName(held.get(key)!) } : {}) };
       });
     return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel() };
   }
@@ -1527,6 +1532,29 @@ export class DesktopService extends EventEmitter {
     const r = await fn(root);
     this.changed('projects');
     return { ok: true, ...(r && typeof r === 'object' ? r : {}), status: await gitStatus(root) };
+  }
+
+  /**
+   * Commit what is staged. On a shared branch (main, master, dev, develop, the merge requests'
+   * target) it is asked first – a commit there is usually a slip: the answer is a question back
+   * (make a branch, or commit there anyway). After it: what is not on the server yet and the push it takes.
+   */
+  private async gitCommitOn(project: string, message: string, anyway: boolean) {
+    const root = this.gitRoot(project);
+    if (!anyway) {
+      const branch = (await gitBranches(root).catch(() => ({ current: undefined }))).current;
+      let target: string | undefined;
+      try {
+        target = this.userConfig().gitlab?.targetBranch;
+      } catch {
+        target = undefined;
+      }
+      if (sharedBranch(branch, target)) return { ok: false, confirm: { branch, text: `You are on ${branch}, a branch others share. Commit here anyway, or make a branch of your own for this change first?` }, status: await gitStatus(root) };
+    }
+    return this.gitDo(project, async (r) => {
+      const { sha } = await gitCommit(r, message);
+      return { sha, ...(await afterCommit(r, sha)) };
+    });
   }
 
   /** Pull or push: the user's git credentials, else GitLab's token on its host, else what the user typed (kept in memory). */
@@ -1734,6 +1762,7 @@ export class DesktopService extends EventEmitter {
       const host = await this.agentHost();
       h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp() });
       host.pin(h, this.modelKey(router, s.model));
+      host.active(h, true);
       const title = h.rt.spec.title;
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
@@ -1865,6 +1894,8 @@ export class DesktopService extends EventEmitter {
       releaseFolder?.();
       ctl.signal.removeEventListener('abort', cancel);
       if (h && onEvent) h.rt.off('event', onEvent);
+      // its model is free for other work again
+      if (h) this.host?.active(h, false);
       clearInterval(beat);
       this.runEvents.delete(s.id);
       this.endUsage(s.id);
@@ -1901,14 +1932,21 @@ export class DesktopService extends EventEmitter {
    */
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
     const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
-    const has = (k: string) => a.options.some((o) => o.kind === k);
+    // "Always allow" holds for every step of that kind in this session: an agent remembers it only
+    // for the same command (OpenCode, Qwen Code), so the next command would be asked again
+    if (s.allowed?.includes(a.step.kind)) return 'always';
+    const every = a.step.kind === 'execute' ? 'every command' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'every file change' : a.step.kind === 'fetch' ? 'every network request' : 'every step like this';
     const options = [
       { label: 'Allow', description: 'this time' },
-      ...(has('allow_always') ? [{ label: 'Always allow', description: 'for the rest of this session' }] : []),
+      { label: 'Always allow', description: `${every} for the rest of this session` },
       { label: 'Reject', description: 'the agent does not do it' },
     ];
     const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
     const answer = pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+    if (answer === 'always') {
+      s.allowed = [...new Set([...(s.allowed ?? []), a.step.kind])];
+      this.save(s);
+    }
     if (answer === 'reject') live.refused = { what: a.step.title.split('\n')[0].slice(0, 200), done: a.step.kind === 'execute' ? 'did not run it' : 'did not do it', at: live.said?.text.length ?? 0 };
     return answer;
   }
@@ -2176,9 +2214,13 @@ export class DesktopService extends EventEmitter {
 
   /** Say which model the work runs on; with every model kept by the Jira work, wait for one. */
   private async waitForModel(router: Router, s: SessionData, log: WorkLog, signal: AbortSignal): Promise<void> {
-    const free = () => router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
-    if (!free().length && router.reserved().size) {
-      const step = log.step('wait', `waiting for a free model – ${this.jiraModel()} works for Jira ${this.jira?.key ?? ''}`.trim(), ['The Jira work comes first; this session starts when it is done or moves to another model.'], { stage: 'project' });
+    // a model another work runs on now (a session, a review, the Jira work) is not this one's: one model, one work
+    const held = () => this.host?.held() ?? new Map<string, string>();
+    const free = () => { const busy = held(); return router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && !busy.has(h.caps.key)); };
+    if (!free().length && (router.reserved().size || held().size)) {
+      const busy = [...held()].map(([k, by]) => `${short(k)} works for ${this.workName(by)}`);
+      const why = router.reserved().size ? `${this.jiraModel()} works for Jira ${this.jira?.key ?? ''}`.trim() : busy.join(', ');
+      const step = log.step('wait', `waiting for a free model – ${why}`, [router.reserved().size ? 'The Jira work comes first; this session starts when it is done or moves to another model.' : 'One model works for one work at a time: this session starts when one of them is free.', ...(router.reserved().size ? busy : [])], { stage: 'project' });
       while (!free().length) await sleep(this.opts.reservedPollMs ?? 2000, signal);
       log.add(step, ['a model is free again']);
     }
@@ -2191,11 +2233,25 @@ export class DesktopService extends EventEmitter {
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
     const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
+    const takenBy = chosen ? held().get(chosen.caps.key) : undefined;
     if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, jira ? [jira] : [], { stage: 'project' });
+    else if (takenBy) log.step('model', `${s.model} (your choice) works for ${this.workName(takenBy)} now – ${best} until it is free`, jira ? [jira] : [], { stage: 'project' });
     else if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
     else if (s.model) log.step('model', `works on ${s.model} (your choice)`, jira ? [jira] : [], { stage: 'project' });
     else if (!free().length) log.step('model', `no model is free now – works on ${best}`, jira ? [jira] : [], { stage: 'project' });
     else log.step('model', `works on ${best} (the best free model)`, jira ? [jira] : [], { stage: 'project' });
+  }
+
+  /** a work by the label of its run: a session's title, a review, a Jira issue */
+  private workName(label: string): string {
+    if (/^review:/.test(label)) return `the review of ${label.slice(7)}`;
+    if (/^local-review:/.test(label)) return `the review of ${basename(label.slice(13))}`;
+    if (/^jira:/.test(label)) return `Jira ${label.slice(5)}`;
+    try {
+      return `the session "${this.get(label).title}"`;
+    } catch {
+      return label;
+    }
   }
 
   // ---------- the bundled agents ----------
@@ -2576,43 +2632,54 @@ export class DesktopService extends EventEmitter {
     let steps = 0;
     try {
       h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)], mcpServers: this.userMcp() });
+      // the model chosen for this review goes first (the others stay as backups); none: the best free one
+      host.pin(h, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
+      host.active(h, true);
       r.signal.throwIfAborted();
       sid = (await h.rt.newSession(r.root, h.mcp)).sessionId;
-      // the closing word: what the agent wrote after its last step
-      let answer = '';
-      const seen = new Set<string>();
+      // the closing word: what the agent wrote after the last step it started
+      let word = new ClosingWord();
       const mine = sid;
       onEvent = (id, e) => {
         if (id !== mine) return;
-        if (e.type === 'text') answer += e.text;
-        if (e.type !== 'tool') return;
-        answer = '';
-        if (seen.has(e.step.id) || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
-        seen.add(e.step.id);
+        if (!word.on(e) || e.type !== 'tool' || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
         steps++;
         r.onStep?.(e.step.title.slice(0, 160));
       };
       h.rt.on('event', onEvent);
-      const stop = await h.rt.prompt(sid, [r.role, r.task, REVIEW_PROTOCOL].join('\n\n'));
+      let stop = await h.rt.prompt(sid, [r.role, r.task, REVIEW_PROTOCOL].join('\n\n'));
       const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
-      if (stop === 'cancelled' || r.signal.aborted) return { summary: answer.trim(), status: 'stopped', model, steps, agent: title };
+      if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
       // an agent without the tool wrote them at the end (and one with it may have too: the same finding is not taken twice)
-      const { findings, rest } = findingsInText(answer);
-      for (const f of findings) {
-        const c = toComment(f);
-        if (typeof c !== 'string' && r.onComment(c).ok) counted.n++;
+      const take = (text: string) => {
+        const got = findingsInText(text);
+        for (const f of got.findings) {
+          const c = toComment(f);
+          if (typeof c !== 'string' && r.onComment(c).ok) counted.n++;
+        }
+        return got;
+      };
+      let got = take(word.text);
+      // not a word, not a finding, not even an empty list: asked once to give its review
+      if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) {
+        r.onStep?.('asked again for the review – the agent ended without one');
+        word = new ClosingWord();
+        stop = await h.rt.prompt(sid, REVIEW_NUDGE);
+        if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
+        got = take(word.text);
       }
-      // not a word and not a finding: no review was done
-      if (stop === 'end_turn' && !rest && !counted.n) return { summary: '', status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} ended without a word and without a finding` };
+      if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) return { summary: '', status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} ended without a word and without a finding` };
+      const summary = got.rest || (counted.n ? '' : 'No findings: the change looks sound.');
       return stop === 'end_turn'
-        ? { summary: rest, status: 'done', model, steps, agent: title }
-        : { summary: rest, status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} stopped: ${stop}` };
+        ? { summary, status: 'done', model, steps, agent: title }
+        : { summary, status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} stopped: ${stop}` };
     } catch (e) {
       if (r.signal.aborted) return { summary: '', status: 'stopped', model, steps };
       return { summary: '', status: 'failed', model, steps, error: errorMessage(e) };
     } finally {
       r.signal.removeEventListener('abort', cancel);
       if (h && onEvent) h.rt.off('event', onEvent);
+      if (h) host.active(h, false);
       this.runEvents.delete(r.label);
       // one process per review: it ends with it
       await host.end(agent, r.label).catch(() => undefined);

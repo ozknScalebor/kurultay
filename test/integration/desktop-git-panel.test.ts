@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { gitBranches, gitCheckout, gitCommit, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -211,13 +211,106 @@ describe('Git panel: what it does', () => {
     const pull = await gitPull(root, opts);
     assert.deepEqual([pull.ok, !pull.ok && pull.error], [false, 'the branch feature/z has no upstream branch – push it first']);
     const push = await gitPush(root, opts);
-    assert.deepEqual([push.ok, push.ok && push.text], [true, 'pushed feature/z to origin/feature/z (its upstream from now on)']);
+    assert.deepEqual([push.ok, push.ok && push.text, push.command], [true, 'pushed feature/z to origin/feature/z with git push -u origin feature/z (it was not on the server) – its upstream from now on', 'git push -u origin feature/z']);
     assert.equal(ok(await gitStatus(root)).upstream, 'origin/feature/z');
     assert.ok(run(bare, 'branch', '--list', 'feature/z').includes('feature/z'));
     const lone = repo();
     await assert.rejects(() => gitPush(lone, opts), /no remote to pull from or push to/);
     run(root, 'checkout', '-q', '--detach');
     await assert.rejects(() => gitPush(root, opts), /detached HEAD/);
+  });
+
+  it('a new branch: from where the project stands, the changes not committed go with it, it tracks nothing; bad and taken names are refused', async () => {
+    const { bare, root } = withServer();
+    writeFileSync(join(root, 'a.txt'), 'not committed yet\n');
+    const r = await gitCreateBranch(root, '  feature/ABC-12-new-thing ');
+    assert.deepEqual(r, { branch: 'feature/ABC-12-new-thing', text: 'on the new branch feature/ABC-12-new-thing – it is only here until you push it' });
+    const s = ok(await gitStatus(root));
+    assert.deepEqual([s.branch, s.upstream, s.files.map((f) => f.path)], ['feature/ABC-12-new-thing', undefined, ['a.txt']], 'no upstream; the change came along');
+    assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'not committed yet\n');
+    for (const bad of ['', '   ', 'has space', 'a..b', 'end/', 'x.lock', 'what?', 'a~1', 'b^', 'c:d', '-dash']) {
+      await assert.rejects(() => gitCreateBranch(root, bad), bad.trim() ? /cannot be a branch name/ : /write the name of the new branch/, `"${bad}"`);
+    }
+    await assert.rejects(() => gitCreateBranch(root, 'main'), /a branch main is there already – switch to it in the branch list/);
+    assert.equal(ok(await gitStatus(root)).branch, 'feature/ABC-12-new-thing', 'a refused name changes nothing');
+    // its first push puts it on the server under its own name
+    await gitStage(root, ['a.txt'], true);
+    await gitCommit(root, 'feat: new thing');
+    const p = await gitPush(root, opts);
+    assert.equal(p.ok, true);
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'feature/ABC-12-new-thing').trim(), 'feat: new thing');
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'main').trim(), 'init', 'main on the server is as it was');
+    // before the first commit: the new branch has nothing yet either
+    const fresh = tmpProject({ 'x.txt': 'x\n' }, { prefix: 'k-gitp-orphan-' });
+    run(fresh, 'init', '-q', '-b', 'main');
+    assert.equal((await gitCreateBranch(fresh, 'start')).branch, 'start');
+    assert.deepEqual([ok(await gitStatus(fresh)).branch, ok(await gitStatus(fresh)).empty], ['start', true]);
+  });
+
+  it('a branch made from another one that tracks it (origin/main): Push puts it under its own name with -u – never onto the branch it came from', async () => {
+    const { bare, root } = withServer();
+    run(root, 'checkout', '-q', '-b', 'fix/x', 'origin/main');
+    assert.equal(ok(await gitStatus(root)).upstream, 'origin/main', 'git made it track main');
+    writeFileSync(join(root, 'a.txt'), 'fix\n');
+    await gitStage(root, ['a.txt'], true);
+    await gitCommit(root, 'fix: x');
+    const p = await gitPush(root, opts);
+    assert.deepEqual([p.ok, p.ok && p.text, p.command], [true, 'pushed fix/x to origin/fix/x with git push -u origin fix/x (it tracked origin/main, another branch) – its upstream from now on', 'git push -u origin fix/x']);
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'main').trim(), 'init', 'main is untouched');
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'fix/x').trim(), 'fix: x');
+    assert.equal(ok(await gitStatus(root)).upstream, 'origin/fix/x');
+    // the next push is a plain one to its own upstream
+    writeFileSync(join(root, 'a.txt'), 'fix 2\n');
+    await gitStage(root, ['a.txt'], true);
+    await gitCommit(root, 'fix: x again');
+    const again = await gitPush(root, opts);
+    assert.deepEqual([again.ok && again.text, again.command], ['pushed fix/x to origin/fix/x', 'git push']);
+  });
+
+  it('an upstream gone from the server: the status says so, Pull says to push, Push puts the branch there again', async () => {
+    const { bare, root } = withServer();
+    run(root, 'checkout', '-q', '--no-track', '-b', 'feature/old');
+    await gitPush(root, opts);
+    run(bare, 'branch', '-D', 'feature/old');
+    run(root, 'fetch', '-q', '--prune');
+    const s = ok(await gitStatus(root));
+    assert.deepEqual([s.upstream, s.gone], ['origin/feature/old', true]);
+    const pull = await gitPull(root, opts);
+    assert.deepEqual([pull.ok, !pull.ok && pull.error], [false, 'origin/feature/old is not on the server any more – push feature/old to put it there again']);
+    const push = await gitPush(root, opts);
+    assert.deepEqual([push.ok, push.ok && push.text], [true, 'pushed feature/old to origin/feature/old with git push -u origin feature/old (origin/feature/old was gone from the server) – its upstream from now on']);
+    assert.ok(run(bare, 'branch', '--list', 'feature/old').includes('feature/old'));
+    const back = ok(await gitStatus(root));
+    assert.deepEqual([back.gone, back.ahead], [undefined, 0]);
+  });
+
+  it('after a commit: how many commits are not on the server and the push they take', async () => {
+    const { root } = withServer();
+    writeFileSync(join(root, 'a.txt'), 'one\n');
+    await gitStage(root, ['a.txt'], true);
+    const c1 = await gitCommit(root, 'fix: one');
+    assert.deepEqual(await afterCommit(root, c1.sha), { text: `Committed ${c1.sha} on main: 1 commit not on the server yet – push to share it (Push runs git push).`, ahead: 1, push: 'git push' });
+    writeFileSync(join(root, 'a.txt'), 'two\n');
+    await gitStage(root, ['a.txt'], true);
+    const c2 = await gitCommit(root, 'fix: two');
+    assert.equal((await afterCommit(root, c2.sha)).text, `Committed ${c2.sha} on main: 2 commits not on the server yet – push to share them (Push runs git push).`);
+    await gitCreateBranch(root, 'feature/y');
+    writeFileSync(join(root, 'a.txt'), 'three\n');
+    await gitStage(root, ['a.txt'], true);
+    const c3 = await gitCommit(root, 'fix: three');
+    const a = await afterCommit(root, c3.sha);
+    assert.deepEqual([a.text, a.push], [`Committed ${c3.sha} on feature/y: feature/y is not on the server yet – push to share them (Push runs git push -u origin feature/y).`, 'git push -u origin feature/y']);
+    const lone = repo();
+    writeFileSync(join(lone, 'a.txt'), 'x\n');
+    await gitStage(lone, ['a.txt'], true);
+    const c4 = await gitCommit(lone, 'fix: lone');
+    assert.deepEqual(await afterCommit(lone, c4.sha), { text: `Committed ${c4.sha} on main – there is no remote to push it to.`, ahead: 0, push: '' });
+  });
+
+  it('shared branches: main, master, dev, develop, development and the merge requests\' target – a feature branch is not', () => {
+    for (const b of ['main', 'master', 'dev', 'develop', 'development']) assert.equal(sharedBranch(b), true, b);
+    for (const b of ['feature/dev', 'devx', 'fix/main', 'release/1.0', undefined]) assert.equal(sharedBranch(b), false, String(b));
+    assert.equal(sharedBranch('release/1.0', 'release/1.0'), true, 'the target branch of the merge requests');
   });
 
   it('a server that cannot be reached: the error, no crash', async () => {
@@ -244,8 +337,23 @@ describe('Git panel through the service', () => {
     writeFileSync(join(root, 'a.txt'), 'A\n');
     const st = (await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true })) as { ok: boolean; status: GitStatus };
     assert.deepEqual([st.ok, ok(st.status).files[0].staged], [true, true]);
-    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a' })) as { sha: string; status: GitStatus };
+    // on a shared branch the commit is asked first: make a branch, or commit there anyway
+    const branch = ok(await gitStatus(root)).branch!;
+    const asked = (await svc.call('git.commit', { project: root, message: 'fix: upper a' })) as { ok: boolean; confirm?: { branch: string; text: string }; status: GitStatus };
+    assert.deepEqual([asked.ok, asked.confirm], [false, { branch, text: `You are on ${branch}, a branch others share. Commit here anyway, or make a branch of your own for this change first?` }]);
+    assert.equal(ok(asked.status).files[0].staged, true, 'nothing was committed');
+    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a', anyway: true })) as { sha: string; text: string; status: GitStatus };
     assert.equal(ok(c.status).commits[0].sha, c.sha);
+    assert.equal(c.text, `Committed ${c.sha} on ${branch} – there is no remote to push it to.`);
+    // on a branch of its own: committed at once, and told what pushing it takes
+    const made = (await svc.call('git.branch', { project: root, name: 'feature/mine' })) as { ok: boolean; branch: string; status: GitStatus };
+    assert.deepEqual([made.ok, made.branch, ok(made.status).branch], [true, 'feature/mine', 'feature/mine']);
+    await assert.rejects(() => svc.call('git.branch', { project: root, name: 'bad name' }), /cannot be a branch name/);
+    writeFileSync(join(root, 'a.txt'), 'B\n');
+    await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
+    const own = (await svc.call('git.commit', { project: root, message: 'fix: b' })) as { ok: boolean; sha: string };
+    assert.deepEqual([own.ok, typeof own.sha], [true, 'string']);
+    await gitCheckout(root, branch);
     await assert.rejects(() => svc.call('git.status', { project: '' }), /which project/);
     await assert.rejects(() => svc.call('git.status', { project: join(root, 'nope') }), /does not exist/);
 
@@ -254,7 +362,7 @@ describe('Git panel through the service', () => {
     const { id } = (await svc.call('sessions.start', { project: root, text: 'work' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     writeFileSync(join(root, 'a.txt'), 'AA\n');
-    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}]] as const) {
+    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x', anyway: true }], ['git.branch', { name: 'feature/later' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}]] as const) {
       await assert.rejects(() => svc.call(m, { project: root, ...a }), /a session works in this folder now/, m);
     }
     // reading is fine
@@ -270,7 +378,7 @@ describe('Git panel through the service', () => {
       run(root, 'remote', 'set-url', 'origin', `${srv.url}/srv.git`);
       writeFileSync(join(root, 'a.txt'), 'over http\n');
       await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
-      await svc.call('git.commit', { project: root, message: 'fix: over http' });
+      await svc.call('git.commit', { project: root, message: 'fix: over http', anyway: true });
       type Net = { ok: boolean; auth?: string; host?: string; error?: string; text?: string; status: GitStatus };
       const none = (await svc.call('git.push', { project: root })) as Net;
       assert.deepEqual([none.ok, none.auth, none.host], [false, 'https', '127.0.0.1']);
@@ -284,7 +392,7 @@ describe('Git panel through the service', () => {
       // kept in memory: the next push and a pull need nothing typed
       writeFileSync(join(root, 'a.txt'), 'again\n');
       await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
-      await svc.call('git.commit', { project: root, message: 'fix: again' });
+      await svc.call('git.commit', { project: root, message: 'fix: again', anyway: true });
       const again = (await svc.call('git.push', { project: root })) as Net;
       assert.deepEqual([again.ok, again.text], [true, 'pushed main to origin/main']);
       const pull = (await svc.call('git.pull', { project: root })) as Net;

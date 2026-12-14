@@ -239,6 +239,16 @@ export class AgentHost {
     this.gateway?.pin(h.key, model);
   }
 
+  /** a run starts or ends its work: while it works, its model is not given to another run */
+  active(h: RunHandle, on: boolean): void {
+    this.gateway?.setActive(h.key, on);
+  }
+
+  /** the models working runs hold now (router key → the run's label); `except`: not this run's own */
+  held(except?: RunHandle): Map<string, string> {
+    return this.gateway?.held(except?.key) ?? new Map();
+  }
+
   /** stop the agent process of a scope (a Jira issue done, a project closed) */
   async end(agent: AgentId, scope: string): Promise<void> {
     const id = `${agent}|${scope}`;

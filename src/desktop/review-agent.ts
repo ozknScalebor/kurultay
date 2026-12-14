@@ -26,6 +26,8 @@ export interface ReviewRunRequest {
   onEvent?: (e: KEvent) => void;
   /** the agent to use; default: Settings › Agents › Review */
   agent?: AgentId;
+  /** the model to review with (a model name); default: the best free one */
+  model?: string;
 }
 
 export interface ReviewRunResult {
@@ -88,18 +90,38 @@ export const REVIEW_PROTOCOL = `How to give the findings:
 - Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, whether you found it sound, the most important problems (not all of them again), and what you could not check.
 - You only read here: do not try to change files or run commands – they are refused.`;
 
-/** the findings an agent wrote as JSON at the end of its message, and the message without them */
-export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string } {
+/**
+ * The closing word of an agent: what it wrote after the last step it started. An update of a step
+ * that ran earlier (an agent reports a step finished after its text) does not erase it.
+ */
+export class ClosingWord {
+  text = '';
+  private readonly steps = new Set<string>();
+  /** true when the event starts a step not seen before */
+  on(e: { type: string; text?: string; step?: { id: string } }): boolean {
+    if (e.type === 'text') this.text += e.text ?? '';
+    if (e.type !== 'tool' || !e.step || this.steps.has(e.step.id)) return false;
+    this.steps.add(e.step.id);
+    this.text = '';
+    return true;
+  }
+}
+
+/** what Kurultay asks a reviewer that ended its turn with neither a word nor a finding (once) */
+export const REVIEW_NUDGE = '[Kurultay] Your turn ended without a review: no finding and no closing word. Give your findings now as told above (the review_comment tool, or the JSON block), and end with your closing word – if you found nothing to comment on, say so in one or two sentences and give an empty JSON array.';
+
+/** the findings an agent wrote as JSON at the end of its message, and the message without them; `listed`: it gave a list (an empty one says: nothing found) */
+export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string; listed: boolean } {
   const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
   for (const b of blocks.reverse()) {
     try {
       const v = JSON.parse(b[1]) as unknown;
       const arr = Array.isArray(v) ? v : Array.isArray((v as { findings?: unknown })?.findings) ? (v as { findings: unknown[] }).findings : undefined;
       if (!arr) continue;
-      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: (text.slice(0, b.index) + text.slice((b.index ?? 0) + b[0].length)).trim() };
+      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: (text.slice(0, b.index) + text.slice((b.index ?? 0) + b[0].length)).trim(), listed: true };
     } catch {
       // not the findings: an example in the text
     }
   }
-  return { findings: [], rest: text.trim() };
+  return { findings: [], rest: text.trim(), listed: false };
 }

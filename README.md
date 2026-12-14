@@ -78,6 +78,7 @@ flowchart LR
 | Package | For |
 |---|---|
 | `Kurultay.exe` | Windows desktop app (portable, no setup) |
+| `Kurultay.json`, `Kurultay.zip.001` … | The same app for its self-update: upload them side by side to the download server (e.g. Confluence attachments) – [how](docs/desktop.md) |
 | `Kurultay-desktop-x86_64.AppImage` | Linux desktop app |
 | `kurultay-cli-portable-win32-x64.zip`, `kurultay-cli-portable-linux-x64.tar.gz` | Command line, with its own Node.js and the agents |
 | `kurultay-cli.tgz` | Command line for an existing Node.js ≥ 20 (`npm install -g`) |

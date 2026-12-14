@@ -29,6 +29,30 @@ function h(tag, props, ...kids) {
   return el;
 }
 
+/**
+ * A text box as tall as its text (up to `max` px, then it scrolls): when it is shown, when its text
+ * changes – typed or set by the app (a review that ends fills its summary) – and when it gets wider
+ * or narrower (the window resized, a full screen).
+ */
+function autosize(ta, max = 520) {
+  ta.classList.add('fit');
+  let width = -1;
+  const fit = () => {
+    if (!ta.isConnected) return;
+    ta.style.height = 'auto';
+    const extra = ta.offsetHeight - ta.clientHeight;
+    ta.style.height = `${Math.min(max, ta.scrollHeight + extra)}px`;
+  };
+  ta.fit = fit;
+  ta.addEventListener('input', fit);
+  new window.ResizeObserver(() => {
+    if (ta.clientWidth === width) return;
+    width = ta.clientWidth;
+    fit();
+  }).observe(ta);
+  return ta;
+}
+
 /** Replace the children (arrays of nodes are flattened, unlike replaceChildren). */
 function set(el, ...kids) {
   el.replaceChildren();
@@ -74,6 +98,7 @@ const ICON = {
   panelLeft: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M10 5v14"/></svg>',
   panelRight: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M14 5v14"/></svg>',
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  terminal: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg>',
   folderPlus: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h6l2 2h8v9H4z"/><path d="M12 11.5v4M10 13.5h4"/></svg>',
   dots: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>',
   lock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
@@ -427,7 +452,11 @@ function renderSide() {
       if (p !== 'home') location.hash = '#/new';
       else renderSide();
     } }, icon('search')),
-    h('button', { class: 'iconbtn ghost', type: 'button', title: 'Open a project folder', 'aria-label': 'Open a project folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('folderPlus')));
+    (() => {
+      const here = currentProject();
+      const label = here ? `Open a command window in ${here}` : 'Open a command window (in your home folder – no project is open)';
+      return h('button', { class: 'iconbtn ghost', type: 'button', title: label, 'aria-label': 'Open a command window', 'data-terminal': here ?? '', onclick: (e) => act(e.currentTarget, async () => { const r = await api.openTerminal(currentProject() ?? ''); toast(r.ok ? `A command window opened in ${r.cwd}.` : `No command window: ${r.error}`, !r.ok); }) }, icon('terminal'));
+    })());
   let head = null;
   let body;
   if (p === 'home') {
@@ -591,6 +620,15 @@ async function removeProject(btn, p) {
   });
 }
 
+/** The project open now: the one of the session shown, of the project page, or the one picked for a new session. */
+function currentProject() {
+  const r = route();
+  const projects = S.projects ?? [];
+  if (r.name === 's') return projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
+  if ((r.name === 'new' || r.name === 'projects') && r.arg) return r.arg;
+  return S.screen?.project?.() || undefined;
+}
+
 /** Open a project folder and show its chat (the agent finds its way in the project itself). */
 async function openFolder() {
   const path = await api.pickFolder();
@@ -639,7 +677,8 @@ function todoSection(todos, owner) {
 }
 
 /** A question in the app's own look (light/dark theme); resolves true for the main button. Esc or the backdrop: false. */
-function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel' } = {}) {
+/** A question with OK and Cancel (true / false); `more`: other answers ({label, value}) shown before OK, each resolving to its value. */
+function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel', more = [] } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const done = (v) => {
@@ -656,7 +695,7 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel' 
       h('div', { class: 'modal ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
         h('header', {}, h('b', {}, title)),
         h('div', { class: 'askbody' }, body),
-        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, cancel), yes)));
+        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, cancel), more.map((m) => h('button', { class: 'btn', onclick: () => done(m.value) }, m.label)), yes)));
     document.body.append(back);
     document.addEventListener('keydown', key, true);
     (focus ?? yes).focus();
@@ -1115,8 +1154,8 @@ function sessionScreen(id, projectArg, opts = {}) {
           d.models.map((m) => {
             const u = m.usage;
             const busy = !!m.jira;
-            return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, disabled: busy, title: busy ? `works for Jira ${m.jira}` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
-              h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.name, busy ? h('span', { class: 'jtag', style: 'margin-left:8px' }, `Jira ${m.jira}`) : null),
+            return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, disabled: busy, title: busy ? `works for Jira ${m.jira}` : m.works ? `works for ${m.works} now – a model works for one work at a time` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
+              h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.name, busy ? h('span', { class: 'jtag', style: 'margin-left:8px' }, `Jira ${m.jira}`) : m.works ? h('span', { class: 'jtag worktag', style: 'margin-left:8px' }, m.works) : null),
               h('span', { style: 'color:var(--text2)' }, m.role),
               h('span', { class: 'inuse' }, h('span', { class: 'ubar' }, h('span', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })), h('span', { class: 'muted', style: 'font-size:12px' }, `${u.active}/${u.capacity}`)),
               m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
@@ -1503,7 +1542,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   })();
   /** what the panel shows: the last status, a message, credentials being asked, the commit message typed */
-  const G = { status: null, loading: false, error: '', note: '', creds: null, message: '', branches: null, wasRunning: false };
+  const G = { status: null, loading: false, error: '', note: '', creds: null, message: '', branches: null, newBranch: null, wasRunning: false };
   function sideTabs() {
     const tab = (k, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(sideTab === k), onclick: () => {
       sideTab = k;
@@ -1528,12 +1567,17 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
   /** a change of the repository: the panel shows what came of it (and the status after) */
   async function gitAct(btn, method, args = {}) {
+    let out;
     await act(btn, async () => {
       G.note = '';
       try {
         const r = await call(method, { project: data.project, ...args });
+        out = r;
         if (r.status) G.status = r.status;
-        if (r.ok === false && r.auth) {
+        if (r.confirm) {
+          // the server asks first (a commit on a shared branch): the caller asks the user
+          G.error = '';
+        } else if (r.ok === false && r.auth) {
           G.creds = { op: method, kind: r.auth, host: r.host, user: r.user ?? '' };
           G.error = r.error;
         } else if (r.ok === false) {
@@ -1544,6 +1588,7 @@ function sessionScreen(id, projectArg, opts = {}) {
           G.creds = null;
           G.note = r.text ?? (method === 'git.commit' ? `Committed ${r.sha}.` : '');
           if (method === 'git.commit') G.message = '';
+          if (method === 'git.branch') G.newBranch = null;
         }
       } catch (e) {
         G.error = e.message || String(e);
@@ -1552,6 +1597,19 @@ function sessionScreen(id, projectArg, opts = {}) {
         renderAside();
       }
     }).catch(() => undefined);
+    return out;
+  }
+  /** Commit; on a shared branch (dev, main…) the user decides first: a branch of their own, or commit there anyway */
+  async function gitCommitAsk(btn) {
+    const r = await gitAct(btn, 'git.commit', { message: G.message });
+    if (!r?.confirm) return;
+    const b = r.confirm.branch;
+    const pick = await ask(`Commit on ${b}?`, r.confirm.text, { ok: `Commit on ${b}`, danger: true, more: [{ label: 'Make a branch first', value: 'branch' }] });
+    if (pick === 'branch') {
+      G.newBranch = '';
+      renderAside();
+      document.querySelector('.gitp input[aria-label="New branch name"]')?.focus();
+    } else if (pick === true) await gitAct(null, 'git.commit', { message: G.message, anyway: true });
   }
   const ST = (f) => (f.conflict ? 'U' : f.untracked ? '?' : f.index !== '.' ? f.index : f.work);
   function gitPanel() {
@@ -1580,6 +1638,15 @@ function sessionScreen(id, projectArg, opts = {}) {
     const msg = h('textarea', { class: 'inp', 'aria-label': 'Commit text', placeholder: 'fix: what changed', disabled: busy ? true : undefined });
     msg.value = G.message;
     msg.addEventListener('input', () => (G.message = msg.value));
+    const newBranch = G.newBranch === null ? null : (() => {
+      const name = h('input', { class: 'inp', type: 'text', 'aria-label': 'New branch name', placeholder: 'feature/ABC-12-what-it-does', autocomplete: 'off', spellcheck: 'false', value: G.newBranch });
+      name.addEventListener('input', () => (G.newBranch = name.value));
+      const go = (e) => gitAct(e.currentTarget, 'git.branch', { name: name.value });
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(e); else if (e.key === 'Escape') { G.newBranch = null; renderAside(); } });
+      return h('div', { class: 'gnewbranch', role: 'group', 'aria-label': 'New branch' },
+        h('span', { class: 'muted', style: 'font-size:12px' }, `A new branch from ${st.branch ?? 'here'} – the changes not committed go with it.`), name,
+        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.newBranch = null; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: busy ? true : undefined, onclick: go }, 'Create branch')));
+    })();
     const branchSel = G.branches ? h('select', { class: 'inp', 'aria-label': 'Switch to branch', disabled: busy ? true : undefined, onchange: (e) => { const b = e.currentTarget.value; G.branches = null; if (b && b !== st.branch) void gitAct(null, 'git.checkout', { branch: b }); else renderAside(); } },
       G.branches.branches.map((b) => h('option', { value: b, selected: b === st.branch ? true : undefined }, b))) : null;
     return h('div', { class: 'gitp', 'data-git': '' },
@@ -1590,7 +1657,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'sbtns' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.upstream ? true : undefined, title: st.upstream ? 'Fetch and bring the branch up to the server (fast-forward only)' : 'the branch has no upstream', onclick: (e) => gitAct(e.currentTarget, 'git.pull') }, 'Pull'),
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.push') }, 'Push'),
-          branchSel ?? h('button', { class: 'btn small', type: 'button', disabled: busy || st.empty ? true : undefined, onclick: (e) => act(e.currentTarget, async () => { G.branches = await call('git.branches', { project: data.project }); renderAside(); }) }, 'Branch ▾')),
+          branchSel ?? h('button', { class: 'btn small', type: 'button', disabled: busy || st.empty ? true : undefined, onclick: (e) => act(e.currentTarget, async () => { G.branches = await call('git.branches', { project: data.project }); renderAside(); }) }, 'Branch ▾'),
+          h('button', { class: 'btn small', type: 'button', disabled: busy || G.newBranch !== null ? true : undefined, title: 'Make a branch from here and switch to it', onclick: () => { G.newBranch = ''; renderAside(); document.querySelector('.gitp input[aria-label="New branch name"]')?.focus(); } }, icon('plus'), 'New branch')),
+        st.gone ? h('div', { class: 'gwarn' }, `${st.upstream} is not on the server any more – Push puts the branch there again`) : null,
+        newBranch,
         lock ? h('div', { class: 'gwarn' }, lock) : null,
         G.error && !G.creds ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
         G.note ? h('div', { class: 'muted', role: 'status', style: 'font-size:12px' }, G.note) : null,
@@ -1598,12 +1668,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       h('section', {},
         h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'CHANGES', h('span', { class: 'tcount' }, ` · ${st.files.length}`)),
           st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'linkbtn', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null),
-        st.files.length ? st.files.map(fileRow) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
+        st.files.length ? h('div', { class: 'gfiles', role: 'group', 'aria-label': 'Changed files' }, st.files.map(fileRow)) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
       h('section', {},
         h('h2', { class: 'cap' }, 'COMMIT'), msg,
         h('div', { class: 'sbtns' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !staged.length ? true : undefined, title: 'A model writes the message from what is staged', onclick: (e) => act(e.currentTarget, async () => { const r = await call('git.message', { project: data.project }); G.message = r.message; renderAside(); }) }, 'Write it with the agent'),
-          h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.commit', { message: G.message }) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit'))),
+          h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, title: st.branch && ['main', 'master', 'dev', 'develop', 'development'].includes(st.branch) ? `${st.branch} is a shared branch – you are asked before the commit` : 'Commit what is staged (Push shares it)', onclick: (e) => gitCommitAsk(e.currentTarget) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit'))),
       h('section', {},
         h('h2', { class: 'cap' }, 'RECENT COMMITS'),
         st.commits.length ? st.commits.map((c) => h('div', { class: 'gcommit', title: `${c.author} · ${c.at}` }, h('span', { class: 'sha' }, c.sha), h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim', style: 'font-size:12px' }, relTime(c.at)))) : h('span', { class: 'dim' }, 'none yet'),
@@ -1792,6 +1862,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       return refresh();
     },
     focus: () => input.focus(),
+    // the project of this screen: the session's, or the one picked for a new session
+    project: () => data?.project || projSelect?.value || projectArg || undefined,
   };
 }
 
@@ -1812,6 +1884,23 @@ function agentPicker(kind, state) {
   const sel = h('select', { class: 'inp agentpick', 'aria-label': kind === 'jira' ? 'Agent for this issue' : 'Agent for this review', title: 'The agent of this one run – Settings › Agents sets the usual one' });
   void agentsList().then((list) => set(sel, ...list.filter((a) => a.installed).map((a) => h('option', { value: a.id, selected: state.value ? state.value === a.id : a.uses.includes(kind) }, a.title))));
   sel.addEventListener('change', () => (state.value = sel.value));
+  return sel;
+}
+
+/**
+ * The model of one review: Auto (the best free one) or a model by name. A model that works for
+ * other work now (the Jira work, a session, another review) says so – it is not shared, so the
+ * review takes another one while it is busy.
+ */
+function modelPicker(state) {
+  const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this review', title: 'The model of this one review – Auto takes the best free one; a model never works for two works at once' }, h('option', { value: '' }, 'Auto model'));
+  void call('models.list').then((d) => set(sel,
+    h('option', { value: '', selected: !state.model }, `Auto model${d.best ? ` (${d.best})` : ''}`),
+    ...d.models.map((m) => {
+      const by = m.jira ? [`Jira ${m.jira}`] : m.works ? [m.works] : [];
+      return h('option', { value: m.name, selected: state.model === m.name, disabled: !!m.jira }, by.length ? `${m.name} – works for ${by.join(', ')}` : m.name);
+    }))).catch(() => undefined);
+  sel.addEventListener('change', () => (state.model = sel.value));
   return sel;
 }
 
@@ -2140,7 +2229,8 @@ function reviewScreen(id) {
               ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
               : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue'),
             queued ? null : agentPicker('review', pick),
-            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id, ...(pick.value ? { agent: pick.value } : {}) })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
+            queued ? null : modelPicker(pick),
+            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
           ]);
   }
 
@@ -2193,7 +2283,7 @@ function reviewScreen(id) {
     const done = review.findings.filter((f) => f.state === 'published');
     const canEdit = !data.running;
     const waiting = open.length > 0 || (!review.summaryPublished && review.status !== 'failed');
-    const summary = h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished });
+    const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
     const head = data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
@@ -2329,12 +2419,12 @@ function localReviewScreen(root) {
       chosen = true;
     });
     const testing = testingNow();
-    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}) })) }, rv ? 'Review again' : 'Review');
+    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
     return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
         h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
-      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, start,
+      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, p.git && !p.running ? modelPicker(pick) : null, start,
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
@@ -2427,7 +2517,7 @@ function localReviewScreen(root) {
     }
   }
   void refresh();
-  return { el, refresh: (topic, cid) => (topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
+  return { el, project: () => root, refresh: (topic, cid) => (topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
 }
 
 function jiraScreen() {

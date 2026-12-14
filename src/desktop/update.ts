@@ -1,18 +1,23 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createWriteStream, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { errorMessage } from '../util/async.js';
+import { extractEntry, pickEntry, zipEntries } from './unzip.js';
 
 /**
  * Updates of the desktop app (the portable Kurultay.exe). A small JSON file next to the exe on
  * the download server says which version is there:
  *
- *   {"version": "0.3.12", "exe": "Kurultay.exe", "sha256": "…", "size": 97508046, "notes": "…"}
+ *   {"version": "0.3.12", "exe": "Kurultay.exe", "sha256": "…", "size": 97508046, "notes": "…",
+ *    "parts": [{"file": "Kurultay.zip.001", "size": 41943040, "sha256": "…"}, …]}
  *
  * The app reads it when it opens (and every few hours). A newer version is downloaded next to the
- * running exe ("Kurultay.exe.download") and checked (size, SHA-256). The running portable exe keeps
+ * running exe ("Kurultay.exe.download") and checked (size, SHA-256). With "parts" the exe comes
+ * zipped and cut into parts (an attachment may not be that large): each part is downloaded by its
+ * name next to the JSON file and checked, they are joined into the zip, and the exe is taken out. The running portable exe keeps
  * its own file open, so the new one takes its place when the app closes: "Restart now" closes it
  * and starts the new one, otherwise the new one is there at the next start.
  *
@@ -21,12 +26,25 @@ import { errorMessage } from '../util/async.js';
  * user name and token (Basic).
  */
 
+/** one part of a zipped update: its file (next to the manifest, or a full URL), size and SHA-256 */
+export interface UpdatePart {
+  file: string;
+  size: number;
+  sha256: string;
+}
+
 export interface UpdateManifest {
   version: string;
-  /** the exe's address, relative to the manifest's address or a full URL */
+  /** the exe's address, relative to the manifest's address or a full URL – with `parts`: its name in the zip */
   exe: string;
+  /** of the exe itself (also when it comes zipped in parts) */
   sha256: string;
   size: number;
+  /**
+   * the exe zipped and cut into parts (an attachment may not be that large): downloaded one after
+   * the other – each checked –, joined into the zip, and the exe taken out of it
+   */
+  parts?: UpdatePart[];
   notes?: string;
   published?: string;
 }
@@ -74,11 +92,26 @@ export function parseManifest(text: string): UpdateManifest {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('the update file has no "sha256" of the exe');
   const size = typeof o.size === 'number' ? o.size : Number(o.size);
   if (!Number.isSafeInteger(size) || size <= 0) throw new Error('the update file has no "size" of the exe');
+  let parts: UpdatePart[] | undefined;
+  if (o.parts !== undefined) {
+    if (!Array.isArray(o.parts) || !o.parts.length) throw new Error('the update file\'s "parts" is not a list of parts');
+    parts = o.parts.map((x, i) => {
+      const q = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+      const file = typeof q.file === 'string' ? q.file.trim() : typeof q.url === 'string' ? q.url.trim() : '';
+      const psize = typeof q.size === 'number' ? q.size : Number(q.size);
+      const psha = typeof q.sha256 === 'string' ? q.sha256.trim().toLowerCase() : '';
+      if (!file) throw new Error(`part ${i + 1} of the update file has no "file"`);
+      if (!Number.isSafeInteger(psize) || psize <= 0) throw new Error(`part ${i + 1} (${file}) has no "size"`);
+      if (!/^[0-9a-f]{64}$/.test(psha)) throw new Error(`part ${i + 1} (${file}) has no "sha256"`);
+      return { file, size: psize, sha256: psha };
+    });
+  }
   return {
     version,
     exe,
     sha256,
     size,
+    ...(parts ? { parts } : {}),
     ...(typeof o.notes === 'string' && o.notes.trim() ? { notes: o.notes.trim() } : {}),
     ...(typeof o.published === 'string' ? { published: o.published } : {}),
   };
@@ -182,6 +215,83 @@ export async function downloadExe(url: string, dest: string, m: Pick<UpdateManif
     await closed.catch(() => undefined);
     rmSync(part, { force: true });
     throw e;
+  }
+}
+
+/**
+ * Download the parts of a zipped update one after the other into one file `<dest>.zip` – each part
+ * checked against its size and SHA-256 (a wrong one is named) –, take the exe out of the zip, and
+ * check it like a whole exe (size, SHA-256) before it takes the name `dest`. Nothing but `dest` is
+ * left: the zip and a broken try are deleted.
+ */
+export async function downloadParts(manifestUrl: string, dest: string, m: Pick<UpdateManifest, 'exe' | 'size' | 'sha256'> & { parts: UpdatePart[] }, auth: UpdateAuth, opts: { fetchImpl?: Fetch; signal?: AbortSignal; first?: Via; onProgress?: (done: number, total: number) => void } = {}): Promise<void> {
+  const zip = `${dest}.zip`;
+  const out = createWriteStream(zip);
+  const total = m.parts.reduce((n, p) => n + p.size, 0);
+  let done = 0;
+  let first = opts.first;
+  const closed = new Promise<void>((resolve, reject) => {
+    out.on('close', resolve);
+    out.on('error', reject);
+  });
+  closed.catch(() => undefined);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      out.once('open', () => resolve());
+      out.once('error', reject);
+    });
+    for (const [i, part] of m.parts.entries()) {
+      const url = new URL(part.file, manifestUrl).href;
+      const name = `part ${i + 1} of ${m.parts.length} (${part.file})`;
+      const { res, via } = await fetchWithLogin(url, auth, { fetchImpl: opts.fetchImpl, signal: opts.signal, first });
+      first = via;
+      if (!res.body) throw new Error(`${name}: the answer is empty`);
+      const hash = createHash('sha256');
+      let got = 0;
+      const reader = res.body.getReader();
+      try {
+        for (;;) {
+          const { done: end, value } = await reader.read();
+          if (end) break;
+          got += value.length;
+          if (got > part.size) throw new Error(`${name} is larger than the update file says (${part.size} bytes)`);
+          hash.update(value);
+          if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()));
+          done += value.length;
+          opts.onProgress?.(done, total);
+        }
+      } catch (e) {
+        await res.body.cancel().catch(() => undefined);
+        throw e;
+      }
+      if (got !== part.size) throw new Error(`${name} has ${got} bytes, the update file says ${part.size}`);
+      const sum = hash.digest('hex');
+      if (sum !== part.sha256) throw new Error(`${name}: its SHA-256 (${sum.slice(0, 12)}…) is not the one of the update file (${part.sha256.slice(0, 12)}…) – upload the parts of one version together`);
+    }
+    out.end();
+    await closed;
+    // the exe out of the zip, checked like a whole one
+    const entry = pickEntry(await zipEntries(zip), m.exe);
+    if (!entry) throw new Error(`the zip of the update has no ${m.exe}`);
+    const part = `${dest}.part`;
+    try {
+      await extractEntry(zip, entry, part);
+      const bytes = statSync(part).size;
+      if (bytes !== m.size) throw new Error(`the exe in the zip has ${bytes} bytes, the update file says ${m.size}`);
+      const sum = createHash('sha256');
+      await pipeline(createReadStream(part), sum);
+      const hex = sum.digest('hex');
+      if (hex !== m.sha256) throw new Error(`the SHA-256 of the exe in the zip (${hex.slice(0, 12)}…) is not the one of the update file (${m.sha256.slice(0, 12)}…)`);
+      renameSync(part, dest);
+    } finally {
+      rmSync(part, { force: true });
+    }
+  } catch (e) {
+    out.destroy();
+    await closed.catch(() => undefined);
+    throw e;
+  } finally {
+    rmSync(zip, { force: true });
   }
 }
 
@@ -341,17 +451,20 @@ export class Updater {
       this.set({ state: 'downloading', latest: m.version, checkedAt: at, progress: 0, ...notes }, true);
       const exe = this.o.exe;
       const dest = `${exe}.download`;
-      await downloadExe(exeUrl(url, m), dest, m, auth, {
+      const dl = {
         fetchImpl: this.o.fetchImpl,
         signal,
         first: via,
-        onProgress: (done, total) => {
+        onProgress: (done: number, total: number) => {
           const p = Math.floor((done / total) * 100) / 100;
           if (p - this.lastProgress < 0.05 && done < total) return;
           this.lastProgress = p;
           this.set({ progress: p });
         },
-      });
+      };
+      // zipped in parts (next to the update file): joined and unpacked; else the exe itself
+      if (m.parts) await downloadParts(url, dest, { ...m, parts: m.parts }, auth, dl);
+      else await downloadExe(exeUrl(url, m), dest, m, auth, dl);
       // the running exe cannot be replaced while it runs: it is, when the app closes or restarts
       this.set({ state: 'ready', latest: m.version, checkedAt: at, pending: dest, ...notes }, true);
     } catch (e) {

@@ -79,6 +79,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   try {
     h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, unattendedRoot: o.root, ownsReserved: true, mcpServers: o.mcpServers });
     o.host.pin(h, o.model.key);
+    o.host.active(h, true);
     const title = h.rt.spec.title;
     o.onStart?.(title, h.rt.init?.agentInfo?.version ?? h.rt.spec.version);
     sid = (await h.rt.newSession(o.root, h.mcp)).sessionId;
@@ -113,6 +114,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   } finally {
     o.signal.removeEventListener('abort', cancel);
     if (h && onEvent) h.rt.off('event', onEvent);
+    if (h) o.host.active(h, false);
     // the agent's process of this issue ends with the run: the next run of the issue starts it again
     await o.host.end(o.agent, o.label).catch(() => undefined);
   }

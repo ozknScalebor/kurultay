@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findingsInText, reviewTool, toComment } from '../../src/desktop/review-agent.js';
+import { ClosingWord, findingsInText, reviewTool, toComment } from '../../src/desktop/review-agent.js';
 
 /** How a review by a bundled agent gives its findings: the tool's arguments, or JSON at the end of its message. */
 
@@ -31,6 +31,25 @@ describe('review by an agent: its findings', () => {
     assert.equal(r.rest, 'Örnek: ```json\n{"not": "findings"}\n```\nDeğişiklik doğru, bir sorun var.');
     assert.deepEqual(findingsInText('Sorun yok.\n```json\n{"findings": []}\n```').findings, []);
     assert.equal(findingsInText('Sorun yok.\n```json\n{"findings": []}\n```').rest, 'Sorun yok.');
-    assert.deepEqual(findingsInText('Just words, ```json\nnot json\n```'), { findings: [], rest: 'Just words, ```json\nnot json\n```' });
+    assert.deepEqual(findingsInText('Just words, ```json\nnot json\n```'), { findings: [], rest: 'Just words, ```json\nnot json\n```', listed: false });
+    // an empty list alone says: nothing found – a review, not a silence
+    assert.deepEqual(findingsInText('```json\n[]\n```'), { findings: [], rest: '', listed: true });
+    assert.equal(findingsInText('').listed, false);
+  });
+
+  it('the closing word is what came after the last step started: a late update of an earlier step keeps it', () => {
+    const w = new ClosingWord();
+    assert.equal(w.on({ type: 'text', text: 'Looking. ' }), false);
+    assert.equal(w.on({ type: 'tool', step: { id: 'r1' } }), true, 'a new step');
+    assert.equal(w.text, '', 'the words before a step are not the closing word');
+    w.on({ type: 'text', text: 'Bir sorun ' });
+    w.on({ type: 'text', text: 'yok.' });
+    assert.equal(w.on({ type: 'tool', step: { id: 'r1' } }), false, 'the same step again: an update');
+    assert.equal(w.text, 'Bir sorun yok.');
+    assert.equal(w.on({ type: 'tool', step: { id: 'r2' } }), true);
+    assert.equal(w.text, '');
+    w.on({ type: 'plan' });
+    w.on({ type: 'text', text: 'Son söz.' });
+    assert.equal(w.text, 'Son söz.');
   });
 });

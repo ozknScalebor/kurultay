@@ -120,9 +120,10 @@ export function reviewerTurn(r: MockRequest, marker: RegExp, script: (step: numb
   if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
   const at = r.messages.map((m) => m.role).lastIndexOf('user');
   const brief = String(r.messages[at]?.content ?? '');
-  if (!marker.test(brief)) return undefined;
+  // a later message of the same review (Kurultay asks again): the script sees it in the request
+  if (!marker.test(brief) && !r.messages.some((m) => m.role === 'user' && marker.test(String(m.content ?? '')))) return undefined;
   const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
-  if (step === 0) onBrief?.(brief);
+  if (step === 0 && marker.test(brief)) onBrief?.(brief);
   const reply = script(step, r);
   const tc = reply && 'toolCall' in reply ? reply.toolCall : undefined;
   if (!reply || !tc) return reply ?? { content: '' };

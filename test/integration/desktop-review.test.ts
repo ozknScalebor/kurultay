@@ -93,18 +93,17 @@ describe('desktop service: merge request reviews', () => {
     gl.commit('feat/header', { 'src/total.h': FILES['src/total.h'] + 'int count(const std::vector<int>& v);\n' }, 'Declare count');
     gl.open({ iid: 3, title: 'Declare count', author: 'ayse', branch: 'feat/header', assignees: ['ozkan'], draft: true });
 
-    mock = await startMockServer([
-      {
-        id: 'reviewer',
-        quality: 'good',
-        tools: true,
-        ctx: 65_536,
-        handler: (r) => {
-          if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
-          return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
-        },
+    // a second model for two reviews at once (one model works for one work at a time)
+    mock = await startMockServer(['reviewer', 'reviewer-two'].map((id) => ({
+      id,
+      quality: 'good' as const,
+      tools: true,
+      ctx: 65_536,
+      handler: (r: MockRequest) => {
+        if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+        return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
       },
-    ]);
+    })));
   });
   after(async () => {
     for (const s of svcs) await s.dispose();
@@ -112,8 +111,8 @@ describe('desktop service: merge request reviews', () => {
     await gl?.close();
   });
 
-  const setup = async (svc: DesktopService, token = gl.token) => {
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token, targetBranch: '' } } });
+  const setup = async (svc: DesktopService, token = gl.token, models = ['reviewer']) => {
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token, targetBranch: '' } } });
     // the GitLab address (its API is not on the repository's host here)
     const file = join(home, 'settings.json');
     const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
@@ -440,20 +439,37 @@ describe('desktop service: merge request reviews', () => {
     assert.equal((await list(svc)).items[0].group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
 
-    // a reviewer that ends without a word and without a finding: failed, with the reason – no empty draft
-    script = () => ({ content: '' });
+    // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review
+    let nudges = 0;
+    const nudge = (r: MockRequest) => /\[Kurultay\] Your turn ended without a review/.test(JSON.stringify(r.messages.at(-1)));
+    script = (_step, r) => (nudge(r) ? (nudges++, { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
+    await svc.call('reviews.start', { id: id(1) });
+    const nudged = (await ended(svc, id(1))).review!;
+    assert.deepEqual([nudged.status, nudged.summary, nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
+    assert.equal(nudges, 1, 'asked once more');
+    await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    // only an empty list of findings, no words: a review that found nothing
+    script = () => ({ content: '```json\n[]\n```' });
+    await svc.call('reviews.start', { id: id(1) });
+    const empty = (await ended(svc, id(1))).review!;
+    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'No findings: the change looks sound.', 0]);
+    await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    // a reviewer that stays silent when asked again too: failed, with the reason – no empty draft
+    nudges = 0;
+    script = (_step, r) => (nudge(r) && nudges++, { content: '' });
     await svc.call('reviews.start', { id: id(1) });
     const failed = (await ended(svc, id(1))).review!;
     assert.equal(failed.status, 'failed');
     assert.match(failed.error ?? '', /ended without a word and without a finding/);
+    assert.equal(nudges, 1, 'asked once, not again and again');
     assert.notEqual((await list(svc)).items[0].group, 'draft');
     await assert.rejects(svc.call('reviews.publish', { id: id(1) }), /found nothing to publish/);
     assert.equal(gl.posts.length, posts);
   });
 
-  it('two reviews of one repository at once share its clone without stepping on each other; a review started by hand that the queue reaches is published when done', async () => {
+  it('two reviews of one repository at once share its clone without stepping on each other – each on a model of its own; a review started by hand that the queue reaches is published when done', async () => {
     const svc = service();
-    await setup(svc);
+    await setup(svc, gl.token, ['reviewer', 'reviewer-two']);
     await list(svc);
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
     let release = () => {};
@@ -484,6 +500,7 @@ describe('desktop service: merge request reviews', () => {
     const three = (await ended(svc, id(3))).review!;
     assert.deepEqual([two.error, two.status, two.mode, two.findings.map((f) => [f.path, f.state])], [undefined, 'draft', 'manual', [['README.md', 'draft']]]);
     assert.deepEqual([three.error, three.status, three.mode, three.findings.map((f) => [f.path, f.state])], [undefined, 'published', 'queue', [['src/total.h', 'published']]]);
+    assert.deepEqual([two.model, three.model].sort(), ['reviewer', 'reviewer-two'], 'never the same model at once');
     assert.deepEqual(gl.posts.slice(posts).map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']], 'only the one of the queue was sent');
     const after = await until(async () => {
       const v = (await svc.call('jira.queue')) as Queue;
