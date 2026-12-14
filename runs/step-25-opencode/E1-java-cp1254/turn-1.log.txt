@@ -1,0 +1,6 @@
+## Work – 5 steps (0:53) [failed]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on undefined (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:35 WAIT still working
+0:53 FAIL Internal error: No model can take this request now (7888 tokens, with tools): every model is paused, busy elsewhere or too small

@@ -1,0 +1,1 @@
+`PaceColumn` yalnızca Alternate Mix aracında kullanılıyor. Şimdi pane ve testleri güncelliyorum:

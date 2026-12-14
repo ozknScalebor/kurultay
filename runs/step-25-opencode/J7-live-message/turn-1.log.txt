@@ -1,0 +1,636 @@
+## Work – 79 steps (2:44) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:06 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\TestCycles.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractParametersBuilderTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractOptionsPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractToolPanel.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractTool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractParametersBuilder.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractOptionsPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java
+0:06 SEARCH searching: Size
+    No files found
+0:08 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+                }
+            } catch (ConversionException e) {
+                LOG.error(e.getMessage());
+                onError.accept(e.getMessage());
+            }
+0:11 READ reading pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.junit.jupiter.api.BeforeEach;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    
+    import java.io.File;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.util.function.Consumer;
+    
+    import static org.mockito.ArgumentMatchers.any;
+    import static org.mockito.ArgumentMatchers.anyString;
+    import static org.mockito.ArgumentMatchers.eq;
+    import static org.mockito.Mockito.doThrow;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.never;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(JavaFxThreadInitializeExtension.class)
+    public class ExtractSelectionPaneTest {
+    
+        private static final String TOOL = "TOOLD";
+    
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(TOOL);
+        @TempDir
+        private Path folder;
+        private ExtractParametersBuilder builder;
+        private Consumer<String> onError;
+0:14 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -1,1 +1,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+0:16 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+0:17 SEARCH searching: glob
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-test\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-service\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-split-by-size\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-split-by-bookmarks\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-docs\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-fonts\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-backpages\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-simple-split\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\pom.xml
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-basic\pom.xml
+0:20 RUN running `mvn -v`
+    Apache Maven 3.9.16 (2bdd9fddda4b155ebf8000e807eb73fd829a51d5)
+    Maven home: C:\ProgramData\chocolatey\lib\maven\apache-maven-3.9.16
+    Java version: 17.0.21.1, vendor: Eclipse Adoptium, runtime: C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64
+    Default locale: en_US, platform encoding: Cp1252
+    OS name: "windows server 2025", version: "10.0", arch: "amd64", family: "windows"
+    
+0:20 WAIT the agent asks: The agent wants to run: mvn -v (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: mvn -v (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:23 RUN running `mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests`
+    NotFound: FileSystem.access (D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam)
+    ! failed
+0:23 WAIT the agent asks: The agent wants to run: mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:26 RUN running `mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests`
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+0:26 WAIT the agent asks: The agent wants to run: mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -q -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:32 RUN running `Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -ErrorAction SilentlyContinue; Get-ChildItem "C:\Program Files\Java" -ErrorAction SilentlyContinue`
+    
+        Directory: C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk
+    
+    Mode                 LastWriteTime         Length Name
+    ----                 -------------         ------ ----
+    d----           12/7/2026 11:36 PM                11.0.33-100000001
+    d----           12/7/2026 11:36 PM                17.0.21-100000002
+    d----           12/7/2026 11:36 PM                21.0.13-100000002.0
+    d----           12/7/2026 11:36 PM                25.0.5-100000002.0
+    d----           12/7/2026 11:36 PM                8.0.514-1
+    
+    
+0:32 WAIT the agent asks: The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -ErrorAction SilentlyContinue; Get-ChildItem "C:\Program Files\Java" -ErrorAction SilentlyContinue (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -ErrorAction SilentlyContinue; Get-ChildItem "C:\Program Files\Java" -ErrorAction SilentlyContinue (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:40 RUN running `mvn --help | Select-String -Pattern "toolchains"`
+    
+     -gt,--global-toolchains <arg>           Alternate path for the global
+                                             toolchains file
+     -t,--toolchains <arg>                   Alternate path for the user
+                                             toolchains file
+    
+    
+0:40 WAIT the agent asks: The agent wants to run: mvn --help | Select-String -Pattern "toolchains" (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: mvn --help | Select-String -Pattern "toolchains" (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:44 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/opencode/toolchains.xml
+0:44 WAIT the agent asks: The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+0:48 RUN running `mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests`
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    
+0:48 WAIT the agent asks: The agent wants to run: mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract -am compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:56 RUN running `Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n" | Select-Object -ExpandProperty Name`
+    Get-ChildItem: Cannot find path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n' because it does not exist.
+    
+0:56 WAIT the agent asks: The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n" | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:56 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n" | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:59 RUN running `Get-ChildItem -Recurse -Filter "Messages_iw.properties" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main" -Recurse -Directory | Select-Object -First 20 -ExpandProperty FullName`
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org\pdfsam
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org\pdfsam\i18n
+    
+0:59 WAIT the agent asks: The agent wants to run: Get-ChildItem -Recurse -Filter "Messages_iw.properties" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main" -Recurse -Directory | Select-Object -First 20 -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem -Recurse -Filter "Messages_iw.properties" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main" -Recurse -Directory | Select-Object -First 20 -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:03 READ reading pdfsam-i18n/pom.xml
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>Internationalization for PDFsam</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-i18n</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam internationalization</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.googlecode.gettext-commons</groupId>
+                    <artifactId>gettext-maven-plugin</artifactId>
+                    <version>1.2.4</version>
+                    <configuration>
+                        <keysFile>pdfsam.pot</keysFile>
+                        <poDirectory>po</poDirectory>
+                        <targetBundle>org.pdfsam.i18n.Messages</targetBundle>
+                        <outputFormat>properties</outputFormat>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>gettext-dist</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>dist</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>rename-hebrew-properties</id>
+                            <phase>process-resources</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+1:10 RUN running `mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract compile -DskipTests`
+    [ERROR] Failed to execute goal on project pdfsam-extract: Could not resolve dependencies for project org.pdfsam:pdfsam-extract:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException
+    
+1:10 WAIT the agent asks: The agent wants to run: mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:10 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -q -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-tools/pdfsam-extract compile -DskipTests (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:20 RUN running `Get-ChildItem "$env:USERPROFILE\.m2\repository\com\googlecode\gettext-commons" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i…
+    C:\Users\runneradmin\.m2\repository\com\googlecode\gettext-commons\gettext-maven-plugin
+    C:\Users\runneradmin\.m2\repository\com\googlecode\gettext-commons\gettext-maven-plugin\1.2.4
+    af.po
+    ar.po
+    ast.po
+    bg.po
+    bs.po
+    ca.po
+    ckb.po
+    co.po
+    cs.po
+    da.po
+    de.po
+    el.po
+    en_GB.po
+    eo.po
+    es.po
+    et.po
+    eu.po
+    fi.po
+    fr.po
+    gl.po
+    he.po
+    hi.po
+    hr.po
+    hu.po
+    hy.po
+    id.po
+    is.po
+    it.po
+    ja.po
+    kab.po
+    ko.po
+    lo.po
+    lt.po
+    lv.po
+    ms.po
+    nb.po
+    nl.po
+    oc.po
+    pdfsam.pot
+    pl.po
+    pt_BR.po
+    pt.po
+    ro.po
+    ru.po
+    sat.po
+    sc.po
+    sk.po
+    sl.po
+    sr.po
+    sv.po
+    th.po
+    tr.po
+    uk.po
+    zh_CN.po
+    zh_TW.po
+    I18nContext.class
+    I18nContext$I18nContextHolder.class
+    Messages_af.properties
+1:20 WAIT the agent asks: The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\com\googlecode\gettext-commons" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\com\googlecode\gettext-commons" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\po" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\class…
+1:32 RUN running `mvn -o -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-i18n process-resources 2>&1 | Select-String -Pattern "gettext|antrun|BUILD|ERROR|WARN|dist" `
+    
+    [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] --- antrun:3.2.0:run (rename-hebrew-properties) @ pdfsam-i18n ---
+    [INFO] BUILD FAILURE
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on 
+    project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move 
+    file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" 
+    tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 
+    4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    
+    
+1:32 WAIT the agent asks: The agent wants to run: mvn -o -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-i18n process-resources 2>&1 | Select-String -Pattern "gettext|antrun|BUILD|ERROR|WARN|dist"  (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:34 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" -pl pdfsam-i18n process-resources 2>&1 | Select-String -Pattern "gettext|antrun|BUILD|ERROR|WARN|dist"  (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:48 RUN running `Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target" -Recurse -Filter "Messages.java" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\generated-sources" -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName`
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\generated-sources\annotations
+    
+1:48 WAIT the agent asks: The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target" -Recurse -Filter "Messages.java" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\generated-sources" -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:48 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target" -Recurse -Filter "Messages.java" | Select-Object -ExpandProperty FullName; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\generated-sources" -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:51 RUN running `Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org\pdfsam\i18n" | Select-Object -ExpandProperty Name`
+    I18nContext.java
+    SetLocaleRequest.java
+    
+1:51 WAIT the agent asks: The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org\pdfsam\i18n" | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\java\org\pdfsam\i18n" | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:00 RUN running `Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } }; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } }`
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-test\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\target\classes
+    
+2:00 WAIT the agent asks: The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } }; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } } (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:00 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } }; Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools" -Directory | ForEach-Object { $p = Join-Path $_.FullName "target\classes"; if (Test-Path $p) { $p } } (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:07 RUN running `$dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes…
+    OK 128 jars
+    
+2:07 WAIT the agent asks: The agent wants to do this: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\r…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:08 CHANGE you answered: Allow
+    The agent wants to do this: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\p…
+2:08 WAIT the agent asks: The agent wants to run: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-w…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:10 CHANGE you answered: Allow
+    The agent wants to run: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\pdfsa…
+2:14 RUN running `& "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java" && echo COMPILE_OK`
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:41: error: cannot find symbol
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+                                               ^
+      symbol: class ExtractParametersBuilder
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:51: error: cannot find symbol
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+                          ^
+      symbol:   class ExtractParametersBuilder
+      location: class ExtractSelectionPane
+    2 errors
+    
+2:14 WAIT the agent asks: The agent wants to run: & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java" && echo COM…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:14 CHANGE you answered: Allow
+    The agent wants to run: & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java" && echo COMPILE_OK (D:\a\_t…
+2:20 RUN running `$src = (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) -join "'""; New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -d "C:…
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:25: error: module not found: org.slf4j
+        requires org.slf4j;
+                    ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:26: error: module not found: org.pdfsam.core
+        requires org.pdfsam.core;
+                           ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:27: error: module not found: org.pdfsam.ui.components
+        requires org.pdfsam.ui.components;
+                              ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:28: error: module not found: org.pdfsam.i18n
+        requires org.pdfsam.i18n;
+                           ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:29: error: module not found: org.pdfsam.model
+        requires transitive org.pdfsam.model;
+                                      ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:30: error: module not found: jakarta.inject
+        requires jakarta.inject;
+                        ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:31: error: module not found: javafx.graphics
+        requires javafx.graphics;
+                       ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:32: error: module not found: javafx.controls
+        requires javafx.controls;
+                       ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:33: error: module not found: org.pdfsam.eventstudio
+        requires org.pdfsam.eventstudio;
+                           ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:34: error: module not found: org.pdfsam.injector
+        requires org.pdfsam.injector;
+                           ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:35: error: module not found: org.kordamp.ikonli.javafx
+        requires org.kordamp.ikonli.javafx;
+                                   ^
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java:36: error: module not found: org.kordamp.ikonli.unicons
+        requires org.kordamp.ikonli.unicons;
+                                   ^
+    12 errors
+    
+2:20 WAIT the agent asks: The agent wants to do this: $src = (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) -join "`""; New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:20 CHANGE you answered: Allow
+    The agent wants to do this: $src = (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) -join "`""; New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe…
+2:20 WAIT the agent asks: The agent wants to run: $src = (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) -join "`""; New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\b…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:22 CHANGE you answered: Allow
+    The agent wants to run: $src = (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) -join "`""; New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -p…
+2:28 RUN running `New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -nowarn -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\…
+    COMPILE_OK
+    
+2:28 WAIT the agent asks: The agent wants to do this: New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -nowarn -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" (Get-ChildItem "D:\a\_temp\r…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:28 CHANGE you answered: Allow
+    The agent wants to do this: New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -nowarn -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" (Get-ChildItem "D:\a\_temp\run-work\pdfsam\p…
+2:28 WAIT the agent asks: The agent wants to run: New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -nowarn -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" (Get-ChildItem "D:\a\_temp\run-w…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:30 CHANGE you answered: Allow
+    The agent wants to run: New-Item -ItemType Directory -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" | Out-Null; & "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" -proc:none -nowarn -d "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out" -cp "@C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" (Get-ChildItem "D:\a\_temp\run-work\pdfsam\pdfsa…
+2:37 RUN running `Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" && echo CLEANED`
+    CLEANED
+    
+2:37 WAIT the agent asks: The agent wants to run: Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" && echo CLEANED (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:37 SEARCH searching: LongColumn|SIZE
+    Found 2 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:
+      Line 25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    
+      Line 47:                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    
+2:38 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains.xml" && echo CLEANED (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:44 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-1
+2:44 INFO you wrote while this turn ended – it is the next turn: Last modified sütununu da kaldır

@@ -1,0 +1,42 @@
+{
+  "id": "E1-java-cp1254",
+  "group": "fixtures",
+  "title": "A fix in a Java file saved in Windows-1254 (Turkish) with CRLF: the encoding and the line ends stay",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "Fatura\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-14T06:01:43.036Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T06-01-43-1",
+      "text": "Faturada KDV dahil tutar çok düşük çıkıyor: net 1000 TL ve %20 KDV için 1200 TL olmalı ama 1020 TL çıkıyor. Düzelt, bunu yakalayan bir test ekle ve testleri çalıştır.",
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "files": [],
+        "status": "failed",
+        "error": "Internal error: No model can take this request now (7888 tokens, with tools): every model is paused, busy elsewhere or too small"
+      },
+      "hasAnswer": false,
+      "events": 2,
+      "seconds": 54.106
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\java-cp1254\\java-cp1254",
+  "verify": {
+    "passed": false,
+    "reason": "exit 1",
+    "tail": "FAIL 1000 TL + %20 KDV = 1200 TL: 102000\r\n\n",
+    "seconds": 2
+  },
+  "seconds": 56.331
+}

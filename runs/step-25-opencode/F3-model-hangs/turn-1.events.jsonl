@@ -1,0 +1,6 @@
+{"ts":1797227853051,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":1178,"window":202752,"via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}
+{"ts":1797227853603,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7821,"window":202752,"via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}
+{"ts":1797227855315,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1712,"in":6526,"out":87,"window":202752,"via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}
+{"ts":1797227855359,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8167,"window":202752,"via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}
+{"ts":1797227856831,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":3780,"in":974,"out":298,"window":202752,"via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}
+{"ts":1797228051697,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token within 196.3 s","data":{"kind":"timeout","purpose":"agent.session","via":"gateway","label":"2026-12-14T05-57-30-a8e5e0"}}

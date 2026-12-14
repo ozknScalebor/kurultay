@@ -1,0 +1,2 @@
+{"ts":1797228105692,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":1250,"window":8192,"via":"gateway","label":"2026-12-14T06-01-43-b149e4"}}
+{"ts":1797228110017,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":4325,"in":1232,"out":16,"window":8192,"via":"gateway","label":"2026-12-14T06-01-43-b149e4"}}

@@ -1,0 +1,8 @@
+{
+  "passed": false,
+  "reason": "exit 1",
+  "seconds": 2
+}
+
+FAIL 1000 TL + %20 KDV = 1200 TL: 102000
+

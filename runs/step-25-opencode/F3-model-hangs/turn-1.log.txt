@@ -1,0 +1,15 @@
+## Work – 6 steps (4:11) [failed]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL OpenCode 1.19.6 works on it
+0:05 READ reading D:/a/_temp/run-work/unicode/çalışma alanı/kütüphane projesi
+    kurultay.config.json
+    package.json
+    stats.js
+    test.js
+0:05 SEARCH searching: a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\test.js
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\stats.js
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\package.json
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\kurultay.config.json
+0:35 WAIT still working
+4:11 FAIL Internal error: No model can take this request now (8167 tokens, with tools): every model is paused, busy elsewhere or too small

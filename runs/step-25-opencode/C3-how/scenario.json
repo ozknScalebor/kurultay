@@ -1,0 +1,35 @@
+{
+  "id": "C3-how",
+  "group": "cpp",
+  "title": "How does something work",
+  "agent": "opencode",
+  "expect": {
+    "answer": [
+      "draw|nvg"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-14T05:56:30.294Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T05-56-30-1",
+      "text": "TextBox sınıfında metin nasıl çiziliyor, hangi fonksiyonlar kullanılıyor?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 48916,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 20.026
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 20.1
+}

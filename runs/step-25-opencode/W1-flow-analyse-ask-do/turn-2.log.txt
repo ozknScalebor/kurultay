@@ -1,0 +1,63 @@
+## Work – 3 steps (0:14) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading src/humanize/time.py
+    """Time humanizing functions.
+    
+    These are largely borrowed from Django's `contrib.humanize`.
+    """
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"humanize.i18n", "humanize.number"}
+    
+    from enum import Enum
+    from functools import total_ordering
+    
+    from .i18n import _gettext as _
+    from .i18n import _ngettext
+    from .number import intcomma
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        import datetime as dt
+        from collections.abc import Iterable
+        from typing import Any
+    
+    __all__ = [
+        "naturaldate",
+        "naturalday",
+        "naturaldelta",
+        "naturaltime",
+        "precisedelta",
+    ]
+    
+    
+    @total_ordering
+    class Unit(Enum):
+        MICROSECONDS = 0
+        MILLISECONDS = 1
+        SECONDS = 2
+        MINUTES = 3
+        HOURS = 4
+        DAYS = 5
+        MONTHS = 6
+        YEARS = 7
+    
+        def __lt__(self, other: Any) -> Any:
+            if self.__class__ is other.__class__:
+                return self.value < other.value
+            return NotImplemented
+    
+    
+    def _now() -> dt.datetime:
+        import datetime as dt
+    
+        return dt.datetime.now()  # naive local time is intentional
+    
+    
+    def _abs_timedelta(delta: dt.timedelta) -> dt.timedelta:
+        """Return an "absolute" value for a timedelta, always representing a time distance.
+    
+        Args:
+            delta (datetime.timedelta): Input timedelta.

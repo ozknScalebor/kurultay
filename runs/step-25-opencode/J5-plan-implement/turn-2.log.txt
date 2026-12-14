@@ -1,0 +1,904 @@
+## Work – 88 steps (5:14) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:04 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -1,2 +1,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:06 SEARCH searching: glob
+    No files found
+0:08 RUN running `mvn -v`
+    Apache Maven 3.9.16 (2bdd9fddda4b155ebf8000e807eb73fd829a51d5)
+    Maven home: C:\ProgramData\chocolatey\lib\maven\apache-maven-3.9.16
+    Java version: 17.0.21.1, vendor: Eclipse Adoptium, runtime: C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64
+    Default locale: en_US, platform encoding: Cp1252
+    OS name: "windows server 2025", version: "10.0", arch: "amd64", family: "windows"
+    
+0:08 WAIT the agent asks: The agent wants to run: mvn -v (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: mvn -v (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:11 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test`
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+0:11 WAIT the agent asks: The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:20 SEARCH searching: toolchain|maven.compiler|release|source|target
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\pdfsam\pdfsam\README.md:
+      Line 4: Official SCM repository for PDFsam Basic, a free and open source, multi-platform software designed to extract pages, split, merge, mix and rotate PDF files.    
+    
+      Line 16: Since version 3 PDFsam Basic is open source under the [GNU Affero General Public License], previous versions are released under GPLv2.
+    
+      Line 20: PDFsam Basic is written using JavaFX. Since version 4 it is released as a self-contained application and bundles a jlinked JDK while version 3 requires a Java Runtime Environment 8 with JavaFx installed in order to run.
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\publiccode.yml:
+      Line 7: releaseDate: 2026-01-27
+    
+      Line 24:     shortDescription: PDFsam Basic, un software gratuito, open source,  multipiattaforma progettato per dividere, unire, estrarre pagine, mixare e ruotare file PDF
+    
+      Line 26:       PDFsam Basic, un software gratuito, open source, multipiattaforma
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:
+      Line 9:     <description>A free open source desktop application to split and merge pdf documents</description>
+    
+      Line 67:             <id>toolchain</id>
+    
+      Line 75:                         <artifactId>maven-toolchains-plugin</artifactId>
+    
+      Line 79:                                     <goal>toolchain</goal>
+    
+      Line 84:                             <toolchains>
+    
+      Line 88:                             </toolchains>
+    
+      Line 95:             <id>basic-release</id>
+    
+      Line 98:                     <name>release</name>
+    
+      Line 119:                             <release>25</release>
+    
+      Line 124:                         <artifactId>maven-release-plugin</artifactId>
+    
+      Line 237:                 <artifactId>maven-compiler-plugin</artifactId>
+    
+      Line 239:                     <release>25</release>
+    
+      Line 245:                 <artifactId>maven-source-plugin</artifactId>
+    
+      Line 248:                         <id>attach-sources</id>
+    
+      Line 261:                     <artifactId>maven-compiler-plugin</artifactId>
+    
+      Line 309:         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\.gitignore:
+      Line 7: target/
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\.github\workflows\release.yml:
+      Line 1: name: release
+    
+      Line 93:         run: mvn clean install -DskipTests -Drelease --batch-mode
+    
+0:25 RUN running `Get-ChildItem "C:\hostedtoolcache\windows" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Java" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Eclipse Adoptium" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name`
+    CodeQL
+    go
+    Java_Temurin-Hotspot_jdk
+    node
+    PyPy
+    Python
+    Ruby
+    stack
+    
+0:25 WAIT the agent asks: The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Java" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Eclipse Adoptium" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProper…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Java" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name; Get-ChildItem "C:\Program Files\Eclipse Adoptium" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name (D:\a\_t…
+0:29 RUN running `Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -Directory | Select-Object -ExpandProperty Name`
+    11.0.33-100000001
+    17.0.21-100000002
+    21.0.13-100000002.0
+    25.0.5-100000002.0
+    8.0.514-1
+    
+0:29 WAIT the agent asks: The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -Directory | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" -Directory | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:39 RUN running `Test-Path "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe"`
+    True
+    
+0:39 WAIT the agent asks: The agent wants to run: Test-Path "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: Test-Path "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac.exe" (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:43 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/opencode/toolchains-jdk25.xml
+0:43 WAIT the agent asks: The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+0:46 RUN running `mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test`
+    [INFO] Scanning for projects...
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] PDFsam                                                             [pom]
+    [INFO] PDFsam internationalization                                        [jar]
+    [INFO] PDFsam model                                                       [jar]
+    [INFO] PDFsam persistence                                                 [jar]
+    [INFO] PDFsam themes                                                      [jar]
+    [INFO] PDFsam test                                                        [jar]
+    [INFO] PDFsam core                                                        [jar]
+    [INFO] PDFsam JavaFx components                                           [jar]
+    [INFO] PDFsam rotate tool                                                 [jar]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-parent ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] -----------------------< org.pdfsam:pdfsam-i18n >-----------------------
+    [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT               [2/9]
+    [INFO]   from pdfsam-i18n\pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-i18n ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [INFO] Processing af.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ar.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ast.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing bg.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing bs.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ca.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing ckb.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing co.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+    [INFO] Processing cs.po
+    [WARNING] 'msgcat' is not recognized as an internal or external command,
+    [WARNING] operable program or batch file.
+0:46 WAIT the agent asks: The agent wants to run: mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:05 RUN running `Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name`
+    eventstudio
+    javafx-monocle
+    maven
+    
+1:05 WAIT the agent asks: The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:06 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:17 RUN running `$paths = @("C:\Program Files\Git\usr\bin\msgcat.exe", "C:\msys64\usr\bin\msgcat.exe", "C:\ProgramData\chocolatey\bin\msgcat.exe", "C:\Program Files (x86)\gettext-iconv\bin\msgcat.exe"); foreach ($p in $paths) { if (Test-Path $p) { Write-Output "FOUND: $p" } }; Get-Command msgcat -ErrorAction SilentlyContinue`
+    FOUND: C:\msys64\usr\bin\msgcat.exe
+    
+1:17 WAIT the agent asks: The agent wants to run: $paths = @("C:\Program Files\Git\usr\bin\msgcat.exe", "C:\msys64\usr\bin\msgcat.exe", "C:\ProgramData\chocolatey\bin\msgcat.exe", "C:\Program Files (x86)\gettext-iconv\bin\msgcat.exe"); foreach ($p in $paths) { if (Test-Path $p) { Write-Output "FOUND: $p" } }; Get-Command msgcat -ErrorAction SilentlyContinue (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:18 CHANGE you answered: Allow
+    The agent wants to run: $paths = @("C:\Program Files\Git\usr\bin\msgcat.exe", "C:\msys64\usr\bin\msgcat.exe", "C:\ProgramData\chocolatey\bin\msgcat.exe", "C:\Program Files (x86)\gettext-iconv\bin\msgcat.exe"); foreach ($p in $paths) { if (Test-Path $p) { Write-Output "FOUND: $p" } }; Get-Command msgcat -ErrorAction SilentlyContinue (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:23 RUN running `$env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test`
+    [INFO] Scanning for projects...
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Reactor Build Order:
+    [INFO] 
+    [INFO] PDFsam                                                             [pom]
+    [INFO] PDFsam internationalization                                        [jar]
+    [INFO] PDFsam model                                                       [jar]
+    [INFO] PDFsam persistence                                                 [jar]
+    [INFO] PDFsam themes                                                      [jar]
+    [INFO] PDFsam test                                                        [jar]
+    [INFO] PDFsam core                                                        [jar]
+    [INFO] PDFsam JavaFx components                                           [jar]
+    [INFO] PDFsam rotate tool                                                 [jar]
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-parent >----------------------
+    [INFO] Building PDFsam 6.0.12-SNAPSHOT                                    [1/9]
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ pom ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-parent ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] -----------------------< org.pdfsam:pdfsam-i18n >-----------------------
+    [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT               [2/9]
+    [INFO]   from pdfsam-i18n\pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-i18n ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [INFO] Processing af.po
+    [INFO] Processing ar.po
+    [INFO] Processing ast.po
+    [INFO] Processing bg.po
+    [INFO] Processing bs.po
+    [INFO] Processing ca.po
+    [INFO] Processing ckb.po
+    [INFO] Processing co.po
+    [INFO] Processing cs.po
+    [INFO] Processing da.po
+    [INFO] Processing de.po
+    [INFO] Processing el.po
+    [INFO] Processing en_GB.po
+    [INFO] Processing eo.po
+    [INFO] Processing es.po
+    [INFO] Processing et.po
+    [INFO] Processing eu.po
+    [INFO] Processing fi.po
+    [INFO] Processing fr.po
+    [INFO] Processing gl.po
+    [INFO] Processing he.po
+    [INFO] Processing hi.po
+    [INFO] Processing hr.po
+    [INFO] Processing hu.po
+    [INFO] Processing hy.po
+    [INFO] Processing id.po
+    [INFO] Processing is.po
+1:23 WAIT the agent asks: The agent wants to run: $env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:24 CHANGE you answered: Allow
+    The agent wants to run: $env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+1:55 WAIT still working
+2:08 RUN running `Get-ChildItem "$env:USERPROFILE\.m2\repository\org\openjfx" -Recurse -Filter "*.jar" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName`
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5-win.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-controls\25.0.5\javafx-controls-25.0.5-win.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-controls\25.0.5\javafx-controls-25.0.5.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-graphics\25.0.5\javafx-graphics-25.0.5-win.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-graphics\25.0.5\javafx-graphics-25.0.5.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-swing\25.0.5\javafx-swing-25.0.5-win.jar
+    C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-swing\25.0.5\javafx-swing-25.0.5.jar
+    
+2:08 WAIT the agent asks: The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\openjfx" -Recurse -Filter "*.jar" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:08 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\openjfx" -Recurse -Filter "*.jar" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:12 RUN running `Get-Content "pdfsam-themes\pom.xml"`
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>PDFsam Basic themes</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-themes</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam themes</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.themes</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </build>
+    
+        <dependencies>
+            <dependency>
+                <groupId>org.pdfsam</groupId>
+                <artifactId>pdfsam-i18n</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </project>
+    
+2:12 WAIT the agent asks: The agent wants to run: Get-Content "pdfsam-themes\pom.xml" (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:12 CHANGE you answered: Allow
+    The agent wants to run: Get-Content "pdfsam-themes\pom.xml" (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:15 RUN running `Get-Content "pdfsam-themes\src\main\java\module-info.java"; Get-ChildItem "pdfsam-themes\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName`
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/09/22
+     * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    module org.pdfsam.themes {
+        exports org.pdfsam.theme;
+    
+        requires org.pdfsam.i18n;
+        provides org.pdfsam.theme.Theme with org.pdfsam.theme.Light, org.pdfsam.theme.Dark, org.pdfsam.theme.LightMaroon, org.pdfsam.theme.DarkTeal, org.pdfsam.theme.LightBlue, org.pdfsam.theme.DarkPurple;
+    
+        opens themes.light;
+        opens themes.dark;
+    }
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\module-info.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\Dark.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\DarkPurple.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\DarkTeal.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\Light.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\LightBlue.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\LightMaroon.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\java\org\pdfsam\theme\Theme.java
+    
+2:15 WAIT the agent asks: The agent wants to run: Get-Content "pdfsam-themes\src\main\java\module-info.java"; Get-ChildItem "pdfsam-themes\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:16 CHANGE you answered: Allow
+    The agent wants to run: Get-Content "pdfsam-themes\src\main\java\module-info.java"; Get-ChildItem "pdfsam-themes\src\main\java" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:23 RUN running `Get-Content "pdfsam-i18n\src\main\java\module-info.java"; Select-String -Path "pom.xml" -Pattern "javafx" -Context 3,6 | Select-Object -First 60`
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14/09/22
+     * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    module org.pdfsam.i18n {
+        exports org.pdfsam.i18n;
+    
+        requires org.pdfsam.eventstudio;
+        requires org.sejda.commons;
+        requires transitive javafx.base;
+        requires org.slf4j;
+    }
+    
+      pom.xml:58:            <dependencies>
+      pom.xml:59:                <dependency>
+      pom.xml:60:                    <groupId>org.pdfsam</groupId>
+    > pom.xml:61:                    <artifactId>javafx-monocle</artifactId>
+      pom.xml:62:                    <scope>test</scope>
+      pom.xml:63:                </dependency>
+      pom.xml:64:            </dependencies>
+      pom.xml:65:        </profile>
+      pom.xml:66:        <profile>
+      pom.xml:67:            <id>toolchain</id>
+      pom.xml:160:            </build>
+      pom.xml:161:        </profile>
+      pom.xml:162:        <profile>
+    > pom.xml:163:            <id>ci-javafx-provided</id>
+      pom.xml:164:            <activation>
+      pom.xml:165:                <property>
+      pom.xml:166:                    <name>env.CI</name>
+      pom.xml:167:                    <value>true</value>
+      pom.xml:168:                </property>
+      pom.xml:169:            </activation>
+      pom.xml:172:                <dependencies>
+      pom.xml:173:                    <dependency>
+      pom.xml:174:                        <groupId>org.openjfx</groupId>
+    > pom.xml:175:                        <artifactId>javafx-base</artifactId>
+    > pom.xml:176:                        <version>${javafx.version}</version>
+      pom.xml:177:                        <scope>provided</scope>
+      pom.xml:178:                    </dependency>
+      pom.xml:179:                    <dependency>
+      pom.xml:180:                        <groupId>org.openjfx</groupId>
+    > pom.xml:181:                        <artifactId>javafx-controls</artifactId>
+    > pom.xml:182:                        <version>${javafx.version}</version>
+      pom.xml:183:                        <scope>provided</scope>
+      pom.xml:184:                    </dependency>
+2:23 WAIT the agent asks: The agent wants to run: Get-Content "pdfsam-i18n\src\main\java\module-info.java"; Select-String -Path "pom.xml" -Pattern "javafx" -Context 3,6 | Select-Object -First 60 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:24 CHANGE you answered: Allow
+    The agent wants to run: Get-Content "pdfsam-i18n\src\main\java\module-info.java"; Select-String -Path "pom.xml" -Pattern "javafx" -Context 3,6 | Select-Object -First 60 (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:29 RUN running `Select-String -Path "pom.xml" -Pattern "openjfx|moditect|pluginGroups|<plugin>" -Context 2,10`
+    
+      pom.xml:47:            <build>
+      pom.xml:48:                <plugins>
+    > pom.xml:49:                    <plugin>
+      pom.xml:50:                        <artifactId>maven-surefire-plugin</artifactId>
+      pom.xml:51:                        <configuration>
+      pom.xml:52:                            <excludedGroups>NoHeadless</excludedGroups>
+      pom.xml:53:                            <useModulePath>false</useModulePath>
+      pom.xml:54:                        </configuration>
+      pom.xml:55:                    </plugin>
+      pom.xml:56:                </plugins>
+      pom.xml:57:            </build>
+      pom.xml:58:            <dependencies>
+      pom.xml:59:                <dependency>
+      pom.xml:71:            <build>
+      pom.xml:72:                <plugins>
+    > pom.xml:73:                    <plugin>
+      pom.xml:74:                        <groupId>org.apache.maven.plugins</groupId>
+      pom.xml:75:                        <artifactId>maven-toolchains-plugin</artifactId>
+      pom.xml:76:                        <executions>
+      pom.xml:77:                            <execution>
+      pom.xml:78:                                <goals>
+      pom.xml:79:                                    <goal>toolchain</goal>
+      pom.xml:80:                                </goals>
+      pom.xml:81:                            </execution>
+      pom.xml:82:                        </executions>
+      pom.xml:83:                        <configuration>
+      pom.xml:101:            <build>
+      pom.xml:102:                <plugins>
+    > pom.xml:103:                    <plugin>
+      pom.xml:104:                        <groupId>org.apache.maven.plugins</groupId>
+      pom.xml:105:                        <artifactId>maven-javadoc-plugin</artifactId>
+      pom.xml:106:                        <executions>
+      pom.xml:107:                            <execution>
+      pom.xml:108:                                <id>attach-javadocs</id>
+      pom.xml:109:                                <goals>
+      pom.xml:110:                                    <goal>jar</goal>
+      pom.xml:111:                                </goals>
+      pom.xml:112:                            </execution>
+      pom.xml:113:                        </executions>
+      pom.xml:120:                        </configuration>
+      pom.xml:121:                    </plugin>
+    > pom.xml:122:                    <plugin>
+      pom.xml:123:                        <groupId>org.apache.maven.plugins</groupId>
+      pom.xml:124:                        <artifactId>maven-release-plugin</artifactId>
+      pom.xml:125:                        <configuration>
+      pom.xml:126:                            <tagNameFormat>v@{project.version}</tagNameFormat>
+      pom.xml:127:                            <allowTimestampedSnapshots>true</allowTimestampedSnapshots>
+      pom.xml:128:                            <autoVersionSubmodules>true</autoVersionSubmodules>
+      pom.xml:129:                            <preparationGoals>clean install</preparationGoals>
+      pom.xml:130:                            <localCheckout>true</localCheckout>
+      pom.xml:131:                            <goals>package</goals>
+      pom.xml:132:                        </configuration>
+      pom.xml:133:                    </plugin>
+    > pom.xml:134:                    <plugin>
+      pom.xml:135:                        <groupId>org.apache.maven.plugins</groupId>
+      pom.xml:136:                        <artifactId>maven-gpg-plugin</artifactId>
+      pom.xml:137:                        <executions>
+      pom.xml:138:                            <execution>
+      pom.xml:139:                                <id>sign-artifacts</id>
+2:29 WAIT the agent asks: The agent wants to run: Select-String -Path "pom.xml" -Pattern "openjfx|moditect|pluginGroups|<plugin>" -Context 2,10 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:30 CHANGE you answered: Allow
+    The agent wants to run: Select-String -Path "pom.xml" -Pattern "openjfx|moditect|pluginGroups|<plugin>" -Context 2,10 (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:39 RUN running `Select-String -Path "pdfsam-i18n\pom.xml" -Pattern "<dependency>" -Context 0,4`
+    
+    > pdfsam-i18n\pom.xml:71:        <dependency>
+      pdfsam-i18n\pom.xml:72:            <groupId>org.pdfsam</groupId>
+      pdfsam-i18n\pom.xml:73:            <artifactId>eventstudio</artifactId>
+      pdfsam-i18n\pom.xml:74:        </dependency>
+    > pdfsam-i18n\pom.xml:75:        <dependency>
+      pdfsam-i18n\pom.xml:76:            <groupId>org.openjfx</groupId>
+      pdfsam-i18n\pom.xml:77:            <artifactId>javafx-base</artifactId>
+      pdfsam-i18n\pom.xml:78:        </dependency>
+      pdfsam-i18n\pom.xml:79:    </dependencies>
+    
+    
+2:39 WAIT the agent asks: The agent wants to run: Select-String -Path "pdfsam-i18n\pom.xml" -Pattern "<dependency>" -Context 0,4 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:40 CHANGE you answered: Allow
+    The agent wants to run: Select-String -Path "pdfsam-i18n\pom.xml" -Pattern "<dependency>" -Context 0,4 (D:\a\_temp\run-work\pdfsam\pdfsam)
+2:50 RUN running `$jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-Object -First 10; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5-win.jar" | Select-Object -First 10`
+    META-INF/
+    META-INF/MANIFEST.MF
+    ---win---
+    META-INF/
+    META-INF/MANIFEST.MF
+    javafx.properties
+    com/
+    com/sun/
+    com/sun/javafx/
+    com/sun/javafx/beans/
+    com/sun/javafx/beans/IDProperty.class
+    com/sun/javafx/binding/
+    com/sun/javafx/binding/BidirectionalBinding$BidirectionalBooleanBinding.class
+    
+2:50 WAIT the agent asks: The agent wants to run: $jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-Object -First 10; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5-win.jar" |…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:50 CHANGE you answered: Allow
+    The agent wants to run: $jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-Object -First 10; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5-win.jar" | Select-Object -…
+2:54 RUN running `$jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; Write-Output "---main---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-String "module-info"; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5-win.jar" |…
+    ---main---
+    ---win---
+    
+    module-info.class
+    ---graphics win---
+    module-info.class
+    
+    
+2:54 WAIT the agent asks: The agent wants to run: $jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; Write-Output "---main---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-String "module-info"; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:54 CHANGE you answered: Allow
+    The agent wants to run: $jar = "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\jar.exe"; Write-Output "---main---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.jar" | Select-String "module-info"; Write-Output "---win---"; & $jar tf "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25…
+3:02 RUN running `Get-Content "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom"`
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+      <modelVersion>4.0.0</modelVersion>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-base</artifactId>
+      <version>25.0.5</version>
+      <name>javafx base</name>
+      <description>OpenJFX javafx-base</description>
+      <url>https://openjdk.java.net/projects/openjfx/</url>
+      <parent>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx</artifactId>
+        <version>25.0.5</version>
+      </parent>
+      <dependencies>
+        <dependency>
+          <groupId>org.openjfx</groupId>
+          <artifactId>javafx-base</artifactId>
+          <version>25.0.5</version>
+          <classifier>${javafx.platform}</classifier>
+        </dependency>
+      </dependencies>
+    </project>
+    
+3:02 WAIT the agent asks: The agent wants to do this: Get-Content "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom" (C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5, D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:02 CHANGE you answered: Allow
+    The agent wants to do this: Get-Content "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom" (C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5, D:\a\_temp\run-work\pdfsam\pdfsam)
+3:02 WAIT the agent asks: The agent wants to run: Get-Content "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom" (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:04 CHANGE you answered: Allow
+    The agent wants to run: Get-Content "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx-base\25.0.5\javafx-base-25.0.5.pom" (D:\a\_temp\run-work\pdfsam\pdfsam)
+3:08 RUN running `Select-String -Path "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom" -Pattern "javafx.platform|<os.name>|<profile>|<id>" -Context 0,6`
+    
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:19:        <profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:20:            
+    <id>javafx.platform.linux.x86_64</id>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:21:            <activation>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:22:                <os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:23:                    
+    <name>linux</name>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:24:                    
+    <arch>amd64</arch>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:25:                </os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:26:                <property>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:32:                
+    <javafx.platform>linux</javafx.platform>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:33:            </properties>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:34:        </profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:35:        <profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:36:            
+    <id>javafx.platform.linux.x86_64.monocle</id>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:37:            <activation>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:38:                <os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:39:                    
+    <name>linux</name>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:40:                    
+    <arch>amd64</arch>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:41:                </os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:42:                <property>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:48:                
+    <javafx.platform>linux-monocle</javafx.platform>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:49:            </properties>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:50:        </profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:51:        <profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:52:            
+    <id>javafx.platform.linux.aarch64</id>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:53:            <activation>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:54:                <os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:55:                    
+    <name>linux</name>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:56:                    
+    <arch>aarch64</arch>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:57:                </os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:58:                <property>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:64:                
+    <javafx.platform>linux-aarch64</javafx.platform>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:65:            </properties>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:66:        </profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:67:        <profile>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:68:            
+    <id>javafx.platform.linux.aarch64.monocle</id>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:69:            <activation>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:70:                <os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:71:                    
+    <name>linux</name>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:72:                    
+    <arch>aarch64</arch>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:73:                </os>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:74:                <property>
+    > C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:80:                
+    <javafx.platform>linux-aarch64-monocle</javafx.platform>
+      C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom:81:            </properties>
+3:08 WAIT the agent asks: The agent wants to run: Select-String -Path "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom" -Pattern "javafx.platform|<os.name>|<profile>|<id>" -Context 0,6 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:08 CHANGE you answered: Allow
+    The agent wants to run: Select-String -Path "C:\Users\runneradmin\.m2\repository\org\openjfx\javafx\25.0.5\javafx-25.0.5.pom" -Pattern "javafx.platform|<os.name>|<profile>|<id>" -Context 0,6 (D:\a\_temp\run-work\pdfsam\pdfsam)
+3:18 RUN running `Get-ChildItem ".github\workflows" | Select-Object -ExpandProperty Name; Select-String -Path ".github\workflows\*.yml" -Pattern "mvn|CI" | Select-Object -First 30`
+    build.yml
+    release.yml
+    
+    .github\workflows\build.yml:35:      run: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass 
+    -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify
+    .github\workflows\build.yml:39:      run: mvn --batch-mode --update-snapshots -DskipTests verify
+    .github\workflows\build.yml:51:      run: mvn --batch-mode --update-snapshots verify
+    .github\workflows\release.yml:93:        run: mvn clean install -DskipTests -Drelease --batch-mode
+    
+    
+3:18 WAIT the agent asks: The agent wants to run: Get-ChildItem ".github\workflows" | Select-Object -ExpandProperty Name; Select-String -Path ".github\workflows\*.yml" -Pattern "mvn|CI" | Select-Object -First 30 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:18 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem ".github\workflows" | Select-Object -ExpandProperty Name; Select-String -Path ".github\workflows\*.yml" -Pattern "mvn|CI" | Select-Object -First 30 (D:\a\_temp\run-work\pdfsam\pdfsam)
+3:23 RUN running `Select-String -Path "pdfsam-themes\src\main\java\org\pdfsam\theme\*.java" -Pattern "^import" | Select-Object -First 30`
+    
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Dark.java:21:import java.util.ArrayList;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Dark.java:22:import java.util.List;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Dark.java:24:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\DarkPurple.java:21:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\DarkTeal.java:21:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Light.java:22:import java.util.List;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Light.java:24:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\LightBlue.java:21:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\LightMaroon.java:21:import static org.pdfsam.i18n.I18nContext.i18n;
+    pdfsam-themes\src\main\java\org\pdfsam\theme\Theme.java:22:import java.util.List;
+    
+    
+3:23 WAIT the agent asks: The agent wants to run: Select-String -Path "pdfsam-themes\src\main\java\org\pdfsam\theme\*.java" -Pattern "^import" | Select-Object -First 30 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:24 CHANGE you answered: Allow
+    The agent wants to run: Select-String -Path "pdfsam-themes\src\main\java\org\pdfsam\theme\*.java" -Pattern "^import" | Select-Object -First 30 (D:\a\_temp\run-work\pdfsam\pdfsam)
+3:29 READ reading .github/workflows/build.yml
+    name: build
+    
+    on: [push]
+    
+    permissions:
+      contents: read
+      
+    jobs:
+      build:
+        runs-on: ${{ matrix.os }}
+        strategy:
+          matrix:
+            os: [ macos-latest, ubuntu-latest, macos-15-intel, windows-latest ]
+        name: build ${{ matrix.os }}
+    
+        steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+            persist-credentials: false
+        - name: Set up JDK
+          uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          with:
+            java-version: '25'
+            distribution: 'liberica'
+            java-package: 'jdk+fx'
+            cache: 'maven'
+        - name: Print Java version
+          run: java -version
+        - name: Install gettext on Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: sudo apt-get update && sudo apt-get install -y gettext
+    
+        - name: Build with Maven Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify
+    
+        - name: Build with Maven MacOS intel
+          if: matrix.os == 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots -DskipTests verify
+    
+        - name: Install scoop on Windows
+          if: matrix.os == 'windows-latest'
+          uses: MinoruSekine/setup-scoop@371e1c778465fed5ee2101c415bead47553e1a07 # v5.0.0
+    
+        - name: Install gettext on Windows
+          if: matrix.os == 'windows-latest'
+          run: scoop install gettext
+    
+        - name: Build with Maven
+          if: matrix.os != 'ubuntu-latest' && matrix.os != 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots verify
+3:38 RUN running `Write-Output "CI=$env:CI"`
+    CI=true
+    
+3:38 WAIT the agent asks: The agent wants to run: Write-Output "CI=$env:CI" (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:38 CHANGE you answered: Allow
+    The agent wants to run: Write-Output "CI=$env:CI" (D:\a\_temp\run-work\pdfsam\pdfsam)
+3:41 RUN running `$env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" "-P!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test`
+    ...output truncated...
+    
+    Full output saved to: D:\a\kurultay\kurultay\.scenario-home\projects\pdfsam-2c2745512e\agents\opencode\data\opencode\tool-output\tool_27316f026001XEKAKwugqjoDfS
+    
+    [INFO] Executing tasks
+    [INFO]      [move] Moving 1 file to D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n
+    [INFO] Executed tasks
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-i18n ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Nothing to compile - all classes are up to date.
+    [INFO] 
+    [INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-i18n ---
+    [INFO] Copying 1 resource from src\test\resources to target\test-classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-i18n ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Nothing to compile - all classes are up to date.
+    [INFO] 
+    [INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-i18n ---
+    [INFO] Toolchain in maven-surefire-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    [INFO] Running org.pdfsam.i18n.I18NContextTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.111 s -- in org.pdfsam.i18n.I18NContextTest
+    [INFO] Running org.pdfsam.i18n.SetLocaleEventTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.082 s -- in org.pdfsam.i18n.SetLocaleEventTest
+    [INFO] Running org.pdfsam.i18n.TestCycles
+    05:46:05.726 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.169 s -- in org.pdfsam.i18n.TestCycles
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] 
+    [INFO] ----------------------< org.pdfsam:pdfsam-model >-----------------------
+    [INFO] Building PDFsam model 6.0.12-SNAPSHOT                              [3/9]
+    [INFO]   from pdfsam-model\pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-model ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-model ---
+    [INFO] Copying 2 resources from src\main\resources to target\classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-model ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 72 source files with javac [forked debug release 25 module-path] to target\classes
+3:41 WAIT the agent asks: The agent wants to run: $env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" "-P!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:42 CHANGE you answered: Allow
+    The agent wants to run: $env:Path = "C:\msys64\usr\bin;$env:Path"; mvn -t "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" "-P!ci-javafx-provided" -pl pdfsam-tools/pdfsam-rotate -am test (D:\a\_temp\run-work\pdfsam\pdfsam)
+4:15 WAIT still working
+5:04 RUN running `Remove-Item "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" && git diff --stat && git diff`
+     .../src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java     | 3 +--
+     1 file changed, 1 insertion(+), 2 deletions(-)
+    diff --git a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    index a44abd3..aa6b778 100644
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -48,8 +48,7 @@ public class RotateSelectionPane extends MultipleSelectionPane
+         public RotateSelectionPane(String ownerModule) {
+             super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                     IntColumn.PAGES,
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+         }
+     
+         @Override
+    
+5:04 WAIT the agent asks: The agent wants to do this: Remove-Item "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" && git diff --stat && git diff (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:05 CHANGE you answered: Allow
+    The agent wants to do this: Remove-Item "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" && git diff --stat && git diff (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\pdfsam\pdfsam)
+5:05 WAIT the agent asks: The agent wants to run: Remove-Item "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" && git diff --stat && git diff (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:07 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\toolchains-jdk25.xml" && git diff --stat && git diff (D:\a\_temp\run-work\pdfsam\pdfsam)
+5:14 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2

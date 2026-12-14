@@ -1,0 +1,52 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,21 @@
++"""Komut satırından verilen sayıların ortalamasını yazar."""
++import argparse
++import sys
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("En az bir sayı gerekli")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description="Verilen sayıların ortalamasını yazar")
++    parser.add_argument("sayilar", nargs="+", type=float, help="Sayılar")
++    args = parser.parse_args(argv)
++    print(ortalama(args.sayilar))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,25 @@
++import unittest
++
++from ortalama import ortalama
++
++
++class OrtalamaTestleri(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama([1, 2, 3]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama([5]), 5.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama([-2, 2]), 0.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama([1.5, 2.5, 4.0]), 8.0 / 3.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama([])
++
++
++if __name__ == "__main__":
++    unittest.main()

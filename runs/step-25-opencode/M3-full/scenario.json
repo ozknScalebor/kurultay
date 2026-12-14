@@ -1,0 +1,70 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "agent": "opencode",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "win32",
+  "started": "2026-12-14T05:32:10.841Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 295.897,
+      "at": "2026-12-14T05:32:10.842Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 826,
+          "tokensPerSec": 146.7,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T05:32:54.940Z"
+        },
+        {
+          "name": "minimaxai/minimax-m3.1-flash",
+          "key": "minimaxai/minimax-m3.1-flash@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 669,
+          "tokensPerSec": 146.2,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 8192,
+          "notes": [
+            "context test 8192: HTTP 429 (minimaxai/minimax-m3.1-flash@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)"
+          ],
+          "at": "2026-12-14T05:37:06.735Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 186,
+          "tokensPerSec": 118.2,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T05:33:58.572Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 295.897
+}

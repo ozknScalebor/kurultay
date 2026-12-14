@@ -1,0 +1,41 @@
+## Work – 13 steps (0:24) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -1,2 +1,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+0:05 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -4,1 +4,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:11 RUN running `$dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes…
+    COMPILE_OK
+    
+0:11 WAIT the agent asks: The agent wants to do this: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\r…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to do this: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\p…
+0:12 WAIT the agent asks: The agent wants to run: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-w…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: $dirs = @("D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes","D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\classes","D:\a\_temp\run-work\pdfsam\pdfsa…
+0:19 RUN running `Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" && echo CLEANED`
+    CLEANED
+    
+0:19 WAIT the agent asks: The agent wants to run: Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" && echo CLEANED (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -Recurse -Force "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\out", "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\cp.txt" && echo CLEANED (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:24 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

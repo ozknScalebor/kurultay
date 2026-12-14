@@ -1,0 +1,11 @@
+--- a/stats.js
++++ b/stats.js
+@@ -4,7 +4,7 @@
+ }
+ 
+ function average(xs) {
+-  return sum(xs) / xs.length;
++  return xs.length ? sum(xs) / xs.length : 0;
+ }
+ 
+ function max(xs) {

@@ -1,0 +1,135 @@
+## Work – 7 steps (0:19) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:06 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp
+0:06 SEARCH searching: glob
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h
+0:07 SEARCH searching: draw|font|renderText|measure
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\nanogui\nanogui\src\imagepanel.cpp:
+      Line 6:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 64: void ImagePanel::draw(NVGcontext* ctx) {
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\example1.cpp:
+      Line 7:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 521:            create an OpenGL shader to draw the main window contents.
+    
+      Line 579:     virtual void draw(NVGcontext *ctx) {
+    
+      Line 584:         Screen::draw(ctx);
+    
+      Line 587:     virtual void drawContents() {
+    
+      Line 602:         mShader.drawIndexed(GL_TRIANGLES, 0, 2);
+    
+      Line 619:             app->drawAll();
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\window.cpp:
+      Line 5:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 66: void Window::draw(NVGcontext *ctx) {
+    
+      Line 141:     Widget::draw(ctx);
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\graph.cpp:
+      Line 5:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 30: void Graph::draw(NVGcontext *ctx) {
+    
+      Line 31:     Widget::draw(ctx);
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\widget.cpp:
+      Line 5:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 47: int Widget::fontSize() const {
+    
+      Line 205: void Widget::draw(NVGcontext *ctx) {
+    
+      Line 223:             child->draw(ctx);
+    
+      Line 238:     s.set("fontSize", mFontSize);
+    
+      Line 250:     if (!s.get("fontSize", mFontSize)) return false;
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\common.cpp:
+      Line 5:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 98:                 screen->drawAll();
+    
+      Line 103:                 /* Give up if there was nothing to draw */
+    
+0:10 READ reading src/textbox.cpp
+    void TextBox::draw(NVGcontext* ctx) {
+        Widget::draw(ctx);
+    
+        NVGpaint bg = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, Color(255, 32), Color(32, 32));
+        NVGpaint fg1 = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, Color(150, 32), Color(32, 32));
+        NVGpaint fg2 = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, nvgRGBA(255, 0, 0, 100), nvgRGBA(255, 0, 0, 50));
+    
+        nvgBeginPath(ctx);
+        nvgRoundedRect(ctx, mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2,
+                       mSize.y() - 2, 3);
+    
+        if (mEditable && focused())
+            mValidFormat ? nvgFillPaint(ctx, fg1) : nvgFillPaint(ctx, fg2);
+        else if (mSpinnable && mMouseDownPos.x() != -1)
+            nvgFillPaint(ctx, fg1);
+        else
+            nvgFillPaint(ctx, bg);
+    
+        nvgFill(ctx);
+    
+        nvgBeginPath(ctx);
+        nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + 0.5f, mSize.x() - 1,
+                       mSize.y() - 1, 2.5f);
+        nvgStrokeColor(ctx, Color(0, 48));
+        nvgStroke(ctx);
+    
+        nvgFontSize(ctx, fontSize());
+        nvgFontFace(ctx, "sans");
+        Vector2i drawPos(mPos.x(), mPos.y() + mSize.y() * 0.5f + 1);
+    
+        float xSpacing = mSize.y() * 0.3f;
+    
+        float unitWidth = 0;
+    
+        if (mUnitsImage > 0) {
+            int w, h;
+            nvgImageSize(ctx, mUnitsImage, &w, &h);
+            float unitHeight = mSize.y() * 0.4f;
+            unitWidth = w * unitHeight / h;
+            NVGpaint imgPaint = nvgImagePattern(
+                ctx, mPos.x() + mSize.x() - xSpacing - unitWidth,
+                drawPos.y() - unitHeight * 0.5f, unitWidth, unitHeight, 0,
+                mUnitsImage, mEnabled ? 0.7f : 0.35f);
+            nvgBeginPath(ctx);
+            nvgRect(ctx, mPos.x() + mSize.x() - xSpacing - unitWidth,
+                    drawPos.y() - unitHeight * 0.5f, unitWidth, unitHeight);
+            nvgFillPaint(ctx, imgPaint);
+            nvgFill(ctx);
+            unitWidth += 2;
+        } else if (!mUnits.empty()) {
+            unitWidth = nvgTextBounds(ctx, 0, 0, mUnits.c_str(), nullptr, nullptr);
+            nvgFillColor(ctx, Color(255, mEnabled ? 64 : 32));
+            nvgTextAlign(ctx, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgText(ctx, mPos.x() + mSize.x() - xSpacing, drawPos.y(),
+0:12 SEARCH searching: void TextBox::updateCursor|float TextBox::cursorIndex2Position
+    Found 2 matches
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp:
+      Line 566: void TextBox::updateCursor(NVGcontext *, float lastx,
+    
+      Line 596: float TextBox::cursorIndex2Position(int index, float lastx,
