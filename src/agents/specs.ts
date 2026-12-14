@@ -1,16 +1,14 @@
 /**
- * The five bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
+ * The bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { killTree } from './acp.js';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type AgentId = 'opencode' | 'qwen' | 'goose' | 'cline' | 'omp';
-export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'goose', 'cline', 'omp'];
+export type AgentId = 'opencode' | 'qwen';
+export const AGENT_IDS: AgentId[] = ['opencode', 'qwen'];
 export const DEFAULT_AGENT: AgentId = 'opencode';
 
 /**
@@ -70,7 +68,7 @@ export interface AgentSpec {
   stopHelpers?(home: string): void;
   /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
   interactive?(args: string[]): string[];
-  /** its commands run in a shell of its own with the Unix tools built in, on Windows too (Oh My Pi) */
+  /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
 }
 
@@ -266,198 +264,7 @@ export const qwen: AgentSpec = {
   },
 };
 
-export const goose: AgentSpec = {
-  id: 'goose',
-  title: 'Goose',
-  get version() { return agentLock().goose.version; },
-  bin: (p) => lockBin('goose', p),
-  acpMcp: true,
-  modelValue: (id) => id,
-  interactive: (args) => args.map((a) => (a === 'acp' ? 'session' : a)),
-  locked: [
-    ...['GOOSE_PROVIDER', 'GOOSE_MODEL', 'GOOSE_PROVIDER__TYPE', 'GOOSE_PROVIDER__HOST', 'GOOSE_PROVIDER__API_KEY', 'GOOSE_CONTEXT_LIMIT', 'GOOSE_TOOLSHIM', 'GOOSE_TOOLSHIM_BACKEND', 'GOOSE_TOOLSHIM_OLLAMA_MODEL', 'GOOSE_TOOLSHIM_MODEL'].map((key) => ({ key, why: WHY.gateway })),
-    ...['GOOSE_TELEMETRY_ENABLED', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_SDK_DISABLED', 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_URL', 'LANGFUSE_INIT_PROJECT_PUBLIC_KEY', 'LANGFUSE_INIT_PROJECT_SECRET_KEY'].map((key) => ({ key, why: WHY.telemetry })),
-    ...['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'].map((key) => ({ key, why: WHY.offline })),
-    ...['GOOSE_MODE'].map((key) => ({ key, why: WHY.permissions })),
-    ...['GOOSE_PATH_ROOT', 'GOOSE_DISABLE_KEYRING', 'GOOSE_TLS_KEY_PATH', 'GOOSE_SERVER__SECRET_KEY'].map((key) => ({ key, why: WHY.acp })),
-    ...['GOOSE_ALLOWLIST'].map((key) => ({ key, why: WHY.mcp })),
-  ],
-  prepare(ctx) {
-    const root = ensure(join(ctx.home, 'goose'));
-    const settings = userSettings(goose, ctx.settings, false);
-    const env: Record<string, string> = {
-      ...ctx.fenceEnv,
-      GOOSE_PATH_ROOT: root,
-      GOOSE_PROVIDER: 'openai',
-      GOOSE_MODEL: autoOf(ctx).id,
-      GOOSE_CONTEXT_LIMIT: String(autoOf(ctx).context),
-      OPENAI_HOST: ctx.baseUrl.replace(/\/v1\/?$/, ''),
-      OPENAI_BASE_PATH: 'v1/chat/completions',
-      OPENAI_API_KEY: ctx.apiKey,
-      GOOSE_DISABLE_KEYRING: '1',
-      GOOSE_TELEMETRY_ENABLED: 'false',
-      GOOSE_TELEMETRY_OFF: '1',
-      GOOSE_DISABLE_SESSION_NAMING: 'true',
-      GOOSE_MODE: ctx.permissions === 'auto' ? 'auto' : 'approve',
-    };
-    // Agent Core settings for Goose are its environment variables (the config.yaml keys)
-    for (const [k, v] of Object.entries(settings)) if (/^[A-Z][A-Z0-9_]*$/.test(k) && !(k in env) && v !== undefined && v !== null && v !== '') env[k] = String(v);
-    return { command: join(ctx.installDir, goose.bin()), args: ['acp', '--with-builtin', 'developer'], env };
-  },
-};
-
-export const cline: AgentSpec = {
-  id: 'cline',
-  title: 'Cline',
-  get version() { return agentLock().cline.version; },
-  bin: (p) => lockBin('cline', p),
-  acpMcp: false,
-  modelValue: (id) => id,
-  // Cline starts a hub daemon of its own, detached from it: it would outlive the run (and keep its files open)
-  stopHelpers(home) {
-    const file = join(home, 'cline', 'data', 'locks', 'hub', 'production.json');
-    try {
-      const pid = Number((JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }).pid);
-      if (pid > 0) killTree(pid, true);
-    } catch {
-      // no hub
-    }
-  },
-  interactive: (args) => args.map((a) => (a === '--acp' ? '--tui' : a)),
-  locked: [
-    ...['provider', 'key', 'model'].map((key) => ({ key, why: WHY.gateway })),
-    { key: 'update', why: WHY.update },
-    ...['auto-approve', 'yolo', 'plan'].map((key) => ({ key, why: WHY.permissions })),
-    ...['acp', 'config', 'data-dir', 'cwd', 'id', 'json', 'tui', 'zen', 'worktree'].map((key) => ({ key, why: WHY.acp })),
-  ],
-  prepare(ctx) {
-    const dir = ensure(join(ctx.home, 'cline'));
-    const data = ensure(join(dir, 'data'));
-    ensure(join(data, 'settings'));
-    const providers = join(data, 'settings', 'providers.json');
-    writeFileSync(providers, JSON.stringify({ version: 1, lastUsedProvider: 'openai-compatible', modes: {}, providers: { 'openai-compatible': { settings: { provider: 'openai-compatible', apiKey: ctx.apiKey, model: autoOf(ctx).id, baseUrl: ctx.baseUrl }, updatedAt: new Date().toISOString(), tokenSource: 'manual' } } }, null, 2));
-    const mcpFile = join(dir, 'cline_mcp_settings.json');
-    writeFileSync(mcpFile, JSON.stringify({ mcpServers: Object.fromEntries((ctx.mcpServers ?? []).map((s) => [s.name, { command: s.command, args: s.args, env: s.env }])) }, null, 2));
-    const env: Record<string, string> = {
-      ...ctx.fenceEnv,
-      CLINE_DIR: dir,
-      CLINE_DATA_DIR: data,
-      CLINE_API_KEY: ctx.apiKey,
-      CLINE_PROVIDER: 'openai-compatible',
-      CLINE_MODEL: autoOf(ctx).id,
-      CLINE_MCP_SETTINGS_PATH: mcpFile,
-      CLINE_PROVIDER_SETTINGS_PATH: providers,
-      CLINE_TELEMETRY_DISABLED: '1',
-      CLINE_NO_AUTO_UPDATE: '1',
-      // the sessions run in the agent's own process, not in a background hub that outlives it (stopHelpers ends one still left)
-      CLINE_SESSION_BACKEND_MODE: 'local',
-      CLINE_HUB_PORT: String(40_000 + Math.floor(Math.random() * 20_000)),
-    };
-    const args = ['--acp', '--config', dir, '--data-dir', data];
-    if (ctx.permissions === 'auto') args.push('--auto-approve', 'true');
-    // Agent Core settings for Cline are its command-line options
-    for (const [k, v] of Object.entries(userSettings(cline, ctx.settings, false))) {
-      if (!/^[a-z][\w-]*$/.test(k) || v === undefined || v === null || v === '' || v === false) continue;
-      args.push(`--${k}`, ...(v === true ? [] : [String(v)]));
-    }
-    return { command: join(ctx.installDir, cline.bin()), args, env };
-  },
-};
-
-/**
- * Oh My Pi's own folders: its config root is a name under the home folder (PI_CONFIG_DIR), so the agent's
- * folder is given relative to it – and HOME itself only when that cannot be (another drive), since the
- * commands the agent runs take HOME too (git's identity, Maven's repository).
- */
-/** Oh My Pi's built-in model providers, as its pinned version lists them (agents/schemas/omp.json) */
-function ompProviders(): string[] {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const file = [join(here, '..', '..', '..', 'agents', 'schemas', 'omp.json'), join(here, '..', '..', 'agents', 'schemas', 'omp.json')].find((f) => existsSync(f));
-  try {
-    return file ? ((JSON.parse(readFileSync(file, 'utf8')) as { providers?: string[] }).providers ?? []) : [];
-  } catch {
-    return [];
-  }
-}
-
-function ompHome(dir: string): Record<string, string> {
-  const rel = relative(homedir(), dir);
-  if (rel && !isAbsolute(rel)) return { PI_CONFIG_DIR: rel };
-  return { HOME: dir, USERPROFILE: dir, PI_CONFIG_DIR: '.omp' };
-}
-
-export const omp: AgentSpec = {
-  id: 'omp',
-  title: 'Oh My Pi',
-  get version() { return agentLock().omp.version; },
-  bin: (p) => lockBin('omp', p),
-  acpMcp: true,
-  modelValue: (id) => `kurultay/${id}`,
-  interactive: (args) => args.filter((a) => a !== 'acp'),
-  unixShell: true,
-  locked: [
-    ...['modelRoles', 'enabledModels', 'disabledProviders', 'modelProviderOrder', 'retry.fallbackChains', 'providers', 'auth'].map((key) => ({ key, why: WHY.gateway })),
-    ...['fetch', 'browser', 'web_search', 'computer', 'exa', 'memory', 'collab', 'marketplace', 'spotlight'].map((key) => ({ key, why: WHY.offline })),
-    ...['telemetry'].map((key) => ({ key, why: WHY.telemetry })),
-    { key: 'update', why: WHY.update },
-    ...['share'].map((key) => ({ key, why: WHY.offline })),
-    ...['tools.approvalMode', 'tools.approval', 'tools.restrictedFolders'].map((key) => ({ key, why: WHY.permissions })),
-    ...['mcp.startupTimeoutMs', 'tools.commands'].map((key) => ({ key, why: WHY.mcp })),
-    ...['task.maxRecursionDepth', 'ask.enabled'].map((key) => ({ key, why: WHY.permissions })),
-  ],
-  prepare(ctx) {
-    const root = ensure(join(ctx.home, 'omp'));
-    const agentDir = ensure(join(root, 'agent'));
-    // Oh My Pi asks over ACP before bash, edit, delete and move (Kurultay answers, as Ask before says); its other
-    // questions need a form dialog Kurultay does not offer and would be refused unseen – so the mode is
-    // "write" (workspace writes go on, those four are asked) unless nothing is to be asked at all
-    const mode = ctx.permissions === 'auto' ? 'yolo' : 'write';
-    // what reaches the internet or asks of its own; a review changes and runs nothing (Kurultay's tools still work)
-    const deny = ['task', 'browser', 'web_search', 'generate_image', 'tts', 'github', 'gitlab', ...(ctx.unattended ? ['ask'] : []), ...(ctx.permissions === 'read-only' ? ['write', 'edit', 'ast_edit', 'delete', 'move', 'bash', 'eval'] : [])];
-    const locked = {
-      // only the gateway: the built-in providers (some look for models on the internet when they start) are off
-      disabledProviders: ompProviders().filter((p) => p !== 'kurultay'),
-      modelRoles: Object.fromEntries(['default', 'slow', 'plan', 'task', 'advisor'].map((r) => [r, `kurultay/${autoOf(ctx).id}`]).concat(['smol', 'commit', 'tiny', 'memory', 'widget'].map((r) => [r, `kurultay/${fastOf(ctx).id}`]))),
-      // every tool given to the model as a tool (MCP tools too: not behind a bash command of their own)
-      tools: { approvalMode: mode, approval: Object.fromEntries(deny.map((t) => [t, 'deny'])), commands: false },
-      fetch: { enabled: false },
-      browser: { enabled: false },
-      web_search: { enabled: false },
-      computer: { enabled: false },
-      // no sub-agents (as with OpenCode: their questions and their work stay out of Kurultay's sight)
-      task: { maxRecursionDepth: 0 },
-      // a run nobody watches: no tool that asks the user (not only refused – not offered)
-      ...(ctx.unattended ? { ask: { enabled: false } } : {}),
-      memory: { backend: 'off' },
-      // Kurultay's MCP tools (a review's review_comment) are there from the first request
-      mcp: { startupTimeoutMs: 0 },
-      providers: { webKeyless: false },
-      telemetry: { otlpExportEnabled: false },
-      update: { auto: false },
-    };
-    const cfg = merge(userSettings(omp, ctx.settings), locked);
-    // YAML files: JSON is YAML
-    writeFileSync(join(agentDir, 'config.yml'), JSON.stringify(cfg, null, 2));
-    const models = ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, contextWindow: m.context, maxTokens: m.output }));
-    writeFileSync(join(agentDir, 'models.yml'), JSON.stringify({ providers: { kurultay: { baseUrl: ctx.baseUrl, api: 'openai-completions', apiKey: ctx.apiKey, models } } }, null, 2));
-    const env: Record<string, string> = {
-      ...ctx.fenceEnv,
-      ...ompHome(root),
-      PI_CODING_AGENT_DIR: agentDir,
-      PI_NATIVES_DIR: ensure(join(root, 'natives')),
-      // Bun's cache of the transpiled program: in the agent's folder, not in the user's home
-      BUN_RUNTIME_TRANSPILER_CACHE_PATH: ensure(join(root, 'bun-transpiler-cache')),
-      OMP_SKIP_SETUP: '1',
-      PI_NO_TITLE: '1',
-      OTEL_SDK_DISABLED: 'true',
-    };
-    const script = join(ctx.installDir, agentLock().omp.npmLock!.script);
-    // the agent's runtime (Bun) is shipped with it; every model call stays on Kurultay's gateway (--offline)
-    return { command: join(ctx.installDir, omp.bin()), args: [script, 'acp', '--offline'], env };
-  },
-};
-
-export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen, goose, cline, omp };
+export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen };
 
 export function isAgentId(x: unknown): x is AgentId {
   return typeof x === 'string' && (AGENT_IDS as string[]).includes(x);

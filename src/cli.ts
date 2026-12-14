@@ -47,15 +47,14 @@ export function parseArgs(argv: string[]): Args {
 
 const HELP = `${color.bold('kurultay')} ${VERSION} — offline coding with ready-made agents on all your local LLMs
 
-The work is done by a bundled agent (OpenCode by default; Goose, Cline and one more – see
-THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
+The work is done by a bundled agent (OpenCode by default, or one more – see THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
 at a time, the others as backups), keeps it off the internet, and does the Jira and GitLab work.
 
 Usage: kurultay                 the agent's own terminal interface (same as kurultay tui)
        kurultay <command> [options]
 
 Commands:
-  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen|goose|cline|omp)
+  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen)
   run "<task>"         The agent does the task in the project folder; it asks before commands
                          --agent <name>   --yes (ask nothing)   --continue (go on with the last conversation)
   ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)

@@ -59,9 +59,6 @@ export const UPDATE_URL = 'https://argejira02.arge2004.com.tr/download/attachmen
 const AGENT_OPTIONS: SettingOption[] = [
   { value: 'opencode', label: 'OpenCode', help: 'The default. A coding agent with its own tools for reading, editing, searching and running commands; it resumes its sessions.' },
   { value: 'qwen', label: 'Qwen Code', help: 'A coding agent made for the Qwen coder models; it runs on the Node.js inside Kurultay.' },
-  { value: 'goose', label: 'Goose', help: 'A general agent with a developer toolkit (shell, editor); it asks before every action unless told not to.' },
-  { value: 'cline', label: 'Cline', help: 'A coding agent with plan and act modes; it takes MCP servers from its own settings file.' },
-  { value: 'omp', label: 'Oh My Pi', help: 'A coding agent with its own shell and Unix tools built in (the same on Windows), language servers and a debugger; it runs on the Bun shipped with it.' },
 ];
 
 /**

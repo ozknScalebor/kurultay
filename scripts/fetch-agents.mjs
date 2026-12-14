@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Install the pinned ready-made agents (agents.lock.json) into vendor/agents/<id>.
- *   node scripts/fetch-agents.mjs [opencode qwen goose cline omp] [--platform=linux-x64|win32-x64] [--dir=vendor/agents]
+ *   node scripts/fetch-agents.mjs [opencode qwen] [--platform=linux-x64|win32-x64] [--dir=vendor/agents]
  * npm packages are checked against the pinned integrity before install (an agent of many packages: every one of
  * them, by the package-lock.json of agents/<id>); downloads against the pinned sha256.
  * Needs the network (npm registry, GitHub releases) – run it on a connected machine or in CI, then ship the folder.

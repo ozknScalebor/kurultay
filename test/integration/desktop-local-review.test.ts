@@ -187,9 +187,9 @@ describe('desktop service: a local review', () => {
     script = (step) => [comment('src/math.js', 2, 'minor', 'Swap the bounds.', { suggestion: '  if (min > max) [min, max] = [max, min];\n  // swapped' }), comment('src/math.js', 3, 'major', 'Upper bound.', { suggestion: '  return Math.min(Math.max(value, min), max);' }), call('finish', { summary: 'two' })][step];
     // another agent for this one review
     await assert.rejects(svc.call('local.start', { root: proj, agent: 'openhands' }), /no such agent: openhands/);
-    await svc.call('local.start', { root: proj, agent: 'goose' });
+    await svc.call('local.start', { root: proj, agent: 'qwen' });
     const r = await ended();
-    assert.match(r.agent ?? '', /^Test agent \(Goose\) /);
+    assert.match(r.agent ?? '', /^Test agent \(Qwen Code\) /);
     const a = (await svc.call('local.apply', { root: proj, finding: 'f1' })) as LocalReviewState;
     assert.equal(readFileSync(join(proj, 'src/math.js'), 'utf8'), was.replace('  if (min > max) return value;', '  if (min > max) [min, max] = [max, min];\n  // swapped'));
     assert.deepEqual(a.findings.map((f) => [f.id, f.state, f.line, f.reviewedLine]), [['f1', 'applied', 2, 2], ['f2', 'open', 4, 3]]);

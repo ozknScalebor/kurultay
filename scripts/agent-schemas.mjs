@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global setTimeout, fetch */
+/* global setTimeout */
 /**
  * The settings of each bundled agent, as Settings › Agents › Agent Core shows them: written to
  * agents/schemas/<id>.json from the agent's pinned version itself, never by hand.
@@ -7,13 +7,10 @@
  *   OpenCode  – the Config schema of `opencode serve` (GET /doc: types, values, nesting), with the
  *               descriptions the binary annotates its config with
  *   Qwen Code – getSettingsSchema() of the package (label, category, default, description, options)
- *   Goose     – the environment-variable reference of its documentation at the pinned tag
- *               (github.com/aaif-goose/goose, documentation/docs/guides/environment-variables.md)
- *   Cline     – the options of `cline --help` (its ACP mode takes its settings as options)
  *
  * Run after `npm run fetch-agents` (the agents in vendor/agents) whenever agents.lock.json changes:
- *   node scripts/agent-schemas.mjs [--only opencode,qwen,goose,cline,omp]
- * Goose needs the network once (GitHub); the others run offline. The test of the schemas checks
+ *   node scripts/agent-schemas.mjs [--only opencode,qwen]
+ * Both run offline. The test of the schemas checks
  * that each file names the pinned version.
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -31,7 +28,7 @@ const platform = process.platform === 'win32' ? 'win32-x64' : 'linux-x64';
 const entry = (id) => LOCK.agents[id];
 const binOf = (id) => join(VENDOR, id, (entry(id).npm ?? entry(id).download ?? entry(id).npmLock.platforms)[platform].bin);
 const versionOf = (id) => entry(id).version;
-const only = (process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? process.argv[process.argv.indexOf('--only') + 1] ?? '').split(',').filter((x) => /^(opencode|qwen|goose|cline|omp)$/.test(x));
+const only = (process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? process.argv[process.argv.indexOf('--only') + 1] ?? '').split(',').filter((x) => /^(opencode|qwen)$/.test(x));
 
 /** a scratch home: nothing of the agents' runs here lands in the user's */
 const scratch = () => mkdtempSync(join(tmpdir(), 'k-schema-'));
@@ -200,84 +197,7 @@ async function qwen() {
   write('qwen', settings, `getSettingsSchema() of @qwen-code/qwen-code (${chunk})`);
 }
 
-// ------------------------------------------------------------------ Goose
-
-async function goose() {
-  const tag = `v${versionOf('goose')}`;
-  const url = `https://raw.githubusercontent.com/aaif-goose/goose/${tag}/documentation/docs/guides/environment-variables.md`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const md = await res.text();
-  const settings = [];
-  let group = 'General';
-  const clean = (s) => s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`/g, '').replace(/<br\s*\/?>/g, ' ').replace(/\*\*/g, '').trim();
-  for (const line of md.split('\n')) {
-    const h = line.match(/^#{2,3}\s+(.+)/);
-    if (h) group = clean(h[1]);
-    const row = line.match(/^\|\s*`([A-Z][A-Z0-9_]+)`\s*\|(.*)\|\s*$/);
-    if (!row) continue;
-    const cells = row[2].split('|').map(clean);
-    const [purpose = '', values = '', def = ''] = cells;
-    if (settings.some((s) => s.key === row[1])) continue;
-    const opts = values.match(/^"[^"]+"(?:,\s*"[^"]+")+$/) ? values.split(',').map((x) => x.trim().replace(/^"|"$/g, '')) : undefined;
-    const type = /^(true|false|"true", "false"|Boolean)/i.test(values) || /^(true|false)$/i.test(def) ? 'boolean' : opts ? 'enum' : /integer|number|seconds|\d/i.test(values) && !/[a-z]{4,}/i.test(values.replace(/integer|number|seconds|positive|minutes/gi, '')) ? 'number' : 'text';
-    settings.push({ key: row[1], group, type, description: purpose, ...(values ? { values } : {}), ...(def && !/^none$|^-$|^n\/a$/i.test(def) ? { default: def } : {}), ...(opts ? { options: opts } : {}) });
-  }
-  write('goose', settings, `${url}`);
-}
-
-// ------------------------------------------------------------------ Cline
-
-async function cline() {
-  const home = scratch();
-  const help = execFileSync(binOf('cline'), ['--help'], { env: { ...offlineEnv(home), CLINE_TELEMETRY_DISABLED: '1', CLINE_NO_AUTO_UPDATE: '1' }, encoding: 'utf8' });
-  const lines = help.split('\n');
-  const settings = [];
-  let cur;
-  for (const line of lines) {
-    const m = line.match(/^\s{2}(?:-\w,\s)?--([\w-]+)(?:\s<([\w-]+)>)?\s{2,}(.*)$/);
-    if (m) {
-      cur = { key: m[1], group: 'Options', type: m[2] ? (/count|seconds/.test(m[2]) ? 'number' : 'text') : 'boolean', description: m[3].trim() };
-      settings.push(cur);
-      continue;
-    }
-    if (cur && /^\s{20,}\S/.test(line)) cur.description += ` ${line.trim()}`;
-    else if (!line.trim() || /^\S/.test(line)) cur = undefined;
-  }
-  for (const s of settings) {
-    const d = s.description.match(/\(default:\s*([^)]+)\)/);
-    if (d) s.default = d[1].trim();
-    const opts = s.description.match(/:\s*([a-z]+(?:\|[a-z]+)+)/);
-    if (opts) { s.type = 'enum'; s.options = opts[1].split('|'); }
-  }
-  write('cline', settings.filter((s) => !['help', 'version'].includes(s.key)), 'cline --help');
-}
-
-// ------------------------------------------------------------------ Oh My Pi
-
-/** its settings registry (every domain's register() calls), read by the Bun it ships with, in a scratch home */
-async function omp() {
-  const dir = join(VENDOR, 'omp');
-  const pkg = join(dir, 'node_modules', '@oh-my-pi', 'pi-coding-agent', 'src', 'config', 'all-settings.ts');
-  const home = scratch();
-  const script = join(home, 'schema.ts');
-  const descriptors = join(dir, 'node_modules', '@oh-my-pi', 'pi-catalog', 'src', 'provider-models', 'descriptors.ts');
-  writeFileSync(script, `import { orderedSettings } from ${JSON.stringify(pathToFileURL(pkg).href)};
-import { PROVIDER_DESCRIPTORS } from ${JSON.stringify(pathToFileURL(descriptors).href)};
-const TYPES = { boolean: 'boolean', number: 'number', enum: 'enum', string: 'text', array: 'list', record: 'json' };
-const plain = (v) => (v === undefined || typeof v === 'function' ? undefined : JSON.parse(JSON.stringify(v)));
-console.log(JSON.stringify({ providers: PROVIDER_DESCRIPTORS.map((d) => d.providerId).sort(), settings: orderedSettings().map((s) => {
-  const d = s.definition;
-  const ui = d.ui ?? {};
-  const text = d.description ?? ui.description;
-  return { key: s.id, group: ui.tab ? ui.tab[0].toUpperCase() + ui.tab.slice(1) : 'Other', type: TYPES[d.type] ?? 'json', ...(ui.label ? { label: ui.label } : {}), ...(text ? { description: text } : {}), ...(plain(d.default) !== undefined ? { default: plain(d.default) } : {}), ...(d.values ? { options: [...d.values] } : {}) };
-}) }));`);
-  const out = JSON.parse(execFileSync(binOf('omp'), [script], { cwd: home, env: offlineEnv(home), encoding: 'utf8', maxBuffer: 64 << 20 }));
-  // its built-in model providers: Kurultay switches every one off (some look for models on the internet at start)
-  write('omp', out.settings, 'the settings registry of @oh-my-pi/pi-coding-agent (src/config/all-settings.ts), read with its Bun', { providers: out.providers });
-}
-
-const jobs = { opencode, qwen, goose, cline, omp };
+const jobs = { opencode, qwen };
 for (const id of only.length ? only : Object.keys(jobs)) {
   try {
     await jobs[id]();

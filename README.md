@@ -22,7 +22,7 @@ using every model you give them. When one model stops answering, the next one ca
 |---|---|
 | **Works offline** | Everything ships in one package: the app, the agents and their runtimes. Nothing is downloaded on the target machine, and every outgoing connection of an agent is refused. |
 | **Uses all your models** | Point it at OpenAI-compatible endpoints (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM …). Each model is measured once; the best one works, the others take over when it hangs or fails. |
-| **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, Goose, Cline, Oh My Pi and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). |
+| **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). |
 | **Jira → merge request** | Issues that mention `@kurultay` become a branch, a Conventional Commits commit and a GitLab merge request. Kurultay follows its pipeline and review comments, and resolves the threads it addresses. |
 | **Reviews** | GitLab merge requests and uncommitted local changes are reviewed line by line by an agent that cannot change anything. |
 | **Nothing in your project** | Kurultay and the agents keep their state in `~/.kurultay/`. Every turn can be discarded file by file. |
@@ -40,7 +40,7 @@ flowchart LR
     R["Merge request review"]
   end
   subgraph K["Kurultay"]
-    A["Coding agent<br/>(OpenCode, Goose, …)"]
+    A["Coding agent<br/>(OpenCode, …)"]
     G["Local gateway<br/>127.0.0.1"]
   end
   subgraph M["Your LLM servers"]

@@ -57,63 +57,6 @@
           "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js"
         }
       }
-    },
-    "goose": {
-      "title": "Goose",
-      "version": "1.63.0",
-      "license": "Apache-2.0",
-      "homepage": "https://github.com/aaif-goose/goose",
-      "download": {
-        "linux-x64": {
-          "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.bz2",
-          "sha256": "0d05907fc27413e74c9b1cde6d53a3756aeffac6f2ceca17eb161e7030a4ea6e",
-          "bin": "goose"
-        },
-        "win32-x64": {
-          "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-pc-windows-msvc.zip",
-          "sha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f",
-          "bin": "goose-package/goose.exe"
-        }
-      }
-    },
-    "cline": {
-      "title": "Cline",
-      "version": "3.0.76",
-      "license": "Apache-2.0",
-      "homepage": "https://cline.bot",
-      "npm": {
-        "linux-x64": {
-          "package": "@cline/cli-linux-x64",
-          "integrity": "sha512-BsRfpyiViEkw/Q3CvxjfS5gzEi1Yf11jZYOQFt7GArvk0WSyd2ufL2SX28C4mnqyR7n7RsBSoNqyyJrqnpla7A==",
-          "bin": "node_modules/@cline/cli-linux-x64/bin/cline"
-        },
-        "win32-x64": {
-          "package": "@cline/cli-windows-x64",
-          "integrity": "sha512-FgrljK97kMhEcikU9Jyvd3NasmLAxZ6Bn0W03applOijXROBvdfDYoHInV3kdOgZzzlhXYn77lY2e4ZmCZXzww==",
-          "bin": "node_modules/@cline/cli-windows-x64/bin/cline.exe"
-        }
-      }
-    },
-    "omp": {
-      "title": "Oh My Pi",
-      "version": "19.6.0",
-      "license": "MIT",
-      "homepage": "https://github.com/can1357/oh-my-pi",
-      "npmLock": {
-        "dir": "agents/omp",
-        "script": "node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
-        "platforms": {
-          "linux-x64": {
-            "bin": "node_modules/@oven/bun-linux-x64/bin/bun"
-          },
-          "win32-x64": {
-            "bin": "node_modules/@oven/bun-windows-x64/bin/bun.exe"
-          }
-        },
-        "licenses": [
-          "bun"
-        ]
-      }
     }
   }
 }
