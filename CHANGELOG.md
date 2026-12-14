@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.2
 
 - **Two bundled agents: OpenCode and one more.** Goose, Cline and Oh My Pi are out of the package for now (with Oh My Pi's Bun runtime); they come back one by one in later versions. A settings.json that still names one of them for sessions, Jira or reviews sends that work to OpenCode.
 - **The computer stays as it is.** Agents are told not to download, install or change settings outside the project to get a build to run (a JDK fetched into the Maven toolchains, choco install, upstream code fetched): they say what is missing and go on without it.
