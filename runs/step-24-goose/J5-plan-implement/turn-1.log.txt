@@ -1,0 +1,532 @@
+## Work – 39 steps (1:00) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [1K]
+      doc/  [0]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [748]
+    pdfsam-core/  [684]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [65]
+    pdfsam-docs/  [635]
+      development/  [0]
+      graphics/  [0]
+      news-template/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [16]
+    pdfsam-fonts/  [660]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [41]
+    pdfsam-gui/  [803]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [184]
+    pdfsam-i18n/  [716]
+      po/  [0]
+      src/  [0]
+      LICENSE.txt  [619]
+      README.txt  [9]
+      autopo.ooo  [5]
+      extract-pot.sh  [2]
+      pom.xml  [81]
+    pdfsam-model/  [683]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [64]
+    pdfsam-persistence/  [657]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [38]
+    pdfsam-service/  [718]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [99]
+    pdfsam-test/  [677]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [58]
+    pdfsam-themes/  [658]
+      src/  [0]
+      LICENSE.txt  [619]
+      pom.xml  [39]
+    pdfsam-tools/  [0]
+      pdfsam-alternate-mix/  [0]
+      pdfsam-backpages/  [0]
+      pdfsam-extract/  [0]
+      pdfsam-merge/  [0]
+      pdfsam-rotate/  [0]
+      pdfsam-simple-split/  [0]
+      pdfsam-split-by-bookmarks/  [0]
+      pdfsam-split-by-size/  [0]
+0:03 RUN running `dir /b D:\a\_temp\run-work\pdfsam\pdfsam`
+    $ dir /b D:\a\_temp\run-work\pdfsam\pdfsam
+    .github
+    .gitignore
+    CONTRIBUTING.md
+    LICENSE
+    pdfsam-basic
+    pdfsam-core
+    pdfsam-docs
+    pdfsam-fonts
+    pdfsam-gui
+    pdfsam-i18n
+    pdfsam-model
+    pdfsam-persistence
+    pdfsam-service
+    pdfsam-test
+    pdfsam-themes
+    pdfsam-tools
+    pdfsam-ui-components
+    pom.xml
+    publiccode.yml
+    README.md
+0:03 WAIT the agent asks: The agent wants to run: shell · dir /b D:\a\_temp\run-work\pdfsam\pdfsam
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b D:\a\_temp\run-work\pdfsam\pdfsam
+0:07 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /i /m "lastModified" *.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /i /m "lastModified" *.java
+    pdfsam-gui\src\main\java\org\pdfsam\gui\components\info\SummaryTab.java
+    pdfsam-gui\src\test\java\org\pdfsam\gui\components\info\SummaryTabTest.java
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java
+0:07 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate
+    src/  [45]
+      main/  [40]
+        java/  [39]
+          org/  [0]
+            pdfsam/  [0]
+              tools/  [0]
+                rotate/  [0]
+          module-info.java  [39]
+        resources/  [1]
+          META-INF/  [1]
+            services/  [1]
+              org.pdfsam.model.tool.Tool  [1]
+      test/  [5]
+        java/  [0]
+          org/  [0]
+            pdfsam/  [0]
+              tools/  [0]
+                rotate/  [0]
+        resources/  [5]
+          tinylog-test.properties  [5]
+    LICENSE.txt  [619]
+    pom.xml  [95]
+    
+0:07 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+0:10 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components...…
+    move/  [379]
+      MoveSelectedRequest.java  [34]
+      MoveType.java  [151]
+      MultipleSelectionAndFocus.java  [86]
+      SelectionAndFocus.java  [61]
+      SingleSelectionAndFocus.java  [47]
+    DuplicateSelectedEvent.java  [30]
+    DuplicateType.java  [29]
+    FileColumn.java  [92]
+    IndexColumn.java  [65]
+    IntColumn.java  [82]
+    LoadingColumn.java  [127]
+    LongColumn.java  [133]
+    MultipleSelectionPane.java  [114]
+    PaceColumn.java  [83]
+    PageRangesColumn.java  [84]
+    ReverseColumn.java  [52]
+    SelectedPagesColumn.java  [88]
+    SelectionChangedEvent.java  [116]
+    SelectionTable.java  [767]
+    SelectionTableColumn.java  [109]
+    SelectionTableRowData.java  [105]
+    SelectionTableToolbar.java  [231]
+    TableColumnProvider.java  [32]
+    TooltippedTableCell.java  [56]
+    TooltippedTextFieldTableCell.java  [101]
+    
+0:10 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-...…
+    RotateOptionsPane.java  [105]
+    RotateParametersBuilder.java  [102]
+    RotateSelectionPane.java  [68]
+    RotateTool.java  [117]
+    RotateToolPanel.java  [123]
+    
+0:13 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java & echo ===== & type pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java & echo ===== & type pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 26/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.scene.control.TableColumn.CellDataFeatures;
+    import javafx.util.Callback;
+    
+    import java.util.Comparator;
+    
+    import static java.util.Optional.ofNullable;
+    
+    /**
+     * Definition of a column in the selection table
+     *
+     * @param <T> type of the column data
+     * @author Andrea Vacondio
+     */
+    public interface SelectionTableColumn<T> extends TableColumnProvider<T> {
+    
+        /**
+         * @return the title for the column
+         */
+        String getColumnTitle();
+    
+        /**
+         * @return the comparator used to sort the elements
+         */
+        Comparator<T> comparator();
+    
+        /**
+         * @return the cell factory used to create the {@link TableCell}
+         */
+        default Callback<TableColumn<SelectionTableRowData, T>, TableCell<SelectionTableRowData, T>> cellFactory() {
+            return new Callback<>() {
+                @Override
+                public TableCell<SelectionTableRowData, T> call(TableColumn<SelectionTableRowData, T> param) {
+                    return new TableCell<>() {
+                        @Override
+                        public void updateItem(final T item, boolean empty) {
+                            super.updateItem(item, empty);
+                            if (empty || item == null) {
+0:13 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.rotate;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the rotate module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class RotateSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<RotateParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+                        .forEach(i -> builder.addInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()));
+                if (!builder.hasInput()) {
+0:13 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+0:14 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+0:21 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "LAST_MODIFIED" *.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "LAST_MODIFIED" *.java
+    pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:47:                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:52:                LongColumn.LAST_MODIFIED);
+    pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java:85:    LAST_MODIFIED {
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:55:        assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:73:        assertEquals(Long.MAX_VALUE, LongColumn.LAST_MODIFIED.getObservableValue(data).getValue());
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:117:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:64:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:65:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+0:21 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /s /b pdfsam-tools\pdfsam-rotate\src\test & echo ===== & type pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateToolPanel.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /s /b pdfsam-tools\pdfsam-rotate\src\test & echo ===== & type pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateToolPanel.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\resources
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\RotateOptionsPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\RotateParametersBuilderTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\RotateSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\TestCycles.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\test\resources\tinylog-test.properties
+    ===== 
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 03/10/22
+     * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.rotate;
+    
+    import jakarta.inject.Inject;
+    import jakarta.inject.Named;
+    import javafx.geometry.Pos;
+    import javafx.scene.control.TitledPane;
+    import javafx.scene.layout.Priority;
+    import javafx.scene.layout.VBox;
+    import org.pdfsam.eventstudio.annotation.EventListener;
+    import org.pdfsam.eventstudio.annotation.EventStation;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.ui.components.io.BrowsableOutputDirectoryField;
+    import org.pdfsam.ui.components.io.PdfDestinationPane;
+    import org.pdfsam.ui.components.prefix.PrefixPane;
+    import org.pdfsam.ui.components.support.Views;
+    import org.pdfsam.ui.components.tool.BaseToolPanel;
+    import org.pdfsam.ui.components.tool.Footer;
+    import org.sejda.model.prefix.Prefix;
+    
+    import java.util.Map;
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    import static org.pdfsam.tools.rotate.RotateTool.TOOL_ID;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public class RotateToolPanel extends BaseToolPanel {
+        private final RotateSelectionPane selectionPane = new RotateSelectionPane(TOOL_ID);
+0:21 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+0:22 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /s /b p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /s /b p...…
+0:27 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\RotateSelectionPaneTest.java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-tools\pdfsam-rotate\src\test\java\org\pdfsam\tools\rotate\RotateSelectionPaneTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 10/set/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.rotate;
+    
+    import org.junit.jupiter.api.BeforeEach;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    
+    import java.io.File;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.util.Set;
+    import java.util.function.Consumer;
+    
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.ArgumentMatchers.any;
+    import static org.mockito.ArgumentMatchers.anyString;
+    import static org.mockito.ArgumentMatchers.eq;
+    import static org.mockito.Mockito.doThrow;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.never;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(JavaFxThreadInitializeExtension.class)
+    public class RotateSelectionPaneTest {
+    
+        private static final String TOOL = "TOOL";
+    
+        @RegisterExtension
+        public ClearEventStudioExtension clear = new ClearEventStudioExtension(TOOL);
+0:27 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n "MultipleSelectionPane(" pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java & findstr /n "columns\|getColumns" pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\m…
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n "MultipleSelectionPane(" pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java & findstr /n "columns\|getColumns" pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple…
+    56:    public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+    
+    Command exited with code 1
+    ! failed
+0:27 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+0:28 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+0:32 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java | Select-Object -Skip 45 -First 35"`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java | Select-Object -Skip 45 -First 35"
+     * process
+     *
+     * @author Andrea Vacondio
+     */
+    public class MultipleSelectionPane extends BorderPane implements ToolBound, RestorableView {
+    
+        private String toolBinding = StringUtils.EMPTY;
+        private final SelectionTable table;
+        private SimpleIntegerProperty totalValue = new SimpleIntegerProperty(-1);
+    
+        public MultipleSelectionPane(String toolBinding, boolean canDuplicate, boolean canMove,
+                TableColumnProvider<?>... columns) {
+            requireArg(columns.length > 0, "No column has been selected");
+            this.toolBinding = defaultString(toolBinding);
+            setTop(new SelectionTableToolbar(toolBinding, canMove));
+            table = new SelectionTable(toolBinding, canDuplicate, canMove, columns);
+            setCenter(table);
+        }
+    
+        public void showTotalPagesLabel() {
+            var total = new Label();
+            total.setId("total-label");
+            total.setAccessibleRoleDescription(i18n().tr("Number of total pages"));
+            totalValue.addListener((observable, oldValue, newValue) -> Platform.runLater(() -> {
+                total.setText(i18n().tr("Total pages: {0}", newValue.toString()));
+                total.notifyAccessibleAttributeChanged(AccessibleAttribute.TEXT);
+            }));
+            totalValue.set(0);
+            setBottom(total);
+            eventStudio().add(PdfLoadRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+                    ReferenceStrength.STRONG);
+            eventStudio().add(DuplicateSelectedEvent.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+                    ReferenceStrength.STRONG);
+            eventStudio().add(ClearToolRequest.class, this::onTableItemsChange, toolBinding(), Integer.MAX_VALUE,
+                    ReferenceStrength.STRONG);
+0:32 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+0:40 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "getColumns" pdfsam-tools\src *.java 2>nul | findstr /i "test"`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "getColumns" pdfsam-tools\src *.java 2>nul | findstr /i "test"
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+0:40 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+0:44 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "getColumns" pdfsam-gui\src\test\*.java pdfsam-ui-components\src\test\*.java 2>nul`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s /n "getColumns" pdfsam-gui\src\test\*.java pdfsam-ui-components\src\test\*.java 2>nul
+    (no output)
+    
+    Command exited with code 1
+    ! failed
+0:44 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /s ...…

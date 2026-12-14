@@ -1,0 +1,998 @@
+## Work – 143 steps (8:48) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: analyze · D:\a\_temp\run-work\humanize\humanize
+    FOCUS: intword (1 defs, 7 refs)
+    
+    DEF src\humanize\number.py:intword:224
+    
+    IN (tests):
+      src\humanize\number.py:intword:224
+        → tests\test_i18n.py:test_intword_i18n:282
+        → tests\test_i18n.py:test_intword_unit_has_no_format_placeholder:482
+        → tests\test_number.py:test_intword:147
+        → tests\test_number.py:test_intword_rounding_rollover:151
+    
+    OUT:
+      src\humanize\number.py:intword:224 → src\humanize\i18n.py:_ngettext:131 → src\humanize\i18n.py:get_translation:55
+      src\humanize\number.py:intword:224
+        → src\humanize\i18n.py:decimal_separator:207
+        → src\humanize\number.py:_format_not_finite:81
+    
+    13 files analyzed
+    
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\humanize\humanize
+    docs/  [47]
+      css/  [10]
+        code_select.css  [10]
+      filesize.md  [3]
+      i18n.md  [3]
+      index.md  [16]
+      lists.md  [3]
+      number.md  [3]
+      requirements.txt  [6]
+      time.md  [3]
+    scripts/  [24]
+      update-translations.sh  [24]
+    src/  [1K]
+      humanize/  [1K]
+        locale/  [0]
+        __init__.py  [58]
+        filesize.py  [111]
+        i18n.py  [213]
+        lists.py  [40]
+        number.py  [614]
+        py.typed  [0]
+        time.py  [701]
+    tests/  [1K]
+      __init__.py  [0]
+      test_benchmarks.py  [82]
+      test_filesize.py  [103]
+      test_i18n.py  [490]
+      test_lists.py  [31]
+      test_number.py  [379]
+      test_time.py  [884]
+    LICENCE  [20]
+    README.md  [263]
+    RELEASING.md  [23]
+    mkdocs.yml  [41]
+    pyproject.toml  [130]
+    requirements-mypy.txt  [4]
+    tox.ini  [58]
+    
+0:05 RUN running `type src\humanize\number.py`
+    $ type src\humanize\number.py
+    """Humanizing functions for numbers."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"bisect"}
+    
+    import bisect
+    
+    from .i18n import _gettext as _
+    from .i18n import _gettext_noop as N_
+    from .i18n import _ngettext, decimal_separator, thousands_separator
+    from .i18n import _ngettext_noop as NS_
+    from .i18n import _pgettext as P_
+    from .i18n import _pgettext_noop as PS_
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        from collections.abc import Callable
+        from typing import TypeAlias
+    
+        # This type can be better defined by typing.SupportsFloat
+        # but that's a Python 3.8 only typing option.
+        NumberOrString: TypeAlias = float | str
+    
+    
+    _SUPERSCRIPT_MAP = {
+        "0": "⁰",
+        "1": "¹",
+        "2": "²",
+        "3": "³",
+        "4": "⁴",
+        "5": "⁵",
+        "6": "⁶",
+        "7": "⁷",
+        "8": "⁸",
+        "9": "⁹",
+        "-": "⁻",
+    }
+    _SUPERSCRIPT_TRANS = str.maketrans(_SUPERSCRIPT_MAP)
+    
+    _ORDINAL_SUFFIXES = {
+        "male": (
+            PS_("0 (male)", "th"),
+            PS_("1 (male)", "st"),
+            PS_("2 (male)", "nd"),
+            PS_("3 (male)", "rd"),
+            PS_("4 (male)", "th"),
+            PS_("5 (male)", "th"),
+            PS_("6 (male)", "th"),
+            PS_("7 (male)", "th"),
+            PS_("8 (male)", "th"),
+            PS_("9 (male)", "th"),
+        ),
+        "female": (
+            PS_("0 (female)", "th"),
+            PS_("1 (female)", "st"),
+            PS_("2 (female)", "nd"),
+            PS_("3 (female)", "rd"),
+            PS_("4 (female)", "th"),
+            PS_("5 (female)", "th"),
+0:05 WAIT the agent asks: The agent wants to run: shell · type src\humanize\number.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\humanize\number.py
+0:09 RUN running `type tests\test_number.py`
+    $ type tests\test_number.py
+    """Number tests."""
+    
+    from __future__ import annotations
+    
+    import math
+    import typing
+    
+    import pytest
+    
+    import humanize
+    from humanize import number
+    
+    
+    @pytest.mark.parametrize(
+        "test_input, expected",
+        [
+            ("1", "1st"),
+            ("2", "2nd"),
+            ("3", "3rd"),
+            ("4", "4th"),
+            ("11", "11th"),
+            ("12", "12th"),
+            ("13", "13th"),
+            ("101", "101st"),
+            ("102", "102nd"),
+            ("103", "103rd"),
+            ("111", "111th"),
+            ("something else", "something else"),
+            (None, "None"),
+            (math.nan, "NaN"),
+            (math.inf, "+Inf"),
+            (-math.inf, "-Inf"),
+            ("nan", "NaN"),
+            ("-inf", "-Inf"),
+        ],
+    )
+    def test_ordinal(test_input: str, expected: str) -> None:
+        assert humanize.ordinal(test_input) == expected
+    
+    
+    @pytest.mark.parametrize(
+        "test_args, expected",
+        [
+            ([100], "100"),
+            ([1000], "1,000"),
+            ([10123], "10,123"),
+            ([10311], "10,311"),
+            ([1_000_000], "1,000,000"),
+            ([1_234_567.25], "1,234,567.25"),
+            (["100"], "100"),
+            (["1000"], "1,000"),
+            (["10123"], "10,123"),
+            (["10311"], "10,311"),
+            (["1000000"], "1,000,000"),
+            (["1234567.1234567"], "1,234,567.1234567"),
+            (["1234567.1234567", 0], "1,234,567"),
+            (["1234567.1234567", 1], "1,234,567.1"),
+            (["1234567.1234567", 10], "1,234,567.1234567000"),
+            (["1234567", 1], "1,234,567.0"),
+            ([None], "None"),
+0:09 WAIT the agent asks: The agent wants to run: shell · type tests\test_number.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · type tests\test_number.py
+0:40 WAIT still working
+0:45 RUN running `type docs\number.md & type tox.ini & findstr /n "doctest addopts testpaths" pyproject.toml tox.ini`
+    $ type docs\number.md & type tox.ini & findstr /n "doctest addopts testpaths" pyproject.toml tox.ini
+    # Number
+    
+    ::: humanize.number
+    [tox]
+    requires =
+        tox>=4.32
+    env_list =
+        docs
+        lint
+        mypy
+        py{py3}
+        py{311-316}
+        py{314-316}t
+    
+    [testenv]
+    package = editable
+    deps =
+        babel
+    extras =
+        tests
+    pass_env =
+        FORCE_COLOR
+    commands_pre =
+        {[testenv:compile-translations]commands}
+    commands =
+        {envpython} -m pytest \
+          --cov humanize \
+          --cov tests \
+          --cov-report html \
+          --cov-report term \
+          --cov-report xml \
+          {posargs}
+    
+    [testenv:docs]
+    deps =
+        -r docs/requirements.txt
+    commands_pre =
+    commands =
+        mkdocs build
+    
+    [testenv:lint]
+    skip_install = true
+    deps =
+        prek
+    commands_pre =
+    commands =
+        prek run --all-files --show-diff-on-failure
+    
+    [testenv:mypy]
+    deps =
+        -r requirements-mypy.txt
+    commands_pre =
+    commands =
+        mypy . {posargs}
+    
+    [testenv:compile-translations]
+    skip_install = true
+    deps =
+        babel
+    commands =
+0:45 WAIT the agent asks: The agent wants to run: shell · type docs\number.md & type tox.ini & findstr /n "docte...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: shell · type docs\number.md & type tox.ini & findstr /n "docte...…
+1:20 WAIT still working
+1:21 EDIT editing src/humanize/number.py
+    ! failed
+1:23 RUN running `findstr /n "def intword" src\humanize\number.py & powershell -NoProfile -Command "Get-Content 'src\humanize\number.py' | Select-Object -Skip 220 -First 70"`
+    $ findstr /n "def intword" src\humanize\number.py & powershell -NoProfile -Command "Get-Content 'src\humanize\number.py' | Select-Object -Skip 220 -First 70"
+    21:    # This type can be better defined by typing.SupportsFloat
+    81:def _format_not_finite(value: float) -> str:
+    94:def ordinal(value: NumberOrString, gender: str = "male") -> str:
+    144:def intcomma(value: NumberOrString, ndigits: int | None = None) -> str:
+    224:def intword(value: NumberOrString, format: str = "%.1f") -> str:
+    233:        >>> intword("100")
+    235:        >>> intword("12400")
+    237:        >>> intword("1000000")
+    239:        >>> intword(1_200_000_000)
+    241:        >>> intword(8100000000000000000000000000000000)
+    243:        >>> intword(None)
+    245:        >>> intword("1234000", "%0.3f")
+    302:def apnumber(value: NumberOrString) -> str:
+    343:def fractional(value: NumberOrString) -> str:
+    414:def scientific(value: NumberOrString, precision: int = 2) -> str:
+    461:def clamp(
+    484:        >>> clamp(1, format=intword, floor=1e6, floor_token="under ")
+    539:def metric(value: float, unit: str = "", precision: int = 3) -> str:
+    )
+    
+    
+    def intword(value: NumberOrString, format: str = "%.1f") -> str:
+        """Converts a large integer to a friendly text representation.
+    
+        Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+        1_200_000 becomes "1.2 million" and "1_200_000_000" becomes "1.2 billion". Supports
+        up to decillion (33 digits) and googol (100 digits).
+    
+        Examples:
+            ```pycon
+            >>> intword("100")
+            '100'
+            >>> intword("12400")
+            '12.4 thousand'
+            >>> intword("1000000")
+            '1.0 million'
+            >>> intword(1_200_000_000)
+            '1.2 billion'
+            >>> intword(8100000000000000000000000000000000)
+            '8.1 decillion'
+            >>> intword(None)
+            'None'
+            >>> intword("1234000", "%0.3f")
+            '1.234 million'
+    
+            ```
+    
+        Args:
+            value (int, float, str): Integer to convert.
+            format (str): To change the number of decimal or general format of the number
+                portion.
+    
+        Returns:
+            str: Friendly text representation as a string, unless the value passed could not
+                be coaxed into an `int`.
+        """
+        import math
+    
+        try:
+            if not math.isfinite(float(value)):
+1:23 WAIT the agent asks: The agent wants to run: shell · findstr /n "def intword" src\humanize\number.py & powe...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:24 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "def intword" src\humanize\number.py & powe...…
+1:29 EDIT editing src/humanize/number.py
+    ! failed
+1:32 EDIT editing src/humanize/number.py
+1:36 EDIT editing src/humanize/number.py
+1:39 RUN running `powershell -NoProfile -Command "$i=0; Get-Content 'src\humanize\number.py' | ForEach-Object { $i++; if ($i -ge 222 -and $i -le 258) { '{0}: {1}' -f $i, $_ } }"`
+    $ powershell -NoProfile -Command "$i=0; Get-Content 'src\humanize\number.py' | ForEach-Object { $i++; if ($i -ge 222 -and $i -le 258) { '{0}: {1}' -f $i, $_ } }"
+    222: 
+    223: 
+    224: def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+    225:     """Converts a large integer to a friendly text representation.
+    226: 
+    227:     Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+    228:     1_200_000 becomes "1.2 million" and "1_200_000_000" becomes "1.2 billion". Supports
+    229:     up to decillion (33 digits) and googol (100 digits).
+    230: 
+    231: 
+    232:     Examples:
+    233:         ```pycon
+    234:         >>> intword("100")
+    235:         '100'
+    236:         >>> intword("12400")
+    237:         '12.4 thousand'
+    238:         >>> intword("1000000")
+    239:         '1.0 million'
+    240:         >>> intword(1_200_000_000)
+    241:         '1.2 billion'
+    242:         >>> intword(8100000000000000000000000000000000)
+    243:         '8.1 decillion'
+    244:         >>> intword(None)
+    245:         'None'
+    246:         >>> intword("1234000", "%0.3f")
+    247:         '1.234 million'
+    248: 
+    249:         ```
+    250: 
+    251:     Args:
+    252:         value (int, float, str): Integer to convert.
+    253:         format (str): To change the number of decimal or general format of the number
+    254:             portion.
+    255: 
+    256:     Returns:
+    257:         str: Friendly text representation as a string, unless the value passed could not
+    258:             be coaxed into an `int`.
+1:39 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$i=0; Get-Content 'src...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:40 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$i=0; Get-Content 'src...…
+1:45 EDIT editing src/humanize/number.py
+    ! failed
+1:57 RUN running `powershell -NoProfile -Command "$b=[System.IO.File]::ReadAllBytes('src\humanize\number.py'); $crlf=0; $lf=0; for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($i -gt 0 -and $b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output \"CRLF: $crlf LF-only: $lf\"; Write-Output \"Non-ASCII bytes present: $((($b | Where-Object {$_ -gt 127}) | Measure-Object).Count)\""`
+    $ powershell -NoProfile -Command "$b=[System.IO.File]::ReadAllBytes('src\humanize\number.py'); $crlf=0; $lf=0; for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 10){ if($i -gt 0 -and $b[$i-1] -eq 13){$crlf++}else{$lf++} } }; Write-Output \"CRLF: $crlf LF-only: $lf\"; Write-Output \"Non-ASCII bytes present: $((($b | Where-Object {$_ -gt 127}) | Measure-Object).Count)\""
+    'Where-Object' is not recognized as an internal or external command,
+    operable program or batch file.
+    
+    Command exited with code 255
+    ! failed
+1:57 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$b=[System.IO.File]::R...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:58 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$b=[System.IO.File]::R...…
+2:00 RUN running `python -c "data = open(r'src\humanize\number.py','rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; nonascii = sum(1 for x in data if x > 127); print('CRLF:', crlf, 'LF-only:', lf, 'non-ascii bytes:', nonascii)"`
+    $ python -c "data = open(r'src\humanize\number.py','rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; nonascii = sum(1 for x in data if x > 127); print('CRLF:', crlf, 'LF-only:', lf, 'non-ascii bytes:', nonascii)"
+    CRLF: 614 LF-only: 1 non-ascii bytes: 72
+2:00 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'src\humanize\number.py','rb')...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:02 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'src\humanize\number.py','rb')...…
+2:31 EDIT editing src/humanize/number.py
+    ! failed
+2:31 EDIT editing src/humanize/number.py
+    ! failed
+3:05 WAIT still working
+3:32 WRITE writing _edit_number.py
+3:50 EDIT editing _edit_number.py
+3:50 EDIT editing _edit_number.py
+3:51 RUN running `python _edit_number.py`
+    $ python _edit_number.py
+    expected exactly 1 match, got 0 for: b'    up to decillion \\(33 digits\\) and googol \\(100 digits\\)\\.\\r\\n[\\r\\n'
+    
+    Command exited with code 1
+    ! failed
+3:51 WAIT the agent asks: The agent wants to run: shell · python _edit_number.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:52 CHANGE you answered: Allow
+    The agent wants to run: shell · python _edit_number.py
+3:55 RUN running `python -c "data = open(r'src\humanize\number.py','rb').read(); i = data.find(b'up to decillion'); j = data.find(b'Examples:', i); print(repr(data[i:j+12]))"`
+    $ python -c "data = open(r'src\humanize\number.py','rb').read(); i = data.find(b'up to decillion'); j = data.find(b'Examples:', i); print(repr(data[i:j+12]))"
+    b'up to decillion (33 digits) and googol (100 digits).\n\r\n\r\n    Examples:\r\n '
+3:55 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'src\humanize\number.py','rb')...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:56 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'src\humanize\number.py','rb')...…
+4:03 EDIT editing _edit_number.py
+4:05 RUN running `python _edit_number.py`
+    $ python _edit_number.py
+    number.py: all 5 edits applied
+4:05 WAIT the agent asks: The agent wants to run: shell · python _edit_number.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:06 CHANGE you answered: Allow
+    The agent wants to run: shell · python _edit_number.py
+4:09 RUN running `python -c "data = open(r'tests\test_number.py','rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; na = sum(1 for x in data if x > 127); print('CRLF:', crlf, 'LF-only:', lf, 'non-ascii:', na)"`
+    $ python -c "data = open(r'tests\test_number.py','rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; na = sum(1 for x in data if x > 127); print('CRLF:', crlf, 'LF-only:', lf, 'non-ascii:', na)"
+    CRLF: 379 LF-only: 0 non-ascii: 84
+4:09 WAIT the agent asks: The agent wants to run: shell · python -c "data = open(r'tests\test_number.py','rb').r...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:10 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "data = open(r'tests\test_number.py','rb').r...…
+4:40 WAIT still working
+4:43 WRITE writing _edit_tests.py
+4:45 RUN running `python _edit_tests.py`
+    $ python _edit_tests.py
+    test_number.py: edits applied
+4:45 WAIT the agent asks: The agent wants to run: shell · python _edit_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:46 CHANGE you answered: Allow
+    The agent wants to run: shell · python _edit_tests.py
+4:50 RUN running `python -c "for p in (r'src\humanize\number.py', r'tests\test_number.py'): data = open(p,'rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; na = sum(1 for x in data if x > 127); print(p, 'CRLF:', crlf, 'LF-only:', lf, 'non-ascii:', na)" & python -m pytest tests\test_number.py -q --no-header 2>&1 | findstr /C:"passed" /C:"failed" /C:"error"`
+    $ python -c "for p in (r'src\humanize\number.py', r'tests\test_number.py'): data = open(p,'rb').read(); crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf; na = sum(1 for x in data if x > 127); print(p, 'CRLF:', crlf, 'LF-only:', lf, 'non-ascii:', na)" & python -m pytest tests\test_number.py -q --no-header 2>&1 | findstr /C:"passed" /C:"failed" /C:"error"
+    src\humanize\number.py CRLF: 649 LF-only: 0 non-ascii: 72
+    tests\test_number.py CRLF: 448 LF-only: 0 non-ascii: 84
+    
+    Command exited with code 1
+    ! failed
+4:50 WAIT the agent asks: The agent wants to run: shell · python -c "for p in (r'src\humanize\number.py', r'test...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:51 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "for p in (r'src\humanize\number.py', r'test...…
+4:53 RUN running `python -m pytest tests\test_number.py -q --no-header`
+    $ python -m pytest tests\test_number.py -q --no-header
+    C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe: No module named pytest
+    
+    Command exited with code 1
+    ! failed
+4:53 WAIT the agent asks: The agent wants to run: shell · python -m pytest tests\test_number.py -q --no-header
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:55 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m pytest tests\test_number.py -q --no-header
+4:57 RUN running `python -m pip install --quiet pytest babel & python -m pytest tests\test_number.py -q --no-header`
+    $ python -m pip install --quiet pytest babel & python -m pytest tests\test_number.py -q --no-header
+    WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'OSError('Tunnel connection failed: 403 Forbidden')': /simple/pytest/
+    WARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'OSError('Tunnel connection failed: 403 Forbidden')': /simple/pytest/
+    WARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'OSError('Tunnel connection failed: 403 Forbidden')': /simple/pytest/
+    WARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'OSError('Tunnel connection failed: 403 Forbidden')': /simple/pytest/
+    WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'OSError('Tunnel connection failed: 403 Forbidden')': /simple/pytest/
+    ERROR: Could not find a version that satisfies the requirement pytest (from versions: none)
+    ERROR: No matching distribution found for pytest
+    C:\hostedtoolcache\windows\Python\3.12.10\x64\python.exe: No module named pytest
+    
+    Command exited with code 1
+    ! failed
+4:57 WAIT the agent asks: The agent wants to run: shell · python -m pip install --quiet pytest babel & python -m...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:59 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m pip install --quiet pytest babel & python -m...…
+5:17 RUN running `findstr /n "import babel" src\humanize\i18n.py & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(1_200_000), '|', humanize.intword(1_200_000, short=True), '|', humanize.intword(3_400_000_000, short=True), '|', humanize.intword(12_400, short=True), '|', humanize.intword(10**100, short=True), '|', humanize.intword(None), '|', humanize.intword(999_…
+    $ findstr /n "import babel" src\humanize\i18n.py & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(1_200_000), '|', humanize.intword(1_200_000, short=True), '|', humanize.intword(3_400_000_000, short=True), '|', humanize.intword(12_400, short=True), '|', humanize.intword(10**100, short=True), '|', humanize.intword(None), '|', humanize.intword(999_999_999…
+    3:from __future__ import annotations
+    5:import gettext as gettext_module
+    6:from threading import local
+    10:    import os
+    11:    import pathlib
+    49:    import importlib.resources
+    51:    with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+    Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+      File "D:\a\_temp\run-work\humanize\humanize\src\humanize\__init__.py", line 35, in <module>
+        from ._version import __version__
+    ModuleNotFoundError: No module named 'humanize._version'
+    
+    Command exited with code 1
+    ! failed
+5:17 WAIT the agent asks: The agent wants to run: shell · findstr /n "import babel" src\humanize\i18n.py & pytho...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:19 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "import babel" src\humanize\i18n.py & pytho...…
+5:21 RUN running `findstr /n "setuptools_scm _version" pyproject.toml & findstr /rn "write_to" pyproject.toml`
+    $ findstr /n "setuptools_scm _version" pyproject.toml & findstr /rn "write_to" pyproject.toml
+    56:build.hooks.vcs.version-file = "src/humanize/_version.py"
+    
+    Command exited with code 1
+    ! failed
+5:21 WAIT the agent asks: The agent wants to run: shell · findstr /n "setuptools_scm _version" pyproject.toml & ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:23 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n "setuptools_scm _version" pyproject.toml & ...…
+5:25 RUN running `python -c "open(r'src\humanize\_version.py','w').write('__version__ = \"0.0.0.dev0\"\n')" & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(1_200_000), '|', humanize.intword(1_200_000, short=True), '|', humanize.intword(3_400_000_000, short=True), '|', humanize.intword(12_400, short=True), '|', humanize.intword(10**100, short=True), '|', humaniz…
+    $ python -c "open(r'src\humanize\_version.py','w').write('__version__ = \"0.0.0.dev0\"\n')" & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(1_200_000), '|', humanize.intword(1_200_000, short=True), '|', humanize.intword(3_400_000_000, short=True), '|', humanize.intword(12_400, short=True), '|', humanize.intword(10**100, short=True), '|', humanize.intwo…
+    1.2 million | 1.2M | 3.4B | 12.4K | 1.0googol | None | 1.0B | -1.2M | 1M | 999K
+5:25 WAIT the agent asks: The agent wants to run: shell · python -c "open(r'src\humanize\_version.py','w').write...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:27 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "open(r'src\humanize\_version.py','w').write...…
+5:38 WRITE writing _edit_googol.py
+5:46 WRITE writing _edit_googol.py
+5:47 RUN running `python _edit_googol.py & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(10**100, short=True), '|', humanize.intword(2e100, short=True), '|', humanize.intword(10**36, short=True))"`
+    $ python _edit_googol.py & python -c "import sys; sys.path.insert(0, r'src'); import humanize; print(humanize.intword(10**100, short=True), '|', humanize.intword(2e100, short=True), '|', humanize.intword(10**36, short=True))"
+    fixed
+    1.0 googol | 2.0 googol | 1000.0Dc
+5:47 WAIT the agent asks: The agent wants to run: shell · python _edit_googol.py & python -c "import sys; sys.pa...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:49 CHANGE you answered: Allow
+    The agent wants to run: shell · python _edit_googol.py & python -c "import sys; sys.pa...…
+6:03 WRITE writing _run_tests.py
+6:10 RUN running `python _run_tests.py`
+    $ python _run_tests.py
+    Traceback (most recent call last):
+    doctest: 61 examples, 0 failed
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 39, in <module>
+        import test_number  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 369, in <module>
+        @pytest.mark.parametrize(
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+    TypeError: _Mark.parametrize() got an unexpected keyword argument 'ids'
+    
+    Command exited with code 1
+    ! failed
+6:10 WAIT the agent asks: The agent wants to run: shell · python _run_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:11 CHANGE you answered: Allow
+    The agent wants to run: shell · python _run_tests.py
+6:17 EDIT editing _run_tests.py
+6:25 RUN running `python _run_tests.py`
+    $ python _run_tests.py
+    Traceback (most recent call last):
+    doctest: 61 examples, 0 failed
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 51, in <module>
+        case_list = [tuple(c) for c in cases[1]]
+                     ^^^^^^^^
+    TypeError: 'int' object is not iterable
+    
+    Command exited with code 1
+    ! failed
+6:25 WAIT the agent asks: The agent wants to run: shell · python _run_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:27 CHANGE you answered: Allow
+    The agent wants to run: shell · python _run_tests.py
+6:40 RUN running `python -c "import sys, types; sys.path.insert(0,'src'); shim=types.ModuleType('pytest'); class M: 
+    def parametrize(self,*a,**k):
+        def d(f): f._cases=a; return f
+        return d
+shim.mark=M(); sys.modules['pytest']=shim; sys.path.insert(0,'tests'); import test_number; 
+for n in sorted(dir(test_number)):
+    o=getattr(test_number,n)
+    if callable(o) and getattr(o,'__name__','…
+    $ python -c "import sys, types; sys.path.insert(0,'src'); shim=types.ModuleType('pytest'); class M: 
+        def parametrize(self,*a,**k):
+            def d(f): f._cases=a; return f
+            return d
+    shim.mark=M(); sys.modules['pytest']=shim; sys.path.insert(0,'tests'); import test_number; 
+    for n in sorted(dir(test_number)):
+        o=getattr(test_number,n)
+        if callable(o) and getattr(o,'__name__','').startswith('test'):
+            c=getattr(o,'_cases',None)
+            print(n, type(c[1]) if c else None)"
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+6:40 WAIT the agent asks: The agent wants to run: shell · python -c "import sys, types; sys.path.insert(0,'src')...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:41 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "import sys, types; sys.path.insert(0,'src')...…
+6:44 WRITE writing _dbg.py
+6:45 RUN running `python _dbg.py`
+    $ python _dbg.py
+    test_apnumber -> list
+    test_clamp -> list
+    test_fractional -> list
+    test_intcomma -> list
+    test_intcomma_large_integer -> list
+    test_intword -> list
+    test_intword_powers -> None
+    test_intword_rounding_rollover -> None
+    test_intword_short -> list
+    test_intword_short_default_off -> None
+    test_intword_short_rounding_rollover -> None
+    test_metric -> list
+    test_ordinal -> list
+    test_scientific -> list
+6:45 WAIT the agent asks: The agent wants to run: shell · python _dbg.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:47 CHANGE you answered: Allow
+    The agent wants to run: shell · python _dbg.py
+6:52 EDIT editing _run_tests.py
+6:53 EDIT editing _run_tests.py
+6:55 RUN running `python _run_tests.py`
+    $ python _run_tests.py
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 51
+        case_list = [tuple(c) for c in cases[1]]    for case in case_list:
+                                                    ^^^
+    SyntaxError: invalid syntax
+    
+    Command exited with code 1
+    ! failed
+6:55 WAIT the agent asks: The agent wants to run: shell · python _run_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:57 CHANGE you answered: Allow
+    The agent wants to run: shell · python _run_tests.py
+6:59 RUN running `powershell -NoProfile -Command "$c = Get-Content _run_tests.py; $c[47..54]"`
+    $ powershell -NoProfile -Command "$c = Get-Content _run_tests.py; $c[47..54]"
+        if cases is None:
+            case_list = [()]
+        else:
+            case_list = [tuple(c) for c in cases[1]]    for case in case_list:
+            try:
+                args = tuple(case) if isinstance(case, (list, tuple)) else (case,)
+                fn(*args)
+                passed += 1
+6:59 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content _run_...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:01 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content _run_...…
+7:03 EDIT editing _run_tests.py
+7:05 RUN running `python _run_tests.py`
+    $ python _run_tests.py
+    doctest: 61 examples, 0 failed
+    tests: 260 passed, 23 failed
+    
+    === FAIL test_intword_short(['1000'], '1.0K') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    AssertionError
+    
+    
+    === FAIL test_intword_short(['12400'], '12.4K') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    AssertionError
+    
+    
+    === FAIL test_intword_short(['12490'], '12.5K') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    AssertionError
+    
+    
+    === FAIL test_intword_short(['1000000'], '1.0M') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    AssertionError
+    
+    
+    === FAIL test_intword_short(['-1000000'], '-1.0M') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    AssertionError
+    
+    
+    === FAIL test_intword_short(['1200000'], '1.2M') ===
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_run_tests.py", line 55, in <module>
+        fn(*args)
+      File "D:\a\_temp\run-work\humanize\humanize\tests\test_number.py", line 240, in test_intword_short
+        assert humanize.intword(*test_args) == expected
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ! failed
+7:05 WAIT the agent asks: The agent wants to run: shell · python _run_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:07 CHANGE you answered: Allow
+    The agent wants to run: shell · python _run_tests.py
+7:40 WAIT still working
+7:44 WRITE writing _fix_short_test.py
+7:45 RUN running `python _fix_short_test.py & python _run_tests.py`
+    $ python _fix_short_test.py & python _run_tests.py
+    test_intword_short rewritten
+    doctest: 61 examples, 0 failed
+    tests: 282 passed, 0 failed
+    ALL OK
+7:45 WAIT the agent asks: The agent wants to run: shell · python _fix_short_test.py & python _run_tests.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:47 CHANGE you answered: Allow
+    The agent wants to run: shell · python _fix_short_test.py & python _run_tests.py
+7:54 RUN running `python -m py_compile src\humanize\number.py tests\test_number.py & python -c "import pyproject_线的" 2>nul & python -c "
+for p in (r'src\humanize\number.py', r'tests\test_number.py'):
+    data = open(p, 'rb').read()
+    crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf
+    na = sum(1 for x in data if x > 127)
+    long_lines = []
+    lineno = 1
+    for chunk in data.split(b'\r\n'):
+…
+    $ python -m py_compile src\humanize\number.py tests\test_number.py & python -c "import pyproject_线的" 2>nul & python -c "
+    for p in (r'src\humanize\number.py', r'tests\test_number.py'):
+        data = open(p, 'rb').read()
+        crlf = data.count(b'\r\n'); lf = data.count(b'\n') - crlf
+        na = sum(1 for x in data if x > 127)
+        long_lines = []
+        lineno = 1
+        for chunk in data.split(b'\r\n'):
+            if len(chunk) > 88:
+                long_lines.append((lineno, len(chunk)))
+            lineno += 1
+        print(p, '| CRLF:', crlf, 'LF-only:', lf, 'non-ascii:', na, '| lines>88:', long_lines[:5])
+    "
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+7:54 WAIT the agent asks: The agent wants to run: shell · python -m py_compile src\humanize\number.py tests\test...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:55 CHANGE you answered: Allow
+    The agent wants to run: shell · python -m py_compile src\humanize\number.py tests\test...…
+7:58 WRITE writing _check.py
+7:59 RUN running `python _check.py`
+    $ python _check.py
+    src\humanize\number.py | CRLF: 653 | LF-only: 0 | non-ascii: 72 | lines>88: []
+    tests\test_number.py | CRLF: 447 | LF-only: 0 | non-ascii: 84 | lines>88: []
+    syntax OK
+7:59 WAIT the agent asks: The agent wants to run: shell · python _check.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:01 CHANGE you answered: Allow
+    The agent wants to run: shell · python _check.py
+8:05 RUN running `powershell -NoProfile -Command "$c = Get-Content src\humanize\number.py; $s = ($c | Select-String -Pattern '_SHORT_SUFFIXES = ' | Select-Object -First 1).LineNumber; $c[($s-3)..($s+17)]"`
+    $ powershell -NoProfile -Command "$c = Get-Content src\humanize\number.py; $s = ($c | Select-String -Pattern '_SHORT_SUFFIXES = ' | Select-Object -First 1).LineNumber; $c[($s-3)..($s+17)]"
+    # Compact suffixes for intword(short=True), aligned with human_powers.
+    # googol has no standard abbreviation, so it keeps its full name.
+    _SHORT_SUFFIXES = (
+        "K",
+        "M",
+        "B",
+        "T",
+        "Qa",
+        "Qi",
+        "Sx",
+        "Sp",
+        "Oc",
+        "No",
+        "Dc",
+        "googol",
+    )
+    
+    
+    def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+        """Converts a large integer to a friendly text representation.
+    
+8:05 RUN running `powershell -NoProfile -Command "$c = Get-Content src\humanize\number.py; $s = ($c | Select-String -SimpleMatch '    if short:' | Select-Object -First 1).LineNumber; $c[($s-6)..($s+8)]"`
+    $ powershell -NoProfile -Command "$c = Get-Content src\humanize\number.py; $s = ($c | Select-String -SimpleMatch '    if short:' | Select-Object -First 1).LineNumber; $c[($s-6)..($s+8)]"
+            ordinal += 1
+            rounded_value = 1.0
+    
+        decimal_sep = decimal_separator()
+        number = (format % rounded_value).replace(".", decimal_sep)
+        if short:
+            # Compact suffixes are universal abbreviations, not translated.
+            # googol keeps its full name and reads like the long form.
+            suffix = _SHORT_SUFFIXES[ordinal]
+            if ordinal == len(_SHORT_SUFFIXES) - 1:
+                return f"{negative_prefix}{number} {suffix}"
+            return f"{negative_prefix}{number}{suffix}"
+        singular, plural = human_powers[ordinal]
+        unit = _ngettext(singular, plural, math.ceil(rounded_value))
+        return f"{negative_prefix}{number} {unit}"
+8:05 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content src\h...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:05 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content src\h...…
+8:05 WAIT the agent asks: The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content src\h...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:07 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -NoProfile -Command "$c = Get-Content src\h...…
+8:10 RUN running `del _edit_number.py _edit_tests.py _edit_googol.py _fix_short_test.py _run_tests.py _dbg.py _check.py src\humanize\_version.py & git status --porcelain & git diff --stat`
+    $ del _edit_number.py _edit_tests.py _edit_googol.py _fix_short_test.py _run_tests.py _dbg.py _check.py src\humanize\_version.py & git status --porcelain & git diff --stat
+     M src/humanize/number.py
+     M tests/test_number.py
+     src/humanize/number.py | 45 ++++++++++++++++++++++++++++++---
+     tests/test_number.py   | 68 ++++++++++++++++++++++++++++++++++++++++++++++++++
+     2 files changed, 110 insertions(+), 3 deletions(-)
+8:10 WAIT the agent asks: The agent wants to run: shell · del _edit_number.py _edit_tests.py _edit_googol.py _fi...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:11 CHANGE you answered: Allow
+    The agent wants to run: shell · del _edit_number.py _edit_tests.py _edit_googol.py _fi...…
+8:13 RUN running `git diff`
+    $ git diff
+    diff --git a/src/humanize/number.py b/src/humanize/number.py
+    index e5a2612..aaccf16 100644
+    --- a/src/humanize/number.py
+    +++ b/src/humanize/number.py
+    @@ -220,14 +220,36 @@ human_powers = (
+         NS_("googol", "googol"),
+     )
+     
+    +# Compact suffixes for intword(short=True), aligned with human_powers.
+    +# googol has no standard abbreviation, so it keeps its full name.
+    +_SHORT_SUFFIXES = (
+    +    "K",
+    +    "M",
+    +    "B",
+    +    "T",
+    +    "Qa",
+    +    "Qi",
+    +    "Sx",
+    +    "Sp",
+    +    "Oc",
+    +    "No",
+    +    "Dc",
+    +    "googol",
+    +)
+    +
+     
+    -def intword(value: NumberOrString, format: str = "%.1f") -> str:
+    +def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+         """Converts a large integer to a friendly text representation.
+     
+         Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+         1_200_000 becomes "1.2 million" and "1_200_000_000" becomes "1.2 billion". Supports
+         up to decillion (33 digits) and googol (100 digits).
+     
+    +    With `short=True` a compact suffix replaces the spelled-out unit: 1_200_000
+    +    becomes "1.2M" and 1_200_000_000 becomes "1.2B". The suffixes are K, M, B, T,
+    +    Qa, Qi, Sx, Sp, Oc, No and Dc for thousand through decillion; googol has no
+    +    standard abbreviation and keeps its name.
+    +
+         Examples:
+             ```pycon
+             >>> intword("100")
+    @@ -244,6 +266,14 @@ def intword(value: NumberOrString, format: str = "%.1f") -> str:
+             'None'
+             >>> intword("1234000", "%0.3f")
+             '1.234 million'
+    +        >>> intword("12400", short=True)
+    +        '12.4K'
+    +        >>> intword("1000000", short=True)
+    +        '1.0M'
+    +        >>> intword(1_200_000_000, short=True)
+    +        '1.2B'
+    +        >>> intword(8100000000000000000000000000000000, short=True)
+    +        '8.1Dc'
+     
+             ```
+     
+    @@ -251,6 +281,8 @@ def intword(value: NumberOrString, format: str = "%.1f") -> str:
+             value (int, float, str): Integer to convert.
+             format (str): To change the number of decimal or general format of the number
+8:13 WAIT the agent asks: The agent wants to run: shell · git diff
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:15 CHANGE you answered: Allow
+    The agent wants to run: shell · git diff
+8:22 WRITE writing _fix_quotes.py
+8:28 WRITE writing _final_check.py
+8:29 RUN running `python _fix_quotes.py & python _final_check.py`
+    $ python _fix_quotes.py & python _final_check.py
+    quotes normalised
+    Traceback (most recent call last):
+      File "D:\a\_temp\run-work\humanize\humanize\_final_check.py", line 26, in <module>
+        import humanize.number  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^
+      File "D:\a\_temp\run-work\humanize\humanize\src\humanize\__init__.py", line 35, in <module>
+        from ._version import __version__
+    ModuleNotFoundError: No module named 'humanize._version'
+    
+    Command exited with code 1
+    ! failed
+8:29 WAIT the agent asks: The agent wants to run: shell · python _fix_quotes.py & python _final_check.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:31 CHANGE you answered: Allow
+    The agent wants to run: shell · python _fix_quotes.py & python _final_check.py
+8:34 RUN running `python -c "open(r'src\humanize\_version.py','w').write('__version__ = \"0.0.0.dev0\"\n')" & python _final_check.py & del src\humanize\_version.py _fix_quotes.py _final_check.py`
+    $ python -c "open(r'src\humanize\_version.py','w').write('__version__ = \"0.0.0.dev0\"\n')" & python _final_check.py & del src\humanize\_version.py _fix_quotes.py _final_check.py
+    doctest: 61 examples, 0 failed
+    tests: 282 passed, 0 failed
+    number.py: CRLF=653 LF-only=0 non-ascii=72
+    test_number.py: CRLF=447 LF-only=0 non-ascii=84
+    ALL OK
+8:34 WAIT the agent asks: The agent wants to run: shell · python -c "open(r'src\humanize\_version.py','w').write...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:35 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "open(r'src\humanize\_version.py','w').write...…
+8:37 RUN running `git status --porcelain`
+    $ git status --porcelain
+     M src/humanize/number.py
+     M tests/test_number.py
+8:37 WAIT the agent asks: The agent wants to run: shell · git status --porcelain
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:39 CHANGE you answered: Allow
+    The agent wants to run: shell · git status --porcelain
+8:48 CHANGE 2 files changed in your folder – Discard puts them back
+    src/humanize/number.py +42/-3
+    tests/test_number.py +68/-0

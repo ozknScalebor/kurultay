@@ -1,0 +1,323 @@
+## Prepare – fetch · work tree · submodules (0:08) [done]
+0:05 WAIT still working
+0:08 GIT repo: file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git
+0:08 GIT branch: kurultay/KUR-1 → main (new)
+
+## Project – skills · rules (0:00) [done]
+0:08 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR1-jira-fix-remote
+
+## Agent (2:29) [done]
+0:08 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:11 SEARCH searching: tree · D:\a\_temp\run-work\JR1-jira-fix-jira-work\_D_a__temp_...…
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:13 RUN running `type src\siparis\Kalem.java & echo. & type src\siparis\Siparis.java & echo. & type src\siparis\Urun.java & echo. & type test\siparis\SiparisTest.java & echo. & type README.md`
+    $ type src\siparis\Kalem.java & echo. & type src\siparis\Siparis.java & echo. & type src\siparis\Urun.java & echo. & type test\siparis\SiparisTest.java & echo. & type README.md
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+     
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+0:45 WAIT still working
+1:00 RUN running `git status & git branch --show-current & git log --oneline -5`
+    $ git status & git branch --show-current & git log --oneline -5
+    On branch kurultay/KUR-1
+    Your branch is up to date with 'origin/main'.
+    
+    nothing to commit, working tree clean
+    kurultay/KUR-1
+    cf36947 the project
+1:00 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+1:08 RUN running `echo class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > Kontrol.java & javac -cp out -d out Kontrol.java && java -cp out Kontrol & del Kontrol.java & del out\Kontrol.class`
+    $ echo class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > Kontrol.java & javac -cp out -d out Kontrol.java && java -cp out Kontrol & del Kontrol.java & del out\Kontrol.class
+    Kontrol.java:1: error: cannot find symbol
+    class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                         ^
+      symbol:   class Urun
+      location: class Kontrol
+    Kontrol.java:1: error: cannot find symbol
+    class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                      ^
+      symbol:   class Urun
+      location: class Kontrol
+    Kontrol.java:1: error: cannot find symbol
+    class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                                            ^
+      symbol:   class Siparis
+      location: class Kontrol
+    Kontrol.java:1: error: cannot find symbol
+    class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                                                            ^
+      symbol:   class Siparis
+      location: class Kontrol
+    4 errors
+    Could Not Find D:\a\_temp\run-work\JR1-jira-fix-jira-work\_D_a__temp_run-work_JR1-jira-fix-remote.issues\KUR-1\out\Kontrol.class
+1:11 RUN running `echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\Kontrol.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java & del out\siparis\Kontr…
+    $ echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\Kontrol.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java & del out\siparis\Kontrol.class
+    src\siparis\Kontrol.java:1: error: cannot find symbol
+    package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                          ^
+      symbol:   class Urun
+      location: class Kontrol
+    src\siparis\Kontrol.java:1: error: cannot find symbol
+    package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                                       ^
+      symbol:   class Urun
+      location: class Kontrol
+    src\siparis\Kontrol.java:1: error: cannot find symbol
+    package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                                                             ^
+      symbol:   class Siparis
+      location: class Kontrol
+    src\siparis\Kontrol.java:1: error: cannot find symbol
+    package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } }  
+                                                                                                                             ^
+      symbol:   class Siparis
+      location: class Kontrol
+    4 errors
+    Could Not Find D:\a\_temp\run-work\JR1-jira-fix-jira-work\_D_a__temp_run-work_JR1-jira-fix-remote.issues\KUR-1\out\siparis\Kontrol.class
+1:15 RUN running `echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java & del out…
+    $ echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); Siparis s = new Siparis().ekle(k, 3, 15); System.out.println("ham: " + (19.90*3*(1-15/100.0)) + " toplam: " + s.toplam()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java & del out\sipari…
+    ham: 50.745 toplam: 59.7
+1:22 EDIT editing src/siparis/Kalem.java
+    ! failed
+1:24 RUN running `type src\siparis\Kalem.java`
+    $ type src\siparis\Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+1:25 EDIT editing src/siparis/Kalem.java
+1:28 RUN running `echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); System.out.println("toplam: " + new Siparis().ekle(k, 3, 15).toplam()); System.out.println("tutar: " + new Kalem(k, 3, 15).tutar()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java…
+    $ echo package siparis; class Kontrol { public static void main(String[] a){ Urun k = new Urun("Kitap", 19.90); System.out.println("toplam: " + new Siparis().ekle(k, 3, 15).toplam()); System.out.println("tutar: " + new Kalem(k, 3, 15).tutar()); } } > src\siparis\Kontrol.java & javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.Kontrol & del src\siparis\Kontrol.java & del …
+    toplam: 50.75
+    tutar: 50.745
+1:44 RUN running `powershell -Command "$c=[IO.File]::ReadAllBytes('src\siparis\Kalem.java'); $crlf=0; for($i=0;$i -lt $c.Length-1;$i++){ if($c[$i] -eq 13 -and $c[$i+1] -eq 10){$crlf++} }; Write-Output \"Kalem.java CRLF sayisi: $crlf\"; $t=[IO.File]::ReadAllBytes('test\siparis\SiparisTest.java'); $t2=0; for($i=0;$i -lt $t.Length-1;$i++){ if($t[$i] -eq 13 -and $t[$i+1] -eq 10){$t2++} }; Write-Output \"Sipar…
+    $ powershell -Command "$c=[IO.File]::ReadAllBytes('src\siparis\Kalem.java'); $crlf=0; for($i=0;$i -lt $c.Length-1;$i++){ if($c[$i] -eq 13 -and $c[$i+1] -eq 10){$crlf++} }; Write-Output \"Kalem.java CRLF sayisi: $crlf\"; $t=[IO.File]::ReadAllBytes('test\siparis\SiparisTest.java'); $t2=0; for($i=0;$i -lt $t.Length-1;$i++){ if($t[$i] -eq 13 -and $t[$i+1] -eq 10){$t2++} }; Write-Output \"SiparisTest.…
+    Kalem.java CRLF sayisi: 28
+    SiparisTest.java CRLF sayisi: 28
+2:01 WRITE writing insert_tests.py
+2:02 RUN running `python insert_tests.py & del insert_tests.py & type test\siparis\SiparisTest.java`
+    $ python insert_tests.py & del insert_tests.py & type test\siparis\SiparisTest.java
+    inserted 5 test lines
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            Urun kitap = new Urun("Kitap", 19.90);
+            esit(50.745, new Kalem(kitap, 3, 15).tutar(), "line amount with 15% discount");
+            esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "order total with a discounted line");
+            esit(0.00, new Siparis().ekle(defter, 1, 100).toplam(), "fully discounted line");
+            esit(40.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 50).toplam(), "mixed order with a discounted line");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+2:05 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   line amount with 15% discount
+    ok   order total with a discounted line
+    ok   fully discounted line
+    ok   mixed order with a discounted line
+    ok   an empty order
+    all tests passed
+2:08 EDIT editing src/siparis/Kalem.java
+2:09 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    FAIL line amount with 15% discount: expected 50.745, got 59.699999999999996
+    FAIL order total with a discounted line: expected 50.75, got 59.7
+    ok   fully discounted line
+    FAIL mixed order with a discounted line: expected 40.0, got 55.0
+    ok   an empty order
+    3 test(s) failed
+    
+    Command exited with code 1
+    ! failed
+2:13 EDIT editing src/siparis/Kalem.java
+2:18 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest & git status --short & git diff`
+    $ javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest & git status --short & git diff
+    ok   two pens
+    ok   pens and a notebook
+    ok   line amount with 15% discount
+    ok   order total with a discounted line
+    ok   fully discounted line
+    ok   mixed order with a discounted line
+    ok   an empty order
+    all tests passed
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 69250fc..28f98be 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,6 +23,6 @@ public final class Kalem {
+         /** The amount of the line after its discount, in lira. */
+         public double tutar() {
+             double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+         }
+     }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..3543155 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -18,6 +18,11 @@ public final class SiparisTest {
+             Urun defter = new Urun("Defter", 30.00);
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.745, new Kalem(kitap, 3, 15).tutar(), "line amount with 15% discount");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "order total with a discounted line");
+    +        esit(0.00, new Siparis().ekle(defter, 1, 100).toplam(), "fully discounted line");
+    +        esit(40.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 50).toplam(), "mixed order with a discounted line");
+             esit(0.00, new Siparis().toplam(), "an empty order");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+2:24 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: satır indirimi sipariş toplamına doğru uygula" -m "Kalem.tutar() icindeki indirimYuzde / 100 islemi tam sayi bolmesi oldugu icin indirim yuzdesi hep 0'a yuvarlaniyordu ve satir indirimi siparis toplamina yansimiyordu (orn. 19,90 TL x 3 adet, %15 indirim -> 59,70 TL). Bolme 100.0 ile ondalikli yapilarak du…
+    $ git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: satır indirimi sipariş toplamına doğru uygula" -m "Kalem.tutar() icindeki indirimYuzde / 100 islemi tam sayi bolmesi oldugu icin indirim yuzdesi hep 0'a yuvarlaniyordu ve satir indirimi siparis toplamina yansimiyordu (orn. 19,90 TL x 3 adet, %15 indirim -> 59,70 TL). Bolme 100.0 ile ondalikli yapilarak duzeltild…
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')
+    
+    Command exited with code 128
+    ! failed
+2:28 RUN running `git config user.name "goose" && git config user.email "goose@local" && git commit -m "fix: satır indirimi sipariş toplamına doğru uygula" -m "Kalem.tutar() icindeki indirimYuzde / 100 islemi tam sayi bolmesi oldugu icin indirim yuzdesi hep 0'a yuvarlaniyordu ve satir indirimi siparis toplamina yansimiyordu (orn. 19,90 TL x 3 adet, %15 indirim -> 59,70 TL). Bolme 100.0 ile ondalikli yapil…
+    $ git config user.name "goose" && git config user.email "goose@local" && git commit -m "fix: satır indirimi sipariş toplamına doğru uygula" -m "Kalem.tutar() icindeki indirimYuzde / 100 islemi tam sayi bolmesi oldugu icin indirim yuzdesi hep 0'a yuvarlaniyordu ve satir indirimi siparis toplamina yansimiyordu (orn. 19,90 TL x 3 adet, %15 indirim -> 59,70 TL). Bolme 100.0 ile ondalikli yapilarak du…
+    [kurultay/KUR-1 61a3443] fix: satır indirimi sipariş toplamına doğru uygula
+     2 files changed, 6 insertions(+), 1 deletion(-)
+    61a3443 fix: satır indirimi sipariş toplamına doğru uygula
+    cf36947 the project
+2:37 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+2:37 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:37 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

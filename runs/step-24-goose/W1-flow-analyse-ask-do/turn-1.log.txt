@@ -1,0 +1,291 @@
+## Work – 16 steps (0:27) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · D:\a\_temp\run-work\humanize\humanize
+    docs/  [47]
+      css/  [10]
+        code_select.css  [10]
+      filesize.md  [3]
+      i18n.md  [3]
+      index.md  [16]
+      lists.md  [3]
+      number.md  [3]
+      requirements.txt  [6]
+      time.md  [3]
+    scripts/  [24]
+      update-translations.sh  [24]
+    src/  [1K]
+      humanize/  [1K]
+        locale/  [0]
+          ar/  [0]
+          bn_BD/  [0]
+          ca_ES/  [0]
+          da_DK/  [0]
+          de_DE/  [0]
+          el_GR/  [0]
+          eo/  [0]
+          es_ES/  [0]
+          eu/  [0]
+          fa_IR/  [0]
+          fi_FI/  [0]
+          fr_FR/  [0]
+          he_IL/  [0]
+          hi_IN/  [0]
+          hu_HU/  [0]
+          id_ID/  [0]
+          it_IT/  [0]
+          ja_JP/  [0]
+          ko_KR/  [0]
+          lv/  [0]
+          nb/  [0]
+          nl_NL/  [0]
+          pl_PL/  [0]
+          pt_BR/  [0]
+          pt_PT/  [0]
+          ru_RU/  [0]
+          si_LK/  [0]
+          sk_SK/  [0]
+          sl_SI/  [0]
+          sv_SE/  [0]
+          tlh/  [0]
+          tr_TR/  [0]
+          uk_UA/  [0]
+          uz/  [0]
+          vi_VN/  [0]
+          zh_CN/  [0]
+          zh_HK/  [0]
+        __init__.py  [58]
+        filesize.py  [111]
+        i18n.py  [213]
+        lists.py  [40]
+        number.py  [614]
+        py.typed  [0]
+        time.py  [701]
+    tests/  [1K]
+0:03 RUN running `dir D:\a\_temp\run-work\humanize\humanize`
+    $ dir D:\a\_temp\run-work\humanize\humanize
+     Volume in drive D is Temp
+     Volume Serial Number is 78F0-DDF5
+    
+     Directory of D:\a\_temp\run-work\humanize\humanize
+    
+    12/14/2026  01:48 AM    <DIR>          .
+    12/14/2026  01:40 AM    <DIR>          ..
+    12/14/2026  01:40 AM    <DIR>          .github
+    12/14/2026  01:40 AM               413 .gitignore
+    12/14/2026  01:40 AM             2,662 .pre-commit-config.yaml
+    12/14/2026  01:40 AM               410 .readthedocs.yml
+    12/14/2026  01:40 AM                47 .yamlfmt.yaml
+    12/14/2026  01:40 AM    <DIR>          docs
+    12/14/2026  01:40 AM             1,098 LICENCE
+    12/14/2026  01:40 AM               900 mkdocs.yml
+    12/14/2026  01:40 AM             4,229 pyproject.toml
+    12/14/2026  01:40 AM             6,524 README.md
+    12/14/2026  01:40 AM               929 RELEASING.md
+    12/14/2026  01:40 AM                56 requirements-mypy.txt
+    12/14/2026  01:40 AM    <DIR>          scripts
+    12/14/2026  01:40 AM    <DIR>          src
+    12/14/2026  01:52 AM    <DIR>          tests
+    12/14/2026  01:40 AM               978 tox.ini
+                  11 File(s)         18,246 bytes
+                   7 Dir(s)  233,982,496,768 bytes free
+0:03 WAIT the agent asks: The agent wants to run: shell · dir D:\a\_temp\run-work\humanize\humanize
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: shell · dir D:\a\_temp\run-work\humanize\humanize
+0:07 RUN running `type README.md & echo ===== & type pyproject.toml`
+    $ type README.md & echo ===== & type pyproject.toml
+    # humanize
+    
+    [![PyPI version](https://img.shields.io/pypi/v/humanize.svg?logo=pypi&logoColor=FFE873)](https://pypi.org/project/humanize/)
+    [![Supported Python versions](https://img.shields.io/pypi/pyversions/humanize.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/humanize/)
+    [![Documentation Status](https://readthedocs.org/projects/python-humanize/badge/?version=latest)](https://humanize.readthedocs.io/en/latest/?badge=latest)
+    [![PyPI downloads](https://img.shields.io/pypi/dm/humanize.svg)](https://pypistats.org/packages/humanize)
+    [![GitHub Actions status](https://github.com/python-humanize/humanize/workflows/Test/badge.svg)](https://github.com/python-humanize/humanize/actions)
+    [![codecov](https://codecov.io/gh/python-humanize/humanize/branch/main/graph/badge.svg)](https://codecov.io/gh/python-humanize/humanize)
+    [![MIT License](https://img.shields.io/github/license/python-humanize/humanize.svg)](LICENCE)
+    
+    This modest package contains various common humanization utilities, like turning a
+    number into a fuzzy human-readable duration ("3 minutes ago") or into a human-readable
+    size or throughput. It is localized to:
+    
+    - Arabic
+    - Basque
+    - Bengali
+    - Brazilian Portuguese
+    - Catalan
+    - Danish
+    - Dutch
+    - Esperanto
+    - European Portuguese
+    - Finnish
+    - French
+    - German
+    - Greek
+    - Hebrew
+    - Hindi
+    - Indonesian
+    - Italian
+    - Japanese
+    - Klingon
+    - Korean
+    - Latvian
+    - Norwegian
+    - Persian
+    - Polish
+    - Russian
+    - Simplified Chinese
+    - Sinhala
+    - Slovak
+    - Slovenian
+    - Spanish
+    - Swedish
+    - Turkish
+    - Ukrainian
+    - Uzbek
+    - Vietnamese
+    
+    ## API reference
+    
+    [https://humanize.readthedocs.io](https://humanize.readthedocs.io/)
+    
+    <!-- usage-start -->
+    
+    ## Installation
+    
+    ### From PyPI
+    
+0:07 SEARCH searching: analyze · D:\a\_temp\run-work\humanize\humanize\src\humanize
+    6 files, 1737L, 37F, 1C (depth=1)
+    (1 files skipped: no parser)
+    python 100%
+    
+    __init__.py [58L, 0F]
+    filesize.py [111L, 1F]
+    i18n.py [213L, 12F]
+    lists.py [40L, 1F]
+    number.py [614L, 9F]
+    time.py [701L, 14F, 1C]
+    
+0:07 WAIT the agent asks: The agent wants to run: shell · type README.md & echo ===== & type pyproject.toml
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · type README.md & echo ===== & type pyproject.toml
+0:11 SEARCH searching: analyze · D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py
+    time.py [701L, 14F, 1C]
+    
+    C: Unit:33(Enum)
+    F:
+      Unit.__lt__(self, other: Any)->Any:43
+      _now()->dt.datetime:49
+      _abs_timedelta(delta: dt.timedelta)->dt.timedelta:55
+      _date_and_delta(4 args)->tuple[Any, Any]:67
+      naturaldelta(4 args)->str:94
+      naturaltime(6 args)->str:260
+      _convert_aware_datetime(
+        value: dt.datetime | dt.timedelta | float | None,
+    )->Any:311
+      naturalday(value: dt.date | dt.datetime, format: str = "%b %d")->str:325
+      naturaldate(value: dt.date | dt.datetime)->str:363
+      _quotient_and_remainder(7 args)->tuple[float, float]:386•7
+      _suitable_minimum_unit(min_unit: Unit, suppress: Iterable[Unit])->Unit:431
+      _suppress_lower_units(min_unit: Unit, suppress: Iterable[Unit])->set[Unit]:460
+      precisedelta(5 args)->str:476
+      _rounding_by_fmt(format: str, value: float)->float | int:683
+    I: enum; functools; .i18n(2); .number; datetime as dt(8); collections.abc; typing; math(2)
+    
+0:11 SEARCH searching: analyze · D:\a\_temp\run-work\humanize\humanize\src\humanize\number.py
+    number.py [614L, 9F]
+    
+    F: _format_not_finite(value: float)->str:81•9 ordinal(value: NumberOrString, gender: str = "male")->str:94 intcomma(value: NumberOrString, ndigits: int | None = None)->str:144 intword(value: NumberOrString, format: str = "%.1f")->str:224 apnumber(value: NumberOrString)->str:302 fractional(value: NumberOrString)->str:343 scientific(value: NumberOrString, precision: int = 2)->str:414 clamp(8 args)-…
+    I: bisect; .i18n(6); collections.abc; typing; math(9); fractions
+    
+0:11 RUN running `type src\humanize\__init__.py & echo =====I18N===== & type src\humanize\filesize.py & echo =====LISTS===== & type src\humanize\lists.py`
+    $ type src\humanize\__init__.py & echo =====I18N===== & type src\humanize\filesize.py & echo =====LISTS===== & type src\humanize\lists.py
+    """Main package for humanize."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {
+        "humanize._version",
+        "humanize.filesize",
+        "humanize.i18n",
+        "humanize.lists",
+        "humanize.number",
+        "humanize.time",
+    }
+    
+    from humanize.filesize import naturalsize
+    from humanize.i18n import activate, deactivate, decimal_separator, thousands_separator
+    from humanize.lists import natural_list
+    from humanize.number import (
+        apnumber,
+        clamp,
+        fractional,
+        intcomma,
+        intword,
+        metric,
+        ordinal,
+        scientific,
+    )
+    from humanize.time import (
+        naturaldate,
+        naturalday,
+        naturaldelta,
+        naturaltime,
+        precisedelta,
+    )
+    
+    from ._version import __version__
+    
+    __all__ = [
+        "__version__",
+        "activate",
+        "apnumber",
+        "clamp",
+        "deactivate",
+        "decimal_separator",
+        "fractional",
+        "intcomma",
+        "intword",
+        "metric",
+        "natural_list",
+        "naturaldate",
+        "naturalday",
+        "naturaldelta",
+        "naturalsize",
+        "naturaltime",
+        "ordinal",
+        "precisedelta",
+        "scientific",
+        "thousands_separator",
+    ]
+    =====I18N===== 
+    """Bits and bytes related humanization."""
+0:11 WAIT the agent asks: The agent wants to run: shell · type src\humanize\__init__.py & echo =====I18N===== & ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\humanize\__init__.py & echo =====I18N===== & ...…
+0:14 SEARCH searching: analyze · D:\a\_temp\run-work\humanize\humanize\src\humanize\i18n.py
+    i18n.py [213L, 12F]
+    
+    F:
+      _get_default_locale_path()->pathlib.Path | None:44
+      get_translation()->gettext_module.NullTranslat...:55
+      activate(2 args)->gettext_module.NullTranslat...:59
+      deactivate()->None:98
+      _gettext(message: str)->str:103
+      _pgettext(msgctxt: str, message: str)->str:115
+      _ngettext(message: str, plural: str, num: int)->str:131
+      _gettext_noop(message: str)->str:146
+      _ngettext_noop(singular: str, plural: str)->tuple[str, str]:165
+      _pgettext_noop(msgctxt: str, message: str)->tuple[str, str]:185
+      thousands_separator()->str:198
+      decimal_separator()->str:207
+    I: gettext as gettext_module; threading; os; pathlib; importlib.resources

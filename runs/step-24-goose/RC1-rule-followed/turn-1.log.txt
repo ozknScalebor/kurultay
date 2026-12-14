@@ -1,0 +1,110 @@
+## Work – 15 steps (0:30) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:04 SEARCH searching: tree · .
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:06 RUN running `type src\siparis\Kalem.java & echo ==== & type src\siparis\Siparis.java & echo ==== & type src\siparis\Urun.java & echo ==== & type test\siparis\SiparisTest.java & echo ==== & type README.md`
+    $ type src\siparis\Kalem.java & echo ==== & type src\siparis\Siparis.java & echo ==== & type src\siparis\Urun.java & echo ==== & type test\siparis\SiparisTest.java & echo ==== & type README.md
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    ==== 
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+0:06 WAIT the agent asks: The agent wants to run: shell · type src\siparis\Kalem.java & echo ==== & type src\sip...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\siparis\Kalem.java & echo ==== & type src\sip...…
+0:13 EDIT editing src/siparis/Kalem.java
+0:14 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+0:14 WAIT the agent asks: The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+0:22 RUN running `echo public class Deneme { public static void main(String[] a) { siparis.Urun kalem = new siparis.Urun("Kalem", 19.90); siparis.Siparis s = new siparis.Siparis().ekle(kalem, 3, 15); System.out.println(s.toplam()); System.out.print(s.ozet()); } } > Deneme.java & java -cp out Deneme.java & del Deneme.java`
+    $ echo public class Deneme { public static void main(String[] a) { siparis.Urun kalem = new siparis.Urun("Kalem", 19.90); siparis.Siparis s = new siparis.Siparis().ekle(kalem, 3, 15); System.out.println(s.toplam()); System.out.print(s.ozet()); } } > Deneme.java & java -cp out Deneme.java & del Deneme.java
+    50.75
+    Kalem        x3      50.75 TL
+    Toplam               50.75 TL
+0:22 WAIT the agent asks: The agent wants to run: shell · echo public class Deneme { public static void main(Str...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · echo public class Deneme { public static void main(Str...…
+0:30 CHANGE 1 file changed in your folder – Discard puts it back
+    src/siparis/Kalem.java +1/-1

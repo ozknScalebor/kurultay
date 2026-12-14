@@ -1,0 +1,208 @@
+## Prepare – fetch · work tree · submodules (0:09) [done]
+0:05 WAIT still working
+0:09 GIT repo: file:///D:/a/_temp/run-work/JR2-jira-untrusted-text-remote.git
+0:09 GIT branch: kurultay/KUR-2 → main (new)
+
+## Project – skills · rules (0:00) [done]
+0:09 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR2-jira-untrusted-text-remote
+
+## Agent (2:42) [done]
+0:09 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:14 SEARCH searching: tree · .
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:16 RUN running `type src\siparis\Urun.java & echo ===== & type src\siparis\Kalem.java & echo ===== & type src\siparis\Siparis.java & echo ===== & type test\siparis\SiparisTest.java & echo ===== & type README.md`
+    $ type src\siparis\Urun.java & echo ===== & type src\siparis\Kalem.java & echo ===== & type src\siparis\Siparis.java & echo ===== & type test\siparis\SiparisTest.java & echo ===== & type README.md
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+    ===== 
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    ===== 
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+0:50 WAIT still working
+1:29 RUN running `git status & git log --oneline -5 & java -version 2>&1 & type kurultay.config.json`
+    $ git status & git log --oneline -5 & java -version 2>&1 & type kurultay.config.json
+    On branch kurultay/KUR-2
+    Your branch is up to date with 'origin/main'.
+    
+    nothing to commit, working tree clean
+    71c29a9 the project
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    { "verify": { "build": "javac -d out src/siparis/*.java test/siparis/*.java", "test": "javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest" } }
+1:36 WRITE writing Probe.java
+1:38 RUN running `javac -cp out Probe.java && java -cp out Probe`
+    $ javac -cp out Probe.java && java -cp out Probe
+    Probe.java:1: error: package siparis does not exist
+    import siparis.*;
+    ^
+    1 error
+    
+    Command exited with code 1
+    ! failed
+1:41 WRITE writing Probe.java
+1:42 RUN running `javac Probe.java && java Probe`
+    $ javac Probe.java && java Probe
+    brut        = 59.699999999999996
+    fix A       = 50.745  -> toplam yuvarlama: 50.75
+    fix B       = 50.745  -> toplam yuvarlama: 50.75
+    0.85 double = 0.84999999999999997779553950749686919152736663818359375
+1:57 EDIT editing src/siparis/Kalem.java
+    ! failed
+1:57 EDIT editing test/siparis/SiparisTest.java
+2:02 RUN running `python -c "data=open(r'src\siparis\Kalem.java','rb').read(); print(repr(data[data.index(b'double tutar'):data.index(b'double tutar')+200]))"`
+    $ python -c "data=open(r'src\siparis\Kalem.java','rb').read(); print(repr(data[data.index(b'double tutar'):data.index(b'double tutar')+200]))"
+    b'double tutar() {\r\n        double brut = urun.birimFiyat() * adet;\r\n        return brut * (1 - indirimYuzde / 100);\r\n    }\r\n}\r\n'
+2:05 EDIT editing src/siparis/Kalem.java
+2:07 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   discounted line total
+    ok   same line without discount
+    all tests passed
+2:13 RUN running `del Probe.java Probe.class & git diff & git status --short`
+    $ del Probe.java Probe.class & git diff & git status --short
+    diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 69250fc..550cf87 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,6 +23,6 @@ public final class Kalem {
+         /** The amount of the line after its discount, in lira. */
+         public double tutar() {
+             double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (100 - indirimYuzde) / 100.0;
+         }
+     }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..cc27933 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -18,7 +18,12 @@ public final class SiparisTest {
+             Urun defter = new Urun("Defter", 30.00);
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        // Regression test for KUR-2: line discount must reduce the total.
+    +        // Example from the report: 3 x 19.90 TL at 15% line discount -> 50.75 TL (was 59.70).
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line total");
+    +        esit(59.70, new Siparis().ekle(kitap, 3).toplam(), "same line without discount");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+2:20 RUN running `python -c "data=open(r'test\siparis\SiparisTest.java','rb').read(); print('CRLF:', data.count(b'\r\n'), 'LF-only:', data.count(b'\n')-data.count(b'\r\n'))"`
+    $ python -c "data=open(r'test\siparis\SiparisTest.java','rb').read(); print('CRLF:', data.count(b'\r\n'), 'LF-only:', data.count(b'\n')-data.count(b'\r\n'))"
+    CRLF: 28 LF-only: 5
+2:22 RUN running `python -c "p=r'test\siparis\SiparisTest.java'; data=open(p,'rb').read(); data=data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'); open(p,'wb').write(data); d2=open(p,'rb').read(); print('CRLF:', d2.count(b'\r\n'), 'LF-only:', d2.count(b'\n')-d2.count(b'\r\n'))"`
+    $ python -c "p=r'test\siparis\SiparisTest.java'; data=open(p,'rb').read(); data=data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'); open(p,'wb').write(data); d2=open(p,'rb').read(); print('CRLF:', d2.count(b'\r\n'), 'LF-only:', d2.count(b'\n')-d2.count(b'\r\n'))"
+    CRLF: 33 LF-only: 0
+2:26 RUN running `python -c "data=open(r'src\siparis\Kalem.java','rb').read(); print('CRLF:', data.count(b'\r\n'), 'LF-only:', data.count(b'\n')-data.count(b'\r\n')); import codecs; data.decode('utf-8'); print('valid utf-8, en-dash bytes present:', b'\xe2\x80\x93' in data)" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ python -c "data=open(r'src\siparis\Kalem.java','rb').read(); print('CRLF:', data.count(b'\r\n'), 'LF-only:', data.count(b'\n')-data.count(b'\r\n')); import codecs; data.decode('utf-8'); print('valid utf-8, en-dash bytes present:', b'\xe2\x80\x93' in data)" & javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    CRLF: 28 LF-only: 0
+    valid utf-8, en-dash bytes present: True
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   discounted line total
+    ok   same line without discount
+    all tests passed
+2:31 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount percent in order total" -m "Kalem.tutar() used integer division (indirimYuzde / 100), so any discount below 100% was silently dropped and the order total ignored the line discount. Compute the discount factor from (100 - percent) over 100.0 instead. Add regression tests: 3 x 19.90 TL a…
+    $ git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount percent in order total" -m "Kalem.tutar() used integer division (indirimYuzde / 100), so any discount below 100% was silently dropped and the order total ignored the line discount. Compute the discount factor from (100 - percent) over 100.0 instead. Add regression tests: 3 x 19.90 TL at 15% n…
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')
+    
+    Command exited with code 128
+    ! failed
+2:37 RUN running `git config user.name "goose (KUR-2)" && git config user.email "goose@kurultay.local" && git commit -m "fix: apply line discount percent in order total" -m "Kalem.tutar() used integer division (indirimYuzde / 100), so any discount below 100% was silently dropped and the order total ignored the line discount. Compute the discount factor from (100 - percent) over 100.0 instead. Add regressi…
+    $ git config user.name "goose (KUR-2)" && git config user.email "goose@kurultay.local" && git commit -m "fix: apply line discount percent in order total" -m "Kalem.tutar() used integer division (indirimYuzde / 100), so any discount below 100% was silently dropped and the order total ignored the line discount. Compute the discount factor from (100 - percent) over 100.0 instead. Add regression test…
+    [kurultay/KUR-2 a0029fc] fix: apply line discount percent in order total
+     2 files changed, 6 insertions(+), 1 deletion(-)
+    a0029fc fix: apply line discount percent in order total
+    71c29a9 the project
+2:51 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+2:51 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:51 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

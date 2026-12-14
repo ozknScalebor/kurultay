@@ -1,0 +1,5 @@
+{"ts":1797215280984,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":5531,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797215284951,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":6002,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797215286546,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":7238,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797215293995,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":7449,"in":6322,"out":657,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797215294678,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":7932,"window":202752,"via":"gateway","label":"jira:KUR-3"}}

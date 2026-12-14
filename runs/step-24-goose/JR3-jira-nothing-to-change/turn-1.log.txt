@@ -1,0 +1,96 @@
+## Prepare – fetch · work tree · submodules (0:08) [done]
+0:05 WAIT still working
+0:08 GIT repo: file:///D:/a/_temp/run-work/JR3-jira-nothing-to-change-remote.git
+0:08 GIT branch: kurultay/KUR-3 → main (new)
+
+## Project – skills · rules (0:00) [done]
+0:08 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR3-jira-nothing-to-change-remote
+
+## Agent (0:25) [done]
+0:08 MODEL Goose 1.63.0 works on it, on glm-4.5-air (kept for this issue)
+0:12 SEARCH searching: tree · .
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:13 RUN running `type src\siparis\Siparis.java & echo --- & type src\siparis\Kalem.java & echo --- & type src\siparis\Urun.java & echo --- & type test\siparis\SiparisTest.java & echo --- & type README.md`
+    $ type src\siparis\Siparis.java & echo --- & type src\siparis\Kalem.java & echo --- & type src\siparis\Urun.java & echo --- & type test\siparis\SiparisTest.java & echo --- & type README.md
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+    --- 
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+0:21 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+0:33 WARN nothing to change – KUR-3 kapsamında koda baktım: `Siparis.toplam()` zaten `Math.round(t * 100) / 100.0` ile iki basamağa yuvarlıyor, `ozet(
+
+## Deliver – commit · push · merge request · comment on the issue [next]
+PEND commit and push the branch
+PEND merge request
+PEND comment with the link, the build/test result and the files

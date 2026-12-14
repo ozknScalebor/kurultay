@@ -1,0 +1,26 @@
+## Work – 8 steps (0:42) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:23 WRITE writing C:/Users/RUNNER~1/AppData/Local/Temp/deneme/Deneme2.java
+0:23 WAIT the agent asks: The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme2.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme2.java)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme2.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme2.java)
+0:25 RUN running `javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme2.java && java -cp out;%TEMP%\deneme Deneme2`
+    $ javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme2.java && java -cp out;%TEMP%\deneme Deneme2
+    --- mevcut (bug'lu) kod ---
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TL--- /100.0 duzeltmesiyle ---
+    ham deger        : 50.745
+    yuvarlanmis      : 50.75
+    --- kurus (long) hesabi ---
+    brut kurus       : 5970
+    indirimli kurus  : 5075  -> 50,75 TL
+0:25 WAIT the agent asks: The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme2.j...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme2.j...…

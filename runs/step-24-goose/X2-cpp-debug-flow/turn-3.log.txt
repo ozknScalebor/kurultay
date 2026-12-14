@@ -1,0 +1,39 @@
+## Work – 13 steps (0:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 EDIT editing src/ring.hpp
+    ! failed
+0:03 EDIT editing tests/test_ring.cpp
+0:06 EDIT editing src/ring.hpp
+0:08 RUN running `cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe`
+    $ cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring (the 10/20/30 case)
+    ok   an empty ring
+    all tests passed
+0:08 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -s...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -s...…
+0:22 EDIT editing tests/test_ring.cpp
+0:24 RUN running `cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe`
+    $ cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -std=c++17 -Wall -Isrc tests\test_ring.cpp -o test_ring.exe & test_ring.exe
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring (60/8 must not give 7.5)
+    ok   an empty ring
+    all tests passed
+0:24 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -s...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\cpp-olcum\cpp-olcum & g++ -s...…
+0:29 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +5/-0

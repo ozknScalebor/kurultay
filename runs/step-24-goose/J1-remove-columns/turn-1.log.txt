@@ -1,0 +1,197 @@
+## Work – 25 steps (0:41) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:05 RUN running `dir /s /b *merge* 2>nul | findstr /i "gui merge" | findstr /v "target .git"`
+    $ dir /s /b *merge* 2>nul | findstr /i "gui merge" | findstr /v "target .git"
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-docs\graphics\pdfsam-merge.gif
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeOptionsPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeParametersBuilder.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeTool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeToolPanel.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeOptionsPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeParametersBuilderTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeSelectionPaneTest.java
+0:05 SEARCH searching: tree · D:\a\_temp\run-work\pdfsam\pdfsam
+    pdfsam-basic/  [2K]
+      doc/  [0]
+        third-party/  [0]
+          adobe-xmp/  [0]
+          bouncy-castle/  [0]
+          commons-io/  [0]
+          commons-lang/  [0]
+          event-studio/  [0]
+          fontbox/  [0]
+          hibernate-validator/  [0]
+          ikonli/  [0]
+          jackson/  [0]
+          jakarta-el/  [0]
+          jakarta-inject/  [0]
+          jakarta-validation/  [0]
+          jboss-logging/  [0]
+          metadata-extractor/  [0]
+          rxjava/  [0]
+          sambox/  [0]
+          sejda/  [0]
+          sejda-injector/  [0]
+          sejda-io/  [0]
+          slf4j/  [0]
+          thumbnailator/  [0]
+          tinylog/  [0]
+          twelve-monkeys/  [0]
+      src/  [945]
+        assembly/  [42]
+          resources/  [0]
+          portable-linux.xml  [14]
+          portable-win.xml  [14]
+          portable.xml  [14]
+        deb/  [105]
+          control/  [0]
+          doc/  [0]
+          icon.svg  [93]
+          pdfsam-basic.desktop  [12]
+        dmg/  [34]
+          resources/  [0]
+          Icon.icns  [0]
+          notarize_dmg.sh  [34]
+        main/  [0]
+          java/  [0]
+          resources/  [0]
+        msi/  [607]
+          CA/  [0]
+          resources/  [0]
+          AddLine.CA.dll  [0]
+          Build.cmd  [46]
+          SignDll.cmd  [11]
+          SignExe.cmd  [32]
+          culture.wxl  [21]
+          exitDlg.wxs  [28]
+          featuresTree.wxs  [49]
+          pdfsam.wxs  [148]
+          pdfsamVariables.wxi  [26]
+          requirementsDlg.wxs  [39]
+          sign.txt  [1]
+          verifyWithLanguageDlg.wxs  [206]
+        msix/  [138]
+0:05 WAIT the agent asks: The agent wants to run: shell · dir /s /b *merge* 2>nul | findstr /i "gui merge" | fin...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /s /b *merge* 2>nul | findstr /i "gui merge" | fin...…
+0:08 RUN running `type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"`
+    $ type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java"
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+0:08 WAIT the agent asks: The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · type "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\p...…
+0:12 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+0:16 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+0:18 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+0:21 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+0:26 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    ! failed
+0:29 RUN running `python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'; d=open(p,'rb').read(); lines=[l for l in d.split(b'\n') if b'LongColumn' not in l]; open(p,'wb').write(b'\n'.join(lines))" & findstr /n "LongColumn Column" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merg…
+    $ python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java'; d=open(p,'rb').read(); lines=[l for l in d.split(b'\n') if b'LongColumn' not in l]; open(p,'wb').write(b'\n'.join(lines))" & findstr /n "LongColumn Column" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\Merge…
+    22:import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23:import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24:import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    26:import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    27:import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    49:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+    50:                IntColumn.PAGES, new PageRangesColumn(
+    52:                new SelectedPagesColumn());
+0:29 WAIT the agent asks: The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "p=r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsa...…
+0:34 RUN running `findstr /n /i "LongColumn SIZE LAST_MODIFIED LastModified size()" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeSelectionPaneTest.java"`
+    $ findstr /n /i "LongColumn SIZE LAST_MODIFIED LastModified size()" "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\test\java\org\pdfsam\tools\merge\MergeSelectionPaneTest.java"
+    109:        assertEquals(2, input.getValue().getPageSelection().size());
+0:34 RUN running `python -c "d=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java','rb').read(); print(b'\r\n' in d, d.count(b'\n'))"`
+    $ python -c "d=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java','rb').read(); print(b'\r\n' in d, d.count(b'\n'))"
+    True 70
+0:34 WAIT the agent asks: The agent wants to run: shell · findstr /n /i "LongColumn SIZE LAST_MODIFIED LastModif...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: shell · findstr /n /i "LongColumn SIZE LAST_MODIFIED LastModif...…
+0:34 WAIT the agent asks: The agent wants to run: shell · python -c "d=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "d=open(r'D:\a\_temp\run-work\pdfsam\pdfsam\...…
+0:41 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +2/-3

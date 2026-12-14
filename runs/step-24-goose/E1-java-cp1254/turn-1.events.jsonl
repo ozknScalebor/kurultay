@@ -1,0 +1,11 @@
+{"ts":1797212292679,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"agent.session","prompt":5291,"window":262144,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212329003,"type":"llm.request","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"agent.session","prompt":5647,"window":262144,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212378390,"type":"llm.response","source":"moonshotai/kimi-k3.1-pro@nvidia","data":{"purpose":"agent.session","ms":49387,"in":4611,"out":426,"window":262144,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212378498,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":6654,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212393009,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8049,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212400109,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":7100,"in":6919,"out":618,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212400132,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8753,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212402609,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2477,"in":7570,"out":132,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212405825,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8990,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212413593,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":7768,"in":7737,"out":655,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}
+{"ts":1797212414613,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9742,"window":202752,"via":"gateway","label":"2026-12-14T01-38-12-b77e05"}}

@@ -1,0 +1,63 @@
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -20,9 +20,15 @@
+ 
+     public int indirimYuzde() { return indirimYuzde; }
+ 
+-    /** The amount of the line after its discount, in lira. */
++    /** The amount of the line after its discount, in hundredths of a lira, rounded half-up. */
++    public long kurusTutar() {
++        long birimKurus = Math.round(urun.birimFiyat() * 100);
++        long brutKurus = birimKurus * adet;
++        return (brutKurus * (100 - indirimYuzde) + 50) / 100;
++    }
++
++    /** The amount of the line after its discount, in lira, rounded to hundredths. */
+     public double tutar() {
+-        double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return kurusTutar() / 100.0;
+     }
+ }
+--- a/src/siparis/Siparis.java
++++ b/src/siparis/Siparis.java
+@@ -21,11 +21,11 @@
+         return Collections.unmodifiableList(kalemler);
+     }
+ 
+-    /** The total of the order in lira, rounded to two decimals. */
++    /** The total of the order in lira: the sum of the rounded line amounts. */
+     public double toplam() {
+-        double t = 0;
+-        for (Kalem k : kalemler) t += k.tutar();
+-        return Math.round(t * 100) / 100.0;
++        long toplamKurus = 0;
++        for (Kalem k : kalemler) toplamKurus += k.kurusTutar();
++        return toplamKurus / 100.0;
+     }
+ 
+     /** The order summary as shown to the customer. */
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,21 @@
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++
++        // Regression: discounts used to be ignored because of int division (15/100 == 0)
++        Urun kitap = new Urun("Kitap", 19.90);
++        Kalem indirimli = new Kalem(kitap, 3, 15);
++        esit(50.75, indirimli.tutar(), "customer case: 19.90 x 3 with 15% off, line");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "customer case: 19.90 x 3 with 15% off, total");
++        esit(6.25, new Siparis().ekle(kalem, 1, 50).toplam(), "50% discount");
++        esit(0.00, new Siparis().ekle(kalem, 1, 100).toplam(), "100% discount");
++
++        // Regression: the total must equal the sum of the rounded lines shown in the
++        // summary (the total used to be rounded separately and could differ by a step)
++        Siparis satirlar = new Siparis().ekle(new Urun("A", 4.975), 1).ekle(new Urun("B", 4.975), 1);
++        double gorunenSatirlar = 0;
++        for (Kalem k : satirlar.kalemler()) gorunenSatirlar += k.tutar();
++        esit(gorunenSatirlar, satirlar.toplam(), "total equals sum of rounded lines");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

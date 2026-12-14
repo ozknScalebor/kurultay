@@ -1,0 +1,9 @@
+{
+  "status": "no-change",
+  "branch": "kurultay/KUR-3",
+  "mrs": [],
+  "comments": [
+    "Kurultay checked this issue and found nothing to change:\nKUR-3 kapsamında koda baktım: `Siparis.toplam()` zaten `Math.round(t * 100) / 100.0` ile iki basamağa yuvarlıyor, `ozet()` de `%.2f` ile ekrana yazıyor. Doğrulamak için derleyip testleri koşturayım.\n\n## KUR-3 durumu: Kod zaten istenen şekilde – değişiklik yapılmadı\n\nİsteği inceledim; **`Siparis.toplam` zaten kuruşa (iki ondalık basamağa) yuvarlanıyor**, bu yüzden konu talimatındaki \"kod zaten böyleyse değişiklik yapmayın\" maddesi gereği hiçbir dosyaya dokunmadım.\n\n**Kanıtlar:**\n\n1. **`src/siparis/Siparis.java` – `toplam()`** (satır ~27):\n   ```java\n   public double toplam() {\n       double t = 0;\n       for (Kalem k : kalemler) t += k.tutar();\n       return Math.round(t * 100) / 100.0;   // kuruşa yuvarlama\n   }\n   ```\n   Toplam, `Math.round(t * 100) / 100.0` ile en yakın kuruşa (half-up) yuvarlanıp döndürülüyor; çift hassasiyetli ara değer dışarı sızmıyor.\n\n2. **`src/siparis/Siparis.java` – `ozet()`**: Hem kalem satırları hem de \"Toplam\" satırı `String.format(\"… %8.2f TL\", …)` ile yazılıyor. Ekrana çıktı her zaman tam iki basamakla basılır; **10,005 gibi üç basamaklı ara değer ekranda asla görünemez.**\n\n**Yaptığım varsayım:** Konu metni \"durumu yazın\" dediği için yalnızca mevcut kodu doğruladım ve raporladım; mevcut `Math.round(x*100)/100.0` yaklaşımındaki (negatif olmayan tutarlar için) uç nokta davranışlarını yeniden tasarlamadım.\n\n**Derleme ve testler:** Proje klasöründe `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` komutunu koş\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+  ],
+  "commits": []
+}

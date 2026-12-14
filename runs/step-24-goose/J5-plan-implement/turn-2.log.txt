@@ -1,0 +1,982 @@
+## Work – 113 steps (6:42) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:05 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    ! failed
+0:07 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java | Select-Object -Skip 38 -First 18"`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java | Select-Object -Skip 38 -First 18"
+     * Selection panel for the rotate module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class RotateSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<RotateParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+0:07 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+0:21 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); Write-Host ('HasCR: ' + ($raw.Contains([char]13))); Write-Host ('Len: ' + $raw.Length); $bytes = [System.IO.File]::ReadAllBytes('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\R…
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); Write-Host ('HasCR: ' + ($raw.Contains([char]13))); Write-Host ('Len: ' + $raw.Length); $bytes = [System.IO.File]::ReadAllBytes('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSe…
+    HasCR: True
+    Len: 2922
+    FirstBytes: 47,42,13
+0:21 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+0:25 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    ! failed
+0:29 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); $lines = $raw -split \"'r'n\"; for($i=44; $i -le 48; $i++){ $l=$lines[$i-1]; Write-Host ($i.ToString() + ': >' + $l.TrimEnd() + '< Len=' + $l.Length + ' Tail=[' + (($l.ToCharArray() | Select-Obje…
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); $lines = $raw -split \"`r`n\"; for($i=44; $i -le 48; $i++){ $l=$lines[$i-1]; Write-Host ($i.ToString() + ': >' + $l.TrimEnd() + '< Len=' + $l.Length + ' Tail=[' + (($l.ToCharArray() | Select-Object -Las…
+    44: >        implements TaskParametersBuildStep<RotateParametersBuilder> {< Len=69 Tail=[100,101,114,62,32,123]
+    45: >< Len=0 Tail=[]
+    46: >    private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);< Len=89 Tail=[108,97,115,115,41,59]
+    47: >< Len=0 Tail=[]
+    48: >    public RotateSelectionPane(String ownerModule) {< Len=52 Tail=[117,108,101,41,32,123]
+0:29 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+0:34 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); $lines = $raw -split \"'r'n\"; for($i=48; $i -le 55; $i++){ $l=$lines[$i-1]; Write-Host ($i.ToString() + ': >' + $l.TrimEnd() + '< Len=' + $l.Length + ' Codes=[' + (($l.ToCharArray() | ForEach-Ob…
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$raw = [System.IO.File]::ReadAllText('pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'); $lines = $raw -split \"`r`n\"; for($i=48; $i -le 55; $i++){ $l=$lines[$i-1]; Write-Host ($i.ToString() + ': >' + $l.TrimEnd() + '< Len=' + $l.Length + ' Codes=[' + (($l.ToCharArray() | ForEach-Object {[…
+    48: >    public RotateSelectionPane(String ownerModule) {< Len=52 Codes=[32,32,32,32,112,117,98,108,105,99,32,82,111,116,97,116,101,83,101,108,101,99,116,105,111,110,80,97,110,101,40,83,116,114,105,110,103,32,111,119,110,101,114,77,111,100,117,108,101,41,32,123]
+    49: >        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,< Len=106 Codes=[32,32,32,32,32,32,32,32,115,117,112,101,114,40,111,119,110,101,114,77,111,100,117,108,101,44,32,102,97,108,115,101,44,32,102,97,108,115,101,44,32,110,101,119,32,76,111,97,100,105,110,103,67,111,108,117,109,110,40,111,119,110,101,114,77,111,100,117,108,101,41,44,32,70,105…
+    50: >                IntColumn.PAGES,< Len=32 Codes=[32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,73,110,116,67,111,108,117,109,110,46,80,65,71,69,83,44]
+    51: >                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),< Len=109 Codes=[32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,110,101,119,32,80,97,103,101,82,97,110,103,101,115,67,111,108,117,109,110,40,105,49,56,110,40,41,46,116,114,40,34,83,101,116,32,112,97,103,101,115,32,121,111,117,32,119,97,110,116,32,116,111,32,114,111,116,97,116,101,32,…
+    52: >                LongColumn.LAST_MODIFIED);< Len=42 Codes=[32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,76,111,110,103,67,111,108,117,109,110,46,76,65,83,84,95,77,79,68,73,70,73,69,68,41,59]
+    53: >    }< Len=5 Codes=[32,32,32,32,125]
+    54: >< Len=0 Codes=[]
+    55: >    @Override< Len=13 Codes=[32,32,32,32,64,79,118,101,114,114,105,100,101]
+0:34 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+1:00 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$p = 'pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; $raw = [System.IO.File]::ReadAllText($p); $old = '                new PageRangesColumn(i18n().tr(' + [char]34 + 'Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)' + [char]34 + ')),' + [char]13 + [char]10 + '            …
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "$p = 'pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java'; $raw = [System.IO.File]::ReadAllText($p); $old = '                new PageRangesColumn(i18n().tr(' + [char]34 + 'Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)' + [char]34 + ')),' + [char]13 + [char]10 + '                Lon…
+    REPLACED OK
+1:00 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+1:02 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git diff --stat && git diff`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git diff --stat && git diff
+     .../src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java     | 3 +--
+     1 file changed, 1 insertion(+), 2 deletions(-)
+    diff --git a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    index a44abd3..aa6b778 100644
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -48,8 +48,7 @@ public class RotateSelectionPane extends MultipleSelectionPane
+         public RotateSelectionPane(String ownerModule) {
+             super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                     IntColumn.PAGES,
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+         }
+     
+         @Override
+1:02 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git diff --...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:02 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git diff --...…
+1:07 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate test 2>&1 | tail -40`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate test 2>&1 | tail -40
+    [ERROR] Failed to execute goal on project pdfsam-rotate: Could not resolve dependencies for project org.pdfsam:pdfsam-rotate:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-ui-components:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-model:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT (compile)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-core:jar:6.0.12-SNAPSHOT
+    [ERROR] dependency: org.pdfsam:pdfsam-test:jar:6.0.12-SNAPSHOT (test)
+    [ERROR] 	Could not find artifact org.pdfsam:pdfsam-test:jar:6.0.12-SNAPSHOT
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException
+1:07 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:08 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+1:27 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install 2>&1 | tail -20`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install 2>&1 | tail -20
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+1:27 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:28 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+1:35 RUN running `java -version 2>&1 & echo ===== & echo JAVA_HOME=%JAVA_HOME% & dir /b "C:\Program Files\Java" 2>nul & dir /b "C:\Program Files\Eclipse Adoptium" 2>nul & echo ===== & type "%USERPROFILE%\.m2\toolchains.xml" 2>nul & findstr /n "toolchain\|release\|jdk" pom.xml | findstr /v "license"`
+    $ java -version 2>&1 & echo ===== & echo JAVA_HOME=%JAVA_HOME% & dir /b "C:\Program Files\Java" 2>nul & dir /b "C:\Program Files\Eclipse Adoptium" 2>nul & echo ===== & type "%USERPROFILE%\.m2\toolchains.xml" 2>nul & findstr /n "toolchain\|release\|jdk" pom.xml | findstr /v "license"
+    openjdk version "17.0.21.1" 2026-11-17
+    OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+    OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+    ===== 
+    JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64 
+    ===== 
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>
+    
+    Command exited with code 1
+    ! failed
+1:35 WAIT the agent asks: The agent wants to run: shell · java -version 2>&1 & echo ===== & echo JAVA_HOME=%JAVA...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:36 CHANGE you answered: Allow
+    The agent wants to run: shell · java -version 2>&1 & echo ===== & echo JAVA_HOME=%JAVA...…
+1:39 RUN running `dir /b "C:\hostedtoolcache\windows" 2>nul & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul & findstr /n /c:"<version>25" pom.xml pdfsam-basic\pom.xml`
+    $ dir /b "C:\hostedtoolcache\windows" 2>nul & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul & findstr /n /c:"<version>25" pom.xml pdfsam-basic\pom.xml
+    CodeQL
+    go
+    Java_Temurin-Hotspot_jdk
+    node
+    PyPy
+    Python
+    Ruby
+    stack
+    11.0.33-100000001
+    17.0.21-100000002
+    21.0.13-100000002.0
+    25.0.5-100000002.0
+    8.0.514-1
+    pom.xml:86:                                    <version>25</version>
+1:39 WAIT the agent asks: The agent wants to run: shell · dir /b "C:\hostedtoolcache\windows" 2>nul & dir /b "C:...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:40 CHANGE you answered: Allow
+    The agent wants to run: shell · dir /b "C:\hostedtoolcache\windows" 2>nul & dir /b "C:...…
+1:44 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pom.xml | Select-Object -Skip 70 -First 35" & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0"`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell -Command "Get-Content pom.xml | Select-Object -Skip 70 -First 35" & dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0"
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-toolchains-plugin</artifactId>
+                            <executions>
+                                <execution>
+                                    <goals>
+                                        <goal>toolchain</goal>
+                                    </goals>
+                                </execution>
+                            </executions>
+                            <configuration>
+                                <toolchains>
+                                    <jdk>
+                                        <version>25</version>
+                                    </jdk>
+                                </toolchains>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+            <profile>
+                <id>basic-release</id>
+                <activation>
+                    <property>
+                        <name>release</name>
+                    </property>
+                </activation>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-javadoc-plugin</artifactId>
+    x64
+    x64.complete
+1:44 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:46 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && powershell ...…
+1:52 RUN running `powershell -Command "$p = Join-Path $env:USERPROFILE '.m2\toolchains.xml'; $raw = [System.IO.File]::ReadAllText($p); $entry = '  <toolchain>'r'n    <type>jdk</type>'r'n    <provides>'r'n      <version>25</version>'r'n      <vendor>temurin</vendor>'r'n      <id>temurin_25</id>'r'n    </provides>'r'n    <configuration>'r'n      <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\2…
+    $ powershell -Command "$p = Join-Path $env:USERPROFILE '.m2\toolchains.xml'; $raw = [System.IO.File]::ReadAllText($p); $entry = '  <toolchain>`r`n    <type>jdk</type>`r`n    <provides>`r`n      <version>25</version>`r`n      <vendor>temurin</vendor>`r`n      <id>temurin_25</id>`r`n    </provides>`r`n    <configuration>`r`n      <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-1…
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+        </configuration>
+      </toolchain>
+      <toolchain>`r`n    <type>jdk</type>`r`n    <provides>`r`n      <version>25</version>`r`n      <vendor>temurin</vendor>`r`n      <id>temurin_25</id>`r`n    </provides>`r`n    <configuration>`r`n      <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64</jdkHome>`r`n    </configuration>`r`n  </toolchain>`r`n</toolchains>
+1:52 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$p = Join-Path $env:USERPROFILE '...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$p = Join-Path $env:USERPROFILE '...…
+1:57 RUN running `powershell -Command "$p = Join-Path $env:USERPROFILE '.m2\toolchains.xml'; $content = @'
+<?xml version=\"1.0\"?>
+<toolchains xmlns=\"http://maven.apache.org/TOOLCHAINS/1.1.0\"
+  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"
+  xsi:schemaLocation=\"http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd\">
+  <toolchain>
+    <type>jdk</type>
+    …
+    $ powershell -Command "$p = Join-Path $env:USERPROFILE '.m2\toolchains.xml'; $content = @'
+    <?xml version=\"1.0\"?>
+    <toolchains xmlns=\"http://maven.apache.org/TOOLCHAINS/1.1.0\"
+      xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"
+      xsi:schemaLocation=\"http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd\">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+        </configuration>
+      </toolchain>
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>25</version>
+          <vendor>temurin</vendor>
+          <id>temurin_25</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>
+    '@; [System.IO.File]::WriteAllText($p, $content.Replace('\"','\"'), (New-Object System.Text.UTF8Encoding($false))); Get-Content $p"
+    cmd.exe silently truncates commands at newlines — only the first line executes, with exit code 0. Use `&` to chain commands on one line (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.
+    ! failed
+1:57 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$p = Join-Path $env:USERPROFILE '...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:58 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$p = Join-Path $env:USERPROFILE '...…
+2:03 RUN running `python -c "import os; p = os.path.join(os.environ['USERPROFILE'], '.m2', 'toolchains.xml'); content = '<?xml version=\"1.0\"?>\n<toolchains xmlns=\"http://maven.apache.org/TOOLCHAINS/1.1.0\"\n  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n  xsi:schemaLocation=\"http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd\">\n  <toolchain>\n    <t…
+    $ python -c "import os; p = os.path.join(os.environ['USERPROFILE'], '.m2', 'toolchains.xml'); content = '<?xml version=\"1.0\"?>\n<toolchains xmlns=\"http://maven.apache.org/TOOLCHAINS/1.1.0\"\n  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n  xsi:schemaLocation=\"http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd\">\n  <toolchain>\n    <type>jdk…
+    <?xml version="1.0"?>
+    <toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>17</version>
+          <vendor>temurin</vendor>
+          <id>temurin_17</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+        </configuration>
+      </toolchain>
+      <toolchain>
+        <type>jdk</type>
+        <provides>
+          <version>25</version>
+          <vendor>temurin</vendor>
+          <id>temurin_25</id>
+        </provides>
+        <configuration>
+          <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64</jdkHome>
+        </configuration>
+      </toolchain>
+    </toolchains>
+    
+2:03 WAIT the agent asks: The agent wants to run: shell · python -c "import os; p = os.path.join(os.environ['USE...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:04 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "import os; p = os.path.join(os.environ['USE...…
+2:06 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install 2>&1 | tail -15`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install 2>&1 | tail -15
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+2:06 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:06 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+2:24 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n /i "antrun\|msgfmt\|gettext\|rename" pdfsam-i18n\pom.xml & dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n 2>nul & where msgfmt 2>nul`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n /i "antrun\|msgfmt\|gettext\|rename" pdfsam-i18n\pom.xml & dir /b pdfsam-i18n\target\classes\org\pdfsam\i18n 2>nul & where msgfmt 2>nul
+    Messages.properties
+    Messages_en.properties
+    
+    Command exited with code 1
+    ! failed
+2:24 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:24 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+2:26 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-i18n\pom.xml`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-i18n\pom.xml
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>Internationalization for PDFsam</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-i18n</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam internationalization</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.googlecode.gettext-commons</groupId>
+                    <artifactId>gettext-maven-plugin</artifactId>
+                    <version>1.2.4</version>
+                    <configuration>
+                        <keysFile>pdfsam.pot</keysFile>
+                        <poDirectory>po</poDirectory>
+                        <targetBundle>org.pdfsam.i18n.Messages</targetBundle>
+                        <outputFormat>properties</outputFormat>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>gettext-dist</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>dist</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>rename-hebrew-properties</id>
+                            <phase>process-resources</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+2:26 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:26 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+2:38 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-i18n install -DskipTests -Dantrun.skip=true 2>&1 | tail -8`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl pdfsam-i18n install -DskipTests -Dantrun.skip=true 2>&1 | tail -8
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+2:38 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:40 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -q -pl ...…
+2:54 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | tail -8 && echo I18N_INSTALL_OK`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | tail -8 && echo I18N_INSTALL_OK
+    	at org.codehaus.plexus.classworlds.launcher.Launcher.main(Launcher.java:314)
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    I18N_INSTALL_OK
+2:54 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:54 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+3:11 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -pl pdfsam-i18n install -DskipTests 2>&1 | grep -A 12 "Error assembling JAR\|jar tool\|BUILD" | head -40`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -pl pdfsam-i18n install -DskipTests 2>&1 | grep -A 12 "Error assembling JAR\|jar tool\|BUILD" | head -40
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  2.371 s
+    [INFO] Finished at: 2026-12-14T00:59:18Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+3:11 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -pl pdf...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:12 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && mvn -pl pdf...…
+3:24 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -pl pdfsam-i18n install -DskipTests > %TEMP%\i18n-build.log 2>&1 ; findstr /i "jar ERROR WARN modular module" %TEMP%\i18n-build.log | head -30`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -pl pdfsam-i18n install -DskipTests > %TEMP%\i18n-build.log 2>&1 ; findstr /i "jar ERROR WARN modular module" %TEMP%\i18n-build.log | head -30
+    (no output)
+3:24 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:24 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+3:29 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && tail -30 %TEMP%\i18n-build.log`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && tail -30 %TEMP%\i18n-build.log
+    [INFO] Scanning for projects...
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD FAILURE
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  1.595 s
+    [INFO] Finished at: 2026-12-14T00:59:29Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] No plugin found for prefix 'C' in the current project and in the plugin groups [com.googlecode.gettext-commons, org.sonatype.central, org.apache.maven.plugins, org.codehaus.mojo] available from the repositories [local (C:\Users\runneradmin\.m2\repository), central (https://repo.maven.apache.org/maven2)] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/NoPluginFoundForPrefixException
+3:29 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && tail -30 %T...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:30 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && tail -30 %T...…
+3:35 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -pl pdfsam-i18n install -DskipTests 2>&1 | grep -B 3 -A 10 "assembling JAR" | head -30`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties && mvn -pl pdfsam-i18n install -DskipTests 2>&1 | grep -B 3 -A 10 "assembling JAR" | head -30
+    [INFO] Total time:  3.803 s
+    [INFO] Finished at: 2026-12-14T00:59:43Z
+    [INFO] ------------------------------------------------------------------------
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar (default-jar) on project pdfsam-i18n: Error assembling JAR: Could not create modular JAR file. The JDK jar tool exited with 1 -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+3:35 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:36 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type nul > ...…
+3:51 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64"&& set "PATH=%JAVA_HOME%\bin;%PATH%"&& mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | tail -5 ; echo EXIT:%ERRORLEVEL%`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64"&& set "PATH=%JAVA_HOME%\bin;%PATH%"&& mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | tail -5 ; echo EXIT:%ERRORLEVEL%
+    tail: option used in invalid context -- 5
+    
+    Command exited with code 1
+    ! failed
+3:51 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && set "JAVA_H...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:53 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && set "JAVA_H...…
+4:02 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | Select-Object -Last 6; Write-Host ('JAVA: ' + (java -version 2>&1 | Select-Object -First 1))"`
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-i18n install -DskipTests 2>&1 | Select-Object -Last 6; Write-Host ('JAVA: ' + (java -version 2>&1 | Select-Object -First 1))"
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    JAVA: openjdk version "25.0.5.1" 2026-11-17 LTS
+4:02 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:03 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+4:09 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-i18n install -DskipTests 2>&1 | Select-String -Pattern 'ERROR|BUILD' -Context 0,3 | Select-Object -First 6"`
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-i18n install -DskipTests 2>&1 | Select-String -Pattern 'ERROR|BUILD' -Context 0,3 | Select-Object -First 6"
+    
+    > [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT
+      [INFO]   from pom.xml
+      [INFO] --------------------------------[ jar ]---------------------------------
+      [INFO] 
+    > [INFO] BUILD FAILURE
+      [INFO] ------------------------------------------------------------------------
+      [INFO] Total time:  2.174 s
+      [INFO] Finished at: 2026-12-14T01:00:15Z
+    > [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on 
+    project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties to copy.
+    > [ERROR] around Ant part ...<move 
+    file="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_iw.properties" 
+    tofile="D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes/org/pdfsam/i18n/Messages_he.properties" />... @ 
+    4:229 in D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\antrun\build-main.xml
+    > [ERROR] -> [Help 1]
+    > [ERROR] 
+    
+    
+    
+    Command exited with code 1
+    ! failed
+4:09 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:11 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+4:32 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; New-Item -ItemType File -Force -Path 'pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties' | Out-Null; mvn -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install …
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; New-Item -ItemType File -Force -Path 'pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties' | Out-Null; mvn -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install 2>&1 | …
+    
+    [INFO] Installing D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\pom.xml to 
+    C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-model\6.0.12-SNAPSHOT\pdfsam-model-6.0.12-SNAPSHOT.pom
+    [INFO] Installing D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\pdfsam-model-6.0.12-SNAPSHOT.jar to 
+    C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-model\6.0.12-SNAPSHOT\pdfsam-model-6.0.12-SNAPSHOT.jar
+    [INFO] Installing D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\target\pdfsam-model-6.0.12-SNAPSHOT-sources.jar to 
+    C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-model\6.0.12-SNAPSHOT\pdfsam-model-6.0.12-SNAPSHOT-sources.jar
+    [INFO] -------------------< org.pdfsam:pdfsam-persistence >--------------------
+    [INFO] Building PDFsam persistence 6.0.12-SNAPSHOT                        [4/9]
+    [INFO]   from pdfsam-persistence\pom.xml
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-persistence ---
+    [INFO] skip non existing resourceDirectory D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\src\main\resources
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-persistence ---
+    [INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-persistence ---
+    [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-persistence ---
+    [INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-persistence ---
+    [INFO] --- jar:3.5.1:jar (default-jar) @ pdfsam-persistence ---
+    [INFO] Building jar: D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\pdfsam-persistence-6.0.12-SNAPSHOT.jar
+    [INFO] --- source:3.4.0:jar-no-fork (attach-sources) @ pdfsam-persistence ---
+    [INFO] Building jar: 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\pdfsam-persistence-6.0.12-SNAPSHOT-sources.jar
+    [INFO] --- install:3.1.4:install (default-install) @ pdfsam-persistence ---
+    [INFO] Installing D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\pom.xml to C:\Users\runneradmin\.m2\repository\o
+    rg\pdfsam\pdfsam-persistence\6.0.12-SNAPSHOT\pdfsam-persistence-6.0.12-SNAPSHOT.pom
+    [INFO] Installing D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\pdfsam-persistence-6.0.12-SNAPSHOT.jar 
+    to C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-persistence\6.0.12-SNAPSHOT\pdfsam-persistence-6.0.12-SNAPSHOT
+    .jar
+    [INFO] Installing 
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\target\pdfsam-persistence-6.0.12-SNAPSHOT-sources.jar to C:\Users\
+    runneradmin\.m2\repository\org\pdfsam\pdfsam-persistence\6.0.12-SNAPSHOT\pdfsam-persistence-6.0.12-SNAPSHOT-sources.jar
+    [INFO] ----------------------< org.pdfsam:pdfsam-themes >----------------------
+    [INFO] Building PDFsam themes 6.0.12-SNAPSHOT                             [5/9]
+    [INFO]   from pdfsam-themes\pom.xml
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-themes ---
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-themes ---
+    [INFO] Reactor Summary for PDFsam 6.0.12-SNAPSHOT:
+    [INFO] BUILD FAILURE
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on 
+    project pdfsam-themes: Compilation failure
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-themes
+    
+    
+    
+    Command exited with code 1
+    ! failed
+4:32 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:33 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+4:48 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install -rf :pdfsam-themes 2>&1 | Select-String -Pattern '\[ERROR\]' -Context 0,2 | Select-Object -First 12"`
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install -rf :pdfsam-themes 2>&1 | Select-String -Pattern '\[ERROR\]' -Context 0,2 | Select-Object -First 12"
+    
+    > [ERROR] COMPILATION ERROR : 
+      [INFO] -------------------------------------------------------------
+    > [ERROR] module not found: javafx.base
+      [INFO] 1 error
+      [INFO] -------------------------------------------------------------
+    > [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on 
+    project pdfsam-themes: Compilation failure
+    > [ERROR] module not found: javafx.base
+    > [ERROR] 
+    > [ERROR] -> [Help 1]
+    > [ERROR] 
+    > [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    > [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    > [ERROR] 
+    > [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    > [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+    
+    
+    Command exited with code 1
+    ! failed
+4:48 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:49 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+5:00 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n /i "module-path\|modulePath\|javafx\|compilerArg\|release" pom.xml | head -40 & echo ===== & type pdfsam-themes\src\main\java\module-info.java 2>nul & dir /b pdfsam-themes\src\main\java`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n /i "module-path\|modulePath\|javafx\|compilerArg\|release" pom.xml | head -40 & echo ===== & type pdfsam-themes\src\main\java\module-info.java 2>nul & dir /b pdfsam-themes\src\main\java
+    ===== 
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/09/22
+     * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    module org.pdfsam.themes {
+        exports org.pdfsam.theme;
+    
+        requires org.pdfsam.i18n;
+        provides org.pdfsam.theme.Theme with org.pdfsam.theme.Light, org.pdfsam.theme.Dark, org.pdfsam.theme.LightMaroon, org.pdfsam.theme.DarkTeal, org.pdfsam.theme.LightBlue, org.pdfsam.theme.DarkPurple;
+    
+        opens themes.light;
+        opens themes.dark;
+    }module-info.java
+    org
+5:00 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:01 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+5:14 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n "requires\|exports" pdfsam-i18n\src\main\java\module-info.java & echo ===== & findstr /n /i "compiler\|maven.compiler\|<release>\|moditect" pom.xml & echo ===== & findstr /n /c:"javafx" pdfsam-themes\pom.xml pom.xml | head -20`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n "requires\|exports" pdfsam-i18n\src\main\java\module-info.java & echo ===== & findstr /n /i "compiler\|maven.compiler\|<release>\|moditect" pom.xml & echo ===== & findstr /n /c:"javafx" pdfsam-themes\pom.xml pom.xml | head -20
+    ===== 
+    ===== 
+    pom.xml:61:                    <artifactId>javafx-monocle</artifactId>
+    pom.xml:163:            <id>ci-javafx-provided</id>
+    pom.xml:175:                        <artifactId>javafx-base</artifactId>
+    pom.xml:176:                        <version>${javafx.version}</version>
+    pom.xml:181:                        <artifactId>javafx-controls</artifactId>
+    pom.xml:182:                        <version>${javafx.version}</version>
+    pom.xml:187:                        <artifactId>javafx-media</artifactId>
+    pom.xml:188:                        <version>${javafx.version}</version>
+    pom.xml:193:                        <artifactId>javafx-graphics</artifactId>
+    pom.xml:194:                        <version>${javafx.version}</version>
+    pom.xml:284:                            --add-opens javafx.base/com.sun.javafx.logging=ALL-UNNAMED
+    pom.xml:285:                            --add-opens javafx.graphics/com.sun.glass.ui=ALL-UNNAMED
+    pom.xml:286:                            --add-opens javafx.graphics/com.sun.glass.ui.delegate=ALL-UNNAMED
+    pom.xml:287:                            --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
+    pom.xml:288:                            --add-opens javafx.graphics/com.sun.javafx.util=ALL-UNNAMED</argLine>
+    pom.xml:302:        <javafx.version>25.0.5</javafx.version>
+    pom.xml:359:                <artifactId>javafx-base</artifactId>
+    pom.xml:360:                <version>${javafx.version}</version>
+    pom.xml:364:                <artifactId>javafx-controls</artifactId>
+    pom.xml:365:                <version>${javafx.version}</version>
+5:14 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:15 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && findstr /n ...…
+5:19 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /b pdfsam-i18n\src\main\java & echo ===== & powershell -Command "Get-Content pom.xml | Select-Object -Skip 155 -First 50"`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /b pdfsam-i18n\src\main\java & echo ===== & powershell -Command "Get-Content pom.xml | Select-Object -Skip 155 -First 50"
+    module-info.java
+    org
+    ===== 
+                                <autoPublish>true</autoPublish>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+            <profile>
+                <id>ci-javafx-provided</id>
+                <activation>
+                    <property>
+                        <name>env.CI</name>
+                        <value>true</value>
+                    </property>
+                </activation>
+    
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-base</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-controls</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-media</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-graphics</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </profile>
+        </profiles>
+    
+        <modules>
+            <module>pdfsam-basic</module>
+            <module>pdfsam-model</module>
+            <module>pdfsam-gui</module>
+5:19 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /b pdfs...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:19 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && dir /b pdfs...…
+5:32 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-i18n\src\main\java\module-info.java & echo =====THEMES-POM===== & findstr /n /i "artifactId scope" pdfsam-themes\pom.xml & echo =====WORKFLOW===== & dir /b .github\workflows 2>nul`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam-i18n\src\main\java\module-info.java & echo =====THEMES-POM===== & findstr /n /i "artifactId scope" pdfsam-themes\pom.xml & echo =====WORKFLOW===== & dir /b .github\workflows 2>nul
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14/09/22
+     * Copyright 2022 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    module org.pdfsam.i18n {
+        exports org.pdfsam.i18n;
+    
+        requires org.pdfsam.eventstudio;
+        requires org.sejda.commons;
+        requires transitive javafx.base;
+        requires org.slf4j;
+    }=====THEMES-POM===== 
+    7:        <artifactId>pdfsam-parent</artifactId>
+    12:    <artifactId>pdfsam-themes</artifactId>
+    20:                <artifactId>maven-jar-plugin</artifactId>
+    35:            <artifactId>pdfsam-i18n</artifactId>
+    =====WORKFLOW===== 
+    build.yml
+    release.yml
+5:32 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:33 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type pdfsam...…
+5:37 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type .github\workflows\build.yml`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type .github\workflows\build.yml
+    name: build
+    
+    on: [push]
+    
+    permissions:
+      contents: read
+      
+    jobs:
+      build:
+        runs-on: ${{ matrix.os }}
+        strategy:
+          matrix:
+            os: [ macos-latest, ubuntu-latest, macos-15-intel, windows-latest ]
+        name: build ${{ matrix.os }}
+    
+        steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          with:
+            persist-credentials: false
+        - name: Set up JDK
+          uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          with:
+            java-version: '25'
+            distribution: 'liberica'
+            java-package: 'jdk+fx'
+            cache: 'maven'
+        - name: Print Java version
+          run: java -version
+        - name: Install gettext on Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: sudo apt-get update && sudo apt-get install -y gettext
+    
+        - name: Build with Maven Ubuntu
+          if: matrix.os == 'ubuntu-latest'
+          run: xvfb-run mvn -Djava.awt.headless=true -Dtestfx.robot=glass -Dtestfx.headless=true -Dprism.order=sw --batch-mode --update-snapshots verify
+    
+        - name: Build with Maven MacOS intel
+          if: matrix.os == 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots -DskipTests verify
+    
+        - name: Install scoop on Windows
+          if: matrix.os == 'windows-latest'
+          uses: MinoruSekine/setup-scoop@371e1c778465fed5ee2101c415bead47553e1a07 # v5.0.0
+    
+        - name: Install gettext on Windows
+          if: matrix.os == 'windows-latest'
+          run: scoop install gettext
+    
+        - name: Build with Maven
+          if: matrix.os != 'ubuntu-latest' && matrix.os != 'macos-15-intel'
+          run: mvn --batch-mode --update-snapshots verify
+5:37 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type .githu...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:39 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && type .githu...…
+5:55 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; New-Item -ItemType File -Force -Path 'pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties' | Out-Null; mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests insta…
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; New-Item -ItemType File -Force -Path 'pdfsam-i18n\target\classes\org\pdfsam\i18n\Messages_iw.properties' | Out-Null; mvn -q -pl pdfsam-tools/pdfsam-rotate -am -DskipTests install '-P=…
+    MVN-DONE
+5:55 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:57 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+6:14 RUN running `powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-rotate test '-P=!ci-javafx-provided' '-Djava.awt.headless=true' '-Dtestfx.robot=glass' '-Dtestfx.headless=true' '-Dprism.order=sw' 2>&1 | Select-Str…
+    $ powershell -Command "$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = $env:JAVA_HOME + '\bin;' + $env:Path; Set-Location 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-rotate test '-P=!ci-javafx-provided' '-Djava.awt.headless=true' '-Dtestfx.robot=glass' '-Dtestfx.headless=true' '-Dprism.order=sw' 2>&1 | Select-String -Pa…
+    
+    [INFO] Building PDFsam rotate tool 6.0.12-SNAPSHOT
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of 
+    the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: 
+    https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.328 s -- in 
+    org.pdfsam.tools.rotate.RotateOptionsPaneTest
+    [INFO] Running org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.100 s -- in 
+    org.pdfsam.tools.rotate.RotateParametersBuilderTest
+    [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.337 s -- in 
+    org.pdfsam.tools.rotate.RotateSelectionPaneTest
+    01:02:26.747 [main] ERROR org.pdfsam.tools.rotate.RotateSelectionPane::apply - message
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.923 s -- in org.pdfsam.tools.rotate.TestCycles
+    [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+    
+    
+    
+    Command exited with code 1
+    ! failed
+6:14 WAIT the agent asks: The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:15 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "$env:JAVA_HOME='C:\hostedtoolcach...…
+6:32 RUN running `cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git status --short && git diff --stat`
+    $ cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git status --short && git diff --stat
+     M pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+     .../src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java     | 3 +--
+     1 file changed, 1 insertion(+), 2 deletions(-)
+6:32 WAIT the agent asks: The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git status ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:33 CHANGE you answered: Allow
+    The agent wants to run: shell · cd /d D:\a\_temp\run-work\pdfsam\pdfsam && git status ...…
+6:42 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2

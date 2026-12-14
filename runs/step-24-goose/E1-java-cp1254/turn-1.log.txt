@@ -1,0 +1,104 @@
+## Work – 19 steps (2:07) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on moonshotai/kimi-k3.1-pro (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:30 WAIT still working
+0:37 SEARCH searching: tree · D:\a\_temp\run-work\java-cp1254\java-cp1254
+    src/  [0]
+      fatura/  [0]
+        Fatura.java  [0]
+    test/  [0]
+      fatura/  [0]
+        FaturaTest.java  [0]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+1:10 WAIT still working
+1:26 RUN running `type src\fatura\Fatura.java & echo. & echo ----- FaturaTest.java ----- & type test\fatura\FaturaTest.java & echo. & echo ----- README.md ----- & type README.md`
+    $ type src\fatura\Fatura.java & echo. & echo ----- FaturaTest.java ----- & type test\fatura\FaturaTest.java & echo. & echo ----- README.md ----- & type README.md
+    package fatura;
+    
+    /**
+     * Fatura tutarlar� ve KDV hesab�. Tutarlar kuru� cinsinden tutulur (1 TL = 100 kuru�).
+     * Bu dosya Windows-1254 (T�rk�e) kodlamas�yla kaydedilmi�tir; �yle kalmal�.
+     */
+    public final class Fatura {
+        /** KDV oran�, y�zde olarak (�r. 20). */
+        private final int kdvYuzde;
+    
+        public Fatura(int kdvYuzde) {
+            if (kdvYuzde < 0) throw new IllegalArgumentException("KDV oran� negatif olamaz");
+            this.kdvYuzde = kdvYuzde;
+        }
+    
+        /** KDV tutar�: net tutar�n oran� kadar k�sm�. */
+        public long kdv(long net) {
+            return net * kdvYuzde / 1000;
+        }
+    
+        /** KDV dahil toplam: net tutar art� KDV. */
+        public long kdvDahil(long net) {
+            return net + kdv(net);
+        }
+    
+        /** M��teriye g�sterilen a��klama. */
+        public String aciklama() {
+            return "�denecek tutar (KDV dahil) - ���k, �eker, �ay, g�da";
+        }
+    }
+     
+    ----- FaturaTest.java ----- 
+    package fatura;
+    
+    /** Basit testler (�er�eve yok): java -cp out fatura.FaturaTest */
+    public final class FaturaTest {
+        public static void main(String[] args) {
+            Fatura f = new Fatura(20);
+            if (!f.aciklama().startsWith("�denecek")) throw new AssertionError("a��klama: " + f.aciklama());
+            if (f.kdvDahil(0) != 0) throw new AssertionError("s�f�r tutar");
+            System.out.println("t�m testler ge�ti");
+        }
+    }
+     
+    ----- README.md ----- 
+    # Fatura
+    
+    Invoice amounts and VAT (plain Java, no build tool). The source files are saved in **Windows-1254** (Turkish) with CRLF line ends – keep them that way.
+    
+        javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java
+        java -cp out fatura.FaturaTest
+1:26 WAIT the agent asks: The agent wants to run: shell · type src\fatura\Fatura.java & echo. & echo ----- Fatur...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:26 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\fatura\Fatura.java & echo. & echo ----- Fatur...…
+1:41 EDIT editing src/fatura/Fatura.java
+    ! failed
+1:41 EDIT editing test/fatura/FaturaTest.java
+    ! failed
+1:48 WRITE writing _apply_fix.py
+1:50 RUN running `python _apply_fix.py && javac -encoding windows-1254 -d out src\fatura\*.java test\fatura\*.java && java -cp out fatura.FaturaTest && del _apply_fix.py`
+    $ python _apply_fix.py && javac -encoding windows-1254 -d out src\fatura\*.java test\fatura\*.java && java -cp out fatura.FaturaTest && del _apply_fix.py
+    ok: Fatura.java KDV fix applied; FaturaTest.java 1000->1200 case added
+    t�m testler ge�ti
+1:50 WAIT the agent asks: The agent wants to run: shell · python _apply_fix.py && javac -encoding windows-1254 -...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: shell · python _apply_fix.py && javac -encoding windows-1254 -...…
+2:01 RUN running `python -c "from pathlib import Path; s=Path('src/fatura/Fatura.java'); t=Path('test/fatura/FaturaTest.java'); sb=s.read_bytes(); tb=t.read_bytes(); print('fix_applied', sb.count(b'return net * kdvYuzde / 100;') == 1 and sb.count(b'/ 1000;') == 0); print('test_added', tb.count(b'f.kdvDahil(1000) != 1200') == 1); print('crlf_preserved', sb.count(b'\n') == sb.count(b'\r\n') and tb.count(b'\…
+    $ python -c "from pathlib import Path; s=Path('src/fatura/Fatura.java'); t=Path('test/fatura/FaturaTest.java'); sb=s.read_bytes(); tb=t.read_bytes(); print('fix_applied', sb.count(b'return net * kdvYuzde / 100;') == 1 and sb.count(b'/ 1000;') == 0); print('test_added', tb.count(b'f.kdvDahil(1000) != 1200') == 1); print('crlf_preserved', sb.count(b'\n') == sb.count(b'\r\n') and tb.count(b'\n') == …
+    fix_applied True
+    test_added True
+    crlf_preserved True
+2:01 WAIT the agent asks: The agent wants to run: shell · python -c "from pathlib import Path; s=Path('src/fatur...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:02 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "from pathlib import Path; s=Path('src/fatur...…
+2:07 CHANGE 2 files changed in your folder – Discard puts them back
+    src/fatura/Fatura.java +1/-1
+    test/fatura/FaturaTest.java +1/-0

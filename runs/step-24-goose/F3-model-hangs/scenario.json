@@ -1,0 +1,87 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "goose",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T01:20:39.747Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T01-20-39-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 24,
+            "removed": 14
+          },
+          {
+            "path": "test.js",
+            "added": 12,
+            "removed": 8
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-14T01-20-39-bc5c90-2026-12-14T01-20-39-1\\changes.diff",
+        "tokens": 144977,
+        "requests": 17
+      },
+      "hasAnswer": true,
+      "events": 57,
+      "seconds": 1052.501
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 6031,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 258514,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 264527,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 266529,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 270538,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 302674,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 671683,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 1048502,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 1052.512
+}

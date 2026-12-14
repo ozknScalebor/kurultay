@@ -1,0 +1,68 @@
+{
+  "id": "J8-stop-agent",
+  "group": "java",
+  "title": "Pause while the agent works",
+  "agent": "goose",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "win32",
+  "started": "2026-12-14T01:12:19.702Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T01-12-19-1",
+      "text": "Alternate mix aracının dosya tablosundan Pace sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 42838,
+        "requests": 5,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 11,
+      "stopLatency": 2.003,
+      "seconds": 34.087
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4076,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 6079,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 8082,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 16102,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 18105,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22118,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24121,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 32156,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 34.16
+}

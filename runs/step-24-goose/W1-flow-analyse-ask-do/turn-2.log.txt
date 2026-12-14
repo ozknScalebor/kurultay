@@ -1,0 +1,248 @@
+## Work – 29 steps (1:08) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 RUN running `powershell -Command "Get-Content src\humanize\time.py | Select-Object -Skip 93 -First 120"`
+    $ powershell -Command "Get-Content src\humanize\time.py | Select-Object -Skip 93 -First 120"
+    def naturaldelta(
+        value: dt.timedelta | float,
+        months: bool = True,
+        minimum_unit: str = "seconds",
+    ) -> str:
+        """Return a natural representation of a timedelta or number of seconds.
+    
+        This is similar to `naturaltime`, but does not add tense to the result.
+    
+        The timedelta will be rounded to the nearest unit that makes sense.
+    
+        Args:
+            value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+            months (bool): If `True`, then a number of months (based on 30.5 days) will be
+                used for fuzziness between years.
+            minimum_unit (str): The lowest unit that can be used.
+    
+        Returns:
+            str (str or `value`): A natural representation of the amount of time
+                elapsed unless `value` is not datetime.timedelta or cannot be
+                converted to int (cannot be float due to 'inf' or 'nan').
+                In that case, a `value` is returned unchanged.
+    
+        Raises:
+            OverflowError: If `value` is too large to convert to datetime.timedelta.
+    
+        Examples:
+            Compare two timestamps in a custom local timezone::
+    
+            ```pycon
+            >>> import datetime as dt
+            >>> from dateutil.tz import gettz
+    
+            >>> berlin = gettz("Europe/Berlin")
+            >>> now = dt.datetime.now(tz=berlin)
+            >>> later = now + dt.timedelta(minutes=30)
+    
+            >>> naturaldelta(later - now)
+            '30 minutes'
+    
+            ```
+    
+        """
+        import datetime as dt
+    
+        tmp = Unit[minimum_unit.upper()]
+        if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+            msg = f"Minimum unit '{minimum_unit}' not supported"
+            raise ValueError(msg)
+        min_unit = tmp
+    
+        if isinstance(value, dt.timedelta):
+            delta = value
+        else:
+            try:
+                int(value)  # Explicitly don't support string such as "NaN" or "inf"
+                value = float(value)
+                delta = dt.timedelta(seconds=value)
+            except (ValueError, TypeError):
+                return str(value)
+0:03 RUN running `powershell -Command "Get-Content src\humanize\time.py | Select-Object -Skip 475 -First 130"`
+    $ powershell -Command "Get-Content src\humanize\time.py | Select-Object -Skip 475 -First 130"
+    def precisedelta(
+        value: dt.timedelta | float | None,
+        minimum_unit: str = "seconds",
+        suppress: Iterable[str] = (),
+        format: str = "%0.2f",
+    ) -> str:
+        """Return a precise representation of a timedelta or number of seconds.
+    
+        ```pycon
+        >>> import datetime as dt
+        >>> from humanize.time import precisedelta
+    
+        >>> delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+        >>> precisedelta(delta)
+        '2 days, 1 hour and 33.12 seconds'
+    
+        ```
+    
+        A custom `format` can be specified to control how the fractional part
+        is represented:
+    
+        ```pycon
+        >>> precisedelta(delta, format="%0.4f")
+        '2 days, 1 hour and 33.1230 seconds'
+    
+        ```
+    
+        Instead, the `minimum_unit` can be changed to have a better resolution;
+        the function will still readjust the unit to use the greatest of the
+        units that does not lose precision.
+    
+        For example setting microseconds but still representing the date with milliseconds:
+    
+        ```pycon
+        >>> precisedelta(delta, minimum_unit="microseconds")
+        '2 days, 1 hour, 33 seconds and 123 milliseconds'
+    
+        ```
+    
+        If desired, some units can be suppressed: you will not see them represented and the
+        time of the other units will be adjusted to keep representing the same timedelta:
+    
+        ```pycon
+        >>> precisedelta(delta, suppress=['days'])
+        '49 hours and 33.12 seconds'
+    
+        ```
+    
+        Note that microseconds precision is lost if the seconds and all
+        the units below are suppressed:
+    
+        ```pycon
+        >>> delta = dt.timedelta(seconds=90, microseconds=100)
+        >>> precisedelta(delta, suppress=['seconds', 'milliseconds', 'microseconds'])
+        '1.50 minutes'
+    
+        ```
+    
+        If the delta is too small to be represented with the minimum unit,
+        a value of zero will be returned:
+0:03 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content src\humanize\time.py ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content src\humanize\time.py ...…
+0:04 WAIT the agent asks: The agent wants to run: shell · powershell -Command "Get-Content src\humanize\time.py ...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · powershell -Command "Get-Content src\humanize\time.py ...…
+0:14 RUN running `python -c "import datetime as dt; import humanize as h; delta = dt.timedelta(seconds=3633, days=2, microseconds=123000); print('naturaldelta:', h.naturaldelta(delta)); print('precisedelta:', h.precisedelta(delta)); d2 = dt.timedelta(minutes=45); print('45dk naturaldelta:', h.naturaldelta(d2)); d3 = dt.timedelta(hours=1, minutes=23, seconds=45); print('1s23d45s naturaldelta:', h.naturalde…
+    $ python -c "import datetime as dt; import humanize as h; delta = dt.timedelta(seconds=3633, days=2, microseconds=123000); print('naturaldelta:', h.naturaldelta(delta)); print('precisedelta:', h.precisedelta(delta)); d2 = dt.timedelta(minutes=45); print('45dk naturaldelta:', h.naturaldelta(d2)); d3 = dt.timedelta(hours=1, minutes=23, seconds=45); print('1s23d45s naturaldelta:', h.naturaldelta(d3)…
+    Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+    ModuleNotFoundError: No module named 'humanize'
+    
+    Command exited with code 1
+    ! failed
+0:14 WAIT the agent asks: The agent wants to run: shell · python -c "import datetime as dt; import humanize as h...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: shell · python -c "import datetime as dt; import humanize as h...…
+0:21 RUN running `dir src\humanize\_version.py 2>nul & set PYTHONPATH=src & python -c "import datetime as dt; import humanize as h; delta = dt.timedelta(seconds=3633, days=2, microseconds=123000); print('naturaldelta:', h.naturaldelta(delta)); print('precisedelta :', h.precisedelta(delta)); print(); d2 = dt.timedelta(minutes=45); print('45 dk  -> naturaldelta:', h.naturaldelta(d2)); d3 = dt.timedelta(hour…
+    $ dir src\humanize\_version.py 2>nul & set PYTHONPATH=src & python -c "import datetime as dt; import humanize as h; delta = dt.timedelta(seconds=3633, days=2, microseconds=123000); print('naturaldelta:', h.naturaldelta(delta)); print('precisedelta :', h.precisedelta(delta)); print(); d2 = dt.timedelta(minutes=45); print('45 dk  -> naturaldelta:', h.naturaldelta(d2)); d3 = dt.timedelta(hours=1, mi…
+     Volume in drive D is Temp
+     Volume Serial Number is 78F0-DDF5
+    
+     Directory of D:\a\_temp\run-work\humanize\humanize\src\humanize
+    
+    Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+      File "D:\a\_temp\run-work\humanize\humanize\src\humanize\__init__.py", line 35, in <module>
+        from ._version import __version__
+    ModuleNotFoundError: No module named 'humanize._version'
+    
+    Command exited with code 1
+    ! failed
+0:21 WAIT the agent asks: The agent wants to run: shell · dir src\humanize\_version.py 2>nul & set PYTHONPATH=sr...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: shell · dir src\humanize\_version.py 2>nul & set PYTHONPATH=sr...…
+0:33 WRITE writing D:/a/_temp/run-work/humanize/humanize_demo.py
+0:33 WAIT the agent asks: The agent wants to change files: write · D:\a\_temp\run-work\humanize\humanize_demo.py (D:\a\_temp\run-work\humanize\humanize_demo.py)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to change files: write · D:\a\_temp\run-work\humanize\humanize_demo.py (D:\a\_temp\run-work\humanize\humanize_demo.py)
+0:40 RUN running `python D:\a\_temp\run-work\humanize\humanize\humanize_demo.py & del D:\a\_temp\run-work\humanize\humanize\humanize_demo.py`
+    $ python D:\a\_temp\run-work\humanize\humanize\humanize_demo.py & del D:\a\_temp\run-work\humanize\humanize\humanize_demo.py
+    python: can't open file 'D:\\a\\_temp\\run-work\\humanize\\humanize\\humanize_demo.py': [Errno 2] No such file or directory
+    Could Not Find D:\a\_temp\run-work\humanize\humanize\humanize_demo.py
+0:40 WAIT the agent asks: The agent wants to run: shell · python D:\a\_temp\run-work\humanize\humanize\humanize_...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Allow
+    The agent wants to run: shell · python D:\a\_temp\run-work\humanize\humanize\humanize_...…
+0:44 RUN running `dir D:\a\_temp\run-work\humanize\humanize\*.py & dir D:\a\_temp\run-work\humanize`
+    $ dir D:\a\_temp\run-work\humanize\humanize\*.py & dir D:\a\_temp\run-work\humanize
+     Volume in drive D is Temp
+    File Not Found
+     Volume Serial Number is 78F0-DDF5
+    
+     Directory of D:\a\_temp\run-work\humanize\humanize
+    
+     Volume in drive D is Temp
+     Volume Serial Number is 78F0-DDF5
+    
+     Directory of D:\a\_temp\run-work\humanize
+    
+    12/14/2026  01:53 AM    <DIR>          .
+    12/14/2026  01:49 AM    <DIR>          ..
+    12/14/2026  01:48 AM    <DIR>          humanize
+    12/14/2026  01:53 AM             1,247 humanize_demo.py
+                   1 File(s)          1,247 bytes
+                   3 Dir(s)  233,983,467,520 bytes free
+0:44 WAIT the agent asks: The agent wants to run: shell · dir D:\a\_temp\run-work\humanize\humanize\*.py & dir D...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: shell · dir D:\a\_temp\run-work\humanize\humanize\*.py & dir D...…
+0:46 RUN running `python D:\a\_temp\run-work\humanize\humanize_demo.py`
+    $ python D:\a\_temp\run-work\humanize\humanize_demo.py
+    Ornek delta        : 2 days, 1:00:33.123000
+    naturaldelta       : 2 days
+    precisedelta       : 2 days, 1 hour and 33.12 seconds
+    
+    45 dk  naturaldelta: 45 minutes   (tek birime yuvarlar!)
+    1s 23d 45s         :
+      naturaldelta     : an hour
+      precisedelta     : 1 hour, 23 minutes and 45 seconds
+    300 ms naturaldelta: 'a moment'
+    300 ms precisedelta: '300 milliseconds'
+    
+    suppress ornegi    : 49 hours and 33.12 seconds
+    format ornegi      : 2 days, 1 hour and 33.1230 seconds
+    
+    naturaldelta(min_unit='hours') -> ValueError: Minimum unit 'hours' not supported
+0:46 WAIT the agent asks: The agent wants to run: shell · python D:\a\_temp\run-work\humanize\humanize_demo.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: shell · python D:\a\_temp\run-work\humanize\humanize_demo.py
+0:51 RUN running `del D:\a\_temp\run-work\humanize\humanize_demo.py`
+    $ del D:\a\_temp\run-work\humanize\humanize_demo.py
+    (no output)
+0:51 WAIT the agent asks: The agent wants to run: shell · del D:\a\_temp\run-work\humanize\humanize_demo.py
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: shell · del D:\a\_temp\run-work\humanize\humanize_demo.py

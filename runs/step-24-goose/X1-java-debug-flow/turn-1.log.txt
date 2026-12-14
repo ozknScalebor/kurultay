@@ -1,0 +1,155 @@
+## Work – 23 steps (1:36) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Goose 1.63.0 works on it
+0:03 SEARCH searching: tree · .
+    src/  [85]
+      siparis/  [85]
+        Kalem.java  [28]
+        Siparis.java  [40]
+        Urun.java  [17]
+    test/  [28]
+      siparis/  [28]
+        SiparisTest.java  [28]
+    README.md  [6]
+    kurultay.config.json  [1]
+    
+0:03 SEARCH searching: analyze · src
+    3 files, 85L, 13F, 3C (depth=3)
+    java 100%
+    
+    siparis/
+      Kalem.java [28L, 5F, 1C]
+      Siparis.java [40L, 5F, 1C]
+      Urun.java [17L, 3F, 1C]
+    
+0:05 RUN running `type src\siparis\Siparis.java & echo ================= & type src\siparis\Kalem.java & echo ================= & type src\siparis\Urun.java & echo ================= & type test\siparis\SiparisTest.java`
+    $ type src\siparis\Siparis.java & echo ================= & type src\siparis\Kalem.java & echo ================= & type src\siparis\Urun.java & echo ================= & type test\siparis\SiparisTest.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+    ================= 
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+0:05 WAIT the agent asks: The agent wants to run: shell · type src\siparis\Siparis.java & echo =================...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: shell · type src\siparis\Siparis.java & echo =================...…
+0:37 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & echo TEMP=%TEMP%`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest & echo TEMP=%TEMP%
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    TEMP=C:\Users\RUNNER~1\AppData\Local\Temp
+0:37 WAIT the agent asks: The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -d out src/siparis/*.java test/siparis/*.java &&...…
+0:44 WRITE writing C:/Users/RUNNER~1/AppData/Local/Temp/deneme/Deneme.java
+0:44 WAIT the agent asks: The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to change files: write · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java)
+0:47 RUN running `javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.java && java -cp out;%TEMP%\deneme Deneme`
+    $ javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.java && java -cp out;%TEMP%\deneme Deneme
+    %20 indirim: beklenen 39.92, gelen 49.9
+    Kitap        x1      49.90 TL
+    Toplam               49.90 TL
+    %50 indirim: beklenen 24.95, gelen 49.9
+    %100 indirim: beklenen 0.00, gelen 0.0
+    ---
+    A            x1      10.15 TL
+    B            x1      10.15 TL
+    C            x1      10.15 TL
+    Toplam               30.45 TL
+0:47 WAIT the agent asks: The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.ja...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.ja...…
+1:18 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/deneme/Deneme.java
+1:18 WAIT the agent asks: The agent wants to change files: edit · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:18 CHANGE you answered: Allow
+    The agent wants to change files: edit · C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java (C:\Users\RUNNER~1\AppData\Local\Temp\deneme\Deneme.java)
+1:19 RUN running `javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.java && java -cp out;%TEMP%\deneme Deneme`
+    $ javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.java && java -cp out;%TEMP%\deneme Deneme
+    %20 indirim: beklenen 39.92, gelen 49.9
+    Kitap        x1      49.90 TL
+    Toplam               49.90 TL
+    %50 indirim: beklenen 24.95, gelen 49.9
+    %100 indirim: beklenen 0.00, gelen 0.0
+    ---
+    A            x1       4.98 TL
+    B            x1       4.98 TL
+    Toplam                9.95 TL(satirlarin gorunen toplami 9.96, sistem toplami 9.95)
+1:19 WAIT the agent asks: The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.ja...…
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: shell · javac -cp out -d %TEMP%\deneme %TEMP%\deneme\Deneme.ja...…

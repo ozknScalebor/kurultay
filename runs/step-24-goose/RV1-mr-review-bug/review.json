@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`data_` bir `std::array<double, N>`; geçerli indeksler 0..N-1. Modül `% N` yerine `% (N+1)` olunca `head_` N push sonrası N değerine ulaşır; bir sonraki `push` çağrısında `data_[head_] = v` sınır dışına (`data_[N]`) yazar. `std::array::operator[]` sınır kontrolü yapmadığı için bu tanımsız davranıştır ve bellek bozulmasına yol açar. Sonrasında `head_` 0'a sarar; o adımda eklenen örnek hiçbir slota yazılmadan kaybolur ve `last()` eski en yeni örneği döndürür. Hata, tampon dolduktan sonraki her push'ta — yani bu sınıfın belgelenen normal kullanımında (\"new ones push out the oldest\") — tetiklenir.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "## Kapanış\n\nDeğişiklik, `Ring::push` içindeki indeks ilerletmeyi `head_ = (head_ + 1) % N` yerine `head_ = (head_ + 1) % (N + 1)` yaparak \"sadeleştiriyor\"/hızlandırmayı hedefliyor; dosyadaki tek değişen satır bu.\n\nDeğişikliği sağlıklı bulmadım: **N+1. push'ta `data_[N]`'e sınır dışı yazma (tanımsız davranış)** var — `data_` yalnızca N elemanlı. Bu, tampon dolduktan sonraki her push'ta gerçekleşir, yani sınıfın amaçlanan kullanımının ta kendisinde; üstelik o adımda eklenen örnek sessizce kaybolur ve `last()` yanlış örneği döndürür. Bunu `src/ring.hpp:13` için blocker olarak kaydettim; önerilen düzeltme orijinal `% N`'e dönmek (daha hızlı/sade bir sürüm isteniyorsa `if (++head_ == N) head_ = 0;` de aynı işi taşmasız yapar). `head_`'in yeni aralığına bağımlı başka kod yok: `average()` yalnızca `0..count_-1` aralığını gezdiği için bu değişiklikten etkilenmiyor; satır 25'teki `sum / N` ile yorumu arasındaki tutarsızlık ise bu MR'dan önce var olan, dokunulmamış bir konu olduğundan yorum yapmadım.\n\nKontrol edemediklerim: Bu oturumda `src/filter.hpp` ile `tests/test_ring.cpp` içeriğini okuma araçları reddedildiği için çağıranların ve testlerin tam kullanımını göremedim. Ancak hata `push`'un kendi içinde, çağırandan bağımsız olarak N'den fazla push yapıldığında ortaya çıktığı için değerlendirme bundan etkilenmiyor; yalnızca testlerin bu durumu yakalayıp yakalamadığını teyit edemedim — `N+1` push yapan bir test, düzeltme olmadan bu hatayı mutlaka göstermelidir.",
+  "posts": 0
+}
