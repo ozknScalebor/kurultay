@@ -1,6 +1,6 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
 import { AnswerText } from '../agents/answer.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
@@ -33,7 +33,7 @@ import type { AskQuestion } from '../agents/ask.js';
 import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
-import { agentGuidance, type Guidance } from '../agents/guidance.js';
+import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
@@ -176,8 +176,8 @@ export interface SessionData {
   credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
   /** the model chosen for this session (a model name); none: the best free model */
   model?: string;
-  /** the bundled agent this session works with, and its own session (it keeps the conversation) */
-  agent?: { id: AgentId; sessionId?: string };
+  /** the bundled agent this session works with, and its own session (it keeps the conversation); what that session was told: the instructions (a hash) and the skills given in full */
+  agent?: { id: AgentId; sessionId?: string; guide?: string; skills?: string[] };
   /** comments on lines of the last changes (View diff), not sent yet */
   diffComments?: DiffComment[];
   /** kinds of steps allowed for the rest of the session ("Always allow"): not asked again, whatever the agent remembers */
@@ -1816,10 +1816,30 @@ export class DesktopService extends EventEmitter {
         if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1), 6000);
         // submodules the person chose to go on without: a new agent session hears it once
         if (guide.text) told.push(guide.text);
+        s.agent.guide = textHash(guide.text);
+        s.agent.skills = [];
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
         if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
       }
       log.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`, [], { stage: 'agent' });
+      // rules or skills written since the conversation began: told again, as they are now
+      if (guide.text && s.agent.guide !== undefined && s.agent.guide !== textHash(guide.text)) {
+        told.push(`[Kurultay] The instructions changed since the start of this conversation – these replace them:\n\n${guide.text}`);
+        s.agent.guide = textHash(guide.text);
+        log.step('info', 'the rules or skills changed – the agent is told them again', [], { stage: 'agent' });
+      }
+      // the skills this message asks for (named with $, their words or name, its step): given in full, not left to the agent
+      const picked = turnSkills(t.text, root, stateDir, this.guidanceOptions(root, agent)).filter((x) => !guide.skills.includes(x.skill.name));
+      if (picked.length) {
+        const given = s.agent.skills ?? [];
+        const fresh = picked.filter((x) => !given.includes(x.skill.name));
+        const again = picked.filter((x) => given.includes(x.skill.name));
+        if (fresh.length) told.push(turnSkillsText(fresh));
+        if (again.length) told.push(`[Kurultay] Follow the skill${again.length === 1 ? '' : 's'} ${again.map((x) => x.skill.name).join(', ')} given earlier in this conversation – ${again.length === 1 ? 'it applies' : 'they apply'} to this message.`);
+        s.agent.skills = [...given, ...fresh.map((x) => x.skill.name)];
+        // why each one: named with $, its words or its name in the message, or the step the message asks for
+        log.step('info', `skill${picked.length === 1 ? '' : 's'} for this message: ${picked.map((x) => `${x.skill.name} (${x.why === 'the step' ? x.skill.tag : x.why})`).join(', ')}`, [], { stage: 'agent' });
+      }
       this.save(s);
       // the folder before the turn: the turn's changes, and what Discard puts back
       // the session's id in the name: two sessions' turns of the same second must not share a folder
@@ -1891,7 +1911,7 @@ export class DesktopService extends EventEmitter {
       }
       await fixing;
       const files = before ? await this.turnChanges(snap, before, t, log) : [];
-      t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length ? { skills: guide.skills } : {}) };
+      t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
         if (!stopped) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
@@ -2419,7 +2439,11 @@ export class DesktopService extends EventEmitter {
   }
 
   /** what a new agent session is told about the project: the build commands, rules and skills set in Kurultay */
-  private guidance(root: string, stateDir: string, agent?: AgentId): Guidance {
+  private guidance(root: string, stateDir: string, agent?: AgentId, steps?: SkillTag[]): Guidance {
+    return agentGuidance(root, stateDir, { ...this.guidanceOptions(root, agent), ...(steps ? { steps } : {}) });
+  }
+
+  private guidanceOptions(root: string, agent?: AgentId): GuidanceOptions {
     let cfg: KurultayConfig;
     try {
       // a project's kurultay.config.json may set its own build and test commands
@@ -2427,7 +2451,7 @@ export class DesktopService extends EventEmitter {
     } catch {
       cfg = this.userConfig();
     }
-    return agentGuidance(root, stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}), ...(agent && AGENTS[agent].unixShell ? { unixShell: true } : {}) });
+    return { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}), ...(agent && AGENTS[agent].unixShell ? { unixShell: true } : {}) };
   }
 
   /** an agent's own settings (Settings › Agents › Agent Core): the setting keys with their values */
@@ -2626,7 +2650,8 @@ export class DesktopService extends EventEmitter {
     try {
       return await jiraAgentRun({
         host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(),
-        guidance: this.guidance(root, stateDirFor(root), agent),
+        // a Jira issue goes through every step: the skills tagged for one are given in full
+        guidance: this.guidance(root, stateDirFor(root), agent, WORK_STEPS),
         onStart: (title, version) => run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' }),
         onEvent: (e, title) => run.log?.onAgentEvent(e, title, root),
       });
@@ -3250,4 +3275,9 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
   if (u.sendKey === 'enter' || u.sendKey === 'ctrl-enter') out.sendKey = u.sendKey;
   if (typeof u.modelInfo === 'boolean') out.modelInfo = u.modelInfo;
   return Object.keys(out).length ? out : undefined;
+}
+
+/** a short hash of a text: whether what an agent was told has changed */
+function textHash(text: string): string {
+  return createHash('sha1').update(text).digest('hex').slice(0, 12);
 }

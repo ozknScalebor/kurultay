@@ -12,7 +12,7 @@ Pick the project under the box (or open a folder with the button beside it) and 
 
 ## A plan and its comments
 
-When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**. Each step has **Comment**: the comment stands under the step (*Edit*, *Delete*), is counted on the card and in the Session card's *Plan*, and is kept with the session. **Revise the plan (N)** sends the comments to the agent as one message – it writes the plan again and changes no files; **Do it** asks for the work, with the comments when there are some. A plan that was handed on says so and takes no more comments; only the last turn's plan has the buttons, and not while the agent works.
+When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**. Each step takes a comment from its margin – pointed at, the step is lit and a comment button shows left of its number (Tab reaches it too): the comment stands under the step (*Edit*, *Delete*), is counted on the card and in the Session card's *Plan*, and is kept with the session. **Revise the plan (N)** sends the comments to the agent as one message – it writes the plan again and changes no files; **Do it** asks for the work, with the comments when there are some. A plan that was handed on says so and takes no more comments; only the last turn's plan has the buttons, and not while the agent works.
 
 ## Comments on lines of a change
 
@@ -106,7 +106,7 @@ Kurultay itself (the agents, git, the Jira and GitLab work) runs in a process of
 
 ## Skills
 
-Global skills (every project) and the skills of one project: write, switch off, load always, keywords, delete, import a folder. A new agent session gets the *always* ones in full and the others by name and description with their file. Skills a repository carries itself (`.agents/skills`, `.claude/skills`…) are shown read-only – the agent finds those by itself.
+Global skills (every project) and the skills of one project: write, switch off, load always, keywords, delete, import a folder. A new agent session gets the *always* ones in full and the others by name and description with their file. **Every message also gets the skills it asks for, in full** – the agent does not have to decide to open them: the ones named with `$name`, the ones whose keywords or name the message has (Turkish suffixes too: *veritabanını* finds *veritabanı*), and the ones tagged for the step it asks for (*analiz et*, *analyse*, *incele* → Analysis; *plan* → Planning; *test* → Testing …). A skill given once in a conversation is only named again; the work log says which skills a message got and why, the Session card lists them. Rules or skills written while a conversation goes on are told to its agent at the next message. A Jira issue goes through every step: its agent gets the tagged skills in full. Skills a repository carries itself (`.agents/skills`, `.claude/skills`…) are shown read-only – the agent finds those by itself.
 
 ## Settings
 

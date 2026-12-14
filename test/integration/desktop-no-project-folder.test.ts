@@ -92,11 +92,58 @@ describe('desktop: nothing of Kurultay in the project folder', () => {
     assert.match(told2, /- repo-carried: Comes with the repository \(.*\.agents[\\/]skills[\\/]repo-carried[\\/]SKILL\.md\)/);
     rmSync(join(root, '.agents'), { recursive: true, force: true });
     rmSync(join(kit.home, 'skills', 'imp-global'), { recursive: true, force: true });
-    // the next message of the same session does not repeat them: the agent has them
+    // the next message of the same session: the skills of the project changed meanwhile (one imported) – told once again, as they are now
     await svc.call('sessions.send', { id, text: 'Again' });
     await until(async () => ((await kit.session(svc, id)).running ? undefined : true), 60_000, 'the second turn');
-    assert.equal(kit.turns.at(-1)!.messages.filter((m) => String(m.content ?? '').includes('HOUSE-RULE-4711')).length, 1);
+    const housed = () => kit.turns.at(-1)!.messages.filter((m) => String(m.content ?? '').includes('HOUSE-RULE-4711')).length;
+    assert.equal(housed(), 2);
+    assert.match(String(kit.turns.at(-1)!.messages.filter((m) => m.role === 'user').at(-1)?.content), /^\[Kurultay\] The instructions changed[\s\S]*- imp-project: Imported for this project/);
+    // and then not again: the agent has them
+    await svc.call('sessions.send', { id, text: 'And again' });
+    await until(async () => ((await kit.session(svc, id)).running ? undefined : true), 60_000, 'the third turn');
+    assert.equal(housed(), 2);
     assert.deepEqual(tree(root), ['a.txt']);
+  });
+
+  it('the skills a message asks for are given with it in full – by its step, its name, its words or $name; a skill written later is told in the same conversation', async () => {
+    const root = kit.project({ 'a.txt': 'one\n' });
+    await svc.call('projects.add', { path: root });
+    const save = (name: string, extra: Record<string, unknown>, body: string) => svc.call('skills.save', { target: root, name, body: `---\nname: ${name}\ndescription: ${name} for this project\n---\n${body}\n`, enabled: true, always: false, keywords: [], ...extra });
+    await save('mimari-ozet', { tag: 'analysis' }, 'ANALYSIS-SKILL-BODY: list the layers first.');
+    await save('db-kurallari', { keywords: ['veritabanı'] }, 'DB-SKILL-BODY');
+    await save('release-notes', {}, 'RELEASE-SKILL-BODY');
+    kit.script = () => say('OK');
+    const lastUser = () => String(kit.turns.at(-1)!.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
+    const skillLine = (id: string, n: number) => kit.session(svc, id).then((x) => x.turns[n].log.stages.flatMap((st) => st.lines).find((l) => /^skills? for this message/.test(l.what))?.what);
+    // "analiz et" asks for the analysis step: the analysis skill comes with the message, not as a name in a list
+    const id = await start(root, 'Projeyi analiz et');
+    await ended(id);
+    assert.match(lastUser(), /\[Kurultay\] Skills for this message – the user wrote them for this kind of work; follow them:\n\n## Skill: mimari-ozet\nANALYSIS-SKILL-BODY: list the layers first\.[\s\S]*Projeyi analiz et$/);
+    assert.ok(!lastUser().includes('DB-SKILL-BODY') && !lastUser().includes('RELEASE-SKILL-BODY'), 'only the ones it asks for');
+    assert.equal(await skillLine(id, 0), 'skill for this message: mimari-ozet (analysis)');
+    assert.deepEqual((await kit.session(svc, id)).turns[0].result?.skills, ['mimari-ozet']);
+    // the same skill again in the conversation: named, not given twice; a keyword (Turkish suffix) and $name
+    await svc.call('sessions.send', { id, text: 'Mimariyi incele, veritabanını da, ve $release-notes yaz' });
+    await ended(id);
+    const second = lastUser();
+    assert.ok(!second.includes('ANALYSIS-SKILL-BODY'), 'not given twice');
+    assert.match(second, /Follow the skill mimari-ozet given earlier in this conversation – it applies to this message\./);
+    assert.match(second, /## Skill: release-notes\nRELEASE-SKILL-BODY/);
+    assert.match(second, /## Skill: db-kurallari\nDB-SKILL-BODY/);
+    assert.equal(await skillLine(id, 1), 'skills for this message: release-notes (named), db-kurallari (its words), mimari-ozet (its name)');
+    // a message that asks for none of them: nothing extra
+    await svc.call('sessions.send', { id, text: 'Teşekkürler' });
+    await ended(id);
+    assert.ok(!lastUser().includes('[Kurultay] Skills for this message') && !lastUser().includes('Follow the skill'));
+    assert.equal(await skillLine(id, 2), undefined);
+    // a skill written while the conversation goes on: the agent is told the instructions again
+    await save('kod-stili', {}, 'STYLE-BODY');
+    await svc.call('sessions.send', { id, text: 'Devam' });
+    await ended(id);
+    assert.match(lastUser(), /^\[Kurultay\] The instructions changed since the start of this conversation – these replace them:\n\n\[Kurultay\] Instructions for this project[\s\S]*- kod-stili: kod-stili for this project/);
+    await svc.call('sessions.send', { id, text: 'Bitti' });
+    await ended(id);
+    assert.ok(!lastUser().includes('The instructions changed'), 'told once');
   });
 
   it('a project of an earlier version: its .kurultay folder moves on the first use – skills and rules go on working', async () => {

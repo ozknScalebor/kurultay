@@ -1036,3 +1036,12 @@ nav.side { border-right: 1px solid var(--edge-soft); }
 /* a model's line keeps its height whether a tag stands in it or not: the rail above it does not move */
 .side .status .mline { height: 18px; }
 .side .status .mline .jtag { line-height: 14px; }
+
+/* a plan's steps take comments from their margin, as the lines of a review do: the step pointed at is
+   lit and its comment button shows left of its number; Tab reaches it too */
+.plancard .answer { padding-left: 44px; }
+.plancard li.pstep { position: relative; border-radius: 6px; padding: 3px 6px; margin-left: -6px; transition: background-color .12s; }
+.plancard li.pstep.pcan:hover, .plancard li.pstep.pcan:focus-within { background: var(--hover); }
+.plancard .pcadd { position: absolute; left: -62px; top: 0; opacity: 0; color: var(--muted); transition: opacity .12s; }
+.plancard li.pstep:hover > .pcadd, .plancard .pcadd:focus-visible { opacity: 1; }
+.plancard .pcadd:hover { color: var(--text); }

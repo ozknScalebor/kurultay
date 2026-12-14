@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { kurultayHome } from '../config.js';
-import { SkillRegistry } from '../skills/skills.js';
+import { SkillRegistry, type Skill, type SkillTag } from '../skills/skills.js';
 import { parseFrontmatter } from '../util/frontmatter.js';
 
 export interface Guidance {
@@ -36,6 +36,79 @@ export interface GuidanceOptions {
   platform?: NodeJS.Platform;
   /** the agent runs its commands in a shell of its own with the Unix tools built in (Oh My Pi) */
   unixShell?: boolean;
+  /** the steps the whole work goes through (a Jira issue: all of them): the skills tagged for one are given in full */
+  steps?: SkillTag[];
+}
+
+/** the steps of a whole piece of work – a Jira issue analyses, plans, codes, builds, tests, formats and delivers */
+export const WORK_STEPS: SkillTag[] = ['analysis', 'planning', 'coding', 'build', 'testing', 'formatting', 'deliver'];
+
+/**
+ * Words of a message that name a step, in Turkish and English – a word that starts with one of them
+ * ("analiz et", "analyse", "inceler misin", "testleri") asks for that step. Broad words that are part
+ * of many others ("yaz", "ekle") are left out: a wrong step only adds a skill, but it should be rare.
+ */
+const STEP_WORDS: Partial<Record<SkillTag, string[]>> = {
+  analysis: ['analiz', 'analy', 'analys', 'incele', 'mimari', 'architect', 'açıkla', 'explain', 'özetle', 'summar', 'anlat', 'investigat'],
+  planning: ['plan'],
+  coding: ['implement', 'kodla', 'refactor', 'düzelt', 'fix', 'geliştir', 'develop'],
+  build: ['build', 'derle', 'compil'],
+  testing: ['test'],
+  formatting: ['format', 'biçimlendir'],
+  deliver: ['commit', 'merge'],
+};
+
+/** the words of a text, lower case, letters of any language */
+const words = (text: string): string[] => text.replace(/İ/g, 'i').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** two words are one when they are the same or share their first five letters (Turkish and English suffixes: analizi, analysis) */
+const sameWord = (a: string, b: string): boolean => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
+
+/** A skill that applies to a message, and why. */
+export interface TurnSkill {
+  skill: Skill;
+  why: 'named' | 'its words' | 'its name' | 'the step';
+  body: string;
+}
+
+/**
+ * The skills a message asks for, given with it in full – the agent does not have to decide to read
+ * them (they ignored a skill listed by name more often than not): the ones named with $name, the
+ * ones whose keywords or whose name the message has, and the ones tagged for the step it asks for
+ * ("analiz et" → the analysis skills). Not the "always" ones (they are in the instructions) nor the
+ * review ones (they are for reviews), unless named.
+ */
+export function turnSkills(text: string, root: string, stateDir: string, opts: GuidanceOptions = {}): TurnSkill[] {
+  const reg = registry(root, stateDir, opts);
+  const out: TurnSkill[] = [];
+  const add = (s: Skill, why: TurnSkill['why']) => {
+    if (out.some((x) => x.skill.name === s.name)) return;
+    const b = body(s.path);
+    if (b) out.push({ skill: s, why, body: b });
+  };
+  for (const s of reg.mentioned(text)) add(s, 'named');
+  const usable = reg.visible().filter((s) => !s.always && s.tag !== 'review');
+  const said = words(text);
+  for (const s of reg.triggered(text)) if (usable.includes(s)) add(s, 'its words');
+  for (const s of usable) {
+    const name = words(s.name.replace(/[-_]/g, ' ')).filter((w) => w.length >= 4);
+    if (name.length && name.some((n) => said.some((w) => sameWord(n, w)))) add(s, 'its name');
+  }
+  const steps = (Object.entries(STEP_WORDS) as Array<[SkillTag, string[]]>).filter(([, stems]) => said.some((w) => stems.some((st) => w.startsWith(st)))).map(([tag]) => tag);
+  for (const s of usable) if (steps.includes(s.tag)) add(s, 'the step');
+  return out;
+}
+
+/** The message part that gives a turn's skills (empty without any). */
+export function turnSkillsText(list: TurnSkill[]): string {
+  if (!list.length) return '';
+  return [`[Kurultay] Skills for this message – the user wrote them for this kind of work; follow them:`, ...list.map((x) => `## Skill: ${x.skill.name}\n${x.body}`)].join('\n\n');
+}
+
+function registry(root: string, stateDir: string, opts: GuidanceOptions): SkillRegistry {
+  const globalSkills = join(kurultayHome(), 'skills');
+  const extra = [...(existsSync(globalSkills) ? [globalSkills] : []), ...(opts.extraPaths ?? [])];
+  return SkillRegistry.discover(root, { stateDir, extraPaths: extra, disabled: opts.disabled, includeUser: !!opts.includeUser });
 }
 
 /**
@@ -70,8 +143,7 @@ export function platformNote(platform: NodeJS.Platform = process.platform, unixS
 export function agentGuidance(root: string, stateDir: string, opts: GuidanceOptions = {}): Guidance {
   const ownSkills = join(stateDir, 'skills');
   const globalSkills = join(kurultayHome(), 'skills');
-  const extra = [...(existsSync(globalSkills) ? [globalSkills] : []), ...(opts.extraPaths ?? [])];
-  const reg = SkillRegistry.discover(root, { stateDir, extraPaths: extra, disabled: opts.disabled, includeUser: !!opts.includeUser });
+  const reg = registry(root, stateDir, opts);
   // every skill the agent may use; the review ones are for reviews
   const skills = reg.skills.filter((s) => !s.hidden && s.tag !== 'review');
   const rulesDir = join(stateDir, 'rules');
@@ -92,11 +164,13 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   add(COMPUTER_NOTE);
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
-  for (const s of skills.filter((x) => x.always)) add(`## Skill: ${s.name}\n${body(s.path)}`);
-  const others = skills.filter((x) => !x.always);
+  // given in full: the "always" ones, and the ones of the steps the whole work goes through (a Jira issue)
+  const full = (x: Skill) => x.always || !!opts.steps?.includes(x.tag);
+  for (const s of skills.filter(full)) add(`## Skill: ${s.name}\n${body(s.path)}`);
+  const others = skills.filter((x) => !full(x));
   const when = (s: (typeof skills)[number]): string => [s.keywords.length ? `words: ${s.keywords.join(', ')}` : '', s.paths.length ? `files: ${s.paths.join(', ')}` : ''].filter(Boolean).join('; ');
   if (others.length) add(`Other skills – read the file when one applies to the work:\n${others.map((s) => `- ${s.name}: ${s.description}${when(s) ? ` [${when(s)}]` : ''} (${s.path})`).join('\n')}`);
-  return { text: parts.join('\n\n'), skills: skills.filter((x) => x.always).map((x) => x.name), readRoots: [...new Set([ownSkills, globalSkills, ...skills.map((s) => s.dir)])] };
+  return { text: parts.join('\n\n'), skills: skills.filter(full).map((x) => x.name), readRoots: [...new Set([ownSkills, globalSkills, ...skills.map((s) => s.dir)])] };
 }
 
 function body(file: string): string {

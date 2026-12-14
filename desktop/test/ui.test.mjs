@@ -959,6 +959,20 @@ test('a plan when asked for one: nothing changed; comments on its steps, Revise 
   assert.equal(await card.getByRole('button', { name: 'Revise the plan' }).isDisabled(), true, 'nothing to revise without a comment');
   // the side card shows the plan's steps (no todo list in a plan)
   assert.match(await w.locator('aside.details [data-plan-steps]').textContent(), /^Plan · 2 steps/i);
+  // the comment button stands in the step's margin, left of its number, and shows when the step is pointed at
+  const step2 = card.locator('li.pstep').nth(1);
+  const look = (n) => card.getByRole('button', { name: `Comment on step ${n}` }).evaluate((e) => Number(window.getComputedStyle(e).opacity));
+  await card.locator('.phead').hover();
+  await w.waitForTimeout(200);
+  assert.deepEqual([await look(1), await look(2)], [0, 0], 'not shown while no step is pointed at');
+  await step2.hover();
+  await w.waitForTimeout(200);
+  assert.deepEqual([await look(1), await look(2)], [0, 1]);
+  const [btn, li, box] = await Promise.all([card.getByRole('button', { name: 'Comment on step 2' }).boundingBox(), step2.boundingBox(), card.boundingBox()]);
+  assert.ok(btn.x + btn.width <= li.x - 16 && btn.x >= box.x, `in the margin, inside the card: ${JSON.stringify([btn, li, box])}`);
+  assert.ok(Math.abs(btn.y - li.y) < 8, 'on the line of its step');
+  assert.notEqual(await step2.evaluate((e) => window.getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'the step is lit');
+  await shot('09d-plan-margin');
   // a comment on step 2: written, saved, shown under the step and counted
   await card.getByRole('button', { name: 'Comment on step 2' }).click();
   await card.getByLabel('Your comment on step 2').fill('Run it with node --test too');

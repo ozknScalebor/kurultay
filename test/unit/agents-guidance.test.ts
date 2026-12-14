@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
+import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -78,6 +78,42 @@ describe('agents: what a new session is told about the project (skills, rules, c
     for (const dir of [join(kurultayHome(), 'skills'), join(state, 'skills'), join(imported, 'team-style'), join(home, '.agents', 'skills', 'my-habits')]) assert.ok(g.readRoots.includes(dir), dir);
     // the user's own folders only when Settings › Agents says so
     assert.ok(!agentGuidance(root, state, { extraPaths: [imported], includeUser: false, platform: 'linux' }).text.includes('my-habits'));
+  });
+
+  it('the skills a message asks for: named with $, its words, its name (Turkish suffixes too), the step it asks for – not always, review or hidden ones unless named; a Jira issue gets the step skills in full', () => {
+    const root = tmpProject({ 'a.txt': 'x\n' });
+    made.push(root);
+    const state = stateOf(root);
+    const sk = join(state, 'skills');
+    skill(sk, 'mimari-ozet', { description: 'Architecture overview', tag: 'analysis' }, 'ANALYSIS-BODY');
+    skill(sk, 'test-yazimi', { description: 'How tests are written', tag: 'testing' }, 'TESTING-BODY');
+    skill(sk, 'db-rules', { description: 'Database rules', keywords: ['veritabanı', 'sql'] }, 'DB-BODY');
+    skill(sk, 'release-notes', { description: 'Release notes' }, 'NOTES-BODY');
+    skill(sk, 'house', { description: 'Always', always: true }, 'ALWAYS-BODY');
+    skill(sk, 'review-cpp', { description: 'Reviews C++', tag: 'review' }, 'REVIEW-BODY');
+    skill(sk, 'secret', { description: 'Hidden', 'disable-model-invocation': true }, 'HIDDEN-BODY');
+    const pick = (text: string) => turnSkills(text, root, state).map((x) => `${x.skill.name}:${x.why}`);
+    assert.deepEqual(pick('Projeyi analiz et'), ['mimari-ozet:the step']);
+    assert.deepEqual(pick('Analyse the architecture please'), ['mimari-ozet:the step']);
+    assert.deepEqual(pick('İNCELE'), ['mimari-ozet:the step'], 'a capital İ');
+    assert.deepEqual(pick('mimariyi anlat'), ['mimari-ozet:its name']);
+    assert.deepEqual(pick('Veritabanını güncelle'), ['db-rules:its words']);
+    assert.deepEqual(pick('testleri çalıştır'), ['test-yazimi:the step']);
+    assert.deepEqual(pick('run the tests'), ['test-yazimi:the step']);
+    assert.deepEqual(pick('$secret ve $review-cpp ve $house'), ['secret:named', 'review-cpp:named', 'house:named']);
+    assert.deepEqual(pick('Merhaba, nasılsın?'), []);
+    assert.deepEqual(pick('review this'), [], 'a review skill only when named');
+    const text = turnSkillsText(turnSkills('analiz', root, state));
+    assert.equal(text, '[Kurultay] Skills for this message – the user wrote them for this kind of work; follow them:\n\n## Skill: mimari-ozet\nANALYSIS-BODY');
+    assert.equal(turnSkillsText([]), '');
+    // a Jira issue goes through every step: the tagged skills in full, the general ones by name
+    const jira = agentGuidance(root, state, { steps: WORK_STEPS });
+    assert.match(jira.text, /## Skill: mimari-ozet\nANALYSIS-BODY/);
+    assert.match(jira.text, /## Skill: test-yazimi\nTESTING-BODY/);
+    assert.ok(!jira.text.includes('DB-BODY') && !jira.text.includes('REVIEW-BODY'));
+    assert.deepEqual(jira.skills.sort(), ['house', 'mimari-ozet', 'test-yazimi']);
+    // a session's first message: the tagged ones by name only – the turn gives them when asked for
+    assert.ok(!agentGuidance(root, state).text.includes('ANALYSIS-BODY'));
   });
 
   it('rules (not the review ones) in full, the build commands; the computer and the language of the answers always – on Windows with a note about Unix tools', () => {

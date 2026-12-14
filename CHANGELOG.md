@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Skills apply without $.** A skill written for analysis was listed for the agent by name only, and the agent did not open it unless the message named it with `$`. Every message now gets the skills it asks for in full: named with `$`, by their keywords or name (with Turkish suffixes), or by the step the message asks for – *analiz et* gives the Analysis skills. The work log says which ones and why; skills or rules written while a conversation goes on reach its agent at the next message; a Jira issue gets the tagged skills in full.
+- **Comments on a plan from its margin.** The *Comment* link at the end of a step was easy to miss: pointing at a step now lights it and shows a comment button in its margin, as on the lines of a review.
 - **The agent per session.** The box of a session has an *Agent* menu beside the model: a new session starts with the agent picked there, a running one takes another agent from its next turn – the new agent hears once what was said before.
 - **The start of a turn is never silent.** The first turn of a project says when it starts the agent and when it records the project folder. Recording a big folder kept the app's core busy, so the work log and the details came late; it now gives way to the rest of the app every few milliseconds.
 - **GitLab by its address.** *Settings › GitLab* asks for the GitLab address and the access token – no test repository, no test target branch, no note above them; the address is no longer asked a second time among the settings below. *Test GitLab* checks the server, the token and the merge requests it can read. A test repository of an earlier version gives the address its server.
