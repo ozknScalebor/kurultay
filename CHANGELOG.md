@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The Git panel's buttons fit it.** *New branch* stood out of the panel and pushed it sideways: Pull, Push, Branch and New branch are now two to a row; the pane of the changed files has the panel's colour, not the darker one of the logs.
+- **The conversation uses the whole middle.** On a full screen it still left empty sides (it took 80 % of the width): it now fills the middle on any window.
+
 ## v0.5.3
 
 - **Always allow means always.** *Always allow* holds for every command of the session – also after a restart. The agents keep it only for the same command, so the next command was asked again; Kurultay now answers for them.

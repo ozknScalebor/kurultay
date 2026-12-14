@@ -618,22 +618,25 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor();
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
-  // a full screen: the conversation and the message box grow with the window (80 % of it), never narrower than 860 px
+  // the conversation and the message box use the whole middle on any window – a full screen leaves no empty sides (28 px margins)
   const widths = () => w.evaluate(() => ({ conv: document.querySelector('.conv').clientWidth, box: document.querySelector('.composer').getBoundingClientRect().width, turn: document.querySelector('.turns .turn').getBoundingClientRect().width }));
+  const full = (x, what) => {
+    assert.ok(Math.abs(x.box - (x.conv - 56)) <= 2, `${what}: the box fills the middle: ${JSON.stringify(x)}`);
+    assert.ok(x.turn >= x.conv - 56 - 16 && x.turn <= x.conv - 56 + 2, `${what}: the turns too (a scroll bar aside): ${JSON.stringify(x)}`);
+  };
   const normal = await widths();
+  full(normal, 'this window');
   try {
     // a screen far wider than the test's display: the page zoomed out to 60 % has as many CSS pixels
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(0.6));
     await w.waitForFunction((c) => document.querySelector('.conv').clientWidth > c + 500, normal.conv);
     const wide = await widths();
-    assert.ok(Math.abs(wide.box - wide.conv * 0.8) <= 2, `the box is 80 % of the conversation: ${JSON.stringify(wide)}`);
-    assert.ok(Math.abs(wide.turn - wide.conv * 0.8) <= 16, `the turns too: ${JSON.stringify(wide)}`);
-    assert.ok(wide.box > normal.box + 300, `wider than before: ${JSON.stringify([normal, wide])}`);
+    await shot('06b-wide-session');
+    full(wide, 'a full screen');
     // a narrow window: zoomed in, the page has fewer CSS pixels
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.5));
     await w.waitForFunction((c) => document.querySelector('.conv').clientWidth < c, normal.conv);
-    const narrow = await widths();
-    assert.ok(narrow.box >= Math.min(860, narrow.conv - 56) - 2, `never narrower than 860 px (or the room there is): ${JSON.stringify(narrow)}`);
+    full(await widths(), 'a narrow window');
   } finally {
     // back to the window as it was, also when a check above failed (the next tests measure it)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
@@ -954,6 +957,19 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Write it with the agent' }).click();
   await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
   await shot('09f-git-panel');
+  // nothing of the panel sticks out: every button within it, no sideways scrolling
+  const insidePanel = async (when) => {
+    const r = await w.evaluate(() => {
+      const aside = document.querySelector('aside.details');
+      const box = aside.getBoundingClientRect();
+      const out = [...aside.querySelectorAll('.gitp button, .gitp select, .gitp input, .gitp textarea')].filter((b) => b.offsetParent).map((b) => [b.textContent.trim() || b.getAttribute('aria-label') || b.tagName, b.getBoundingClientRect()]).filter(([, q]) => q.right > box.right - 1 || q.left < box.left).map(([n]) => n);
+      // and none cut short (an ellipsis in place of its words)
+      const cut = [...aside.querySelectorAll('.gitp button')].filter((b) => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim());
+      return { scroll: aside.scrollWidth - aside.clientWidth, out, cut };
+    });
+    assert.deepEqual(r, { scroll: 0, out: [], cut: [] }, `the Git panel ${when}`);
+  };
+  await insidePanel('as it opens');
   // the changed files in a pane of their own, in a smaller type
   const pane = gp.getByRole('group', { name: 'Changed files' });
   assert.equal(await pane.locator('.gfile').count(), 2);
@@ -1003,6 +1019,8 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await side.getByRole('tab', { name: 'Git' }).click();
   // switch branch: refused while a change would be lost? (src/app.js is the same on both: git takes it along)
   await gp.getByRole('button', { name: 'Branch ▾' }).click();
+  await gp.getByLabel('Switch to branch').waitFor();
+  await insidePanel('with the branch list');
   await gp.getByLabel('Switch to branch').selectOption('feature/y');
   await w.waitForFunction(() => /feature\/y/.test(document.querySelector('[data-git] .gbranch')?.textContent ?? ''));
   assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/y');
@@ -1011,6 +1029,8 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   // a new branch from here: a name git refuses is said, a good one is made and switched to
   await gp.getByRole('button', { name: 'New branch' }).click();
   const nb = gp.getByRole('group', { name: 'New branch' });
+  await shot('09g-git-new-branch');
+  await insidePanel('with the new branch box');
   assert.match(await nb.textContent(), /A new branch from feature\/y – the changes not committed go with it\./);
   assert.equal(await w.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'New branch name', 'the name box has the focus');
   assert.equal(await gp.getByRole('button', { name: 'New branch' }).isDisabled(), true, 'one at a time');

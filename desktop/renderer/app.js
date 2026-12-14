@@ -1654,7 +1654,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'gbranch' }, h('span', { class: 'mono sval' }, st.branch ?? `detached at ${st.detached ?? '?'}`), h('span', { class: 'mono muted', style: 'font-size:12px', title: st.upstream ? `against ${st.upstream} (as last fetched)` : 'no upstream branch' }, st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream')),
         st.behind && !st.ahead ? h('div', { class: 'gwarn' }, `${plural(st.behind, 'commit')} on the server you do not have`) : st.behind && st.ahead ? h('div', { class: 'gwarn' }, 'your branch and the server\'s have diverged – merge or rebase them yourself') : null,
         st.inProgress ? h('div', { class: 'gwarn' }, `a ${st.inProgress} is not finished`) : null,
-        h('div', { class: 'sbtns' },
+        h('div', { class: 'sbtns gacts' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.upstream ? true : undefined, title: st.upstream ? 'Fetch and bring the branch up to the server (fast-forward only)' : 'the branch has no upstream', onclick: (e) => gitAct(e.currentTarget, 'git.pull') }, 'Pull'),
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.push') }, 'Push'),
           branchSel ?? h('button', { class: 'btn small', type: 'button', disabled: busy || st.empty ? true : undefined, onclick: (e) => act(e.currentTarget, async () => { G.branches = await call('git.branches', { project: data.project }); renderAside(); }) }, 'Branch ▾'),

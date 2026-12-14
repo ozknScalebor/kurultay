@@ -292,8 +292,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .sessionhead .pill { background: transparent; font-weight: 500; padding: 0 6px; }
 .sessionhead h1 { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sessionbody { display: flex; flex: 1; min-height: 0; }
-.conv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; --col: max(860px, 80%); }
-/* the readable column grows with the window (a full screen uses it), never narrower than 860px */
+.conv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; --col: 100%; }
+/* the conversation uses the whole width of the middle, on any window (a full screen too) */
 /* the turns scroll on their own: min-height 0 keeps them from growing (the whole screen would scroll) */
 /* the conversation in a readable column in the middle */
 .turns { flex: 1; min-height: 0; overflow-y: auto; padding: 8px max(28px, calc((100% - var(--col)) / 2)) 24px; display: flex; flex-direction: column; gap: 26px; }
@@ -865,7 +865,10 @@ aside.details .stabs button:focus-visible { outline: 2px solid var(--ring); }
 .gitp .gbranch { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .gitp .gwarn { font-size: 12px; color: var(--yellow); }
 .gitp .gerr { font-size: 12px; color: var(--red); white-space: pre-wrap; }
-.gitp .gfiles { display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; padding: 4px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--log); overscroll-behavior: contain; }
+/* Pull, Push / Branch, New branch: two to a row, always inside the panel */
+aside.details .gitp .gacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+aside.details .gitp .gacts > * { min-width: 0; width: 100%; justify-content: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gitp .gfiles { display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; padding: 4px; border: 1px solid var(--line2); border-radius: var(--r); background: transparent; overscroll-behavior: contain; }
 .gitp .gfile { display: flex; align-items: center; gap: 7px; padding: 2px 5px; border-radius: 5px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5; cursor: pointer; }
 .gitp .gfile input { width: 13px; height: 13px; margin: 0; flex: none; }
 .gitp .gnewbranch { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line2); border-radius: var(--r); }
