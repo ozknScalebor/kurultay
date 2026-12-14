@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.5
 
 - **Skills apply without $.** A skill written for analysis was listed for the agent by name only, and the agent did not open it unless the message named it with `$`. Every message now gets the skills it asks for in full: named with `$`, by their keywords or name (with Turkish suffixes), or by the step the message asks for – *analiz et* gives the Analysis skills. The work log says which ones and why; skills or rules written while a conversation goes on reach its agent at the next message; a Jira issue gets the tagged skills in full.
 - **Comments on a plan from its margin.** The *Comment* link at the end of a step was easy to miss: pointing at a step now lights it and shows a comment button in its margin, as on the lines of a review.
