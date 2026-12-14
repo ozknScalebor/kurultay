@@ -178,6 +178,19 @@ async function start() {
     else await shell.openExternal(url);
     return true;
   });
+  // the button beside Search: a command window in the open project's folder (else the home folder),
+  // started from this process – what a utility process starts may end with it
+  ipcMain.handle('openTerminal', async (_e, path) => {
+    const t = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'terminal.js')).href);
+    const dir = t.terminalFolder(typeof path === 'string' && path ? path : undefined);
+    try {
+      if (test) opened.push(`terminal:${dir}`);
+      else t.openTerminal(t.terminalCommand(dir));
+      return { ok: true, cwd: dir };
+    } catch (e) {
+      return { ok: false, cwd: dir, error: e instanceof Error ? e.message : String(e) };
+    }
+  });
   ipcMain.handle('copy', (_e, text) => {
     clipboard.writeText(String(text ?? ''));
     return true;

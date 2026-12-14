@@ -607,6 +607,7 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const asks = w.getByRole('group', { name: 'The agent asks' });
   await asks.waitFor({ timeout: 60_000 });
   assert.match(await asks.textContent(), /The agent wants to run: node test\.js/);
+  assert.equal(await asks.getByRole('button', { name: /^Always allow/ }).getAttribute('title'), 'every command for the rest of this session');
   await asks.getByRole('button', { name: /^Always allow/ }).click();
   // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
   await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\.$/).waitFor({ timeout: 120_000 });
@@ -614,6 +615,21 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor();
   assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
+  // a full screen: the conversation and the message box grow with the window (80 % of it), never narrower than 860 px
+  const widths = () => w.evaluate(() => ({ conv: document.querySelector('.conv').clientWidth, box: document.querySelector('.composer').getBoundingClientRect().width, turn: document.querySelector('.turns .turn').getBoundingClientRect().width }));
+  const normal = await widths();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(2400, 1000));
+  await w.waitForFunction((c) => document.querySelector('.conv').clientWidth > c + 500, normal.conv);
+  const wide = await widths();
+  assert.ok(Math.abs(wide.box - wide.conv * 0.8) <= 2, `the box is 80 % of the conversation: ${JSON.stringify(wide)}`);
+  assert.ok(Math.abs(wide.turn - wide.conv * 0.8) <= 16, `the turns too: ${JSON.stringify(wide)}`);
+  assert.ok(wide.box > normal.box + 300, `wider than before: ${JSON.stringify([normal, wide])}`);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 900));
+  await w.waitForFunction((c) => document.querySelector('.conv').clientWidth < c, normal.conv);
+  const narrow = await widths();
+  assert.ok(narrow.box >= Math.min(860, narrow.conv - 56) - 2, `never narrower than 860 px (or the room there is): ${JSON.stringify(narrow)}`);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 900));
+  await w.waitForFunction((c) => Math.abs(document.querySelector('.conv').clientWidth - c) < 2, normal.conv);
   // the work is part of the conversation: one list of steps, no fixed stages – folded to its line once done
   const flow = w.locator('.turn').last().locator('.flow');
   assert.equal(await w.locator('.turns .worklog').count(), 0, 'no log box in the conversation');
@@ -929,8 +945,23 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Write it with the agent' }).click();
   await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
   await shot('09f-git-panel');
+  // the changed files in a pane of their own, in a smaller type
+  const pane = gp.getByRole('group', { name: 'Changed files' });
+  assert.equal(await pane.locator('.gfile').count(), 2);
+  assert.deepEqual(await pane.evaluate((el) => [getComputedStyle(el).overflowY, getComputedStyle(el).maxHeight, getComputedStyle(el.querySelector('.gfile')).fontSize]), ['auto', '260px', '11px']);
+  // main is a shared branch: the commit is asked first – Cancel commits nothing
   await gp.getByRole('button', { name: 'Commit 1 file' }).click();
-  await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+\.$/ }).waitFor();
+  const onMain = w.getByRole('alertdialog', { name: 'Commit on main?' });
+  await onMain.waitFor();
+  assert.match(await onMain.textContent(), /You are on main, a branch others share\. Commit here anyway, or make a branch of your own for this change first\?/);
+  assert.deepEqual(await onMain.locator('footer button').allTextContents(), ['Cancel', 'Make a branch first', 'Commit on main']);
+  await onMain.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'feat: the app', 'not committed');
+  assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'NOTES.md', 'still staged');
+  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await onMain.getByRole('button', { name: 'Commit on main' }).click();
+  // committed – and told that it is not on the server until it is pushed
+  await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on main: 1 commit not on the server yet – push to share it \(Push runs git push\)\.$/ }).waitFor();
   assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'docs: add the notes');
   assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
   await gp.locator('.gcommit', { hasText: 'docs: add the notes' }).waitFor();
@@ -954,6 +985,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
     assert.equal(await creds.count(), 0);
   } finally {
     await srv.close();
+    git(gproj, 'remote', 'set-url', 'origin', server);
   }
   assert.equal(git(server, 'log', '-1', '--format=%s', 'main').trim(), 'docs: add the notes');
   // the tab is remembered: Session and back
@@ -967,6 +999,52 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/y');
   // Pull without an upstream: the button is off; an error of git is shown in the panel
   assert.equal(await gp.getByRole('button', { name: 'Pull' }).isDisabled(), true);
+  // a new branch from here: a name git refuses is said, a good one is made and switched to
+  await gp.getByRole('button', { name: 'New branch' }).click();
+  const nb = gp.getByRole('group', { name: 'New branch' });
+  assert.match(await nb.textContent(), /A new branch from feature\/y – the changes not committed go with it\./);
+  assert.equal(await w.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'New branch name', 'the name box has the focus');
+  assert.equal(await gp.getByRole('button', { name: 'New branch' }).isDisabled(), true, 'one at a time');
+  await nb.getByLabel('New branch name').fill('bad name');
+  await nb.getByRole('button', { name: 'Create branch' }).click();
+  await gp.getByRole('alert').filter({ hasText: /"bad name" cannot be a branch name/ }).waitFor();
+  await nb.getByLabel('New branch name').fill('feature/ui-new');
+  await nb.getByLabel('New branch name').press('Enter');
+  await gp.getByRole('status').filter({ hasText: 'on the new branch feature/ui-new – it is only here until you push it' }).waitFor();
+  assert.equal(await nb.count(), 0, 'the box closes');
+  assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/ui-new');
+  assert.match(await gp.locator('.gbranch').first().textContent(), /feature\/ui-new\s*no upstream/);
+  // on a branch of its own: committed at once, and told which push puts it on the server
+  writeFileSync(join(gproj, 'NEW.md'), 'new\n');
+  await gp.getByRole('button', { name: 'Refresh' }).click();
+  await gp.getByLabel('Stage NEW.md').check();
+  await gp.getByLabel('Commit text', { exact: true }).fill('docs: new');
+  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on feature\/ui-new: feature\/ui-new is not on the server yet – push to share them \(Push runs git push -u origin feature\/ui-new\)\.$/ }).waitFor();
+  assert.equal(await w.getByRole('alertdialog').count(), 0, 'not asked on a branch of its own');
+  await gp.getByRole('button', { name: 'Push' }).click();
+  await gp.getByRole('status').filter({ hasText: 'pushed feature/ui-new to origin/feature/ui-new with git push -u origin feature/ui-new (it was not on the server) – its upstream from now on' }).waitFor();
+  assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new');
+  assert.match(await gp.locator('.gbranch').first().textContent(), /↑0 ↓0 origin\/feature\/ui-new/);
+  // back on main: a commit there – "Make a branch first" opens the box, the staged change goes along
+  git(gproj, 'switch', '-q', 'main');
+  writeFileSync(join(gproj, 'MAIN.md'), 'main\n');
+  await gp.getByRole('button', { name: 'Refresh' }).click();
+  await gp.getByLabel('Stage MAIN.md').check();
+  await gp.getByLabel('Commit text', { exact: true }).fill('docs: main');
+  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await onMain.getByRole('button', { name: 'Make a branch first' }).click();
+  await nb.getByLabel('New branch name').fill('feature/from-main');
+  await nb.getByRole('button', { name: 'Create branch' }).click();
+  await gp.getByRole('status').filter({ hasText: 'on the new branch feature/from-main' }).waitFor();
+  assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'MAIN.md', 'the staged change came along');
+  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on feature\/from-main/ }).waitFor();
+  assert.equal(git(gproj, 'log', '-1', '--format=%s', 'main').trim(), 'docs: add the notes', 'main has nothing new');
+  // the command window beside Search opens in this session's project
+  await w.getByRole('button', { name: 'Open a command window' }).click();
+  await toast(new RegExp(`A command window opened in ${gproj.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+  assert.ok((await app.evaluate(() => globalThis.__kurultayOpened)).includes(`terminal:${gproj}`));
   await side.getByRole('tab', { name: 'Session' }).click();
 });
 
@@ -1562,6 +1640,12 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await mrPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code']);
   assert.equal(await mrPick.inputValue(), 'opencode');
+  // and its model: Auto (the best free one), or one by name – the review works on the one picked
+  const modelPick = w.getByLabel('Model for this review', { exact: true });
+  await modelPick.locator('option').nth(2).waitFor({ state: 'attached' });
+  assert.deepEqual(await modelPick.locator('option').allTextContents(), ['Auto model (mock-coder-strong)', 'mock-coder-strong', 'mock-coder-weak']);
+  assert.equal(await modelPick.inputValue(), '');
+  await modelPick.selectOption('mock-coder-strong');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion
   const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
@@ -1575,6 +1659,25 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.match(await f.locator('.rvsug').textContent(), /Suggested\s*.*return Math\.min\(Math\.max\(value, min\), max\);/s);
   assert.equal(await f.getByLabel('Severity').inputValue(), 'major');
   assert.equal(await draft.getByLabel('Summary').inputValue(), 'clamp eklendi; üst sınır yanlış.');
+  await draft.locator('.rvfacts .chip', { hasText: /^mock-coder-strong$/ }).waitFor();
+  // the summary box is as tall as its text when the review ends – and follows it as it grows, and the window's width
+  const sum = draft.getByLabel('Summary');
+  const fits = () => sum.evaluate((el) => ({ h: el.clientHeight, s: el.scrollHeight }));
+  let box = await fits();
+  assert.ok(box.s <= box.h + 1, `no scroll in the summary: ${JSON.stringify(box)}`);
+  const short = box.h;
+  await sum.fill(Array.from({ length: 4 }, (_, i) => `Satır ${i + 1}: ${'bu özetin uzun bir satırı, dar bir pencerede daha çok kırılır; '.repeat(6)}`).join('\n'));
+  box = await fits();
+  assert.ok(box.h > short * 2 && box.s <= box.h + 1, `grown with the text: ${short} → ${JSON.stringify(box)}`);
+  const tall = box.h;
+  await app.evaluate(({ BrowserWindow }) => { const b = BrowserWindow.getAllWindows()[0]; b.setSize(1000, b.getSize()[1]); });
+  await w.waitForFunction((t) => document.querySelector('.rvsection textarea[aria-label="Summary"]').clientHeight > t, tall);
+  box = await fits();
+  assert.ok(box.s <= box.h + 1, 'narrower: the wrapped lines still fit');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 900));
+  await sum.fill('clamp eklendi; üst sınır yanlış.');
+  await w.waitForFunction((t) => document.querySelector('.rvsection textarea[aria-label="Summary"]').clientHeight <= t + 1, short);
+  await sum.press('Tab');
   assert.match(await draft.locator('.rvfacts').textContent(), /JavaScript.*review-general/);
   await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
   await side.locator('.day[data-group="draft"]').waitFor();

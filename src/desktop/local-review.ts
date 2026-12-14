@@ -78,6 +78,8 @@ export interface LocalReviewState {
   activity?: string[];
   /** the agent chosen for this one review (none: the one of Settings › Agents) */
   use?: AgentId;
+  /** the model chosen for this review (a model name); none: the best free one */
+  useModel?: string;
   /** the agent that reviewed (its name and version) */
   agent?: string;
   steps?: number;
@@ -312,7 +314,7 @@ export class LocalReviews {
 
   /** Start a review of a project's change. */
   /** a review starts (`agent`: the agent of this one review; none: Settings › Agents › Reviews) */
-  start(root: string, scope: LocalScope, agent?: AgentId): LocalReviewState {
+  start(root: string, scope: LocalScope, agent?: AgentId, model?: string): LocalReviewState {
     const key = resolve(root);
     const live = this.running.get(key);
     if (live) return live.state;
@@ -322,7 +324,7 @@ export class LocalReviews {
       // fixes of the last review stay in the files; only Discard could put them back, and the new review knows nothing of them
       before.applied = undefined;
     }
-    const st: LocalReviewState = { root: key, scope, branch: '', head: '', base: '', status: 'running', startedAt: new Date().toISOString(), phase: 'reading the change', languages: [], skills: [], files: [], added: 0, removed: 0, findings: [], ...(before?.session ? { session: before.session } : {}), ...(agent ? { use: agent } : {}) };
+    const st: LocalReviewState = { root: key, scope, branch: '', head: '', base: '', status: 'running', startedAt: new Date().toISOString(), phase: 'reading the change', languages: [], skills: [], files: [], added: 0, removed: 0, findings: [], ...(before?.session ? { session: before.session } : {}), ...(agent ? { use: agent } : {}), ...(model ? { useModel: model } : {}) };
     const ctl = new AbortController();
     const run = { ctl, state: st, done: Promise.resolve() };
     this.running.set(key, run);
@@ -441,6 +443,7 @@ export class LocalReviews {
       task,
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
+      ...(st.useModel ? { model: st.useModel } : {}),
       onComment,
       signal,
       onEvent: track,

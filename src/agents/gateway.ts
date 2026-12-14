@@ -68,6 +68,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly keys = new Map<string, GatewayKey>();
   /** per key: the model requests open now, and when the agent last asked for or got something */
   private readonly busy = new WeakMap<GatewayKey, { open: number; at: number }>();
+  /** runs that work now (a session's turn, a Jira issue, a review) and the model each one works on: one model, one run */
+  private readonly holds = new Map<GatewayKey, string | undefined>();
   port = 0;
 
   constructor(private router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
@@ -91,7 +93,39 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   revokeKey(key: string): void {
+    const k = this.keys.get(key);
+    if (k) this.holds.delete(k);
     this.keys.delete(key);
+  }
+
+  /**
+   * A run starts or ends its work. While it works, the model it works on is not given to another
+   * run – two works never share a model; the same agent can work twice at once, on two models.
+   */
+  setActive(key: string, on: boolean): void {
+    const k = this.keys.get(key);
+    if (!k) return;
+    if (on) { if (!this.holds.has(k)) this.holds.set(k, undefined); }
+    else this.holds.delete(k);
+  }
+
+  /** the models working runs hold now (router key → the run's label), but not the given run's own */
+  held(except?: string): Map<string, string> {
+    const me = except ? this.keys.get(except) : undefined;
+    return this.heldBy(me);
+  }
+
+  private heldBy(me: GatewayKey | undefined): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [k, m] of this.holds) if (m && k !== me) out.set(m, k.label ?? k.purpose);
+    return out;
+  }
+
+  /** models another working run holds – not for this run (the Jira work keeps its own model whoever held it) */
+  private takenFrom(key: GatewayKey): Set<string> {
+    const taken = new Set(this.heldBy(key).keys());
+    if (key.ownsReserved) for (const m of this.router.reserved()) taken.delete(m);
+    return taken;
   }
 
   /** where Kurultay's MCP server finds the tools of a run */
@@ -146,16 +180,27 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   backAt(key: GatewayKey, promptTokens: number, tools: boolean): number {
     const now = Date.now();
     const reserved = key.ownsReserved ? new Set<string>() : this.router.reserved();
+    const taken = this.takenFrom(key);
     const back = this.router.list()
-      .filter((h) => h.caps.reachable !== false && h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools) && !reserved.has(h.caps.key) && h.health.circuitOpenUntil > now)
+      .filter((h) => h.caps.reachable !== false && h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools) && !reserved.has(h.caps.key) && !taken.has(h.caps.key) && h.health.circuitOpenUntil > now)
       .map((h) => h.health.circuitOpenUntil);
     return back.length ? Math.min(...back) : 0;
+  }
+
+  /** a model that would take the request works for another run now (it is free when that run ends) */
+  private heldElsewhere(key: GatewayKey, promptTokens: number, tools: boolean): string | undefined {
+    const reserved = key.ownsReserved ? new Set<string>() : this.router.reserved();
+    const taken = this.takenFrom(key);
+    const by = this.heldBy(key);
+    const h = this.router.list().find((x) => taken.has(x.caps.key) && x.caps.reachable !== false && x.caps.contextWindow >= promptTokens + 1024 && (!tools || x.caps.nativeTools) && !reserved.has(x.caps.key));
+    return h ? `${h.caps.model} (it works for ${by.get(h.caps.key)})` : undefined;
   }
 
   /** the models to try for a request, in order */
   candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): ModelHandle[] {
     const fits = (h: ModelHandle): boolean => h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools);
-    const ranked = this.router.rank('coder', { ignoreReserved: key.ownsReserved }).filter(fits);
+    const taken = this.takenFrom(key);
+    const ranked = this.router.rank('coder', { ignoreReserved: key.ownsReserved }).filter((h) => fits(h) && !taken.has(h.caps.key));
     const ordered = asked === 'fast' ? this.fastOrder(ranked) : ranked;
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
@@ -163,7 +208,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // a pinned model goes first; the others stay as backups so the work does not stop when it does
     const rest = ordered.filter((h) => h !== pinned);
     // a model kept for other work (the Jira work's) is not given to this run, even pinned
-    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() && (key.ownsReserved || !this.router.reserved().has(pinned.caps.key)) ? [pinned, ...rest] : rest;
+    return fits(pinned) && !taken.has(pinned.caps.key) && pinned.health.circuitOpenUntil <= Date.now() && (key.ownsReserved || !this.router.reserved().has(pinned.caps.key)) ? [pinned, ...rest] : rest;
   }
 
   async start(): Promise<number> {
@@ -257,12 +302,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     let said = false;
     while (!list.length && !ctrl.signal.aborted) {
       const back = this.backAt(key, promptTokens, tools);
-      if (!back || back > waitUntil) break;
-      if (!said) this.bus?.info('gateway', `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
+      // the models that would take it work for other runs: it waits until one of them is free
+      const elsewhere = !back || back > waitUntil ? this.heldElsewhere(key, promptTokens, tools) : undefined;
+      if ((!back || back > waitUntil) && (!elsewhere || Date.now() > waitUntil)) break;
+      if (!said) this.bus?.info('gateway', elsewhere ? `no free model for ${key.label ?? key.purpose} now: it waits until ${elsewhere} is free – one model works for one run` : `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
       said = true;
       this.touch(key);
       await new Promise<void>((r) => {
-        const t = setTimeout(done, Math.max(20, Math.min(1000, back - Date.now())));
+        const t = setTimeout(done, Math.max(20, Math.min(1000, back && !elsewhere ? back - Date.now() : 250)));
         function done(): void { clearTimeout(t); ctrl.signal.removeEventListener('abort', done); r(); }
         ctrl.signal.addEventListener('abort', done);
       });
@@ -300,6 +347,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse): Promise<'done' | LlmError> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
+    // a working run holds the model it asks now (and lets go of the one before)
+    if (this.holds.has(key)) this.holds.set(key, h.caps.key);
     try { await slots.acquire(outer.signal); } catch { return 'done'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);

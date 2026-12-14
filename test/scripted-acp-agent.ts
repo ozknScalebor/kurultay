@@ -296,10 +296,12 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
 }
 
 async function permission(s: Session, id: string, title: string, kind: string, paths: string[]): Promise<boolean> {
-  // "Always allow" holds for the rest of the session for that kind of step (as real agents do)
-  if (s.always?.includes(kind)) return true;
+  // "Always allow" holds for the rest of the session – for that command only (OpenCode and Qwen Code keep
+  // the command's pattern), for other kinds of step for the kind
+  const what = kind === 'execute' ? `${kind}:${title}` : kind;
+  if (s.always?.includes(what)) return true;
   const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: id, title, kind, locations: paths.map((path) => ({ path })) }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] });
   const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
-  if (o?.outcome === 'selected' && o.optionId === 'always') s.always = [...(s.always ?? []), kind];
+  if (o?.outcome === 'selected' && o.optionId === 'always') s.always = [...(s.always ?? []), what];
   return o?.outcome === 'selected' && o.optionId !== 'reject';
 }

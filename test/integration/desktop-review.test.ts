@@ -440,12 +440,29 @@ describe('desktop service: merge request reviews', () => {
     assert.equal((await list(svc)).items[0].group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
 
-    // a reviewer that ends without a word and without a finding: failed, with the reason – no empty draft
-    script = () => ({ content: '' });
+    // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review
+    let nudges = 0;
+    const nudge = (r: MockRequest) => /\[Kurultay\] Your turn ended without a review/.test(JSON.stringify(r.messages.at(-1)));
+    script = (_step, r) => (nudge(r) ? (nudges++, { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
+    await svc.call('reviews.start', { id: id(1) });
+    const nudged = (await ended(svc, id(1))).review!;
+    assert.deepEqual([nudged.status, nudged.summary, nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
+    assert.equal(nudges, 1, 'asked once more');
+    await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    // only an empty list of findings, no words: a review that found nothing
+    script = () => ({ content: '```json\n[]\n```' });
+    await svc.call('reviews.start', { id: id(1) });
+    const empty = (await ended(svc, id(1))).review!;
+    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'No findings: the change looks sound.', 0]);
+    await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    // a reviewer that stays silent when asked again too: failed, with the reason – no empty draft
+    nudges = 0;
+    script = (_step, r) => (nudge(r) && nudges++, { content: '' });
     await svc.call('reviews.start', { id: id(1) });
     const failed = (await ended(svc, id(1))).review!;
     assert.equal(failed.status, 'failed');
     assert.match(failed.error ?? '', /ended without a word and without a finding/);
+    assert.equal(nudges, 1, 'asked once, not again and again');
     assert.notEqual((await list(svc)).items[0].group, 'draft');
     await assert.rejects(svc.call('reviews.publish', { id: id(1) }), /found nothing to publish/);
     assert.equal(gl.posts.length, posts);

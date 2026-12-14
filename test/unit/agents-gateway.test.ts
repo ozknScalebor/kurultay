@@ -229,6 +229,68 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'strong@a', 'free again: the pinned model');
   });
 
+  it('one model, one work: a model a working run holds is not given to another run – the same agent twice works on two models', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g, router } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    const one = g.issueKey({ purpose: 'session', label: 's1' });
+    const two = g.issueKey({ purpose: 'session', label: 's2' });
+    // not working (no turn runs): nothing is held, both get the best one
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.deepEqual([...g.held()], []);
+    g.setActive(one, true);
+    assert.deepEqual([...g.held()], [], 'working, but no model asked yet');
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.deepEqual([...g.held()], [['strong@a', 's1']]);
+    assert.deepEqual([...g.held(one)], [], 'its own model is not held against itself');
+    g.setActive(two, true);
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'other@a', 'the second work takes the other model');
+    assert.equal((await chat(g, two, { model: 'strong@a', messages: msg() })).model, 'other@a', 'also when it asks for the held one by name');
+    g.pin(two, 'strong@a');
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'other@a', 'and when it pinned it');
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'strong@a', 'the first keeps its model');
+    assert.deepEqual(new Map(g.held()), new Map([['strong@a', 's1'], ['other@a', 's2']]));
+    // the first work ends: its model is free – the pinned one goes back to it
+    g.setActive(one, false);
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.deepEqual([...g.held()], [['strong@a', 's2']], 'the run lets go of the model it worked on before');
+    // the Jira work keeps its model whoever held it: the session moves on at its next request
+    const jira = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1', ownsReserved: true });
+    router.reserved = () => new Set(['strong@a']);
+    g.setActive(jira, true);
+    assert.equal((await chat(g, jira, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'other@a');
+    // a revoked key holds nothing
+    g.revokeKey(jira);
+    router.reserved = () => new Set();
+    assert.deepEqual([...g.held()], [['other@a', 's2']]);
+  });
+
+  it('every model that would take it works for another run: the request waits until one is free, not a 503 – and gives up after the wait limit', async () => {
+    const { g, bus } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 1500 });
+    const one = g.issueKey({ purpose: 'session', label: 's1' });
+    const two = g.issueKey({ purpose: 'review', label: 'review:1!2' });
+    g.setActive(one, true);
+    g.setActive(two, true);
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'only@a');
+    setTimeout(() => g.setActive(one, false), 600);
+    const t0 = Date.now();
+    const r = await chat(g, two, { model: 'auto', messages: msg() });
+    assert.equal(r.status, 200);
+    assert.equal(r.model, 'only@a');
+    assert.ok(Date.now() - t0 >= 500, 'it waited for the first work to end');
+    assert.ok(bus.history.some((e) => /no free model for review:1!2 now: it waits until only \(it works for s1\) is free/.test(e.message ?? '')), 'said why it waits');
+    // the other one keeps working past the limit: the request gets the 503 then
+    g.setActive(one, true);
+    g.setActive(two, false);
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'only@a');
+    g.setActive(two, true);
+    const t1 = Date.now();
+    const late = await chat(g, two, { model: 'auto', messages: msg() });
+    assert.equal(late.status, 503);
+    assert.ok(Date.now() - t1 >= 1400, 'after the wait limit');
+  });
+
   it('the agent hanging up stops the model request and frees its slot', async () => {
     const { g, router } = await setup({ a: [good('long', { handler: () => ({ hangMs: 30_000 }) })] }, {}, { firstByteMs: 60_000 });
     const ctrl = new AbortController();
