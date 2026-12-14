@@ -226,6 +226,18 @@ describe('saved capability profile', () => {
       assert.equal(loadProfile()!.models.length, 2);
       const all = await runProbe(cfg2, undefined, { quick: true, scope: 'all' });
       assert.equal(all!.measured.models.length, 2);
+      // a probe stopped in its context test: the saved profile keeps what was measured before (a cut rung is not a small window)
+      const wide = await mock([{ id: 'minimax-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true }]);
+      const cfg3 = config({ endpoints: [{ name: 'w', baseUrl: wide.url }] });
+      await runProbe(cfg3, undefined, { quick: true, scope: 'all' });
+      assert.equal(loadProfile()!.models.find((m) => m.key === 'minimax-wide@w')!.contextWindow, 200_000);
+      const ctl = new AbortController();
+      const stopping = mock([{ id: 'minimax-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) ? (ctl.abort(new Error('stopped')), { hangMs: 5_000 }) : undefined) }]);
+      const stopUrl = (await stopping).url;
+      const cut = await runProbe(config({ endpoints: [{ name: 'w', baseUrl: stopUrl }] }), undefined, { quick: true, scope: 'all', signal: ctl.signal });
+      assert.equal(cut!.measured.models[0].contextWindow, 8_192, 'the cut rung reads as a small window in the measurement itself');
+      assert.equal(loadProfile()!.models.find((m) => m.key === 'minimax-wide@w')!.contextWindow, 200_000, 'the stopped probe did not replace the saved window');
+      assert.equal(loadProfile()!.models.length, 3);
     } finally {
       if (prev === undefined) delete process.env.KURULTAY_HOME;
       else process.env.KURULTAY_HOME = prev;

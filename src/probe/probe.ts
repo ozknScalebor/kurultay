@@ -500,6 +500,13 @@ async function probeConcurrency(
   return best;
 }
 
+/** results of a probe that a stop cut short: what they show was not measured (an aborted rung reads as a small window) */
+const cutByStop = new WeakSet<ModelCapabilities>();
+/** the probe of this model was stopped before it ended: its numbers must not replace a saved profile */
+export function stoppedEarly(c: ModelCapabilities): boolean {
+  return cutByStop.has(c);
+}
+
 async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: EventBus | undefined, opts: ProbeOptions): Promise<ModelCapabilities[]> {
   const listClient = new OpenAICompatClient(ep);
   let ids: Array<{ id: string; contextWindow?: number }> = [];
@@ -526,6 +533,7 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
     const ov = cfg.models[caps.key] ?? cfg.models[m.id];
     if (ov?.contextWindow) caps.contextWindow = ov.contextWindow;
     const r = await new ModelProber(clientFor(ep, ov), caps, bus, { ...opts, presets: opts.presets !== false && cfg.llm.samplingPresets !== false && ov?.preset !== false }).run();
+    if (opts.signal?.aborted) cutByStop.add(r);
     bus?.emitEvent('probe.model', { source: r.key, data: { reachable: r.reachable, seconds: r.probeSeconds } });
     out.push(r);
   }

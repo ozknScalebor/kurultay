@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A stopped full test keeps the measured models.** Stopping the full model test while it measured a model's context window saved a window it had not measured (8K for a 200K model), so later work found no model big enough after the main one paused. A stopped test now saves only the models it finished; the others keep what was measured before.
 - **A paused model is waited for, not an error.** When the only models big enough for the agent's request are paused (the best one stopped answering a moment ago), the request waits for the first back – up to five minutes – instead of an error that ended the agent's turn. The log says which model the work waits for and how long, instead of "works on undefined".
 
 ## v0.5.2

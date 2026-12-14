@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { kurultayHome, type KurultayConfig } from '../config.js';
 import { readCapabilitiesFile, type CapabilitiesFile } from '../llm/models.js';
 import type { EventBus } from '../util/events.js';
-import { mergeCapabilities, probeAll, unprofiledModels, type ProbeOptions } from './probe.js';
+import { mergeCapabilities, probeAll, stoppedEarly, unprofiledModels, type ProbeOptions } from './probe.js';
 
 /**
  * The capability profile is measured once and kept per user
@@ -51,5 +51,7 @@ export async function runProbe(cfg: KurultayConfig, bus: EventBus | undefined, o
     only = (key) => missing.has(key);
   }
   const measured = await probeAll(cfg, bus, { ...opts, only });
-  return { measured, profile: saveProfile(measured) };
+  // a stopped probe saves only the models it finished: a cut one keeps what was measured before
+  const done = measured.models.filter((m) => !stoppedEarly(m));
+  return { measured, profile: done.length ? saveProfile({ ...measured, models: done }) : (loadProfile() ?? { ...measured, models: [] }) };
 }
