@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.3
 
 - **Always allow means always.** *Always allow* holds for every command of the session – also after a restart. The agents keep it only for the same command, so the next command was asked again; Kurultay now answers for them.
 - **One model, one work.** Two works at once – two sessions with the same agent, a session and a review, a session and the Jira work – never share a model: a model another work runs on is shown as such, a session that chose it works on a free one until it is free, and a work waits when every model that fits is busy. The Jira work keeps its own model and comes first.
