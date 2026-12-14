@@ -1,0 +1,127 @@
+## Work – 55 steps (2:32) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 SEARCH searching: search_codebase: extract.*table.*column, Size, extract
+0:05 RUN running `Get-ChildItem -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam' | Select-Object Name`
+    $ Get-ChildItem -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam' | Select-Object Name
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam' | Select-Object Name
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Directory 'D:\a\_temp\run-work\pdfsam\pdfsam' | Select-Object Name
+0:11 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:11 SEARCH searching: search_codebase: SelectionTableColumn<, LongNameTableColumn, SizeTableColumn|FileTableColumn|new SelectionTable, class SelectionTable
+0:15 READ reading pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+0:15 SEARCH searching: search_codebase: ExtractSelectionPane, LongColumn.SIZE
+0:23 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:25 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:25 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff --stat; git --no-pager diff`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff --stat; git --no-pager diff
+0:25 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff --stat; git --no-pager diff
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff --stat; git --no-pager diff
+0:29 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Get-ChildItem -Name mvnw*; mvn -v`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Get-ChildItem -Name mvnw*; mvn -v
+0:29 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Get-ChildItem -Name mvnw*; mvn -v
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Get-ChildItem -Name mvnw*; mvn -v
+0:36 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -am -DskipTests compile 2>&1 | Select-Object -Last 30`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -am -DskipTests compile 2>&1 | Select-Object -Last 30
+0:36 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -am -DskipTests compile 2>&1 | Select-...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -am -DskipTests compile 2>&1 | Select-...
+0:48 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n' | Select-Object Name; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n' -ErrorAction SilentlyContinue | Select-Object Name`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n' | Select-Object Name; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\target\classes\org\pdfsam\i18n' -ErrorAction SilentlyContinue | Select-Object Name
+0:48 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n' | Select-Object Name...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\src\main\resources\org\pdfsam\i18n' | Select-Object Name...
+0:50 SEARCH searching: search_codebase: rename-hebrew-properties, Messages_iw
+0:53 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n' -Recurse -Depth 3 -Name | Select-Object -First 40`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n' -Recurse -Depth 3 -Name | Select-Object -First 40
+0:53 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n' -Recurse -Depth 3 -Name | Select-Object -First 40
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:54 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n' -Recurse -Depth 3 -Name | Select-Object -First 40
+0:54 READ reading pdfsam-i18n/pom.xml
+1:01 RUN running `Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object Name; Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam\pdfsam-ui-components" -ErrorAction SilentlyContinue | Select-Object Name`
+    $ Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object Name; Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam\pdfsam-ui-components" -ErrorAction SilentlyContinue | Select-Object Name
+1:01 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object N...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:02 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -Directory -ErrorAction SilentlyContinue | Select-Object N...
+1:05 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -o -DskipTests compile 2>&1 | Select-Object -Last 20`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -o -DskipTests compile 2>&1 | Select-Object -Last 20
+1:05 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -o -DskipTests compile 2>&1 | Select-O...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -q -pl pdfsam-tools/pdfsam-extract -o -DskipTests compile 2>&1 | Select-O...
+1:16 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test 2>&1 | Select-Object -Last 25`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test 2>&1 | Select-Object -Last 25
+1:16 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test 2>&1 | Select-O...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:16 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test 2>&1 | Select-O...
+1:38 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test > build-extract.log 2>&1; $LASTEXITCODE; Get-Content build-extract.log -Tail 25`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test > build-extract.log 2>&1; $LASTEXITCODE; Get-Content build-extract.log -Tail 25
+1:38 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test > build-extr...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:38 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false test > build-extr...
+1:53 RUN running `Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 30; Write-Output '---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run|BUILD' | Select-Object -Last 10`
+    $ Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 30; Write-Output '---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run|BUILD' | Select-Object -Last 10
+1:53 WAIT the agent asks: The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 30; Write-Output '---'; Select-String -Path '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:54 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 30; Write-Output '---'; Select-String -Path '...
+2:02 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -ErrorAction SilentlyContinue | Select-Object Name, Length; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 5`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -ErrorAction SilentlyContinue | Select-Object Name, Length; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 5
+2:02 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -ErrorAction Si...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:02 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -ErrorAction Si...
+2:07 RUN running `Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.extract.ExtractSelectionPaneTest.txt'; Write-Output '==='; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.extract.ExtractParametersBuilderTest.txt'; Write-Output '==='; Get-Content 'D:\a\_temp\run-work\pdf…
+    $ Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.extract.ExtractSelectionPaneTest.txt'; Write-Output '==='; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.extract.ExtractParametersBuilderTest.txt'; Write-Output '==='; Get-Content 'D:\a\_temp\run-work\pdfsam\pdf…
+2:07 WAIT the agent asks: The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.e...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:08 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\org.pdfsam.tools.e...
+2:19 RUN running `Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\TEST-org.pdfsam.tools.extract.ExtractSelectionPaneTest.xml', 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\classes\org\pdfsam\tools\extract\ExtractSelectionPane.class', 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract…
+    $ Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\TEST-org.pdfsam.tools.extract.ExtractSelectionPaneTest.xml', 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\classes\org\pdfsam\tools\extract\ExtractSelectionPane.class', 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\Extrac…
+2:19 WAIT the agent asks: The agent wants to run: run_commands: Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\TEST-org.pdfsam.tools...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports\TEST-org.pdfsam.tools...
+2:32 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-1
+2:32 INFO you wrote while this turn ended – it is the next turn: Last modified sütununu da kaldır

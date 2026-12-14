@@ -1,0 +1,18 @@
+## Work – 9 steps (0:56) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:30 WAIT still working
+0:33 EDIT editing src/ring.hpp, tests/test_ring.cpp
+0:38 RUN running `cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 >nul && cl /nologo /std:c++17 /EHsc /W4 /ID:\a\_temp\run-work\cpp-olcum\cpp-olcum\src D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp /Fe:C:\Users\RUNNER~1\AppData\Local\Temp\test_ring_fixed.exe && C:\Users\RUNNER~1\AppData\Local\Temp\test_ring_fixed.exe' && $t = "$env:TEMP…
+    $ cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 >nul && cl /nologo /std:c++17 /EHsc /W4 /ID:\a\_temp\run-work\cpp-olcum\cpp-olcum\src D:\a\_temp\run-work\cpp-olcum\cpp-olcum\tests\test_ring.cpp /Fe:C:\Users\RUNNER~1\AppData\Local\Temp\test_ring_fixed.exe && C:\Users\RUNNER~1\AppData\Local\Temp\test_ring_fixed.exe' && $t = "$env:TEMP\olcum_…
+0:38 WAIT the agent asks: The agent wants to run: run_commands: cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 >nul && cl /n...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 >nul && cl /n...
+0:47 READ reading src/ring.hpp, tests/test_ring.cpp
+0:56 CHANGE 3 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    test_ring.obj +0/-0
+    tests/test_ring.cpp +9/-0

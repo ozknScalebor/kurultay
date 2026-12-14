@@ -1,0 +1,34 @@
+## Work – 5 steps (0:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:16 RUN running `$demo = Join-Path $env:TEMP 'BugDemo2.java'; @'
+import siparis.*;
+public class BugDemo2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        double suAn = new Kalem(kitap, 3, 15).tutar();
+        double duzeltilmis = kitap.birimFiyat() * 3 * (1 - 15 / 100.0);
+        double yuvarlanmis = Math.round(duzeltilmis * 100) / 100.0;
+     …
+    $ $demo = Join-Path $env:TEMP 'BugDemo2.java'; @'
+    import siparis.*;
+    public class BugDemo2 {
+        public static void main(String[] args) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            double suAn = new Kalem(kitap, 3, 15).tutar();
+            double duzeltilmis = kitap.birimFiyat() * 3 * (1 - 15 / 100.0);
+            double yuvarlanmis = Math.round(duzeltilmis * 100) / 100.0;
+            System.out.println("Mevcut kodda satir tutari      : " + suAn);
+            System.out.println("/100.0 duzeltmesiyle ham deger : " + duzeltilmis);
+            System.out.println("toplam() yuvarlamasiyla        : " + yuvarlanmis);
+            System.out.println("--- Ozet (mevcut kod) ---");
+            System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());
+        }
+    }
+    '@ | Set-Content -LiteralPath $demo -Encoding ASCII; javac -cp out -d $env:TEMP $demo; if ($LASTEXITCODE -eq 0) { java -cp "out;$env:TEMP" BugDemo2 }; $rc = $LASTEXITCODE; Remove-Item -LiteralPath $demo -ErrorAction SilentlyContinue; exit $rc
+0:16 WAIT the agent asks: The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo2.java'; @' import siparis.*; public class BugDemo2 {     public static void m...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo2.java'; @' import siparis.*; public class BugDemo2 {     public static void m...

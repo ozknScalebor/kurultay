@@ -1,0 +1,71 @@
+## Work – 26 steps (1:29) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 RUN running `Get-ChildItem -Recurse -File src | Select-Object FullName && Get-ChildItem -Recurse -File test | Select-Object FullName`
+    $ Get-ChildItem -Recurse -File src | Select-Object FullName && Get-ChildItem -Recurse -File test | Select-Object FullName
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -File src | Select-Object FullName; Get-ChildItem -Recurse -File test | Select-Object FullName
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -File src | Select-Object FullName; Get-ChildItem -Recurse -File test | Select-Object FullName
+0:06 SEARCH searching: search_codebase: class Kalem, indirim, toplam|Tutar|tutar
+0:18 READ reading src/siparis/Kalem.java, src/siparis/Siparis.java, src/siparis/Urun.java, test/siparis/SiparisTest.java
+0:18 RUN running `Get-ChildItem -Recurse -File src,test | ForEach-Object { $b = [System.IO.File]::ReadAllBytes($_.FullName); $nonAscii = ($b | Where-Object { $_ -gt 127 } | Measure-Object).Count; $crlf = 0; for ($i=1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i-1] -ne 13) { $crlf++ } }; Write-Output ($_.FullName + ' | bytes=' + $b.Length + ' | nonASCII=' + $nonAscii + ' | bareLF=' + $crlf) }`
+    $ Get-ChildItem -Recurse -File src,test | ForEach-Object { $b = [System.IO.File]::ReadAllBytes($_.FullName); $nonAscii = ($b | Where-Object { $_ -gt 127 } | Measure-Object).Count; $crlf = 0; for ($i=1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i-1] -ne 13) { $crlf++ } }; Write-Output ($_.FullName + ' | bytes=' + $b.Length + ' | nonASCII=' + $nonAscii + ' | bareLF=' + $crlf) }
+0:18 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -File src,test | ForEach-Object { $b = [System.IO.File]::ReadAllBytes($_.FullName); $nonAscii ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -File src,test | ForEach-Object { $b = [System.IO.File]::ReadAllBytes($_.FullName); $nonAscii ...
+0:48 EDIT editing src/siparis/Kalem.java
+0:48 RUN running `$b = [double]19.9; $brut = $b * 3; $carpan = 1 - 15/100.0; $t = $brut * $carpan; $yuz = $t * 100; $yuv = [Math]::Floor($yuz + 0.5)/100.0; Write-Output ('brut=' + $brut.ToString('R') + ' carpan=' + $carpan.ToString('R') + ' t=' + $t.ToString('R') + ' t*100=' + $yuz.ToString('R') + ' yuvarlanmis=' + $yuv.ToString('R'))`
+    $ $b = [double]19.9; $brut = $b * 3; $carpan = 1 - 15/100.0; $t = $brut * $carpan; $yuz = $t * 100; $yuv = [Math]::Floor($yuz + 0.5)/100.0; Write-Output ('brut=' + $brut.ToString('R') + ' carpan=' + $carpan.ToString('R') + ' t=' + $t.ToString('R') + ' t*100=' + $yuz.ToString('R') + ' yuvarlanmis=' + $yuv.ToString('R'))
+0:48 WAIT the agent asks: The agent wants to run: run_commands: $b = [double]19.9; $brut = $b * 3; $carpan = 1 - 15/100.0; $t = $brut * $carpan; $yuz = $t * 100; $yuv = [Math]::Floo...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:48 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $b = [double]19.9; $brut = $b * 3; $carpan = 1 - 15/100.0; $t = $brut * $carpan; $yuz = $t * 100; $yuv = [Math]::Floo...
+1:03 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; Write-Output ('javac exit=' + $LASTEXITCODE); if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }; $dir = Join-Path $env:TEMP 'repro-siparis'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; @'
+public class Repro {
+    public static void main(String[] args) {
+        siparis.Siparis s = new siparis.Siparis();
+     …
+    $ javac -d out src/siparis/*.java test/siparis/*.java; Write-Output ('javac exit=' + $LASTEXITCODE); if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }; $dir = Join-Path $env:TEMP 'repro-siparis'; New-Item -ItemType Directory -Force -Path $dir | Out-Null; @'
+    public class Repro {
+        public static void main(String[] args) {
+            siparis.Siparis s = new siparis.Siparis();
+            s.ekle(new siparis.Urun("Kalem", 19.90), 3, 15);
+            System.out.println("toplam=" + s.toplam());
+            System.out.print(s.ozet());
+        }
+    }
+    '@ | Set-Content -Path (Join-Path $dir 'Repro.java') -Encoding ASCII; javac -cp out -d $dir (Join-Path $dir 'Repro.java'); Write-Output ('repro javac exit=' + $LASTEXITCODE); java -cp ('out;' + $dir) Repro
+1:03 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; Write-Output ('javac exit=' + $LASTEXITCODE); if ($LASTEXITCODE ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; Write-Output ('javac exit=' + $LASTEXITCODE); if ($LASTEXITCODE ...
+1:12 RUN running `Remove-Item -LiteralPath (Join-Path $env:TEMP 'repro-siparis') -Recurse -Force; $b = [System.IO.File]::ReadAllBytes('src\siparis\Kalem.java'); $nonAscii = ($b | Where-Object { $_ -gt 127 } | Measure-Object).Count; $bareLF = 0; for ($i=1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i-1] -ne 13) { $bareLF++ } }; Write-Output ('Kalem.java bytes=' + $b.Length + ' nonASCII=' + $nonAs…
+    $ Remove-Item -LiteralPath (Join-Path $env:TEMP 'repro-siparis') -Recurse -Force; $b = [System.IO.File]::ReadAllBytes('src\siparis\Kalem.java'); $nonAscii = ($b | Where-Object { $_ -gt 127 } | Measure-Object).Count; $bareLF = 0; for ($i=1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i-1] -ne 13) { $bareLF++ } }; Write-Output ('Kalem.java bytes=' + $b.Length + ' nonASCII=' + $nonAscii + '…
+1:12 WAIT the agent asks: The agent wants to run: run_commands: Remove-Item -LiteralPath (Join-Path $env:TEMP 'repro-siparis') -Recurse -Force; $b = [System.IO.File]::ReadAllBytes('...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:12 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Remove-Item -LiteralPath (Join-Path $env:TEMP 'repro-siparis') -Recurse -Force; $b = [System.IO.File]::ReadAllBytes('...
+1:12 READ reading src/siparis/Kalem.java
+1:19 RUN running `if (Test-Path (Join-Path $env:TEMP 'repro-siparis')) { Write-Output 'repro klasoru hala var' } else { Write-Output 'repro klasoru temizlendi' }`
+    $ if (Test-Path (Join-Path $env:TEMP 'repro-siparis')) { Write-Output 'repro klasoru hala var' } else { Write-Output 'repro klasoru temizlendi' }
+1:19 WAIT the agent asks: The agent wants to run: run_commands: if (Test-Path (Join-Path $env:TEMP 'repro-siparis')) { Write-Output 'repro klasoru hala var' } else { Write-Output 'r...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: if (Test-Path (Join-Path $env:TEMP 'repro-siparis')) { Write-Output 'repro klasoru hala var' } else { Write-Output 'r...
+1:29 CHANGE 1 file changed in your folder – Discard puts it back
+    src/siparis/Kalem.java +1/-1

@@ -1,0 +1,55 @@
+## Work – 29 steps (1:15) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:06 RUN running `Get-ChildItem -Directory | Select-Object Name && Get-ChildItem -Directory pdfsam-merge -ErrorAction SilentlyContinue | Select-Object Name`
+    $ Get-ChildItem -Directory | Select-Object Name && Get-ChildItem -Directory pdfsam-merge -ErrorAction SilentlyContinue | Select-Object Name
+0:06 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Directory | Select-Object Name; Get-ChildItem -Directory pdfsam-merge -ErrorAction SilentlyContinue | ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Directory | Select-Object Name; Get-ChildItem -Directory pdfsam-merge -ErrorAction SilentlyContinue | ...
+0:06 SEARCH searching: search_codebase: Pages.*column|PAGES.*COLUMN|pagesColumn, PdfPagesLoader|PagesLoader, PageNumberEvent|NumberOfPages|numPages
+0:11 RUN running `Get-ChildItem -Recurse -Filter 'PdfDocumentDescriptor.java' | Select-Object FullName && Get-ChildItem -Recurse -Filter '*Loader*.java' | Select-Object FullName`
+    $ Get-ChildItem -Recurse -Filter 'PdfDocumentDescriptor.java' | Select-Object FullName && Get-ChildItem -Recurse -Filter '*Loader*.java' | Select-Object FullName
+0:11 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -Filter 'PdfDocumentDescriptor.java' | Select-Object FullName; Get-ChildItem -Recurse -Filter ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -Filter 'PdfDocumentDescriptor.java' | Select-Object FullName; Get-ChildItem -Recurse -Filter ...
+0:12 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java
+0:16 READ reading pdfsam-model/src/main/java/org/pdfsam/model/pdf/PdfDocumentDescriptor.java
+0:16 RUN running `Get-ChildItem -Recurse -Include 'LoadPdfButton.java','SelectionTable.java','MultipleSelectionPane.java' | Select-Object FullName`
+    $ Get-ChildItem -Recurse -Include 'LoadPdfButton.java','SelectionTable.java','MultipleSelectionPane.java' | Select-Object FullName
+0:16 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -Include 'LoadPdfButton.java','SelectionTable.java','MultipleSelectionPane.java' | Select-Obje...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -Include 'LoadPdfButton.java','SelectionTable.java','MultipleSelectionPane.java' | Select-Obje...
+0:20 RUN running `Get-ChildItem -Recurse -Directory -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Select-Object Name && Get-ChildItem -Recurse -Include '*.java' -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Select-Object Name`
+    $ Get-ChildItem -Recurse -Directory -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Select-Object Name && Get-ChildItem -Recurse -Include '*.java' -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Select-Object Name
+0:20 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse -Directory -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Selec...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse -Directory -Path pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection | Selec...
+0:22 SEARCH searching: search_codebase: class LoadPdfButton|LoadPdfButton, RequestPdfDocumentOpenEvent|PdfDocumentLoadedEvent|LoadPdfDocumentRequestEvent|Pdf...
+0:25 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+0:25 SEARCH searching: search_codebase: PdfDescriptorLoadingStatus, LoadDocumentRequestEvent|DocumentOpenedEvent|PdfOpenRequest|RequestOpenEvent
+0:29 SEARCH searching: search_codebase: onLoadRequest|PdfLoadRequest, class PdfDocumentLoaderService|PdfLoaderService|LoadPdfDocuments|PdfDocumentsLoader
+0:31 SEARCH searching: search_codebase: PdfLoadRequest.class|onLoadRequest\(, class .*implements.*Consumer<PdfLoadRequest>|Consumer<PdfLoadRequest>
+0:34 RUN running `Get-ChildItem -Path pdfsam-service\src\main\java\org\pdfsam\service\pdf | Select-Object Name`
+    $ Get-ChildItem -Path pdfsam-service\src\main\java\org\pdfsam\service\pdf | Select-Object Name
+0:34 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Path pdfsam-service\src\main\java\org\pdfsam\service\pdf | Select-Object Name
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Path pdfsam-service\src\main\java\org\pdfsam\service\pdf | Select-Object Name
+0:34 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/PdfLoadController.java
+0:37 READ reading pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultPdfLoadService.java
+0:37 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java
+0:52 READ reading pdfsam-model/src/main/java/org/pdfsam/model/ObservableAtomicReference.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LoadingColumn.java

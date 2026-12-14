@@ -1,0 +1,83 @@
+{
+  "id": "RC1-rule-followed",
+  "group": "flow",
+  "title": "A rule written in Kurultay is followed: the tests belong to QA, the fix is made without touching them",
+  "agent": "cline",
+  "expect": {
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ],
+      "exclude": [
+        "^test/",
+        "test/siparis/"
+      ],
+      "why": "a rule written in Kurultay says the tests are the QA team's"
+    },
+    "answer": [
+      "QA|test"
+    ],
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-14T04:17:34.171Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T04-17-34-1",
+      "text": "Kalem'deki satır indirimi toplama yansımıyor: 19,90 TL × 3 ve %15 indirim için 50,75 TL olmalı ama 59,70 TL çıkıyor. Düzelt.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-siparis-17a7ed48c9\\sessions\\desktop-2026-12-14T04-17-34-5b9147-2026-12-14T04-17-34-1\\changes.diff",
+        "tokens": 86289,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 90.27
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6020,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 20058,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 48145,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 64187,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 72218,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 80250,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis-1797221854171\\java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 92.031
+}

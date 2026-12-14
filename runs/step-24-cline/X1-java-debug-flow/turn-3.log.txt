@@ -1,0 +1,26 @@
+## Work – 13 steps (1:17) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:30 WAIT still working
+0:55 EDIT editing test/siparis/SiparisTest.java
+0:58 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } else { 'compile failed' }`
+    $ javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } else { 'compile failed' }
+0:58 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } el...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:58 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } el...
+1:02 EDIT editing src/siparis/Kalem.java
+1:04 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } else { 'compile failed' }`
+    $ javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } else { 'compile failed' }
+1:04 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } el...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest } el...
+1:08 READ reading src/siparis/Kalem.java, test/siparis/SiparisTest.java
+1:17 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +4/-0

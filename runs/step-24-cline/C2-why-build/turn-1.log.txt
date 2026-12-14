@@ -1,0 +1,68 @@
+## Work – 28 steps (2:12) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:06 RUN running `Get-ChildItem -Force | Select-Object Name, Mode && Get-ChildItem ext -Force -ErrorAction SilentlyContinue | Select-Object Name, Mode && git submodule status 2>&1 | Out-String && git log --oneline -5 2>&1 | Out-String`
+    $ Get-ChildItem -Force | Select-Object Name, Mode && Get-ChildItem ext -Force -ErrorAction SilentlyContinue | Select-Object Name, Mode && git submodule status 2>&1 | Out-String && git log --oneline -5 2>&1 | Out-String
+0:06 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Mode; Get-ChildItem ext -Force -ErrorAction SilentlyContinue | Select-Obje...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Mode; Get-ChildItem ext -Force -ErrorAction SilentlyContinue | Select-Obje...
+0:06 READ reading CMakeLists.txt, README.md
+0:13 RUN running `Get-ChildItem ext\glfw -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\eigen -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\nanovg -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\pybind11 -Force -ErrorAction SilentlyContinue | Measure-Object | Sele…
+    $ Get-ChildItem ext\glfw -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\eigen -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\nanovg -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext\pybind11 -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Obje…
+0:13 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem ext\glfw -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem ext\glfw -Force -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count; Get-ChildItem ext...
+0:14 READ reading README.rst
+0:43 RUN running `cmake -S . -B "$env:TEMP\nanogui-test1" -Wno-dev 2>&1 | Out-String && cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -Wno-dev 2>&1 | Out-String`
+    $ cmake -S . -B "$env:TEMP\nanogui-test1" -Wno-dev 2>&1 | Out-String && cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -Wno-dev 2>&1 | Out-String
+0:43 WAIT the agent asks: The agent wants to run: run_commands: cmake -S . -B "$env:TEMP\nanogui-test1" -Wno-dev 2>&1 | Out-String; cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_P...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cmake -S . -B "$env:TEMP\nanogui-test1" -Wno-dev 2>&1 | Out-String; cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_P...
+0:48 RUN running `cmake -S . -B "$env:TEMP\nanogui-test1" *> "$env:TEMP\nanogui-c1.log"; Get-Content "$env:TEMP\nanogui-c1.log" && cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 *> "$env:TEMP\nanogui-c2.log"; Get-Content "$env:TEMP\nanogui-c2.log"`
+    $ cmake -S . -B "$env:TEMP\nanogui-test1" *> "$env:TEMP\nanogui-c1.log"; Get-Content "$env:TEMP\nanogui-c1.log" && cmake -S . -B "$env:TEMP\nanogui-test2" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 *> "$env:TEMP\nanogui-c2.log"; Get-Content "$env:TEMP\nanogui-c2.log"
+0:48 WAIT the agent asks: The agent wants to run: run_commands: cmake -S . -B "$env:TEMP\nanogui-test1" *> "$env:TEMP\nanogui-c1.log"; Get-Content "$env:TEMP\nanogui-c1.log"; cmake ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cmake -S . -B "$env:TEMP\nanogui-test1" *> "$env:TEMP\nanogui-c1.log"; Get-Content "$env:TEMP\nanogui-c1.log"; cmake ...
+0:53 READ reading C:/Users/runneradmin/AppData/Local/Temp/nanogui-c1.log, C:/Users/runneradmin/AppData/Local/Temp/nanogui-c2.log
+0:53 WAIT the agent asks: The agent wants to do this: read_files: {"files":[{"path":"C:\\Users\\runneradmin\\AppData\\Local... (C:\Users\runneradmin\AppData\Local\Temp\nanogui-c1.log, C:\Users\runneradmin\AppData\Local\Temp\nanogui-c2.log)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:54 CHANGE you answered: Allow
+    The agent wants to do this: read_files: {"files":[{"path":"C:\\Users\\runneradmin\\AppData\\Local... (C:\Users\runneradmin\AppData\Local\Temp\nanogui-c1.log, C:\Users\runneradmin\AppData\Local\Temp\nanogui-c2.log)
+1:08 RUN running `cmd /c "cmake -S . -B %TEMP%\nanogui-t1 > %TEMP%\nc1.txt 2>&1 & cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2.txt 2>&1" && Get-Content "$env:TEMP\nc1.txt" && '---LOG2---'; Get-Content "$env:TEMP\nc2.txt"`
+    $ cmd /c "cmake -S . -B %TEMP%\nanogui-t1 > %TEMP%\nc1.txt 2>&1 & cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2.txt 2>&1" && Get-Content "$env:TEMP\nc1.txt" && '---LOG2---'; Get-Content "$env:TEMP\nc2.txt"
+1:08 WAIT the agent asks: The agent wants to run: run_commands: cmd /c "cmake -S . -B %TEMP%\nanogui-t1 > %TEMP%\nc1.txt 2>&1 & cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSIO...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:08 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cmd /c "cmake -S . -B %TEMP%\nanogui-t1 > %TEMP%\nc1.txt 2>&1 & cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSIO...
+1:35 RUN running `cmd /c "cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2b.txt 2>&1 & echo EXITCODE=%ERRORLEVEL% >> %TEMP%\nc2b.txt" && Get-Content "$env:TEMP\nc2b.txt"`
+    $ cmd /c "cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2b.txt 2>&1 & echo EXITCODE=%ERRORLEVEL% >> %TEMP%\nc2b.txt" && Get-Content "$env:TEMP\nc2b.txt"
+1:35 WAIT the agent asks: The agent wants to run: run_commands: cmd /c "cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2b.txt 2>&1 & echo EXITCODE=%ER...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cmd /c "cmake -S . -B %TEMP%\nanogui-t2 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > %TEMP%\nc2b.txt 2>&1 & echo EXITCODE=%ER...
+1:48 RUN running `Remove-Item -LiteralPath "$env:TEMP\nanogui-t1", "$env:TEMP\nanogui-t2", "$env:TEMP\nanogui-test1", "$env:TEMP\nanogui-test2", "$env:TEMP\nc1.txt", "$env:TEMP\nc2.txt", "$env:TEMP\nc2b.txt", "$env:TEMP\nanogui-c1.log", "$env:TEMP\nanogui-c2.log" -Recurse -Force -ErrorAction SilentlyContinue; git status --short 2>&1 | Out-String`
+    $ Remove-Item -LiteralPath "$env:TEMP\nanogui-t1", "$env:TEMP\nanogui-t2", "$env:TEMP\nanogui-test1", "$env:TEMP\nanogui-test2", "$env:TEMP\nc1.txt", "$env:TEMP\nc2.txt", "$env:TEMP\nc2b.txt", "$env:TEMP\nanogui-c1.log", "$env:TEMP\nanogui-c2.log" -Recurse -Force -ErrorAction SilentlyContinue; git status --short 2>&1 | Out-String
+1:48 WAIT the agent asks: The agent wants to run: run_commands: Remove-Item -LiteralPath "$env:TEMP\nanogui-t1", "$env:TEMP\nanogui-t2", "$env:TEMP\nanogui-test1", "$env:TEMP\nanogu...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:50 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Remove-Item -LiteralPath "$env:TEMP\nanogui-t1", "$env:TEMP\nanogui-t2", "$env:TEMP\nanogui-test1", "$env:TEMP\nanogu...

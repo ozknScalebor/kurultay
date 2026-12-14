@@ -1,0 +1,48 @@
+## Work – 22 steps (1:00) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:04 RUN running `Get-ChildItem -Force | Select-Object Mode, Length, Name && Get-ChildItem -Recurse -Directory -Depth 2 | Select-Object FullName`
+    $ Get-ChildItem -Force | Select-Object Mode, Length, Name && Get-ChildItem -Recurse -Directory -Depth 2 | Select-Object FullName
+0:04 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Mode, Length, Name; Get-ChildItem -Recurse -Directory -Depth 2 | Select-Object F...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Mode, Length, Name; Get-ChildItem -Recurse -Directory -Depth 2 | Select-Object F...
+0:06 SEARCH searching: search_codebase: def main, class \w+, import
+0:11 READ reading README.md, pyproject.toml, src/humanize/__init__.py, tox.ini
+0:11 RUN running `Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize' | Select-Object Length, Name && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\tests' | Select-Object Length, Name && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\scripts', 'D:\a\_temp\run-work\humanize\humanize\docs', 'D:\a\_temp\run-work\humanize\humanize\.github\workflows' | Select-Object Name && Get-Chil…
+    $ Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize' | Select-Object Length, Name && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\tests' | Select-Object Length, Name && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\scripts', 'D:\a\_temp\run-work\humanize\humanize\docs', 'D:\a\_temp\run-work\humanize\humanize\.github\workflows' | Select-Object Name && Get-ChildItem '…
+0:11 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize' | Select-Object Length, Name; Get-ChildItem 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize' | Select-Object Length, Name; Get-ChildItem 'D:\a\...
+0:16 SEARCH searching: search_codebase: ^def \w+, ^__all__
+0:16 READ reading src/humanize/i18n.py, src/humanize/lists.py
+0:19 SEARCH searching: search_codebase: ^def (natural\w+|precisedelta|date_and_delta|naturalsize)
+0:19 RUN running `(Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale' -Directory).Count && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR' -Recurse -File | Select-Object FullName && git -C 'D:\a\_temp\run-work\humanize\humanize' log --oneline -5 && git -C 'D:\a\_temp\run-work\humanize\humanize' status --short`
+    $ (Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale' -Directory).Count && Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR' -Recurse -File | Select-Object FullName && git -C 'D:\a\_temp\run-work\humanize\humanize' log --oneline -5 && git -C 'D:\a\_temp\run-work\humanize\humanize' status --short
+0:19 WAIT the agent asks: The agent wants to run: run_commands: (Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale' -Directory).Count; Get-ChildItem 'D:\a\_te...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: (Get-ChildItem 'D:\a\_temp\run-work\humanize\humanize\src\humanize\locale' -Directory).Count; Get-ChildItem 'D:\a\_te...
+0:26 RUN running `python -c "import sys; sys.path.insert(0, 'src'); import humanize; print('version:', humanize.__version__); print(humanize.intcomma(12345)); print(humanize.naturalsize(1_000_000)); print(humanize.naturaldelta(3633)); print(humanize.precisedelta(3633)); print(humanize.fractional(1/3)); print(humanize.ordinal(3)); print(humanize.natural_list(['elma','armut','kiraz'])); import datetime as d…
+    $ python -c "import sys; sys.path.insert(0, 'src'); import humanize; print('version:', humanize.__version__); print(humanize.intcomma(12345)); print(humanize.naturalsize(1_000_000)); print(humanize.naturaldelta(3633)); print(humanize.precisedelta(3633)); print(humanize.fractional(1/3)); print(humanize.ordinal(3)); print(humanize.natural_list(['elma','armut','kiraz'])); import datetime as dt; prin…
+0:26 WAIT the agent asks: The agent wants to run: run_commands: python -c "import sys; sys.path.insert(0, 'src'); import humanize; print('version:', humanize.__version__); print(hum...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: run_commands: python -c "import sys; sys.path.insert(0, 'src'); import humanize; print('version:', humanize.__version__); print(hum...
+0:30 RUN running `Get-Content 'D:\a\_temp\run-work\humanize\humanize\.gitignore' && python -m pip show humanize 2>$null; python --version`
+    $ Get-Content 'D:\a\_temp\run-work\humanize\humanize\.gitignore' && python -m pip show humanize 2>$null; python --version
+0:30 WAIT the agent asks: The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\humanize\humanize\.gitignore'; python -m pip show humanize 2>$null; python --version
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\humanize\humanize\.gitignore'; python -m pip show humanize 2>$null; python --version

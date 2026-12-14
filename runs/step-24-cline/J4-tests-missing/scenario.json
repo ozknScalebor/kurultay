@@ -1,0 +1,233 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "agent": "cline",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-14T02:51:14.957Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T02-51-15-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 3556148,
+        "requests": 54
+      },
+      "hasAnswer": true,
+      "events": 108,
+      "seconds": 1077.212
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6111,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 44168,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 62210,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 66228,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 80247,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 92258,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 116289,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 142350,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 170395,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 186427,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 198448,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 218470,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 234504,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 254548,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 284605,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 306651,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 318682,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 328704,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 344729,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 366787,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 380807,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 404862,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 406872,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 446906,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 448907,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 456935,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 458946,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 482952,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 510959,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 538967,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 572979,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 604990,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 639004,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 669018,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 701033,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 735049,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 749055,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 783062,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 817078,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 849088,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 883101,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 917112,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 953129,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 957131,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 967136,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 975168,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 987175,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 1009181,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 1043238,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 1077.299
+}

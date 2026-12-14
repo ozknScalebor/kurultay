@@ -1,0 +1,12 @@
+## Kapanış
+
+Bu değişiklik, `Ring::push` içindeki indeks ilerletmeyi `head_ = (head_ + 1) % N;` yerine `head_ = (head_ + 1) % (N + 1);` yaparak "daha hızlı/sade" bir indeks hesabı hedefliyor; geri kalan her satır aynı.
+
+Değişikliği sağlam buldum, bulamadım — tek satırlık değişiklik hatalı ve birleştirilmemeli:
+
+- **Bloklayıcı (src/ring.hpp:13):** `data_` bir `std::array<double, N>` olduğundan geçerli indeksler 0..N−1; modülüsün `N + 1` olması `head_`'in N değerini almasına yol açıyor ve bir sonraki push'ta `data_[head_] = v;` dizinin dışına yazıyor. Bu, her (N+1). push'ta tekrarlanan bir tanımsız davranış: `Filter`'daki `Ring<8>` üyesinde her 9. örnekte, mevcut testte (tests/test_ring.cpp:23, `Ring<4>`'e 5. push) ise ilk taşma hemen gerçekleşiyor; pratikte yazma, bitişik bellekteki `head_` üyesine düşüyor. Ayrıca amaçlanan hız da gelmiyor: gerçek örneklemelerde N (4 ve 8) ikinin kuvveti olduğu için derleyici eski `% N`'yi AND'e indirgiyordu; `N + 1` (5, 9) için bu mümkün değil, gerçek bir bölme kalıyor. Düzeltme kısa: `% N`'e dönmek ya da modülüs yerine koşul kullanmak (`head_ = (head_ + 1 == N) ? 0 : head_ + 1;`).
+
+Not: `average()`'ın `count_` yerine `N`'ye bölmesi dosyada var olan, bu MR'ın dokunmadığı bir konu olduğundan satır yorumu yapmadım (mevcut testler yalnızca dolu halkayı ve boş halkayı kapsadığı için o yol testlerle de gözlenmiyor).
+
+Derleyemediğim/çalıştıramadığım için taşmanın bellek üstündeki somut etkisini (yanındaki üyeyi ezmesi) okuyarak çıkardım; bu ortamda çalıştırma yapılmadı. Taşmanın kendisi ise kod ve çağıranlar üzerinden kesin.
+- src/ring.hpp:13 [blocker] `data_` bir `std::array<double, N>` olduğu için geçerli indeksler 0..N−1; modülüsü `N + 1` yapınca `head_` N değerini de alıyor ve bir sonraki push'ta `data_[head_] = v;` dizinin dışına yazıyor (tanımsız davranış). Örneğin Ring<4> ile 5. push `data_[4]`'e yazıp bitişik bellekteki `head_` üyesini eziyor; `Filter`'daki `Ring<8>` üyesinde her 9. push'ta aynısı oluyor — mevcut test (tests/test_ring.cpp:23, "the oldest sample is pushed out") tam da bu taşan yazmayı tetikliyor. Ayrıca bu değişiklik hız kazandırmıyor: gerçek örneklemelerde N (4 ve 8) ikinin kuvveti olduğundan derleyici eski `% N`'yi AND'e indirgiyordu; `N + 1` (5, 9) için bu optimizasyon mümkün değil, gerçek bir bölme kalıyor. Modülüsü kaldırmak isteniyorsa güvenli yol bir koşul kullanmak: `head_ = (head_ + 1 == N) ? 0 : head_ + 1;`

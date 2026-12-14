@@ -1,0 +1,420 @@
+## Work – 174 steps (17:56) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 RUN running `Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name && Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components' -Recurse -Include '*Selection*' -File | Select-Object -ExpandProperty FullName`
+    $ Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name && Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components' -Recurse -Include '*Selection*' -File | Select-Object -ExpandProperty FullName
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name; Get-ChildIte...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Path 'D:\a\_temp\run-work\pdfsam\pdfsam' -Directory | Select-Object -ExpandProperty Name; Get-ChildIte...
+0:06 SEARCH searching: search_codebase: class SelectionTable, SelectionTable.*Test, JFXPanel|SelectionTableData
+0:10 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+0:31 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java, pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java, pdfsam-test/src/main/java/org/pdfsam/test/HitTestListener.java
+0:43 SEARCH searching: search_codebase: SetPaceRequest, DuplicateSelectedEvent, showPasswordFieldPopup|ShowPasswordFieldPopupRequest
+0:43 RUN running `git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -15 -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java; git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -10 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java`
+    $ git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -15 -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java; git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -10 -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+0:43 WAIT the agent asks: The agent wants to run: run_commands: git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -15 -- pdfsam-ui-components/src/main/java/org/pdf...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: run_commands: git -C 'D:\a\_temp\run-work\pdfsam\pdfsam' --no-pager log --oneline -15 -- pdfsam-ui-components/src/main/java/org/pdf...
+1:00 RUN running `java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3`
+    $ java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3
+1:00 WAIT the agent asks: The agent wants to run: run_commands: java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:02 CHANGE you answered: Allow
+    The agent wants to run: run_commands: java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3
+1:02 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/MultipleSelectionPaneTest.java
+1:06 RUN running `Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Test-Path 'D:\a\_temp\run-work\pdfsam\pdfsam\mvnw.cmd'; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'mvn*'`
+    $ Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Test-Path 'D:\a\_temp\run-work\pdfsam\pdfsam\mvnw.cmd'; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'mvn*'
+1:06 WAIT the agent asks: The agent wants to run: run_commands: Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Test-Path 'D:\a\_temp\run-work\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Command mvn -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Test-Path 'D:\a\_temp\run-work\...
+1:19 READ reading pom.xml
+1:19 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components -am '-Dtest=SelectionTableTest#fallbackRequest' '-DfailIfNoTests=false' '-Dsurefire.failIfNoSpecifiedTests=false' test 2>&1 | Select-Object -Last 60`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components -am '-Dtest=SelectionTableTest#fallbackRequest' '-DfailIfNoTests=false' '-Dsurefire.failIfNoSpecifiedTests=false' test 2>&1 | Select-Object -Last 60
+1:19 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components -am '-Dtest=SelectionTableTest#fallbackReques...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components -am '-Dtest=SelectionTableTest#fallbackReques...
+1:31 RUN running `$m2 = Join-Path $env:USERPROFILE '.m2\repository\org\pdfsam'; if (Test-Path $m2) { Get-ChildItem $m2 -Directory | Select-Object -ExpandProperty Name; Get-ChildItem $m2 -Recurse -Filter '*.jar' | Select-Object -ExpandProperty FullName } else { 'NO local pdfsam artifacts' }`
+    $ $m2 = Join-Path $env:USERPROFILE '.m2\repository\org\pdfsam'; if (Test-Path $m2) { Get-ChildItem $m2 -Directory | Select-Object -ExpandProperty Name; Get-ChildItem $m2 -Recurse -Filter '*.jar' | Select-Object -ExpandProperty FullName } else { 'NO local pdfsam artifacts' }
+1:31 WAIT the agent asks: The agent wants to run: run_commands: $m2 = Join-Path $env:USERPROFILE '.m2\repository\org\pdfsam'; if (Test-Path $m2) { Get-ChildItem $m2 -Directory | Sel...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:32 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $m2 = Join-Path $env:USERPROFILE '.m2\repository\org\pdfsam'; if (Test-Path $m2) { Get-ChildItem $m2 -Directory | Sel...
+1:50 READ reading pdfsam-ui-components/pom.xml
+1:56 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 25`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 25
+1:56 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-c...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:56 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-c...
+2:21 RUN running `Write-Output "JAVA_HOME=$env:JAVA_HOME"; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\.mvn' -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-ChildItem 'C:\Program Files\Java','C:\Program Files\Eclipse Adoptium','C:\hostedtoolcache\windows' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName`
+    $ Write-Output "JAVA_HOME=$env:JAVA_HOME"; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\.mvn' -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-ChildItem 'C:\Program Files\Java','C:\Program Files\Eclipse Adoptium','C:\hostedtoolcache\windows' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+2:21 WAIT the agent asks: The agent wants to run: run_commands: Write-Output "JAVA_HOME=$env:JAVA_HOME"; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\.mvn' -Recurse -ErrorAction...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:22 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Write-Output "JAVA_HOME=$env:JAVA_HOME"; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\.mvn' -Recurse -ErrorAction...
+2:22 SEARCH searching: search_codebase: maven.compiler|<release>|java.version|<source>, maven-compiler-plugin
+2:49 RUN running `Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -Recurse -Depth 1 -Directory | Select-Object -ExpandProperty FullName; Get-ChildItem 'C:\Program Files' -Directory | Where-Object { $_.Name -match 'Java|Bell|Adopt|Zulu|Liberica|Microsoft' } | Select-Object -ExpandProperty FullName`
+    $ Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -Recurse -Depth 1 -Directory | Select-Object -ExpandProperty FullName; Get-ChildItem 'C:\Program Files' -Directory | Where-Object { $_.Name -match 'Java|Bell|Adopt|Zulu|Liberica|Microsoft' } | Select-Object -ExpandProperty FullName
+2:49 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -Recurse -Depth 1 -Directory | Select-Object -Exp...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:50 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -Recurse -Depth 1 -Directory | Select-Object -Exp...
+2:50 READ reading pom.xml
+2:59 SEARCH searching: search_codebase: <artifactId>pdfsam-[a-z-]+</artifactId>                 <version>\$\{project\.version\}
+3:01 SEARCH searching: search_codebase: pdfsam-(model|i18n|persistence|themes|test|core|fonts|service|injector|eventstudio)
+3:05 RUN running `Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-test\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\pom.xml' -Pattern 'pdfsam-' | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Lin…
+    $ Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-test\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-persistence\pom.xml' -Pattern 'pdfsam-' | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim(…
+3:05 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\pom.xml','D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam...
+3:17 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 20`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 20
+3:17 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:18 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+3:38 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B '-P!ci-javafx-provided' -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 20`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B '-P!ci-javafx-provided' -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 20
+3:38 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:38 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+3:53 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -q help:active-profiles -pl pdfsam-themes 2>&1 | Select-Object -First 30`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -q help:active-profiles -pl pdfsam-themes 2>&1 | Select-Object -First 30
+3:53 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:54 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; cd 'D:\a\_temp\run-work\...
+3:54 READ reading pdfsam-themes/pom.xml, pom.xml
+4:13 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'module-info.java' -Recurse -Depth 4 | Select-Object -ExpandProperty FullName`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'module-info.java' -Recurse -Depth 4 | Select-Object -ExpandProperty FullName
+4:13 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'module-info.java' -Recurse -Depth 4 | Select-Object -Expan...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:14 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam' -Filter 'module-info.java' -Recurse -Depth 4 | Select-Object -Expan...
+4:17 READ reading pdfsam-themes/src/main/java/module-info.java, pdfsam-core/src/main/java/module-info.java
+4:44 READ reading pdfsam-i18n/src/main/java/module-info.java
+4:44 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target' -Directory | Select-Object -ExpandProperty Name; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\test-classes\org\pdfsam\ui\components\selection\multiple' -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime | Select-Object -First 15`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target' -Directory | Select-Object -ExpandProperty Name; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\test-classes\org\pdfsam\ui\components\selection\multiple' -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime | Select-Object -First 15
+4:44 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target' -Directory | Select-Object -ExpandPrope...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:45 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target' -Directory | Select-Object -ExpandPrope...
+5:06 RUN running `Select-String -Path 'C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-i18n\6.0.12-SNAPSHOT\pdfsam-i18n-6.0.12-SNAPSHOT.pom' -Pattern 'artifactId|scope' | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }; Write-Output '--- source pom ---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml' -Pattern 'artifactId|scope' | ForEach-Object { "$($_.LineNumbe…
+    $ Select-String -Path 'C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-i18n\6.0.12-SNAPSHOT\pdfsam-i18n-6.0.12-SNAPSHOT.pom' -Pattern 'artifactId|scope' | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }; Write-Output '--- source pom ---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-i18n\pom.xml' -Pattern 'artifactId|scope' | ForEach-Object { "$($_.LineNumber): $($…
+5:06 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-i18n\6.0.12-SNAPSHOT\pdfsam-i18n-6.0.12-SN...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:07 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'C:\Users\runneradmin\.m2\repository\org\pdfsam\pdfsam-i18n\6.0.12-SNAPSHOT\pdfsam-i18n-6.0.12-SN...
+5:17 RUN running `Write-Output "CI=$env:CI"; Get-ChildItem 'C:\Users\runneradmin\.m2\repository\org\openjfx' -Recurse -Filter '*.jar' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name`
+    $ Write-Output "CI=$env:CI"; Get-ChildItem 'C:\Users\runneradmin\.m2\repository\org\openjfx' -Recurse -Filter '*.jar' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+5:17 WAIT the agent asks: The agent wants to run: run_commands: Write-Output "CI=$env:CI"; Get-ChildItem 'C:\Users\runneradmin\.m2\repository\org\openjfx' -Recurse -Filter '*.jar' -...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:19 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Write-Output "CI=$env:CI"; Get-ChildItem 'C:\Users\runneradmin\.m2\repository\org\openjfx' -Recurse -Filter '*.jar' -...
+5:27 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 16`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-model,pdfsam-persistence,pdfsam-themes,pdfsam-test,pdfsam-core install -DskipTests 2>&1 | Select-Object -Last 16
+5:27 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:29 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+5:44 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components '-Dtest=SelectionTableTest#fallbackRequest' '-DfailIfNoTests=false' '-Dsurefire.failIfNoSpecifiedTests=false' test 2>&1 | Select-Object -Last 40`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-ui-components '-Dtest=SelectionTableTest#fallbackRequest' '-DfailIfNoTests=false' '-Dsurefire.failIfNoSpecifiedTests=false' test 2>&1 | Select-Object -Last 40
+5:44 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:45 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+6:06 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; cmd /c "mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest#fallbackRequest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false test > %TEMP%\pdfsam_test_out.txt 2>&1"; Write-Output "EXIT=$LASTEXITCODE"`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; cmd /c "mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest#fallbackRequest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false test > %TEMP%\pdfsam_test_out.txt 2>&1"; Write-Output "EXIT=$LASTEXITCODE"
+6:06 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:07 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+6:19 RUN running `Select-String -Path "$env:TEMP\pdfsam_test_out.txt" -Pattern 'Tests run|BUILD|ERROR|FAIL|fallbackRequest' | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" } | Select-Object -First 30`
+    $ Select-String -Path "$env:TEMP\pdfsam_test_out.txt" -Pattern 'Tests run|BUILD|ERROR|FAIL|fallbackRequest' | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" } | Select-Object -First 30
+6:19 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path "$env:TEMP\pdfsam_test_out.txt" -Pattern 'Tests run|BUILD|ERROR|FAIL|fallbackRequest' | ForEach-O...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:21 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path "$env:TEMP\pdfsam_test_out.txt" -Pattern 'Tests run|BUILD|ERROR|FAIL|fallbackRequest' | ForEach-O...
+6:44 RUN running `Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead('C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar'); $z.Entries | Where-Object { $_.FullName -match 'eventstudio.*class$' } | Select-Object -ExpandProperty FullName; $z.Dispose()`
+    $ Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead('C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar'); $z.Entries | Where-Object { $_.FullName -match 'eventstudio.*class$' } | Select-Object -ExpandProperty FullName; $z.Dispose()
+6:44 WAIT the agent asks: The agent wants to run: run_commands: Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead('C:\Users\runneradmin\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:45 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead('C:\Users\runneradmin\...
+6:45 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; cmd /c "mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest -DfailIfNoTests=false test > %TEMP%\pdfsam_test_full.txt 2>&1"; Write-Output "EXIT=$LASTEXITCODE"`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; cmd /c "mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest -DfailIfNoTests=false test > %TEMP%\pdfsam_test_full.txt 2>&1"; Write-Output "EXIT=$LASTEXITCODE"
+6:45 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:47 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+7:20 WAIT still working
+7:26 RUN running `Get-Process -Name java,javaw,mvn -ErrorAction SilentlyContinue | Select-Object Id,ProcessName; Test-Path "$env:TEMP\pdfsam_test_full.txt"`
+    $ Get-Process -Name java,javaw,mvn -ErrorAction SilentlyContinue | Select-Object Id,ProcessName; Test-Path "$env:TEMP\pdfsam_test_full.txt"
+7:26 WAIT the agent asks: The agent wants to run: run_commands: Get-Process -Name java,javaw,mvn -ErrorAction SilentlyContinue | Select-Object Id,ProcessName; Test-Path "$env:TEMP\p...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:27 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Process -Name java,javaw,mvn -ErrorAction SilentlyContinue | Select-Object Id,ProcessName; Test-Path "$env:TEMP\p...
+7:27 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\javap.exe" -p -c -classpath 'C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar' org.pdfsam.eventstudio.DefaultEventStudio | Select-String -Pattern 'broadcast|Executor|Thread|notify|dispatch' -Context 0,2 | Select-Object -First 40`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\javap.exe" -p -c -classpath 'C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar' org.pdfsam.eventstudio.DefaultEventStudio | Select-String -Pattern 'broadcast|Executor|Thread|notify|dispatch' -Context 0,2 | Select-Object -First 40
+7:27 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\ja...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:29 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\ja...
+7:36 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\javap.exe" -p -c -classpath 'C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar' org.pdfsam.eventstudio.Supervisor org.pdfsam.eventstudio.Station | Select-String -Pattern 'Executor|Thread|invokevirtual|invokeinterface' | Select-Object -Fir…
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\javap.exe" -p -c -classpath 'C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar' org.pdfsam.eventstudio.Supervisor org.pdfsam.eventstudio.Station | Select-String -Pattern 'Executor|Thread|invokevirtual|invokeinterface' | Select-Object -First 50
+7:36 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\ja...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:37 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\ja...
+7:37 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Start-Process cmd -ArgumentList '/c','mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest -DfailIfNoTests=false test > %TEMP%\pdfsam_test_full.txt 2>&1' -WindowStyle Hidden; Write-Output 'started'`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Start-Process cmd -ArgumentList '/c','mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest -DfailIfNoTests=false test > %TEMP%\pdfsam_test_full.txt 2>&1' -WindowStyle Hidden; Write-Output 'started'
+7:37 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+7:39 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+8:03 RUN running `Start-Sleep -Seconds 20; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 5`
+    $ Start-Sleep -Seconds 20; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 5
+8:03 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 20; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 5
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:03 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 20; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 5
+8:30 RUN running `Start-Sleep -Seconds 25; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:.*-- in|BUILD' | ForEach-Object { $_.Line.Trim() }`
+    $ Start-Sleep -Seconds 25; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:.*-- in|BUILD' | ForEach-Object { $_.Line.Trim() }
+8:30 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 25; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:.*-- in|BUILD' | Fo...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:31 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 25; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:.*-- in|BUILD' | Fo...
+8:58 RUN running `Start-Sleep -Seconds 28; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 3`
+    $ Start-Sleep -Seconds 28; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 3
+8:58 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 3
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+8:59 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 3
+9:30 WAIT still working
+9:32 RUN running `Start-Sleep -Seconds 28; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-reports' -Filter '*.txt' -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2`
+    $ Start-Sleep -Seconds 28; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-reports' -Filter '*.txt' -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2
+9:32 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-report...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+9:33 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-report...
+10:05 RUN running `Start-Sleep -Seconds 45; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-reports' -Filter '*.txt' | Select-Object Name, LastWriteTime; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2`
+    $ Start-Sleep -Seconds 45; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-reports' -Filter '*.txt' | Select-Object Name, LastWriteTime; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2
+10:05 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 45; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-report...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+10:05 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 45; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\target\surefire-report...
+10:35 WAIT still working
+10:37 RUN running `Start-Sleep -Seconds 25; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2; Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count`
+    $ Start-Sleep -Seconds 25; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2; Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count
+10:37 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 25; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2; Get-Process -Name java -ErrorAction Si...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+10:39 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 25; Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 2; Get-Process -Name java -ErrorAction Si...
+11:08 RUN running `Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 10`
+    $ Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 10
+11:08 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+11:09 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object ...
+11:40 RUN running `Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 10; Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count`
+    $ Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 10; Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count
+11:40 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+11:41 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object ...
+12:14 RUN running `Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 25`
+    $ Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 25
+12:14 WAIT the agent asks: The agent wants to run: run_commands: Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 25
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+12:15 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content "$env:TEMP\pdfsam_test_full.txt" -Tail 25
+12:23 READ reading .github/workflows/build.yml
+12:29 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count
+12:29 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+12:29 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+13:00 WAIT still working
+13:01 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5
+13:01 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+13:03 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+13:35 WAIT still working
+13:36 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5
+13:36 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+13:37 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+14:08 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD FAILURE|BUILD SUCCESS' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count
+14:08 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+14:09 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+14:40 WAIT still working
+14:42 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5
+14:42 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+14:43 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+15:15 WAIT still working
+15:16 RUN running `Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count`
+    $ Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 5; (Get-Process -Name java -ErrorAction SilentlyContinue | Measure-Object).Count
+15:16 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+15:17 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 28; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_full.txt" -Pattern '...
+15:50 WAIT still working
+15:53 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; Get-Process -Name java -ErrorAction SilentlyContinue | Select-Object Id, StartTime | Format-Table -AutoSize | Out-String`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; Get-Process -Name java -ErrorAction SilentlyContinue | Select-Object Id, StartTime | Format-Table -AutoSize | Out-String
+15:53 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; Get-Process -Name java -...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+15:53 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; Get-Process -Name java -...
+15:56 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\jstack.exe" 6668 | Select-String -Pattern 'pdfsam|testfx|TestFX|robot|Selection' -Context 3,6 | Select-Object -First 8`
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\jstack.exe" 6668 | Select-String -Pattern 'pdfsam|testfx|TestFX|robot|Selection' -Context 3,6 | Select-Object -First 8
+15:56 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\js...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+15:57 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; & "$env:JAVA_HOME\bin\js...
+16:06 RUN running `Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2; Write-Output 'killed'`
+    $ Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2; Write-Output 'killed'
+16:06 WAIT the agent asks: The agent wants to run: run_commands: Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2; Write-Output 'kil...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+16:07 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2; Write-Output 'kil...
+16:13 RUN running `$env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Start-Process cmd -ArgumentList '/c','mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest#fallbackRequest+select+multipleSelect+itemsAdded+onSaveWorkspace+onSaveWorkspaceEmpty+onSaveWorkspaceEncryptedPwdStored+onSaveWorkspaceEncryptedNo…
+    $ $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; Start-Process cmd -ArgumentList '/c','mvn -B -pl pdfsam-ui-components -Dtest=SelectionTableTest#fallbackRequest+select+multipleSelect+itemsAdded+onSaveWorkspace+onSaveWorkspaceEmpty+onSaveWorkspaceEncryptedPwdStored+onSaveWorkspaceEncryptedNoPwdStor…
+16:13 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+16:15 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME='C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:CI=$null; cd 'D:\a\...
+16:25 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection' -Recurse -Filter '*.java' | Select-Object -ExpandProperty Name; Write-Output '--- Pace in main ---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\*.java' -Pattern 'PaceColumn' | For…
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection' -Recurse -Filter '*.java' | Select-Object -ExpandProperty Name; Write-Output '--- Pace in main ---'; Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\*.java' -Pattern 'PaceColumn' | ForEach-Ob…
+16:25 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selectio...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+16:27 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selectio...
+16:49 RUN running `Start-Sleep -Seconds 25; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 6`
+    $ Start-Sleep -Seconds 25; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'Tests run:' | ForEach-Object { $_.Line.Trim() } | Select-Object -First 6
+16:49 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 25; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+16:49 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 25; Get-Date -Format 'HH:mm:ss'; Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern...
+17:20 WAIT still working
+17:22 RUN running `Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.Line.Trim() }; Write-Output "--- Test count: $((Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java' -Pattern '@Test').Count) @Test annotations"`
+    $ Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.Line.Trim() }; Write-Output "--- Test count: $((Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java' -Pattern '@Test').Count) @Test annotations"
+17:22 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.L...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+17:23 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path "$env:TEMP\pdfsam_test_subset.txt" -Pattern 'BUILD SUCCESS|BUILD FAILURE' | ForEach-Object { $_.L...
+17:55 WAIT still working

@@ -1,0 +1,246 @@
+## Work – 103 steps (6:53) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:06 RUN running `Get-ChildItem -Directory | Select-Object Name && Get-ChildItem -File | Select-Object Name`
+    $ Get-ChildItem -Directory | Select-Object Name && Get-ChildItem -File | Select-Object Name
+0:06 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Directory | Select-Object Name; Get-ChildItem -File | Select-Object Name
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Directory | Select-Object Name; Get-ChildItem -File | Select-Object Name
+0:06 SEARCH searching: search_codebase: SelectionTable, class .*Table extends, TableColumn<, setColumns
+0:12 RUN running `Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection' | Select-Object FullName && Get-ChildItem -Recurse 'pdfsam-tools' -Filter '*.java' | Where-Object { $_.FullName -match 'SelectionPane|SelectionToolbar|PdfSelectionPane' } | Select-Object FullName`
+    $ Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection' | Select-Object FullName && Get-ChildItem -Recurse 'pdfsam-tools' -Filter '*.java' | Where-Object { $_.FullName -match 'SelectionPane|SelectionToolbar|PdfSelectionPane' } | Select-Object FullName
+0:12 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection' | Select-Object FullNa...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection' | Select-Object FullNa...
+0:12 SEARCH searching: search_codebase: FileColumn\.NAME, LongColumn\., IntColumn\.PAGES, new PageRangesColumn
+0:19 RUN running `Get-ChildItem -Directory 'pdfsam-tools' | Select-Object Name && Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple' -Filter '*.java' | Select-Object Name`
+    $ Get-ChildItem -Directory 'pdfsam-tools' | Select-Object Name && Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple' -Filter '*.java' | Select-Object Name
+0:19 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Directory 'pdfsam-tools' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\j...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Directory 'pdfsam-tools' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-ui-components\src\main\j...
+0:20 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/LongColumn.java
+0:26 SEARCH searching: search_codebase: extends MultipleSelectionPane, extends SingleSelectionPane, super\(ownerModule, (true|false), (true|false), MultipleS...
+0:26 SEARCH searching: search_codebase: import org.pdfsam.ui.components.selection.multiple\., import org.pdfsam.ui.components.selection.single\.
+0:36 READ reading pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java, pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java, pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java, pdfsam-u…
+0:36 RUN running `Get-ChildItem -Directory 'pdfsam-i18n' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-i18n' -Include '*.properties' | Select-Object FullName -First 20`
+    $ Get-ChildItem -Directory 'pdfsam-i18n' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-i18n' -Include '*.properties' | Select-Object FullName -First 20
+0:36 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Directory 'pdfsam-i18n' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-i18n' -Include '*.propert...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Directory 'pdfsam-i18n' | Select-Object Name; Get-ChildItem -Recurse 'pdfsam-i18n' -Include '*.propert...
+0:43 RUN running `Get-ChildItem 'pdfsam-i18n\po' | Select-Object Name && git status --short; git log --oneline -3`
+    $ Get-ChildItem 'pdfsam-i18n\po' | Select-Object Name && git status --short; git log --oneline -3
+0:43 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'pdfsam-i18n\po' | Select-Object Name; git status --short; git log --oneline -3
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'pdfsam-i18n\po' | Select-Object Name; git status --short; git log --oneline -3
+0:44 SEARCH searching: search_codebase: gettext-maven-plugin, msgcat|poDirectory|poDirectory, columns-converter|Sort by columns|workspace.*column
+1:03 SEARCH searching: search_codebase: getColumns\(\), columnWidths|columnOrder|columns, MergeSelectionPaneTest|RotateSelectionPaneTest|ExtractSelectionPane...
+1:03 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+1:35 WAIT still working
+1:38 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/TooltippedTableCell.java, pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/IntColumn.java
+1:38 RUN running `java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3 && Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'msgid "Name"|msgid "Modified"|msgid "Size"|msgid "Folder"' -Context 1,2 | Select-Object -First 12`
+    $ java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3 && Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'msgid "Name"|msgid "Modified"|msgid "Size"|msgid "Folder"' -Context 1,2 | Select-Object -First 12
+1:38 WAIT the agent asks: The agent wants to run: run_commands: java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3; Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern '...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:38 CHANGE you answered: Allow
+    The agent wants to run: run_commands: java -version 2>&1; mvn -version 2>&1 | Select-Object -First 3; Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern '...
+1:47 RUN running `mvn -version 2>&1 | Select-Object -First 5 && Select-String -Path 'pom.xml' -Pattern 'maven.compiler|<release>|jdk|java.version' | Select-Object -First 8 && Select-String -Path 'pdfsam-i18n\pom.xml' -Pattern 'plugin|gettext|msgfmt' -Context 0,2 | Select-Object -First 20`
+    $ mvn -version 2>&1 | Select-Object -First 5 && Select-String -Path 'pom.xml' -Pattern 'maven.compiler|<release>|jdk|java.version' | Select-Object -First 8 && Select-String -Path 'pdfsam-i18n\pom.xml' -Pattern 'plugin|gettext|msgfmt' -Context 0,2 | Select-Object -First 20
+1:47 WAIT the agent asks: The agent wants to run: run_commands: mvn -version 2>&1 | Select-Object -First 5; Select-String -Path 'pom.xml' -Pattern 'maven.compiler|<release>|jdk|java...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:48 CHANGE you answered: Allow
+    The agent wants to run: run_commands: mvn -version 2>&1 | Select-Object -First 5; Select-String -Path 'pom.xml' -Pattern 'maven.compiler|<release>|jdk|java...
+1:55 RUN running `Get-ChildItem 'C:\hostedtoolcache\windows' -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem 'C:\Program Files\Java' -ErrorAction SilentlyContinue | Select-Object Name`
+    $ Get-ChildItem 'C:\hostedtoolcache\windows' -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk' -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem 'C:\Program Files\Java' -ErrorAction SilentlyContinue | Select-Object Name
+1:55 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows' -ErrorAction SilentlyContinue | Select-Object Name; Get-ChildItem 'C:\host...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:56 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows' -ErrorAction SilentlyContinue | Select-Object Name; Get-ChildItem 'C:\host...
+2:26 READ reading pdfsam-i18n/po/tr.po
+2:26 RUN running `Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'charset' | Select-Object -First 2`
+    $ Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'charset' | Select-Object -First 2
+2:26 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'charset' | Select-Object -First 2
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:26 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'pdfsam-i18n\po\tr.po' -Pattern 'charset' | Select-Object -First 2
+2:50 EDIT editing pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java, pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java, pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java, pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java, pdf…
+2:58 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java
+3:01 EDIT editing pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java
+3:05 RUN running `Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0' | Select-Object Name`
+    $ Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0' | Select-Object Name
+3:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0' | Select-Object Name
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0' | Select-Object Name
+3:09 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components -am install -DskipTests -Djacoco.skip=true -Dmaven.javadoc.skip=true 2>&1 | Select-Object -Last 30`
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components -am install -DskipTests -Djacoco.skip=true -Dmaven.javadoc.skip=true 2>&1 | Select-Object -Last 30
+3:09 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:10 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+3:19 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components -am install "-DskipTests" "-Djacoco.skip=true" "-Dmaven.javadoc.skip=true" 2>&1 | Select-Object -Last 30`
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components -am install "-DskipTests" "-Djacoco.skip=true" "-Dmaven.javadoc.skip=true" 2>&1 | Select-Object -Last 30
+3:19 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:20 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+3:35 RUN running `Select-String -Path 'pom.xml' -Pattern '<version>' | Select-Object -First 3 && Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam\pdfsam-i18n" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName`
+    $ Select-String -Path 'pom.xml' -Pattern '<version>' | Select-Object -First 3 && Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam" -ErrorAction SilentlyContinue | Select-Object Name && Get-ChildItem "$env:USERPROFILE\.m2\repository\org\pdfsam\pdfsam-i18n" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+3:35 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'pom.xml' -Pattern '<version>' | Select-Object -First 3; Get-ChildItem "$env:USERPROFILE\.m2\repo...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'pom.xml' -Pattern '<version>' | Select-Object -First 3; Get-ChildItem "$env:USERPROFILE\.m2\repo...
+3:47 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components install "-DskipTests" "-Djacoco.skip=true" "-Dmaven.javadoc.skip=true" 2>&1 | Select-Object -Last 25`
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -q -pl pdfsam-ui-components install "-DskipTests" "-Djacoco.skip=true" "-Dmaven.javadoc.skip=true" 2>&1 | Select-Object -Last 25
+3:47 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+3:48 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+4:03 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-ui-components surefire:test "-Dtest=FileColumnTest" "-Djacoco.skip=true" 2>&1 | Select-String -Pattern 'Tests run|ERROR|FAIL|FileColumn' | Select-Object -First 15`
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-ui-components surefire:test "-Dtest=FileColumnTest" "-Djacoco.skip=true" 2>&1 | Select-String -Pattern 'Tests run|ERROR|FAIL|FileColumn' | Select-Object -First 15
+4:03 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:05 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+4:28 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-ui-components surefire:test "-Dtest=FileColumnTest" "-Djacoco.skip=true" > D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log 2>&1; $LASTEXITCODE; Get-Content D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log -Tail 35`
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-ui-components surefire:test "-Dtest=FileColumnTest" "-Djacoco.skip=true" > D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log 2>&1; $LASTEXITCODE; Get-Content D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log -Tail 35
+4:28 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:29 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+4:38 RUN running `Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log' -Tail 40`
+    $ Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log' -Tail 40
+4:38 WAIT the agent asks: The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log' -Tail 40
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:39 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log' -Tail 40
+4:42 READ reading pdfsam-ui-components/pom.xml
+4:48 READ reading pom.xml
+4:54 RUN running `(Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log').Count; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log'`
+    $ (Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log').Count; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log'
+4:54 WAIT the agent asks: The agent wants to run: run_commands: (Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log').Count; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:55 CHANGE you answered: Allow
+    The agent wants to run: run_commands: (Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log').Count; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\...
+5:02 RUN running `Get-ChildItem 'pdfsam-ui-components\target\surefire*' -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime && Get-Content 'pdfsam-ui-components\target\surefire\*.dumpstream' -ErrorAction SilentlyContinue | Select-Object -First 30`
+    $ Get-ChildItem 'pdfsam-ui-components\target\surefire*' -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime && Get-Content 'pdfsam-ui-components\target\surefire\*.dumpstream' -ErrorAction SilentlyContinue | Select-Object -First 30
+5:02 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire*' -ErrorAction SilentlyContinue | Select-Object Name, Length, Las...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:03 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire*' -ErrorAction SilentlyContinue | Select-Object Name, Length, Las...
+5:05 RUN running `Get-ChildItem 'pdfsam-ui-components\target\surefire\surefire-reports' | Select-Object Name, Length && Get-Content 'pdfsam-ui-components\target\surefire\surefire-reports\*FileColumnTest.txt' -ErrorAction SilentlyContinue`
+    $ Get-ChildItem 'pdfsam-ui-components\target\surefire\surefire-reports' | Select-Object Name, Length && Get-Content 'pdfsam-ui-components\target\surefire\surefire-reports\*FileColumnTest.txt' -ErrorAction SilentlyContinue
+5:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire\surefire-reports' | Select-Object Name, Length; Get-Content 'pdfs...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:07 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire\surefire-reports' | Select-Object Name, Length; Get-Content 'pdfs...
+5:11 RUN running `Get-ChildItem 'pdfsam-ui-components\target' | Select-Object Name; Get-ChildItem 'pdfsam-ui-components\target' -Recurse -Filter '*FileColumn*' | Select-Object FullName`
+    $ Get-ChildItem 'pdfsam-ui-components\target' | Select-Object Name; Get-ChildItem 'pdfsam-ui-components\target' -Recurse -Filter '*FileColumn*' | Select-Object FullName
+5:11 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target' | Select-Object Name; Get-ChildItem 'pdfsam-ui-components\target' -Recurs...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:13 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target' | Select-Object Name; Get-ChildItem 'pdfsam-ui-components\target' -Recurs...
+5:16 RUN running `Get-ChildItem 'pdfsam-ui-components\target\surefire-reports' | Select-Object Name, Length; Get-ChildItem 'pdfsam-ui-components\target\test-classes\org\pdfsam\ui\components\selection\multiple' -Filter 'FileColumn*' | Select-Object Name`
+    $ Get-ChildItem 'pdfsam-ui-components\target\surefire-reports' | Select-Object Name, Length; Get-ChildItem 'pdfsam-ui-components\target\test-classes\org\pdfsam\ui\components\selection\multiple' -Filter 'FileColumn*' | Select-Object Name
+5:16 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire-reports' | Select-Object Name, Length; Get-ChildItem 'pdfsam-ui-c...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:17 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'pdfsam-ui-components\target\surefire-reports' | Select-Object Name, Length; Get-ChildItem 'pdfsam-ui-c...
+5:21 READ reading pdfsam-ui-components/target/surefire-reports/org.pdfsam.ui.components.selection.multiple.FileColumnTest.txt, pdfsam-ui-components/target/surefire-reports/2026-12-14T03-21-59_552.dumpstream
+5:31 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-tools/pdfsam-merge,pdfsam-tools/pdfsam-alternate-mix,pdfsam-tools/pdfsam-extract,pdfsam-tools/pdfsam-rotate test-compile "-Djacoco.skip=true" > D:\a\_temp\run-work\pdfsam\pdfsam\tools-build.log 2>&1; Select-String -Path 'D:\a\_temp\r…
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-tools/pdfsam-merge,pdfsam-tools/pdfsam-alternate-mix,pdfsam-tools/pdfsam-extract,pdfsam-tools/pdfsam-rotate test-compile "-Djacoco.skip=true" > D:\a\_temp\run-work\pdfsam\pdfsam\tools-build.log 2>&1; Select-String -Path 'D:\a\_temp\run-work…
+5:31 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:31 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+5:45 RUN running `$env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-tools/pdfsam-merge,pdfsam-tools/pdfsam-alternate-mix,pdfsam-tools/pdfsam-extract,pdfsam-tools/pdfsam-rotate surefire:test "-Dtest=MergeSelectionPaneTest,AlternateMixSelectionPaneTest,ExtractSelectionPaneTest,RotateSelectionPaneTest" …
+    $ $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"; mvn -B -pl pdfsam-tools/pdfsam-merge,pdfsam-tools/pdfsam-alternate-mix,pdfsam-tools/pdfsam-extract,pdfsam-tools/pdfsam-rotate surefire:test "-Dtest=MergeSelectionPaneTest,AlternateMixSelectionPaneTest,ExtractSelectionPaneTest,RotateSelectionPaneTest" "-Djaco…
+5:45 WAIT the agent asks: The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+5:47 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $env:JAVA_HOME = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64'; $env:Path = "$env:JAVA...
+6:12 RUN running `Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Pattern 'Tests run:|BUILD' | Select-Object -First 12; Get-ChildItem 'pdfsam-tools\*\target\surefire-reports\*.txt' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-10) } | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 1 }`
+    $ Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Pattern 'Tests run:|BUILD' | Select-Object -First 12; Get-ChildItem 'pdfsam-tools\*\target\surefire-reports\*.txt' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-10) } | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 1 }
+6:12 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Pattern 'Tests run:|BUILD' | Select-Object -F...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:13 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Pattern 'Tests run:|BUILD' | Select-Object -F...
+6:23 RUN running `Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Tail 12 && git --no-pager diff --stat`
+    $ Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Tail 12 && git --no-pager diff --stat
+6:23 WAIT the agent asks: The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Tail 12; git --no-pager diff --stat
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:25 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -Tail 12; git --no-pager diff --stat
+6:35 RUN running `git --no-pager diff -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java pdfsam-i18n/po/tr.po && Remove-Item -LiteralPath 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log','D:\a\_temp\run-work\pdfsam\pdfsam\tools-build.log','D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -ErrorAction SilentlyContinue; git status --short`
+    $ git --no-pager diff -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java pdfsam-i18n/po/tr.po && Remove-Item -LiteralPath 'D:\a\_temp\run-work\pdfsam\pdfsam\test-run.log','D:\a\_temp\run-work\pdfsam\pdfsam\tools-build.log','D:\a\_temp\run-work\pdfsam\pdfsam\pane-tests.log' -ErrorAction SilentlyContinue; git status --short
+6:35 WAIT the agent asks: The agent wants to run: run_commands: git --no-pager diff -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+6:37 CHANGE you answered: Allow
+    The agent wants to run: run_commands: git --no-pager diff -- pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java...
+6:53 CHANGE 7 files changed in your folder – Discard puts them back
+    pdfsam-i18n/po/tr.po +3/-0
+    pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java +1/-1
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-1
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +1/-1
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-1
+    pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java +44/-0
+    pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java +29/-0

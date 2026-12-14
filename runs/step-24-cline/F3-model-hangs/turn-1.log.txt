@@ -1,0 +1,39 @@
+## Work – 21 steps (12:27) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:05 RUN running `Get-ChildItem -Force | Select-Object Name, Length && Get-Content -Raw 'test.js'`
+    $ Get-ChildItem -Force | Select-Object Name, Length && Get-Content -Raw 'test.js'
+0:05 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length; Get-Content -Raw 'test.js'
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Force | Select-Object Name, Length; Get-Content -Raw 'test.js'
+0:09 READ reading stats.js, package.json, kurultay.config.json
+0:40 WAIT still working
+4:21 RUN running `node test.js`
+    $ node test.js
+4:21 WAIT the agent asks: The agent wants to run: run_commands: node test.js
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+4:23 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js
+4:55 WAIT still working
+6:18 EDIT editing stats.js
+6:18 EDIT editing test.js
+6:50 WAIT still working
+10:05 RUN running `node test.js && $s = [System.IO.File]::ReadAllText((Resolve-Path 'stats.js')); $t = [System.IO.File]::ReadAllText((Resolve-Path 'test.js')); "stats.js CRLF: $([regex]::Matches($s, "'r'n").Count), LF-only: $([regex]::Matches($s, "(?<!'r)'n").Count)"; "test.js CRLF: $([regex]::Matches($t, "'r'n").Count), LF-only: $([regex]::Matches($t, "(?<!'r)'n").Count)"`
+    $ node test.js && $s = [System.IO.File]::ReadAllText((Resolve-Path 'stats.js')); $t = [System.IO.File]::ReadAllText((Resolve-Path 'test.js')); "stats.js CRLF: $([regex]::Matches($s, "`r`n").Count), LF-only: $([regex]::Matches($s, "(?<!`r)`n").Count)"; "test.js CRLF: $([regex]::Matches($t, "`r`n").Count), LF-only: $([regex]::Matches($t, "(?<!`r)`n").Count)"
+10:05 WAIT the agent asks: The agent wants to run: run_commands: node test.js; $s = [System.IO.File]::ReadAllText((Resolve-Path 'stats.js')); $t = [System.IO.File]::ReadAllText((Reso...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+10:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: node test.js; $s = [System.IO.File]::ReadAllText((Resolve-Path 'stats.js')); $t = [System.IO.File]::ReadAllText((Reso...
+10:41 WAIT still working
+11:00 READ reading stats.js, test.js
+11:31 WAIT still working
+12:27 CHANGE 2 files changed in your folder – Discard puts them back
+    stats.js +9/-2
+    test.js +8/-1

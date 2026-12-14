@@ -1,0 +1,83 @@
+## Work – 19 steps (1:11) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:01 MODEL Cline 3.0.76 works on it
+0:04 RUN running `Get-ChildItem -Path . -Recurse -File -Include *.java | Select-Object FullName`
+    $ Get-ChildItem -Path . -Recurse -File -Include *.java | Select-Object FullName
+0:04 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem -Path . -Recurse -File -Include *.java | Select-Object FullName
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem -Path . -Recurse -File -Include *.java | Select-Object FullName
+0:08 READ reading src/siparis/Kalem.java, src/siparis/Siparis.java, src/siparis/Urun.java, test/siparis/SiparisTest.java
+0:35 RUN running `javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }`
+    $ javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }
+0:35 WAIT the agent asks: The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: run_commands: javac -d out src/siparis/*.java test/siparis/*.java; if ($LASTEXITCODE -eq 0) { java -cp out siparis.SiparisTest }
+0:42 RUN running `$demo = Join-Path $env:TEMP 'BugDemo.java'; @'
+import siparis.*;
+public class BugDemo {
+    public static void main(String[] args) {
+        Urun defter = new Urun("Defter", 100.00);
+        System.out.println("%25 indirim -> beklenen 75.00, gelen: " + new Siparis().ekle(defter, 1, 25).toplam());
+        System.out.println("%50 indirim -> beklenen 50.00, gelen: " + new Siparis().ek…
+    $ $demo = Join-Path $env:TEMP 'BugDemo.java'; @'
+    import siparis.*;
+    public class BugDemo {
+        public static void main(String[] args) {
+            Urun defter = new Urun("Defter", 100.00);
+            System.out.println("%25 indirim -> beklenen 75.00, gelen: " + new Siparis().ekle(defter, 1, 25).toplam());
+            System.out.println("%50 indirim -> beklenen 50.00, gelen: " + new Siparis().ekle(defter, 1, 50).toplam());
+            System.out.println("%99 indirim -> beklenen  1.00, gelen: " + new Siparis().ekle(defter, 1, 99).toplam());
+            System.out.println("%100 indirim -> beklenen  0.00, gelen: " + new Siparis().ekle(defter, 1, 100).toplam());
+            System.out.println("--- Musteriye gorunen ozet (2x Defter, %25 indirim; beklenen toplam 150.00) ---");
+            System.out.print(new Siparis().ekle(defter, 2, 25).ozet());
+        }
+    }
+    '@ | Set-Content -LiteralPath $demo -Encoding ASCII; java -cp "out;$env:TEMP" BugDemo; $rc = $LASTEXITCODE; Remove-Item -LiteralPath $demo; exit $rc
+0:42 WAIT the agent asks: The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo.java'; @' import siparis.*; public class BugDemo {     public static void mai...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo.java'; @' import siparis.*; public class BugDemo {     public static void mai...
+0:51 RUN running `$demo = Join-Path $env:TEMP 'BugDemo.java'; @'
+import siparis.*;
+public class BugDemo {
+    public static void main(String[] args) {
+        Urun defter = new Urun("Defter", 100.00);
+        System.out.println("%25 indirim -> beklenen 75.00, gelen: " + new Siparis().ekle(defter, 1, 25).toplam());
+        System.out.println("%50 indirim -> beklenen 50.00, gelen: " + new Siparis().ek…
+    $ $demo = Join-Path $env:TEMP 'BugDemo.java'; @'
+    import siparis.*;
+    public class BugDemo {
+        public static void main(String[] args) {
+            Urun defter = new Urun("Defter", 100.00);
+            System.out.println("%25 indirim -> beklenen 75.00, gelen: " + new Siparis().ekle(defter, 1, 25).toplam());
+            System.out.println("%50 indirim -> beklenen 50.00, gelen: " + new Siparis().ekle(defter, 1, 50).toplam());
+            System.out.println("%99 indirim -> beklenen  1.00, gelen: " + new Siparis().ekle(defter, 1, 99).toplam());
+            System.out.println("%100 indirim -> beklenen  0.00, gelen: " + new Siparis().ekle(defter, 1, 100).toplam());
+            System.out.println("--- Musteriye gorunen ozet (2x Defter, %25 indirim; beklenen toplam 150.00) ---");
+            System.out.print(new Siparis().ekle(defter, 2, 25).ozet());
+        }
+    }
+    '@ | Set-Content -LiteralPath $demo -Encoding ASCII; javac -cp out -d $env:TEMP $demo; if ($LASTEXITCODE -eq 0) { java -cp "out;$env:TEMP" BugDemo }; $rc = $LASTEXITCODE; Remove-Item -LiteralPath $demo -ErrorAction SilentlyContinue; exit $rc
+0:51 WAIT the agent asks: The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo.java'; @' import siparis.*; public class BugDemo {     public static void mai...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:52 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $demo = Join-Path $env:TEMP 'BugDemo.java'; @' import siparis.*; public class BugDemo {     public static void mai...
+1:00 RUN running `git status --short 2>$null; if (-not (Test-Path .git)) { '(git deposu yok)' }`
+    $ git status --short 2>$null; if (-not (Test-Path .git)) { '(git deposu yok)' }
+1:00 WAIT the agent asks: The agent wants to run: run_commands: git status --short 2>$null; if (-not (Test-Path .git)) { '(git deposu yok)' }
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:00 CHANGE you answered: Allow
+    The agent wants to run: run_commands: git status --short 2>$null; if (-not (Test-Path .git)) { '(git deposu yok)' }

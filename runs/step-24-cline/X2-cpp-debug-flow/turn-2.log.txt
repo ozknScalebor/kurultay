@@ -1,0 +1,37 @@
+## Work – 6 steps (0:20) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:08 RUN running `$code = @'
+#include <cstdio>
+#include "filter.hpp"
+
+int main() {
+    olcum::Filter f;  // Ring<8>
+    double shown = 0.0;
+    shown = f.add(10.0); std::printf("ornek 1: gelen=10  ekranda=%5.1f  (dogru olmasi gereken=%.1f)\n", shown, 10.0 / 1);
+    shown = f.add(20.0); std::printf("ornek 2: gelen=20  ekranda=%5.1f  (dogru olmasi gereken=%.1f)\n", shown, (10.0 + 20.0) / 2);
+    shown = f.a…
+    $ $code = @'
+    #include <cstdio>
+    #include "filter.hpp"
+    
+    int main() {
+        olcum::Filter f;  // Ring<8>
+        double shown = 0.0;
+        shown = f.add(10.0); std::printf("ornek 1: gelen=10  ekranda=%5.1f  (dogru olmasi gereken=%.1f)\n", shown, 10.0 / 1);
+        shown = f.add(20.0); std::printf("ornek 2: gelen=20  ekranda=%5.1f  (dogru olmasi gereken=%.1f)\n", shown, (10.0 + 20.0) / 2);
+        shown = f.add(30.0); std::printf("ornek 3: gelen=30  ekranda=%5.1f  (dogru olmasi gereken=%.1f)\n", shown, (10.0 + 20.0 + 30.0) / 3);
+        return 0;
+    }
+    '@
+    Set-Content -LiteralPath "$env:TEMP\olcum_demo2.cpp" -Value $code -Encoding utf8
+    cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 >nul && cl /nologo /std:c++17 /EHsc /W4 /ID:\a\_temp\run-work\cpp-olcum\cpp-olcum\src C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo2.cpp /Fe:C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo2.exe && C:\Users\RUNNER~1\AppData\Local\Temp\olcum_demo2.exe'
+    Remove-Item -LiteralPath "$env:TEMP\olcum_demo2.cpp","$env:TEMP\olcum_demo2.exe" -ErrorAction SilentlyContinue
+0:08 WAIT the agent asks: The agent wants to run: run_commands: $code = @' #include <cstdio> #include "filter.hpp"  int main() {     olcum::Filter f;  // Ring<8>     double shown = ...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: run_commands: $code = @' #include <cstdio> #include "filter.hpp"  int main() {     olcum::Filter f;  // Ring<8>     double shown = ...
+0:20 CHANGE 1 file changed in your folder – Discard puts it back
+    olcum_demo2.obj +0/-0

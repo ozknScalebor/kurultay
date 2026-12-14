@@ -1,0 +1,55 @@
+## Work – 23 steps (1:17) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Cline 3.0.76 works on it
+0:07 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:09 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+0:09 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff
+0:09 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:11 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; git --no-pager diff
+0:14 RUN running `cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false clean test > build-extract.log 2>&1; Write-Output "exit=$LASTEXITCODE"; Select-String -Path build-extract.log -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE|ERROR' | Select-Object -Last 12`
+    $ cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false clean test > build-extract.log 2>&1; Write-Output "exit=$LASTEXITCODE"; Select-String -Path build-extract.log -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE|ERROR' | Select-Object -Last 12
+0:14 WAIT the agent asks: The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false clean test > buil...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:15 CHANGE you answered: Allow
+    The agent wants to run: run_commands: cd 'D:\a\_temp\run-work\pdfsam\pdfsam'; mvn -B -pl pdfsam-tools/pdfsam-extract -o -DskipTests=false clean test > buil...
+0:32 RUN running `Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE|\[ERROR\]' | Select-Object -Last 15 | ForEach-Object Line`
+    $ Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run:|BUILD SUCCESS|BUILD FAILURE|\[ERROR\]' | Select-Object -Last 15 | ForEach-Object Line
+0:32 WAIT the agent asks: The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run:|BUILD SUCCESS|BUILD FA...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:33 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Select-String -Path 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Pattern 'Tests run:|BUILD SUCCESS|BUILD FA...
+0:35 RUN running `Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' | Select-Object Length, LastWriteTime; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 20`
+    $ Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' | Select-Object Length, LastWriteTime; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 20
+0:35 WAIT the agent asks: The agent wants to run: run_commands: Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' | Select-Object Length, LastWriteTime; Get-Content 'D:...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:37 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-Item 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' | Select-Object Length, LastWriteTime; Get-Content 'D:...
+0:43 RUN running `Start-Sleep -Seconds 20; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt' | Select-Object Name, LastWriteTime; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 3`
+    $ Start-Sleep -Seconds 20; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt' | Select-Object Name, LastWriteTime; Get-Content 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Tail 3
+0:43 WAIT the agent asks: The agent wants to run: run_commands: Start-Sleep -Seconds 20; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:45 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Start-Sleep -Seconds 20; Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire...
+1:09 RUN running `Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt' | ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -Last 1 }; Remove-Item -LiteralPath 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Confirm:$false`
+    $ Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt' | ForEach-Object { Write-Output "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -Last 1 }; Remove-Item -LiteralPath 'D:\a\_temp\run-work\pdfsam\pdfsam\build-extract.log' -Confirm:$false
+1:09 WAIT the agent asks: The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt'...
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:09 CHANGE you answered: Allow
+    The agent wants to run: run_commands: Get-ChildItem 'D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\target\surefire-reports' -Filter '*.txt'...
+1:17 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2
