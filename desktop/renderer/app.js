@@ -39,7 +39,8 @@ function autosize(ta, max = 520) {
   let width = -1;
   const fit = () => {
     if (!ta.isConnected) return;
-    ta.style.height = 'auto';
+    // measured from nothing (not from its rows): a short text gets a short box
+    ta.style.height = '0px';
     const extra = ta.offsetHeight - ta.clientHeight;
     ta.style.height = `${Math.min(max, ta.scrollHeight + extra)}px`;
   };

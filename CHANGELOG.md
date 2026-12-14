@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **OpenChamber's colours.** The desktop app takes the colours of OpenChamber's default themes – warm ink in the dark, warm paper in the light, an orange accent (primary buttons, focus); the window's corner buttons follow them. The summary box of a review starts at the height of its text.
 - **The Git panel's buttons fit it.** *New branch* stood out of the panel and pushed it sideways: Pull, Push, Branch and New branch are now two to a row; the pane of the changed files has the panel's colour, not the darker one of the logs.
 - **The conversation uses the whole middle.** On a full screen it still left empty sides (it took 80 % of the width): it now fills the middle on any window.
 

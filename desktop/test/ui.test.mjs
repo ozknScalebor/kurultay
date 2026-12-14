@@ -573,6 +573,14 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
   await shot('05-general-light');
+  // the colours are OpenChamber's own themes: warm paper with an orange accent, warm ink in the dark
+  const palette = () => w.evaluate(() => { const c = window.getComputedStyle(document.documentElement); return ['--bg', '--side', '--text', '--primary', '--user-bubble'].map((v) => c.getPropertyValue(v).trim().toUpperCase()); });
+  assert.deepEqual(await palette(), ['#FDFCFA', '#F7F6F4', '#262521', '#B35017', '#F3E9E3']);
+  assert.equal(await w.evaluate(() => window.getComputedStyle(document.body).backgroundColor), 'rgb(253, 252, 250)');
+  await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  assert.deepEqual(await palette(), ['#120F0E', '#0E0C0B', '#EBE7DC', '#DA7C47', '#2D1C12']);
+  assert.equal(await w.evaluate(() => window.getComputedStyle(document.body).backgroundColor), 'rgb(18, 15, 14)');
+  await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
   // a wrong value is named and not written
   await w.getByLabel('MCP servers', { exact: true }).fill('{ not json');
   await w.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1695,6 +1703,8 @@ test('review: the open merge requests in their groups, what was said on one, a r
   let box = await fits();
   assert.ok(box.s <= box.h + 1, `no scroll in the summary: ${JSON.stringify(box)}`);
   const short = box.h;
+  assert.ok(short <= 70, `one line of summary gets a box of one line, not of four: ${short}px`);
+  assert.ok((await w.getByLabel('Model for this review', { exact: true }).evaluate((el) => el.getBoundingClientRect().width)) <= 240, 'the model menu is as wide as a name needs');
   await sum.fill(Array.from({ length: 4 }, (_, i) => `Satır ${i + 1}: ${'bu özetin uzun bir satırı, dar bir pencerede daha çok kırılır; '.repeat(6)}`).join('\n'));
   box = await fits();
   assert.ok(box.h > short + 50 && box.s <= box.h + 1, `grown with the text: ${short} → ${JSON.stringify(box)}`);

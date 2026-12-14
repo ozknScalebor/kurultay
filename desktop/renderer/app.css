@@ -6,38 +6,38 @@
 /* the text of the work area (work log, questions, answers): 0.825 of the base sizes, times the size chosen in Settings › Editor */
 :root { --ts: 1; --cs: calc(0.825 * var(--ts)); }
 :root, :root[data-theme='dark'] {
-  /* warm charcoal: the ground, the sidebar a shade lighter, cards above both */
-  --bg: #151313; --side: #1B1918; --panel: #1F1D1C; --panel2: #252220; --line: #2F2C2A; --line2: #2A2725; --line3: #242120;
-  --text: #ECE8E4; --text2: #C4BDB7; --muted: #9E968F; --dim: #8A837D; --faint: #4A4542;
-  --chip: #2A2725; --input: #1F1D1C; --input-line: #3A3633; --log: #1A1817; --bubble: #252220;
-  --cyan: #86AEEA; --cyan-bg: #1C2330; --cyan-text: #B4CCF0; --on-cyan: #151313;
-  --magenta: #B9A3E0; --magenta-bg: #241F2C; --magenta-text: #CFC2EC;
-  --green: #7EC47A; --green-bg: #1B261A; --green-line: #34502F; --on-green: #101A0F;
-  --yellow: #D9B86A; --yellow-bg: #2A2416; --yellow-line: #4D4128;
-  --red: #E88A80; --red-bg: #2E1C1A; --red-line: #553330;
-  --blue: #86AEEA; --blue-bg: #1C2330; --grey-bg: #2A2725; --grey: #B3ACA6; --orange: #E39A5B;
-  --scroll: #3A3633; --scroll-hover: #57514C;
-  --brand: linear-gradient(90deg, #ECE8E4 0%, #C4BDB7 100%);
-  --primary: #ECE8E4; --on-primary: #151313; --rail: #1B1918; --ring: rgba(134, 174, 234, 0.40); --glow: rgba(134, 174, 234, 0.08);
-  --sel: #2A2725; --code: #1D1B1A; --add-bg: rgba(126, 196, 122, 0.12); --del-bg: rgba(232, 138, 128, 0.12);
+  /* the colours of OpenChamber's default theme, openchamber-dark (MIT – THEME-LICENSE.txt): warm ink, an orange accent */
+  --bg: #120F0E; --side: #0E0C0B; --panel: #1B1918; --panel2: #171616; --line: #2A2827; --line2: #242323; --line3: #1E1C1B;
+  --text: #EBE7DC; --text2: #C7C3B8; --muted: #9A978D; --dim: #949187; --faint: #504E4C;
+  --chip: #211F1E; --input: #171616; --input-line: #302E2B; --log: #100E0D; --bubble: #1B1918; --user-bubble: #2D1C12;
+  --cyan: #479FE6; --cyan-bg: #14202C; --cyan-text: #8EC1EE; --on-cyan: #120F0E;
+  --magenta: #9988E5; --magenta-bg: #1F1B2E; --magenta-text: #C2B8F0;
+  --green: #76AD4F; --green-bg: #172014; --green-line: #2F4722; --on-green: #0E160A;
+  --yellow: #C67F13; --yellow-bg: #251A0B; --yellow-line: #4D3512;
+  --red: #DA5B4A; --red-bg: #2A1411; --red-line: #57261F;
+  --blue: #479FE6; --blue-bg: #14202C; --grey-bg: #211F1E; --grey: #9A978D; --orange: #DA7C47;
+  --scroll: #302E2B; --scroll-hover: #504E4C;
+  --brand: linear-gradient(90deg, #EBE7DC 0%, #C7C3B8 100%);
+  --primary: #DA7C47; --on-primary: #120F0E; --rail: #0E0C0B; --ring: rgba(218, 124, 71, 0.33); --glow: rgba(218, 124, 71, 0.08);
+  --sel: #2C2A29; --code: #100E0D; --add-bg: rgba(77, 147, 78, 0.15); --del-bg: rgba(224, 96, 92, 0.15);
   --r: 8px; --rc: 12px; --rl: 16px;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
-  /* warm paper */
-  --bg: #FBFAF8; --side: #F3F1EE; --panel: #FFFFFF; --panel2: #F6F4F1; --line: #E6E2DD; --line2: #EAE6E1; --line3: #EFECE8;
-  --text: #24211F; --text2: #4A4541; --muted: #65605B; --dim: #736D68; --faint: #C9C3BD;
-  --chip: #ECE9E5; --input: #FFFFFF; --input-line: #D9D4CE; --log: #FAF8F6; --bubble: #FFFFFF;
-  --cyan: #2C6FC4; --cyan-bg: #EBF2FB; --cyan-text: #23579A; --on-cyan: #FFFFFF;
-  --magenta: #7058A8; --magenta-bg: #F2EEF9; --magenta-text: #5A4690;
-  --green: #3D8A3A; --green-bg: #EBF5EA; --green-line: #BFDCBD; --on-green: #FFFFFF;
-  --yellow: #8A6A1E; --yellow-bg: #F8F2E2; --yellow-line: #E4D3A8;
-  --red: #B9443A; --red-bg: #FAECEA; --red-line: #EBC4BF;
-  --blue: #2C6FC4; --blue-bg: #EBF2FB; --grey-bg: #ECE9E5; --grey: #5F5A55; --orange: #B4621D;
-  --scroll: #D9D4CE; --scroll-hover: #B3ACA5;
-  --brand: linear-gradient(90deg, #24211F 0%, #4A4541 100%);
-  --primary: #24211F; --on-primary: #FBFAF8; --rail: #F3F1EE; --ring: rgba(44, 111, 196, 0.35); --glow: rgba(44, 111, 196, 0.07);
-  --sel: #E9E6E2; --code: #F5F3F0; --add-bg: rgba(61, 138, 58, 0.10); --del-bg: rgba(185, 68, 58, 0.10);
+  /* OpenChamber's light theme (openchamber-light): warm paper */
+  --bg: #FDFCFA; --side: #F7F6F4; --panel: #FFFFFF; --panel2: #F3F2F0; --line: #E5E1DE; --line2: #EAE7E4; --line3: #EFEDEA;
+  --text: #262521; --text2: #45443E; --muted: #696960; --dim: #6B6B63; --faint: #CBC7C2;
+  --chip: #ECEBE7; --input: #FFFFFF; --input-line: #D8D5D0; --log: #FAF9F7; --bubble: #FFFFFF; --user-bubble: #F3E9E3;
+  --cyan: #2C6EBD; --cyan-bg: #E9F0FA; --cyan-text: #23579A; --on-cyan: #FFFFFF;
+  --magenta: #795CBC; --magenta-bg: #F1EDF9; --magenta-text: #5E479A;
+  --green: #517734; --green-bg: #EDF3E8; --green-line: #C5D8B6; --on-green: #FFFFFF;
+  --yellow: #886914; --yellow-bg: #F7F0DC; --yellow-line: #E2D19F;
+  --red: #B7493F; --red-bg: #F9EAE8; --red-line: #EBC2BD;
+  --blue: #2C6EBD; --blue-bg: #E9F0FA; --grey-bg: #ECEBE7; --grey: #5E5D55; --orange: #B35017;
+  --scroll: #D8D5D0; --scroll-hover: #CBC7C2;
+  --brand: linear-gradient(90deg, #262521 0%, #45443E 100%);
+  --primary: #B35017; --on-primary: #FFFFFF; --rail: #F7F6F4; --ring: rgba(179, 80, 23, 0.33); --glow: rgba(179, 80, 23, 0.07);
+  --sel: #E9E6E2; --code: #FAF9F7; --add-bg: rgba(31, 138, 54, 0.12); --del-bg: rgba(196, 65, 59, 0.12);
   color-scheme: light;
 }
 
@@ -297,7 +297,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 /* the turns scroll on their own: min-height 0 keeps them from growing (the whole screen would scroll) */
 /* the conversation in a readable column in the middle */
 .turns { flex: 1; min-height: 0; overflow-y: auto; padding: 8px max(28px, calc((100% - var(--col)) / 2)) 24px; display: flex; flex-direction: column; gap: 26px; }
-.bubble { align-self: flex-end; max-width: 80%; min-width: 0; background: var(--bubble); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: calc(14px * var(--cs)); line-height: 1.5; overflow-wrap: anywhere; }
+.bubble { align-self: flex-end; max-width: 80%; min-width: 0; background: var(--user-bubble); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: calc(14px * var(--cs)); line-height: 1.5; overflow-wrap: anywhere; }
 .turn { display: flex; flex-direction: column; gap: 14px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .meta .mode { color: var(--dim); }
@@ -567,6 +567,8 @@ button.info:hover, button.info:focus-visible { border-color: var(--cyan); color:
 .setrow .unit { flex: none; font-size: 11.5px; color: var(--dim); min-width: 28px; }
 .setrow[data-from='config.json'] label::after { content: ' · config.json'; color: var(--yellow); font-size: 11px; }
 textarea.inp.area.fit { resize: none; overflow-y: auto; }
+/* the model of a review: as wide as a model name needs, not the whole row */
+select.modelpick { width: auto; max-width: 240px; flex: none; }
 textarea.inp.area { height: auto; min-height: 64px; padding: 8px 10px; resize: vertical; font-size: 12px; line-height: 1.5; border-radius: var(--r); border: 1px solid var(--input-line); background: var(--input); color: var(--text); width: 100%; }
 input.switch { appearance: none; width: 34px; height: 20px; border-radius: var(--r); background: var(--faint); position: relative; cursor: pointer; margin: 0; justify-self: start; flex: none; }
 input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: left 0.12s; }

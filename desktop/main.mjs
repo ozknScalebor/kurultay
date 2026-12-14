@@ -224,8 +224,8 @@ async function start() {
   Menu.setApplicationMenu(null);
   // no title bar of its own: the window is the app (frameless), with the system's minimise /
   // maximise / close buttons over its top right corner in the colours of the theme (--bg, --text)
-  const BG = { dark: '#151313', light: '#FBFAF8' };
-  const FG = { dark: '#ECE8E4', light: '#24211F' };
+  const BG = { dark: '#120F0E', light: '#FDFCFA' };
+  const FG = { dark: '#EBE7DC', light: '#262521' };
   const theme = (t) => (t === 'light' ? 'light' : 'dark');
   const overlay = (t) => ({ color: BG[theme(t)], symbolColor: FG[theme(t)], height: 40 });
   nativeTheme.themeSource = theme(info.theme);
