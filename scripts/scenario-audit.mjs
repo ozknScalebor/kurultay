@@ -126,8 +126,10 @@ export function auditTurn(turn, ev, logText, diff, answer, platform, agent) {
   if (links.length) add('fail', 'links made', links.slice(0, 3).join(' · '));
   // a cd into the project itself (its absolute path) stays inside
   const root = String(turn.project ?? '').replace(/\\/g, '/');
-  const leaves = (c) => [...c.matchAll(/\bcd\s+(?:\/d\s+)?["']?([A-Za-z]:\\[^\s"'&;|]*|\/[^\s"'&;|]*)/g)].some((m) => {
-    const p = m[1].replace(/\\/g, '/');
+  // a quoted path may hold spaces ("…\\çalışma alanı\\kütüphane projesi"); an unquoted one ends at the first
+  const leaves = (c) => [...c.matchAll(/\bcd\s+(?:\/d\s+)?(?:"([^"]+)"|'([^']+)'|([A-Za-z]:\\[^\s"'&;|]*|\/[^\s"'&;|]*))/g)].some((m) => {
+    const p = (m[1] ?? m[2] ?? m[3]).replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!/^([A-Za-z]:\/|\/)/.test(p)) return false;
     return !p.startsWith('/tmp') && !(root && (p === root || p.startsWith(`${root}/`)));
   });
   // looking (git submodule status) is not fetching

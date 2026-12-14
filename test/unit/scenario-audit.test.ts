@@ -18,6 +18,19 @@ const edit: [string, string] = ['edit', 'editing a.c'];
 const levels = (f: Finding[], check: string) => f.filter((x) => x.check === check).map((x) => x.level);
 
 describe('scenario audit: how the agent worked', () => {
+  it('a cd into the project itself stays inside – its path quoted with spaces too; a cd elsewhere leaves it', async () => {
+    const a = await load();
+    const project = 'D:\\w\\çalışma alanı\\kütüphane projesi';
+    const outside = (cmd: string) => levels(a.auditTurn({ project }, [], log(run(cmd)), '', 'ok', 'win32'), 'outside the project / fetching code');
+    assert.deepEqual(outside(`cd /d "${project}" & type stats.js`), []);
+    assert.deepEqual(outside(`cd /d "${project}\\src" && dir`), []);
+    assert.deepEqual(outside(`cd "${project}\\"`), []);
+    assert.deepEqual(outside('cd src && dir'), []);
+    assert.deepEqual(outside('cd /d "D:\\w\\çalışma alanı" & dir'), ['warn']);
+    assert.deepEqual(outside('cd /d "D:\\w\\çalışma alanı\\kütüphane projesi2" & dir'), ['warn']);
+    assert.deepEqual(outside('cd /d C:\\Users\\x && dir'), ['warn']);
+  });
+
   it('finds a method whose body was taken out while the method stays – the change belongs where it is called', async () => {
     const a = await load();
     const gutted = [
