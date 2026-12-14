@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
+import { agentGuidance, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -85,7 +85,8 @@ describe('agents: what a new session is told about the project (skills, rules, c
     made.push(root);
     const state = stateOf(root);
     // nothing written in Kurultay: still the computer the commands run on (the agents did not all take it into account)
-    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.\n\n${LANGUAGE_NOTE}\n\n${ENCODING_NOTE}\n\n${HELPER_NOTE}`);
+    assert.equal(agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text, `${GUIDANCE_HEAD}\n\n## This computer runs Linux\nCommands run in a Unix shell.\n\n${LANGUAGE_NOTE}\n\n${ENCODING_NOTE}\n\n${HELPER_NOTE}\n\n${COMPUTER_NOTE}`);
+    assert.match(COMPUTER_NOTE, /do not fetch anything from the internet[\s\S]*~\/\.m2[\s\S]*say what it is and go on/);
     assert.match(HELPER_NOTE, /delete it before you end your turn[\s\S]*leave the project as it was/);
     assert.match(LANGUAGE_NOTE, /^## Language\nAnswer in the language the person writes in/);
     assert.match(ENCODING_NOTE, /Windows-1254[\s\S]*Kurultay puts the file's encoding and its letters back after each edit\. Never write letters you cannot see/);

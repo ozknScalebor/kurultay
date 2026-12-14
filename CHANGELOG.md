@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The computer stays as it is.** Agents are told not to download, install or change settings outside the project to get a build to run (a JDK fetched into the Maven toolchains, choco install, upstream code fetched): they say what is missing and go on without it.
 - **The agent cleans up after itself.** A file it makes only to find something out (a script, a build config for one test run) is deleted before its turn ends: a question leaves the project as it was (Qwen Code left a Maven toolchains file after answering one).
 - **A rejected step, said in your language.** An agent that ends its turn at a step you rejected, without a word, is now told once to say what it could not do – in the language of your message. Kurultay's own note is left for an agent that stays silent.
 - **An edit that never ends is stopped sooner.** Only a command (or a tool of the agent's own) gets the 30-minute limit; an edit, a read or a search that does not end is stopped after the 10 minutes of an idle agent (an OpenCode edit held a turn for 30 minutes).

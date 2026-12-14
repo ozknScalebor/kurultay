@@ -57,6 +57,9 @@ export const ENCODING_NOTE = '## File encodings\nSome files may not be UTF-8 –
 /** a file the agent makes only to check something (seen: a Maven toolchains file left after a question) is not part of the work */
 export const HELPER_NOTE = '## Your helper files\nA file you make only to find something out – a script, a config for a build or a test run, an output – is not part of the work: delete it before you end your turn. Leave in the project only the changes the person asked for; when they asked a question, leave the project as it was.';
 
+/** seen: Cline fetched a JDK and wrote it into the person's Maven toolchains, OpenCode ran choco install, Goose fetched upstream code */
+export const COMPUTER_NOTE = '## The computer is not yours\nDo not change the computer to get a build or a test to run, and do not fetch anything from the internet: no downloads, no installers or package managers putting tools on it (a JDK, an SDK, choco, winget), no settings outside the project (~/.m2, ~/.gitconfig, environment variables), no links. When something the work needs is missing or too old, say what it is and go on with what you can do without it – the person sets up their computer.';
+
 export function platformNote(platform: NodeJS.Platform = process.platform, unixShell = false): string {
   if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual; paths use backslashes.';
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
@@ -86,6 +89,7 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   add(LANGUAGE_NOTE);
   add(ENCODING_NOTE);
   add(HELPER_NOTE);
+  add(COMPUTER_NOTE);
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   for (const s of skills.filter((x) => x.always)) add(`## Skill: ${s.name}\n${body(s.path)}`);
