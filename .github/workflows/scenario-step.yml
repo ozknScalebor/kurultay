@@ -12,9 +12,9 @@ on:
         required: true
         default: 'J1-remove-columns'
       agents:
-        description: 'bundled agents (comma separated: opencode,qwen,goose,cline,omp)'
+        description: 'bundled agents (comma separated: opencode,qwen)'
         required: true
-        default: 'opencode,qwen,goose,cline'
+        default: 'opencode,qwen'
       repeat:
         description: 'how many times each scenario runs (its pass rate in the summary)'
         required: false

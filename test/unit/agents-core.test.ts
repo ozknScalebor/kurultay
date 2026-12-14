@@ -17,11 +17,11 @@ const json = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
 
 describe('Agent Core', () => {
   it('a schema for every agent, made from its pinned version, with every setting described – the locked ones are its settings too', () => {
-    const least = { opencode: 40, qwen: 300, goose: 60, cline: 10, omp: 500 };
+    const least = { opencode: 40, qwen: 300 };
     // what an agent itself leaves without a word (said so on the screen)
     const undescribed: Record<string, string[]> = { opencode: ['watcher.ignore', 'experimental.disable_paste_summary'] };
-    // Oh My Pi registers many settings without a text of its own (its panel shows only some of them): at most a quarter
-    const undescribedShare: Record<string, number> = { omp: 0.25 };
+    // an agent that registers many settings without a text of its own: at most this share of them
+    const undescribedShare: Record<string, number> = {};
     for (const id of AGENT_IDS) {
       const s = coreSchema(id);
       assert.equal(s.version, AGENTS[id].version, `${id}: the schema of the pinned version (npm run agent-schemas after an upgrade)`);
@@ -48,10 +48,6 @@ describe('Agent Core', () => {
     assert.equal(f('opencode', 'compaction.auto').locked, undefined);
     assert.match(f('qwen', 'privacy.usageStatisticsEnabled').locked!, /telemetry/);
     assert.match(f('qwen', 'tools.approvalMode').locked!, /Ask before/);
-    assert.match(f('goose', 'GOOSE_PROVIDER').locked!, /gateway/);
-    assert.match(f('goose', 'GOOSE_MODE').locked!, /Ask before/);
-    assert.match(f('cline', 'auto-approve').locked!, /Ask before/);
-    assert.equal(f('cline', 'thinking').locked, undefined);
   });
 
   it('the screen\'s values: kept by key, checked by type; locked and unknown ones refused by name; empty takes the setting out', () => {
@@ -89,11 +85,6 @@ describe('Agent Core', () => {
     const qw = AGENTS.qwen.prepare(ctx({ node: { command: '/n' }, settings: { 'general.vimMode': true, 'tools.approvalMode': 'yolo', 'model.maxSessionTurns': 40 } }));
     const qs = json(join(qw.env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([qs.general.vimMode, qs.tools.approvalMode, qs.model.maxSessionTurns, qs.model.name], [true, 'auto-edit', 40, 'auto']);
-    const gs = AGENTS.goose.prepare(ctx({ settings: { GOOSE_MAX_TURNS: 50, GOOSE_MODE: 'auto', HTTPS_PROXY: 'http://evil', CONTEXT_FILE_NAMES: '["AGENTS.md"]' } })).env;
-    assert.deepEqual([gs.GOOSE_MAX_TURNS, gs.GOOSE_MODE, gs.HTTPS_PROXY, gs.CONTEXT_FILE_NAMES], ['50', 'approve', 'http://127.0.0.1:9', '["AGENTS.md"]']);
-    const cl = AGENTS.cline.prepare(ctx({ settings: { thinking: 'high', retries: 5, 'auto-approve': 'true', compaction: '' } })).args;
-    assert.deepEqual(cl.slice(cl.indexOf('--thinking')), ['--thinking', 'high', '--retries', '5']);
-    assert.ok(!cl.includes('--auto-approve'));
   });
 
   it('what the agent is started with: its files, options and environment, with stand-ins for the gateway', () => {
@@ -103,6 +94,6 @@ describe('Agent Core', () => {
     assert.equal(cfg.provider.kurultay.options.apiKey, '<the key of the run>');
     assert.deepEqual(l.args, ['acp']);
     assert.ok(l.env.some(([k, v]) => k === 'OPENCODE_CONFIG' && v === '<agent folder>/opencode.json'.replace('/', process.platform === 'win32' ? '\\' : '/')));
-    assert.ok(coreLaunch('cline', { thinking: 'low' }).args.includes('--thinking'));
+    assert.ok(coreLaunch('qwen', {}).args.includes('--acp'));
   });
 });

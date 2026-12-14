@@ -30,7 +30,7 @@ The agent may commit on the branch itself; its commits stay in the merge request
 | `kurultay jira startup` | Starts `kurultay jira --watch` when you log in (Windows: a `.cmd` in the Startup folder; Linux: an autostart entry); `--remove` takes it out |
 | `kurultay jira --dry-run` | Only lists the issues it would do and the repository of each |
 | `kurultay jira --issue ABC-12` | Only this issue (also when it was done before) |
-| `kurultay jira --agent goose` | The agent of the Jira work for this run (default: `agents.jira`) |
+| `kurultay jira --agent qwen` | The agent of the Jira work for this run (default: `agents.jira`) |
 
 ## On screen
 

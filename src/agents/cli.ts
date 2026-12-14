@@ -37,7 +37,7 @@ export interface CliRunResult { stop: string; answer: string; agent: string; ses
 /** the agent of a command: --agent, else the settings, else OpenCode */
 export function cliAgent(app: App, name?: string): AgentId {
   if (name !== undefined) {
-    if (!isAgentId(name)) throw new Error(`no such agent: ${name} (opencode, qwen, goose, cline, omp)`);
+    if (!isAgentId(name)) throw new Error(`no such agent: ${name} (opencode, qwen)`);
     return name;
   }
   const a = (app.config as { agents?: Record<string, unknown> }).agents;
