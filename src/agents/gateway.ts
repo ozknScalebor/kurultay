@@ -57,6 +57,8 @@ export interface GatewayOptions {
   idleMs?: number;
   /** the agent hung up after waiting this long for a first byte: counted as the model's timeout (default 60 s) */
   gaveUpMs?: number;
+  /** a request every fitting model of which is only paused waits this long at most for the first back (default 5 min) */
+  pauseWaitMs?: number;
 }
 
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
@@ -135,6 +137,19 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private fastOrder(list: ModelHandle[]): ModelHandle[] {
     const ms = (h: ModelHandle): number => this.router.msPerToken(h) ?? Number.POSITIVE_INFINITY;
     return [...list].sort((a, b) => ms(a) - ms(b));
+  }
+
+  /**
+   * When the first model that would take a request – reachable, its window and tools enough, not kept for other
+   * work – is back from a pause (one stopped answering a moment ago); 0 when none is only paused.
+   */
+  backAt(key: GatewayKey, promptTokens: number, tools: boolean): number {
+    const now = Date.now();
+    const reserved = key.ownsReserved ? new Set<string>() : this.router.reserved();
+    const back = this.router.list()
+      .filter((h) => h.caps.reachable !== false && h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools) && !reserved.has(h.caps.key) && h.health.circuitOpenUntil > now)
+      .map((h) => h.health.circuitOpenUntil);
+    return back.length ? Math.min(...back) : 0;
   }
 
   /** the models to try for a request, in order */
@@ -235,7 +250,25 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // the conversation is longer than any model's window: said the way agents know (a context-length 400), so they
     // shorten it themselves – a 503 would only make them send it again
     const tooLong = (why: string): void => json(400, { error: { message: `This model's maximum context length is exceeded: ${why}. Shorten the conversation (compact it) and send it again.`, type: 'invalid_request_error', code: 'context_length_exceeded' } });
-    const list = this.candidates(asked, key, promptTokens, tools);
+    let list = this.candidates(asked, key, promptTokens, tools);
+    // every model that would take it is only paused (the best one stopped answering a moment ago, and the others are
+    // too small): the request waits for the first back – a 503 ends the agent's turn (OpenCode gives up on it)
+    const waitUntil = Date.now() + (this.opts.pauseWaitMs ?? 300_000);
+    let said = false;
+    while (!list.length && !ctrl.signal.aborted) {
+      const back = this.backAt(key, promptTokens, tools);
+      if (!back || back > waitUntil) break;
+      if (!said) this.bus?.info('gateway', `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
+      said = true;
+      this.touch(key);
+      await new Promise<void>((r) => {
+        const t = setTimeout(done, Math.max(20, Math.min(1000, back - Date.now())));
+        function done(): void { clearTimeout(t); ctrl.signal.removeEventListener('abort', done); r(); }
+        ctrl.signal.addEventListener('abort', done);
+      });
+      list = this.candidates(asked, key, promptTokens, tools);
+    }
+    if (ctrl.signal.aborted) return;
     if (!list.length) {
       const widest = Math.max(0, ...this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).map((h) => h.caps.contextWindow));
       if (widest && promptTokens + 1024 > widest) return tooLong(`about ${promptTokens} tokens, and the largest window of the models is ${widest}`);

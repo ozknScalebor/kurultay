@@ -17,7 +17,7 @@ import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from './state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
-import { Router } from '../llm/router.js';
+import { Router, type ModelHandle } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
@@ -2182,7 +2182,10 @@ export class DesktopService extends EventEmitter {
       while (!free().length) await sleep(this.opts.reservedPollMs ?? 2000, signal);
       log.add(step, ['a model is free again']);
     }
-    const best = free()[0]?.caps.model;
+    // every model that fits is paused (one stopped answering a moment ago): the first back, and when
+    const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
+    const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
+    const best = free()[0]?.caps.model ?? (next ? `${next.caps.model} once its pause ends (${Math.ceil((next.health.circuitOpenUntil - Date.now()) / 1000)} s)` : 'no model');
     const jm = this.jiraModel();
     const jira = jm ? `${jm} works for Jira ${this.jira?.key ?? ''}`.trim() : '';
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
@@ -2191,6 +2194,7 @@ export class DesktopService extends EventEmitter {
     if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, jira ? [jira] : [], { stage: 'project' });
     else if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
     else if (s.model) log.step('model', `works on ${s.model} (your choice)`, jira ? [jira] : [], { stage: 'project' });
+    else if (!free().length) log.step('model', `no model is free now – works on ${best}`, jira ? [jira] : [], { stage: 'project' });
     else log.step('model', `works on ${best} (the best free model)`, jira ? [jira] : [], { stage: 'project' });
   }
 

@@ -157,6 +157,33 @@ describe('LLM gateway', () => {
     assert.equal(sa.log.length, 3);
   });
 
+  it('every model that would take the request only paused (the best one stopped answering, the rest too small): it waits for the first back – not a 503 that ends the turn', async () => {
+    // seen: a scenario right after a hung model got an error at once and the agent stopped
+    const { g, router, sa, bus } = await setup({ a: [good('big', { ctx: 64_000 }), good('small', { ctx: 2_000 })] }, {}, { pauseWaitMs: 5_000 });
+    const k = g.issueKey({ purpose: 'session' });
+    const long = msg('word '.repeat(4_000));
+    router.get('big@a')!.health.circuitOpenUntil = Date.now() + 1_200;
+    const t0 = Date.now();
+    const r = await chat(g, k, { model: 'auto', messages: long });
+    assert.equal(r.status, 200);
+    assert.equal(r.model, 'big@a');
+    assert.ok(Date.now() - t0 >= 1_000, `it waited for the pause to end (${Date.now() - t0} ms)`);
+    assert.ok(bus.history.some((e) => /waits \d+ s for a paused one/.test(e.message ?? '')), 'the wait is said in the log');
+    // paused longer than it waits: the 503 at once, as before
+    router.get('big@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+    const t1 = Date.now();
+    assert.equal((await chat(g, k, { model: 'auto', messages: long })).status, 503);
+    assert.ok(Date.now() - t1 < 1_000, 'no wait for a pause longer than the limit');
+    // the agent hangs up while it waits: no model is asked afterwards
+    const asked = sa.log.length;
+    router.get('big@a')!.health.circuitOpenUntil = Date.now() + 800;
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 200);
+    await assert.rejects(chat(g, k, { model: 'auto', messages: long }, ac.signal));
+    await new Promise((r2) => setTimeout(r2, 1_200));
+    assert.equal(sa.log.length, asked, 'nothing was sent once the agent left');
+  });
+
   it('a model that finds the request too long: only a model with a larger window is asked; none left – a context-length 400 the agent compacts on, not a 503 it sends again', async () => {
     const tooLong = () => ({ status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 40000 tokens." });
     const { g, sa, sb } = await setup(

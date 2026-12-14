@@ -494,6 +494,36 @@ describe('desktop service: no new work while the models are tested', () => {
     slowMs = 0;
   });
 
+  it('every model paused when a session starts: its log names the first back and when, not an empty name; the work waits for it', async () => {
+    slowMs = 0;
+    workMs = 0;
+    flakyDown = true;
+    const svc = service({ quickAnswerMs: 150 });
+    await save(svc, ['flaky']);
+    const settingsFile = join(home, 'settings.json');
+    const settings = existsSync(settingsFile) ? (JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, Record<string, unknown>>) : {};
+    writeFileSync(settingsFile, JSON.stringify({ ...settings, llm: { ...(settings.llm ?? {}), timeoutCooldownMs: 3000 } }));
+    try {
+      await svc.call('test.models', { kind: 'quick' });
+      assert.deepEqual(await marks(svc), [['flaky', false]]);
+      flakyDown = false;
+      const project = tmpProject(CLAMP_PROJECT);
+      const { id } = (await svc.call('sessions.start', { project, text: 'Where is clamp defined?' })) as { id: string };
+      const s = await until(async () => {
+        const v = (await svc.call('sessions.get', { id })) as SessionView;
+        return v.running || !v.turns.length ? undefined : v;
+      }, 60_000, 'the end of the turn');
+      const steps = s.turns[0].log.stages.flatMap((st) => [...(st.steps ?? []), ...(st.lines ?? [])]).map((x) => x.what);
+      const line = steps.find((w) => /^no model is free now/.test(w));
+      assert.match(line ?? steps.join(' | '), /^no model is free now – works on flaky once its pause ends \(\d+ s\)$/);
+      assert.ok(!steps.some((w) => /undefined/.test(w)), steps.join(' | '));
+      assert.equal(s.turns[0].result?.status, 'answered', 'the gateway waited for the pause to end');
+      assert.equal(s.turns[0].result?.error, undefined);
+    } finally {
+      writeFileSync(settingsFile, JSON.stringify(settings));
+    }
+  });
+
   it('a model with a red mark that is back: after the pause the work uses it again and its mark turns green – no test needed', async () => {
     slowMs = 0;
     workMs = 0;

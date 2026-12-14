@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A paused model is waited for, not an error.** When the only models big enough for the agent's request are paused (the best one stopped answering a moment ago), the request waits for the first back – up to five minutes – instead of an error that ended the agent's turn. The log says which model the work waits for and how long, instead of "works on undefined".
+
 ## v0.5.2
 
 - **Two bundled agents: OpenCode and one more.** Goose, Cline and Oh My Pi are out of the package for now (with Oh My Pi's Bun runtime); they come back one by one in later versions. A settings.json that still names one of them for sessions, Jira or reviews sends that work to OpenCode.
