@@ -281,6 +281,15 @@ const designCheck = async (where) => {
     const text = css(document.documentElement).getPropertyValue('--text').trim().toUpperCase();
     const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
     for (const h2 of document.querySelectorAll('.card h2, .setcard h2')) if (shown(h2) && css(h2).color !== rgb(text)) out.push(`heading "${h2.textContent.trim()}" in ${css(h2).color}`);
+    // a chosen button is not blue inside an accent frame: its text is the text colour
+    const blue = ['--cyan', '--cyan-text'].map((v) => rgb(css(document.documentElement).getPropertyValue(v).trim()));
+    for (const el of document.querySelectorAll('button[aria-checked="true"], button[aria-selected="true"], button[aria-pressed="true"]')) if (shown(el) && blue.includes(css(el).color)) out.push(`${name(el)}: chosen, its text blue (${css(el).color})`);
+    // a number's unit is in its name, not beside the box: the boxes of a card stand in one line on the right
+    if (document.querySelector('.setrow .unit')) out.push('a unit beside a box');
+    for (const card of document.querySelectorAll('.setcard')) {
+      const rights = [...card.querySelectorAll('.setrow input.num')].filter(shown).map((i) => Math.round(i.getBoundingClientRect().right));
+      if (new Set(rights).size > 1) out.push(`the number boxes of "${card.querySelector('h2')?.textContent}" end at ${[...new Set(rights)].join(', ')} px`);
+    }
     return out;
   });
   assert.deepEqual(bad, [], `the design system on ${where}`);
@@ -388,7 +397,23 @@ test('first start: the settings ask for the model server', async () => {
   await w.getByText('Welcome. Enter the address').waitFor();
   const modelsRight = await width();
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
+  // Model info at the bottom of the rail: closed by default, opens upwards, the choice kept in settings.json
+  const minfo = w.locator('.side .status button.minfo');
+  assert.equal(await minfo.getAttribute('aria-expanded'), 'false');
+  assert.equal(await w.getByText('no model set up').count(), 0);
+  await minfo.click();
   await w.getByText('no model set up').waitFor();
+  assert.equal(await w.locator('.side .status button.minfo').getAttribute('aria-expanded'), 'true');
+  const uiPref = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.modelInfo;
+  for (let i = 0; i < 50 && uiPref() !== true; i++) await w.waitForTimeout(100);
+  assert.equal(uiPref(), true);
+  // the list is above the line (it opens upwards)
+  const [listBottom, lineTop] = [await w.locator('.side .status .minfolist').evaluate((e) => e.getBoundingClientRect().bottom), await minfo.evaluate((e) => e.getBoundingClientRect().top)];
+  assert.ok(listBottom <= lineTop + 1, `${listBottom} ${lineTop}`);
+  await minfo.click();
+  await w.getByText('no model set up').waitFor({ state: 'detached' });
+  for (let i = 0; i < 50 && uiPref() !== false; i++) await w.waitForTimeout(100);
+  assert.equal(uiPref(), false);
   // the requests of the app go through the browser's network stack (Windows proxy and certificate store)
   // Kurultay's core runs in a process of its own: long steps never freeze the window
   const host = (await w.evaluate(() => window.kurultay.call('host.info'))).value;
@@ -422,8 +447,16 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
   assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /backup.*yes.*text/);
   // the sidebar: the model's role, and how much of its measured speed it gives now
+  // closed, Model info keeps one mark per model; opened, each model with its role and usage bar – no token counts
+  await w.waitForFunction(() => document.querySelectorAll('.side .status .minfo .mdots i[data-ok="yes"]').length === 2);
+  assert.equal(await w.locator('.side .status .model').count(), 0);
+  await w.locator('.side .status button.minfo').click();
   await w.locator('.side .status').getByText('mock-coder-strong · primary').waitFor();
-  await w.locator('.side .status .model[data-usage="mock-coder-strong"] .mval', { hasText: /^\d+\/\d+ t\/s$/ }).waitFor();
+  const strong = w.locator('.side .status .model[data-usage="mock-coder-strong"]');
+  assert.equal(await strong.locator('.ubar[role="meter"]').count(), 1);
+  assert.equal(await w.locator('.side .status .mval').count(), 0);
+  assert.doesNotMatch(await w.locator('.side .status .minfolist').innerText(), /t\/s|tok/);
+  assert.match(await strong.getAttribute('title'), /tok\/s/);
   await w.getByRole('button', { name: /Full probe/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
@@ -449,30 +482,28 @@ test('settings: Jira and GitLab with their tests', async () => {
   await setupNote.waitFor();
   assert.match(await setupNote.textContent(), /GitLab is not set up: its address is missing.*open Settings › GitLab/);
   await setupNote.locator('a').click();
-  await w.getByText('Test repository', { exact: true }).waitFor();
-  // the repository and target branch here are for the test only; no branch prefix any more
-  assert.match(await w.locator('[data-gitlab-note]').textContent(), /Only for testing.*@kurultay\{repo:<url>,target_branch:<branch>\}/);
-  assert.equal(await w.getByText('Branch prefix').count(), 0);
-  await w.getByText('Test repository', { exact: true }).waitFor();
-  await w.getByPlaceholder('https://gitlab.company.local/team/app.git').fill(pathToFileURL(bare).href);
+  await w.getByText('GitLab address', { exact: true }).waitFor();
+  // the address and the token only: no test repository, no target branch, no note above them, no branch prefix,
+  // and the address is not asked a second time among the settings below
+  assert.equal(await w.locator('[data-gitlab-note]').count(), 0);
+  for (const gone of ['Test repository', 'Test target branch', 'Branch prefix']) assert.equal(await w.getByText(gone).count(), 0, gone);
+  assert.equal(await w.getByText('GitLab address', { exact: true }).count(), 1);
+  assert.equal(await w.locator('.setrow[data-path="gitlab.url"]').count(), 0);
+  await w.getByPlaceholder('https://gitlab.company.local', { exact: true }).fill(`${fake.url}/`);
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
   await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   // the GitLab section is in the file once the save is done (a "Saved" of an earlier screen may still show)
   const saved = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   for (let i = 0; i < 100 && !saved().gitlab?.token; i++) await w.waitForTimeout(100);
-  // the GitLab API address (here the fake server) is an expert setting: kept when the screen saves
-  const cfg = saved();
-  assert.ok(cfg.gitlab, 'the GitLab settings are saved');
-  cfg.gitlab.url = fake.url;
-  writeFileSync(join(home, 'config.json'), JSON.stringify(cfg));
+  // saved as gitlab.url, without the slash at the end
+  assert.deepEqual([saved().gitlab.url, saved().gitlab.token, saved().gitlab.repo], [fake.url, 'gl-token', undefined]);
   await w.getByRole('button', { name: 'Test' }).click();
-  await w.getByText('git over HTTPS').waitFor({ timeout: 30_000 });
+  await w.getByText('Merge requests').waitFor({ timeout: 30_000 });
   const gl = (await w.locator('.testpanel .r').allTextContents()).join('\n');
   assert.match(gl, /GitLab answers.*19\.2\.7/);
-  assert.match(gl, /Repository access.*Maintainer/);
+  assert.doesNotMatch(gl, /Repository access|git over HTTPS|Test repository/);
   assert.equal(await w.locator('.testpanel .r[data-st="fail"]').count(), 0, gl);
-  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).gitlab.url, fake.url);
   // Jira and GitLab have a mark each
   await w.locator('.side .status [data-service="jira"]', { hasText: 'Jira 8.20' }).waitFor();
   await w.locator('.side .status [data-service="gitlab"]', { hasText: 'GitLab 19.2' }).waitFor();
@@ -489,8 +520,8 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('[data-obsolete]', { hasText: /no longer used.*: orchestrator\. They are taken out of settings\.json when you save/ }).waitFor();
   // Jira's own settings are on the Jira tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
-  await w.getByLabel('Look at Jira every', { exact: true }).fill('7');
-  await w.getByLabel('Read the running issue every', { exact: true }).fill('1');
+  await w.getByLabel('Look at Jira every (min)', { exact: true }).fill('7');
+  await w.getByLabel('Read the running issue every (s)', { exact: true }).fill('1');
   // the ⓘ says what a field means and which values it takes
   await w.locator('button.info[data-about="Look at Jira every"]').hover();
   const tip = w.locator('#tip');
@@ -501,6 +532,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // the pipeline settings are on the GitLab tab
   await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
   await w.getByLabel('Fix rounds for a failing pipeline', { exact: true }).fill('1');
+  // a number's unit is in its name; the review's language is a choice of two; the GitLab address is not asked again here
+  await w.getByText('Stop following after (min)', { exact: true }).waitFor();
+  assert.deepEqual(await w.getByLabel('Language of the comments', { exact: true }).evaluate((e) => [e.tagName, [...e.options].filter((o) => !o.hidden).map((o) => o.value), e.value]), ['SELECT', ['Turkish', 'English'], 'Turkish']);
+  await w.getByLabel('Language of the comments', { exact: true }).selectOption('English');
+  await designCheck('the GitLab settings');
   await w.locator('button.info[data-about="Follow the pipeline"]').focus();
   assert.match(await tip.innerText(), /Failed because of the change: a fix round/);
   // General: only what a user changes – the settings for special cases stay in settings.json
@@ -575,6 +611,14 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, undefined);
   // another agent: its own settings and its own search
   await coreTabs.getByRole('tab', { name: 'Qwen Code' }).click();
+  // the chosen agent is seen at once: its tab raised on the pill, the other one flat
+  await coreTabs.locator('[aria-selected="true"]', { hasText: 'Qwen Code' }).waitFor();
+  const tabLook = (name) => coreTabs.getByRole('tab', { name }).evaluate((e) => { const c = window.getComputedStyle(e); return [c.backgroundColor, c.boxShadow, c.color]; });
+  const [chosenTab, otherTab] = [await tabLook('Qwen Code'), await tabLook('OpenCode')];
+  assert.notEqual(chosenTab[0], otherTab[0], 'the chosen tab has its own ground');
+  assert.notEqual(chosenTab[1], 'none');
+  assert.equal(otherTab[1], 'none');
+  assert.equal(chosenTab[2], await w.evaluate(() => window.getComputedStyle(document.body).color));
   await coreCard.getByLabel('Find a setting of Qwen Code', { exact: true }).fill('vim keybindings');
   await coreCard.locator('.corerow[data-key="general.vimMode"]').waitFor();
   assert.equal(await coreCard.locator('.corerow:not([hidden])').count(), 1);
@@ -590,6 +634,10 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.textSize !== 125; i++) await w.waitForTimeout(50);
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.textSize, 125);
   await w.getByRole('radio', { name: '100 % (default)' }).click();
+  // the chosen size: an accent frame, its text in the text colour (not blue)
+  const chosenSize = w.getByRole('radio', { name: '100 % (default)' });
+  assert.equal(await chosenSize.getAttribute('aria-checked'), 'true');
+  assert.equal(await chosenSize.evaluate((e) => window.getComputedStyle(e).color), await w.evaluate(() => window.getComputedStyle(document.body).color));
   await w.getByRole('radio', { name: /Light/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'light');
   // the window's title bar follows it
@@ -607,6 +655,8 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
+  assert.equal(s.review.language, 'English');
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ ...settingsFile(), review: { ...settingsFile().review, language: 'Turkish' } }));
   assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions], ['qwen', 'opencode', 'ask-all']);
   assert.deepEqual(s.mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   // the choice is kept
@@ -639,7 +689,36 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByRole('radio', { name: /Dark/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await w.waitForTimeout(200);
-  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.theme, 'dark');
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.theme, 'dark');  // Send with: Ctrl+Enter by default, Enter for whoever prefers it – kept in settings.json
+  const sendWith = w.getByRole('radiogroup', { name: 'Send with' });
+  assert.equal(await sendWith.getByRole('radio', { name: 'Ctrl+Enter (default)' }).getAttribute('aria-checked'), 'true');
+  await sendWith.getByRole('radio', { name: 'Enter', exact: true }).click();
+  await sendWith.locator('[data-send="enter"][aria-checked="true"]').waitFor();
+  for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.sendKey !== 'enter'; i++) await w.waitForTimeout(50);
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.sendKey, 'enter');
+  await designCheck('the editor settings');
+  // the box says it, Shift+Enter is a new line there, and the choice stays after a restart of the window
+  await go('#/ask');
+  const question = w.getByLabel('Question', { exact: true });
+  await question.waitFor();
+  await w.getByText('Enter sends · Shift+Enter new line · the answer comes from the model only').waitFor();
+  await question.fill('one');
+  await question.press('Shift+Enter');
+  await question.type('two');
+  assert.equal(await question.inputValue(), 'one\ntwo');
+  await w.reload();
+  await go('#/new');
+  assert.match(await w.getByLabel('Message').getAttribute('placeholder'), /Enter sends · Shift\+Enter new line$/);
+  await go('#/settings/editor');
+  await w.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { name: 'Ctrl+Enter (default)' }).click();
+  await w.getByRole('radiogroup', { name: 'Send with' }).locator('[data-send="ctrl-enter"][aria-checked="true"]').waitFor();
+  for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.sendKey !== 'ctrl-enter'; i++) await w.waitForTimeout(50);
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).fill('three');
+  await w.getByLabel('Question', { exact: true }).press('Enter');
+  assert.equal(await w.getByLabel('Question', { exact: true }).inputValue(), 'three\n', 'Enter is a new line again');
+  await w.getByLabel('Question', { exact: true }).fill('');
+  await go('#/settings/editor');
 });
 
 test('a project: open the folder, do a task, look at the diff, apply', async () => {
@@ -1227,6 +1306,60 @@ test('a session chooses its model; the picker shows the usage and the performanc
   assert.equal(await w.locator('.turn').last().locator('.result').count(), 0);
 });
 
+test('a session chooses its agent; the box\'s frame when it is focused; the rail\'s rows on hover', async () => {
+  const sid = () => decodeURIComponent(location.hash.split('/').pop());
+  const agentSel = w.getByLabel('Agent', { exact: true });
+  await agentSel.locator('option').nth(1).waitFor({ state: 'attached' });
+  assert.deepEqual(await agentSel.locator('option').allTextContents(), ['Agent: OpenCode', 'Agent: Qwen Code']);
+  assert.equal(await agentSel.inputValue(), 'opencode', 'Settings › Agents › Sessions');
+  // the box focused: one thin line in the accent, no wide ring around it
+  await w.getByLabel('Message').focus();
+  // the frame eases in: read it when it has
+  await w.locator('.composer').evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished)));
+  const frame = await w.locator('.composer').evaluate((e) => window.getComputedStyle(e).boxShadow);
+  // the shadows without their colours (the work area may be zoomed: sizes are compared, not written out)
+  const shadows = frame.replace(/\([^)]*\)/g, '').split(',').map((x) => ({ inset: /inset/.test(x), px: (x.match(/-?[\d.]+px/g) ?? []).map(parseFloat) }));
+  assert.ok(shadows.some((x) => x.inset), frame);
+  // a ring is a shadow with no offset and no blur that spreads outwards: none
+  assert.deepEqual(shadows.filter((x) => !x.inset && x.px[0] === 0 && x.px[1] === 0 && x.px[2] === 0 && x.px[3] > 0), [], frame);
+  // a session's agent changes from the next task on, and is kept
+  const id = await w.evaluate(sid);
+  await agentSel.selectOption('qwen');
+  await toast(/From the next task on: Qwen Code\./);
+  assert.equal((await w.evaluate((x) => window.kurultay.call('sessions.get', { id: x }), id)).value.agent.id, 'qwen');
+  await agentSel.selectOption('opencode');
+  await toast(/From the next task on: OpenCode\./);
+  // a new session starts with the agent picked in its box
+  await newSessionIn(project);
+  await w.getByLabel('Agent', { exact: true }).locator('option').nth(1).waitFor({ state: 'attached' });
+  await w.getByLabel('Agent', { exact: true }).selectOption('qwen');
+  await w.getByLabel('Message').fill('Where is clamp?');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+  const fresh = await w.evaluate(sid);
+  await w.waitForFunction(async (x) => !(await window.kurultay.call('sessions.get', { id: x })).value.running, fresh, { timeout: 60_000 });
+  const got = (await w.evaluate((x) => window.kurultay.call('sessions.get', { id: x }), fresh)).value;
+  assert.equal(got.agent.id, 'qwen');
+  assert.equal(await w.getByLabel('Agent', { exact: true }).inputValue(), 'qwen');
+  // the rail: rows with room between them; on hover the delete button covers none of a row's words
+  await go('#/new');
+  const rows = w.locator('.side .wk.sess');
+  await rows.nth(1).waitFor();
+  const boxes = await rows.evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i][0] >= boxes[i - 1][1] + 1, `row ${i} touches the one above: ${JSON.stringify(boxes)}`);
+  const row = rows.first();
+  await row.hover();
+  await row.locator('.del').waitFor({ state: 'visible' });
+  const clash = await row.evaluate((e) => {
+    const del = e.querySelector('.del').getBoundingClientRect();
+    const hit = (r) => r.width > 0 && r.left < del.right && r.right > del.left && r.top < del.bottom && r.bottom > del.top;
+    return [...e.querySelectorAll('.wt, .wr, .ww, .wtag')].filter((x) => window.getComputedStyle(x).visibility !== 'hidden' && hit(x.getBoundingClientRect())).map((x) => `${x.className}: ${x.textContent}`);
+  });
+  assert.deepEqual(clash, [], 'words under the delete button');
+  assert.equal(await row.locator('.wr').evaluate((e) => window.getComputedStyle(e).visibility), 'visible', 'the time stays');
+  await shot('09c-rail-hover');
+});
+
 test('a new session from the sidebar, stopped while it works', async () => {
   await newSessionIn(project);
   await w.getByText('What should Kurultay do?').waitFor();
@@ -1681,7 +1814,9 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await project.selectOption('');
 
   // choosing a merge request far down the list does not move the list back to its top
-  await w.setViewportSize({ width: 1440, height: 420 });
+  // low enough for the list to scroll, high enough for a whole row to show in it (a focused row half out of
+  // sight is brought into view by the browser – a move that is not the list losing its place)
+  await w.setViewportSize({ width: 1440, height: 480 });
   const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
   await side.locator('.scroll').evaluate((e) => (e.scrollTop = e.scrollHeight));
   const [was, room] = await listTop();
@@ -2094,7 +2229,7 @@ test('a large window: the groups of the settings and the panes of a review fill 
 
 test('while the models are tested: the sidebar says so, the marks are grey, the boxes are closed – and open again with the colours', async () => {
   const side = w.locator('.side .status');
-  const marks = () => side.locator('.model .mline i').evaluateAll((els) => els.map((e) => e.dataset.ok));
+  const marks = () => side.locator('.minfo .mdots i').evaluateAll((els) => els.map((e) => e.dataset.ok));
   // before: every model has its colour (tested earlier in this run), nothing says "testing"
   await go('#/settings/models');
   const quick = w.getByRole('button', { name: /Quick test/ });
@@ -2103,14 +2238,14 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   await quick.click();
   await tested();
   await side.locator('.testing').waitFor({ state: 'detached', timeout: 60_000 });
-  await w.waitForFunction(() => [...document.querySelectorAll('.side .status .model .mline i')].every((e) => e.dataset.ok === 'yes'));
+  await w.waitForFunction(() => { const m = [...document.querySelectorAll('.side .status .minfo .mdots i')]; return m.length > 0 && m.every((e) => e.dataset.ok === 'yes'); });
 
   let openTest = () => {};
   testHeld = new Promise((r) => (openTest = r));
   await quick.click();
   // the line is there only while the test runs; the marks lose their colour for that time
   await side.locator('.testing', { hasText: 'Testing the models …' }).waitFor();
-  assert.ok((await marks()).every((m) => m === 'unknown'), 'grey during the test');
+  assert.ok((await marks()).length > 0 && (await marks()).every((m) => m === 'unknown'), 'grey during the test');
   assert.match(await side.locator('.model').first().getAttribute('title'), /^being tested/);
   // a new session: the box is closed and says why
   await go('#/new');
@@ -2137,7 +2272,7 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   testHeld = undefined;
   openTest();
   await side.locator('.testing').waitFor({ state: 'detached', timeout: 60_000 });
-  await w.waitForFunction(() => [...document.querySelectorAll('.side .status .model .mline i')].every((e) => e.dataset.ok === 'yes'));
+  await w.waitForFunction(() => { const m = [...document.querySelectorAll('.side .status .minfo .mdots i')]; return m.length > 0 && m.every((e) => e.dataset.ok === 'yes'); });
   assert.equal(await side.getByText(/Testing the models/).count(), 0);
   await go('#/ask');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.disabled === false);

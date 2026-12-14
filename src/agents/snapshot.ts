@@ -21,6 +21,8 @@ const run = promisify(execFile);
 const MAX_FILE = 4 * 1024 * 1024;
 /** this many new files at once (a first record, an install) go into one pack instead of a file each */
 const BULK = 200;
+/** the longest the reading of a record keeps the event loop to itself (ms) */
+export const SLICE_MS = 12;
 const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
 
 export interface SnapshotDiff {
@@ -89,19 +91,10 @@ export class FolderSnapshot {
       p.stdin.on('error', () => undefined);
       void (async () => {
         const write = (b: Buffer | string) => (p.stdin.write(b) ? Promise.resolve() : new Promise<void>((r) => p.stdin.once('drain', () => r())));
-        for (const rel of paths) {
-          let data: Buffer;
-          try {
-            const st = lstatSync(join(this.root, rel));
-            if (!st.isFile() || st.size > 64 * 1024 * 1024) continue;
-            data = readFileSync(join(this.root, rel));
-          } catch {
-            continue;
-          }
-          await write(`blob\ndata ${data.length}\n`);
-          await write(data);
-          await write('\n');
-        }
+        await streamBlobs(paths, (rel) => {
+          const st = lstatSync(join(this.root, rel));
+          return !st.isFile() || st.size > 64 * 1024 * 1024 ? undefined : readFileSync(join(this.root, rel));
+        }, write);
         p.stdin.end('done\n');
       })().catch(reject);
     });
@@ -170,4 +163,30 @@ function readBytes(abs: string): Buffer | undefined {
   const b = readFileSync(abs);
   if (b.length > MAX_FILE || b.includes(0)) return undefined;
   return b;
+}
+
+/**
+ * The files as git fast-import blobs. A first record reads thousands of files: the reading gives way
+ * to the rest of the app's core (the work log, the screen's requests) every `sliceMs` – not only
+ * when the pipe happens to be full, which a fast reader may not wait for at all. A file that cannot
+ * be read (gone, a folder, too big: undefined) is left out.
+ */
+export async function streamBlobs(paths: string[], read: (rel: string) => Buffer | undefined, write: (b: Buffer | string) => Promise<void>, sliceMs = SLICE_MS): Promise<void> {
+  let slice = performance.now();
+  for (const rel of paths) {
+    if (performance.now() - slice > sliceMs) {
+      await new Promise<void>((r) => setImmediate(r));
+      slice = performance.now();
+    }
+    let data: Buffer | undefined;
+    try {
+      data = read(rel);
+    } catch {
+      continue;
+    }
+    if (!data) continue;
+    await write(`blob\ndata ${data.length}\n`);
+    await write(data);
+    await write('\n');
+  }
 }

@@ -281,7 +281,7 @@ describe('desktop: work log', () => {
 });
 
 describe('desktop: settings', () => {
-  const blank: AccessForm = { baseUrl: '', apiKey: '', models: [], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } };
+  const blank: AccessForm = { baseUrl: '', apiKey: '', models: [], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } };
 
   it('reads and writes config.json and settings.json', () => {
     process.env.KURULTAY_HOME = tmpProject({});
@@ -289,13 +289,14 @@ describe('desktop: settings', () => {
     assert.equal(empty.configured, false);
     assert.equal(empty.theme, 'dark');
     assert.equal(empty.general.firstTokenSeconds, 180);
-    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, waitForModelsMinutes: 30 }, theme: 'light' });
+    const r = saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', apiKey: 'k', models: ['a', ' b ', ''], helper: { baseUrl: 'http://127.0.0.1:8080/v1', models: ['small'] }, jira: { url: 'https://jira.local', token: 't', username: '', mention: '' }, gitlab: { url: 'https://g.local/gitlab/', token: 'gt' } }, general: { firstTokenSeconds: 60, jiraEveryMinutes: 2, waitForModelsMinutes: 30 }, theme: 'light' });
     assert.deepEqual(r.problems, []);
     const raw = JSON.parse(readFileSync(r.view.configPath, 'utf8'));
     assert.deepEqual(raw.models, ['a', 'b']);
     assert.equal(raw.helper.models[0], 'small');
     assert.deepEqual(raw.jira, { url: 'https://jira.local', token: 't' });
-    assert.deepEqual(raw.gitlab, { repo: 'https://g.local/t/app.git', token: 'gt', targetBranch: '' });
+    // the GitLab address (without the slash at the end) and the token: no test repository, no target branch
+    assert.deepEqual(raw.gitlab, { url: 'https://g.local/gitlab', token: 'gt' });
     const set = JSON.parse(readFileSync(r.view.settingsPath, 'utf8'));
     assert.equal(set.llm.firstTokenTimeoutMs, 60_000);
     assert.equal(set.jira.intervalMinutes, 2);
@@ -307,6 +308,20 @@ describe('desktop: settings', () => {
     assert.equal(v.theme, 'light');
     assert.equal(v.general.jiraEveryMinutes, 2);
     assert.equal(v.access.helper.baseUrl, 'http://127.0.0.1:8080/v1');
+    assert.deepEqual(v.access.gitlab, { url: 'https://g.local/gitlab', token: 'gt' });
+    // a configuration of an earlier version (a test repository and target branch, no address): the address
+    // shown is the repository's server, and a save keeps the repository and branch where they were
+    writeFileSync(v.configPath, JSON.stringify({ baseUrl: 'http://10.0.0.5:8000/v1', models: ['a'], gitlab: { repo: 'https://old.local/t/app.git', token: 'gt', targetBranch: 'dev' } }));
+    const old = readSettingsView();
+    assert.deepEqual(old.access.gitlab, { url: 'https://old.local', token: 'gt' });
+    saveSettings({ access: old.access });
+    assert.deepEqual(JSON.parse(readFileSync(v.configPath, 'utf8')).gitlab, { repo: 'https://old.local/t/app.git', token: 'gt', targetBranch: 'dev', url: 'https://old.local' });
+    // the address of settings.json (the expert setting) is shown when config.json has none
+    writeFileSync(v.configPath, JSON.stringify({ baseUrl: 'http://10.0.0.5:8000/v1', models: ['a'] }));
+    const setNow = JSON.parse(readFileSync(r.view.settingsPath, 'utf8'));
+    writeFileSync(r.view.settingsPath, JSON.stringify({ ...setNow, gitlab: { ...setNow.gitlab, url: 'https://set.local/gl' } }));
+    assert.equal(readSettingsView().access.gitlab.url, 'https://set.local/gl');
+    writeFileSync(r.view.settingsPath, JSON.stringify(setNow));
     // the template's <...> values are shown empty and named
     writeFileSync(v.configPath, JSON.stringify({ baseUrl: '<address>', models: ['<model>'], jira: { url: '<jira>' } }));
     const t = readSettingsView();
@@ -324,6 +339,35 @@ describe('desktop: settings', () => {
     assert.match(readSettingsView().error ?? '', /not a JSON object/);
     saveSettings({ theme: 'dark' });
     assert.equal(readSettingsView().theme, 'dark');
+  });
+
+  it('the language of the review is a choice of Turkish and English; the GitLab address is asked on its tab only; the send key and Model info are kept', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    saveSettings({ access: { ...blank, baseUrl: 'http://10.0.0.5:8000/v1', models: ['a'] } });
+    const field = (path: string) => readSettingsView().fields.find((f) => f.path === path)!;
+    const lang = field('review.language');
+    assert.equal(lang.type, 'enum');
+    assert.deepEqual(lang.options?.map((o) => o.value), ['Turkish', 'English']);
+    assert.deepEqual([lang.value, lang.advanced], ['Turkish', undefined]);
+    // a language written by hand in another case is the option it names; another language is "custom"
+    const file = readSettingsView().settingsPath;
+    const put = (v: unknown) => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), review: { language: v } }));
+    put('english');
+    assert.equal(field('review.language').value, 'English');
+    put('Klingon');
+    assert.equal(field('review.language').value, 'custom');
+    // the GitLab address is on the GitLab tab's own card: not among the settings below it
+    assert.equal(field('gitlab.url').advanced, true);
+    // the key that sends: Ctrl+Enter until Enter is chosen; Model info closed until opened – both kept in settings.json "ui"
+    const v0 = readSettingsView();
+    assert.deepEqual([v0.sendKey, v0.modelInfo], ['ctrl-enter', false]);
+    saveSettings({ ui: { sendKey: 'enter', modelInfo: true } });
+    assert.deepEqual([readSettingsView().sendKey, readSettingsView().modelInfo], ['enter', true]);
+    saveSettings({ theme: 'light' });
+    assert.deepEqual([readSettingsView().sendKey, readSettingsView().modelInfo], ['enter', true], 'another save keeps them');
+    saveSettings({ ui: { sendKey: 'ctrl-enter' } });
+    assert.deepEqual([readSettingsView().sendKey, readSettingsView().modelInfo], ['ctrl-enter', true]);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).ui, { theme: 'light', sendKey: 'ctrl-enter', modelInfo: true });
   });
 
   it('the settings of Kurultay\'s own agent (an earlier version): named once, then taken out of settings.json by the next save', () => {
@@ -533,9 +577,8 @@ describe('desktop: checks', () => {
     // the address under a path of its own, with a slash at the end
     const r = await testGitLab({ url: 'https://gitlab.local/gitlab/', token: 'x' }, { fetch: server(), git });
     assert.equal(r.version, 'GitLab 19.2');
-    assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok'], ['Test repository', 'ok']]);
+    assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
     assert.match(r.rows[2].detail, /7 open merge requests in your projects/);
-    assert.match(r.rows[3].detail, /cloning and pushing were not tested/);
     assert.ok(seen.every((u) => u.startsWith('https://gitlab.local/gitlab/api/v4/')), seen.join(' '));
     assert.ok(seen.some((u) => u.includes('scope=all') && u.includes('state=opened')));
     assert.ok(!seen.some((u) => u.includes('/projects/')), 'no project is asked about');
@@ -546,7 +589,7 @@ describe('desktop: checks', () => {
     // without a token the merge requests are not asked for
     seen.length = 0;
     const noToken = await testGitLab({ url: 'https://gitlab.local' }, { fetch: server(), git });
-    assert.deepEqual(noToken.rows.map((x) => x.label), ['GitLab answers', 'Token', 'Test repository']);
+    assert.deepEqual(noToken.rows.map((x) => x.label), ['GitLab answers', 'Token']);
     assert.ok(!seen.some((u) => u.includes('merge_requests')));
     // a server that does not answer: said at once, nothing else is tried
     const down = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: (async () => { throw new Error('connect ECONNREFUSED'); }) as typeof fetch, git });
@@ -556,7 +599,7 @@ describe('desktop: checks', () => {
   it('tests GitLab step by step', async () => {
     const noRepo = await testGitLab({});
     assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['GitLab address', 'warn']]);
-    assert.match(noRepo.rows[0].detail, /each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
+    assert.match(noRepo.rows[0].detail, /enter the GitLab address \(the Jira work uses the repository each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
     const badUrl = await testGitLab({ repo: '::nonsense' });
     assert.equal(badUrl.rows[0].st, 'fail');
     const routes = (over: Record<string, { status: number; body?: unknown; text?: string }> = {}) =>

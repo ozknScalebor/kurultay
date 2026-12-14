@@ -101,7 +101,7 @@ describe('desktop service: a local review', () => {
     writeFileSync(join(proj, 'README.md'), '# app\n\nMath helpers.\n');
     g(proj, 'add', 'README.md');
     svc = service();
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
     await svc.call('projects.add', { path: proj });
   });
   after(async () => {

@@ -28,7 +28,25 @@ export interface ReviewRunRequest {
   agent?: AgentId;
   /** the model to review with (a model name); default: the best free one */
   model?: string;
+  /** the language of the comments and the closing word (Settings › GitLab › Review); default Turkish */
+  language?: ReviewLanguage;
 }
+
+/** the languages a review writes in */
+export const REVIEW_LANGUAGES = ['Turkish', 'English'] as const;
+export type ReviewLanguage = (typeof REVIEW_LANGUAGES)[number];
+
+/** review.language as a review writes in it: English (or İngilizce), else Turkish – the default */
+export function reviewLanguage(v: unknown): ReviewLanguage {
+  const t = typeof v === 'string' ? v.trim().replace(/İ/g, 'i').toLowerCase() : '';
+  return /^(english|ingilizce|en)\b/.test(t) ? 'English' : 'Turkish';
+}
+
+/** the closing word of a review whose agent found nothing and said nothing more */
+export const NO_FINDINGS: Record<ReviewLanguage, string> = {
+  Turkish: 'Bulgu yok: değişiklik sağlam görünüyor.',
+  English: 'No findings: the change looks sound.',
+};
 
 export interface ReviewRunResult {
   summary: string;
@@ -109,6 +127,9 @@ export class ClosingWord {
 
 /** what Kurultay asks a reviewer that ended its turn with neither a word nor a finding (once) */
 export const REVIEW_NUDGE = '[Kurultay] Your turn ended without a review: no finding and no closing word. Give your findings now as told above (the review_comment tool, or the JSON block), and end with your closing word – if you found nothing to comment on, say so in one or two sentences and give an empty JSON array.';
+
+/** the nudge in the review's language: the comments and the closing word it asks for are written in it */
+export const reviewNudge = (language: ReviewLanguage = 'Turkish'): string => `${REVIEW_NUDGE} Write every comment and the closing word in ${language}.`;
 
 /** the findings an agent wrote as JSON at the end of its message, and the message without them; `listed`: it gave a list (an empty one says: nothing found) */
 export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string; listed: boolean } {

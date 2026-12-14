@@ -65,6 +65,47 @@ describe('desktop sessions with a bundled agent', () => {
     assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   });
 
+  it('the agent is chosen per session: the first turn says it starts the agent and records the folder, the next ones do not; a change of agent applies from the next turn on', async () => {
+    const root = kit.project(CLAMP_PROJECT);
+    const users: string[] = [];
+    kit.script = ({ step, user }) => {
+      if (step === 0) users.push(user);
+      return step === 0 ? say('looked at it') : undefined;
+    };
+    await assert.rejects(() => svc.call('sessions.start', { project: root, text: 'x', agent: 'nope' }), /no such agent: nope – one of opencode, qwen/);
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Analyze the project', agent: 'qwen' })) as { id: string };
+    let s = await ended(id);
+    assert.equal(s.agent?.id, 'qwen');
+    const what = (n: number) => steps(s.turns[n].log).map((l) => l.what);
+    assert.ok(what(0).includes('starting Qwen Code'), what(0).join(' | '));
+    assert.ok(what(0).some((w) => /^Test agent \(Qwen Code\).* works on it$/.test(w)), what(0).join(' | '));
+    assert.ok(what(0).includes('recording the project folder before the first turn (the next turns are quicker)'), what(0).join(' | '));
+    // the order: started, then recorded, then the work – the screen is never silent in between
+    assert.ok(what(0).indexOf('starting Qwen Code') < what(0).findIndex((w) => /works on it$/.test(w)));
+    // the same agent again: its process is running and the folder is recorded – neither is said again
+    await svc.call('sessions.send', { id, text: 'And the tests?', agent: 'qwen' });
+    s = await ended(id, 2);
+    assert.ok(!what(1).some((w) => /^starting |^recording the project folder/.test(w)), what(1).join(' | '));
+    assert.ok(what(1).some((w) => /\(Qwen Code\).* works on it$/.test(w)));
+    // another agent: from the next turn on, a conversation of its own that hears what was said before
+    assert.deepEqual(await svc.call('sessions.setAgent', { id, agent: 'opencode' }), { agent: 'opencode' });
+    assert.equal((await kit.session(svc, id)).agent?.id, 'opencode');
+    assert.equal((await kit.session(svc, id)).agent?.sessionId, undefined);
+    await svc.call('sessions.send', { id, text: 'Go on' });
+    s = await ended(id, 3);
+    assert.ok(what(2).includes('starting OpenCode'), what(2).join(' | '));
+    assert.ok(what(2).some((w) => /\(OpenCode\).* works on it$/.test(w)));
+    assert.match(users.at(-1) ?? '', /Analyze the project[\s\S]*And the tests\?/);
+    // not while a turn runs: the agent working on it keeps it to the end
+    kit.script = ({ step }) => (step === 0 ? runCmd(nodeCmd('setTimeout(()=>{},3000)')) : say('done'));
+    await svc.call('sessions.send', { id, text: 'Once more' });
+    await until(async () => (await kit.session(svc, id)).running || undefined, 30_000, 'the turn to run');
+    await assert.rejects(() => svc.call('sessions.setAgent', { id, agent: 'qwen' }), /the agent can be changed when the turn ends/);
+    await assert.rejects(() => svc.call('sessions.send', { id, text: 'x', agent: 'qwen' }), /the agent can be changed when the turn ends/);
+    await svc.call('sessions.stop', { id });
+    await ended(id, 4);
+  });
+
   it('a permission refused: the agent does not run it and goes on; "Always allow" is not asked again in the session', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     kit.script = ({ step, last }) => (step === 0 ? runCmd(nodeCmd("require('fs').writeFileSync('ran.txt','1')")) : step === 1 ? say(`the command: ${last}`) : undefined);

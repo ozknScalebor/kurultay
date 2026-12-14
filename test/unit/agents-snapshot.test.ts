@@ -4,12 +4,37 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, sy
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
-import { FolderSnapshot } from '../../src/agents/snapshot.js';
+import { FolderSnapshot, SLICE_MS, streamBlobs } from '../../src/agents/snapshot.js';
 import { tmpProject } from '../helpers.js';
 
 /** What an agent changed in a turn, from a private record of the folder – the turn's diff and what Discard puts back. */
 
 describe('folder snapshot', () => {
+  it('reading the files of a first record gives way to the rest of the app every few milliseconds, also when nothing is ever full', async () => {
+    // a slow disk (Windows, an antivirus): 1 ms a file, 400 files; the writer never makes it wait
+    const busy = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end); };
+    const paths = Array.from({ length: 400 }, (_, i) => `f${i}.txt`);
+    const out: string[] = [];
+    let last = performance.now();
+    let longest = 0;
+    let ticks = 0;
+    const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; ticks++; }, 1);
+    last = performance.now();
+    await streamBlobs(paths, (rel) => {
+      busy(1);
+      return rel === 'f3.txt' ? undefined : rel === 'f5.txt' ? (() => { throw new Error('gone'); })() : Buffer.from(rel);
+    }, async (b) => void out.push(String(b)));
+    clearInterval(timer);
+    // the timers ran all along: no stretch much longer than a slice (the whole reading takes 400 ms)
+    assert.ok(longest < SLICE_MS * 4, `the longest stretch without the event loop: ${Math.round(longest)} ms`);
+    assert.ok(ticks >= 10, `${ticks} timer ticks`);
+    // every file that could be read, as a blob; the ones that could not are left out
+    assert.equal(out.length, 398 * 3);
+    assert.deepEqual(out.slice(0, 3), ['blob\ndata 6\n', 'f0.txt', '\n']);
+    assert.ok(!out.includes('f3.txt') && !out.includes('f5.txt'));
+  });
+
+
   it('a checkpoint keeps the bytes of a file that is not UTF-8 (Windows-1254): Discard writes them back as they were; a UTF-8 one stays text', () => {
     const root = tmpProject({}, { prefix: 'k-snap-cp-' });
     const cp1254 = Buffer.from([0x2f, 0x2f, 0x20, 0xd6, 0x64, 0x65, 0xfd, 0x0d, 0x0a]); // "// Ödeı\r\n"

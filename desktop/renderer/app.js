@@ -322,6 +322,18 @@ const mrNumber = (url) => (/\/merge_requests\/(\d+)/.exec(url ?? '')?.[1] ? `!${
  * reviews – In work (running, queued, paused), Waiting (Jira issues not started) and Done – each with
  * its project and branch, its issue or merge request, and when it last moved.
  */
+/**
+ * The key that sends a message (Settings › Editor › Send with): Ctrl+Enter – the default, Enter makes a
+ * new line – or Enter, with Shift+Enter for a new line. Ctrl+Enter sends either way; a key that only
+ * finishes a word of an input method (Japanese, Chinese …) never sends.
+ */
+function isSendKey(e) {
+  if (e.key !== 'Enter' || e.isComposing) return false;
+  if (e.ctrlKey || e.metaKey) return true;
+  return S.info?.sendKey === 'enter' && !e.shiftKey && !e.altKey;
+}
+const sendHint = () => (S.info?.sendKey === 'enter' ? 'Enter sends · Shift+Enter new line' : 'Ctrl+Enter sends');
+
 function workRows(r) {
   const rows = [];
   const queue = S.queue?.items ?? [];
@@ -351,6 +363,36 @@ function workRow(x) {
   return h('div', { class: `wk${x.kind === 'session' ? ' sess' : ''}${x.on ? ' on' : ''}`, 'data-kind': x.kind },
     link,
     x.kind === 'session' ? h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x.x) }, icon('trash')) : null);
+}
+
+/**
+ * The rail's Model info: a line that opens upwards to the models – each with its name, role and usage
+ * bar (the speed is in its tooltip). Closed, the line keeps one mark per model, so a model that does
+ * not answer is seen at once. Closed by default; the choice is kept in settings.json (ui.modelInfo).
+ */
+function modelInfo(status) {
+  const open = S.info?.modelInfo === true;
+  const okOf = (m) => (m.ok === true ? 'yes' : m.ok === false ? 'no' : 'unknown');
+  const dot = (m) => h('i', { 'data-ok': okOf(m), style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' });
+  const rows = !open ? [] : status.models.length
+    ? status.models.map((m) => {
+        const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
+        const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
+        return h('div', { class: 'model', 'data-usage': m.name, title: `${status.testing ? 'being tested\n' : m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : m.ok === undefined ? 'not tested yet\n' : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
+          h('div', { class: 'mline' }, dot(m), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: 'the Jira work runs on it' }, m.jira) : null),
+          h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
+      })
+    : [h('div', { class: 'model none' }, h('i', {}), 'no model set up')];
+  const toggle = h('button', { type: 'button', class: 'minfo', 'aria-expanded': String(open), 'aria-controls': 'modelinfo', title: open ? 'Hide the models' : 'Show the models and their usage', onclick: () => act(null, async () => {
+    if (S.info) S.info.modelInfo = !open;
+    renderSide();
+    await call('settings.save', { ui: { modelInfo: !open } });
+  }) },
+    h('span', { class: 'mlabel' }, 'Model info'),
+    h('span', { class: 'mdots', 'aria-hidden': 'true' }, status.models.map(dot)),
+    h('span', { class: 'grow' }),
+    icon(open ? 'down' : 'up'));
+  return [h('div', { id: 'modelinfo', class: 'minfolist', hidden: !open }, rows), toggle];
 }
 
 /** Home: the work in its groups, the search on top when it is open. */
@@ -526,15 +568,8 @@ function renderSide() {
     h('div', { class: 'status' },
       // only while a test runs; when it ends the marks say the rest
       status.testing ? h('div', { class: 'testing', role: 'status', 'data-testing': status.testing }, mark('running', 'testing'), status.testing === 'full' ? 'Measuring the models …' : 'Testing the models …') : null,
-      status.models.length
-        ? status.models.map((m) => {
-            const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
-            const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
-            return h('div', { class: 'model', 'data-usage': m.name, title: `${status.testing ? 'being tested\n' : m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : m.ok === undefined ? 'not tested yet\n' : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
-              h('div', { class: 'mline' }, h('i', { 'data-ok': m.ok === true ? 'yes' : m.ok === false ? 'no' : 'unknown', style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' }), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: `the Jira work runs on it` }, m.jira) : null, h('span', { class: 'mval' }, u.measured ? `${u.tps ?? 0}/${u.measured} t/s` : `${u.active}/${u.capacity}`)),
-              h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
-          })
-        : h('div', {}, h('i', {}), 'no model set up'),
+      // Model info: the models with their usage bars, opening upwards; closed by default (Settings keeps the choice)
+      ...modelInfo(status),
       // Settings, then Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
       h('div', { class: 'foot' },
         h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
@@ -1028,10 +1063,10 @@ function sessionScreen(id, projectArg, opts = {}) {
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), menuBtn, h('span', { class: 'grow' }), pill, id ? rightToggle() : null);
   const turns = h('div', { class: 'turns' });
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
-  const PLACEHOLDER = 'Ask, plan or describe a task · $ for skills · Ctrl+Enter sends';
-  const input = h('textarea', { rows: '2', placeholder: PLACEHOLDER, 'aria-label': 'Message' });
+  const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
+  const input = h('textarea', { rows: '2', placeholder: placeholder(), 'aria-label': 'Message' });
   const setMode = () => {
-    input.placeholder = PLACEHOLDER;
+    input.placeholder = placeholder();
   };
   const hint = h('span', { class: 'muted hint', style: 'font-size:12px' });
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
@@ -1042,6 +1077,33 @@ function sessionScreen(id, projectArg, opts = {}) {
   const autoModel = () => (S.status?.models ?? []).find((m) => m.ok !== false && !m.jira)?.name;
   const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), chosen ? chosen : autoModel() ? `Auto · ${autoModel()}` : 'Auto');
   showChoice();
+  // the agent of the session: Settings › Agents › Sessions for a new one; changed here from the next task on
+  let agentChosen = '';
+  const agentSel = h('select', { class: 'modelsel agentsel', 'aria-label': 'Agent', title: 'The agent of this session' });
+  const showAgent = () => {
+    if (agentChosen && agentSel.querySelector(`option[value="${agentChosen}"]`)) agentSel.value = agentChosen;
+    agentSel.disabled = !!data?.running;
+    agentSel.title = data?.running ? 'The agent can be changed when the turn ends' : 'The agent of this session';
+  };
+  call('agents.list').then((d) => {
+    const ok = d.agents.filter((a) => a.installed);
+    set(agentSel, ...ok.map((a) => h('option', { value: a.id }, `Agent: ${a.title}`)));
+    agentChosen ||= (ok.find((a) => a.uses.includes('session')) ?? ok[0])?.id ?? '';
+    showAgent();
+  }).catch(() => undefined);
+  agentSel.addEventListener('change', () => act(null, async () => {
+    const next = agentSel.value;
+    if (id) {
+      try {
+        await call('sessions.setAgent', { id, agent: next });
+      } catch (e) {
+        showAgent();
+        throw e;
+      }
+      toast(`From the next task on: ${agentSel.selectedOptions[0]?.textContent.replace(/^Agent: /, '') ?? next}.`);
+    }
+    agentChosen = next;
+  }));
   // + : a skill of the project or every project, put in the message as $name
   const attachBtn = h('button', { class: 'iconbtn ghost', type: 'button', title: 'Use a skill', 'aria-label': 'Use a skill', 'aria-haspopup': 'menu', onclick: (e) => skillMenu(e.currentTarget) }, icon('attach'));
   // where the session works: the project and its branch (a new session picks the project here)
@@ -1074,7 +1136,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   openBtn.setAttribute('aria-label', 'Open project folder');
   openBtn.className = 'iconbtn ghost';
   const where = id || fixedProject ? projChip : h('span', { class: 'where' }, icon('folder'), projSelect, openBtn);
-  composer.append(h('div', { class: 'row' }, attachBtn, hint, h('span', { class: 'grow' }), where, modelBtn, sendBtn));
+  composer.append(h('div', { class: 'row' }, attachBtn, hint, h('span', { class: 'grow' }), where, agentSel, modelBtn, sendBtn));
   if (fixedProject) {
     titleEl.textContent = fixedProject.name;
     titleEl.title = fixedProject.path;
@@ -1185,7 +1247,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       void asking.answer();
       return;
     }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (isSendKey(e)) {
       e.preventDefault();
       void send();
     }
@@ -1204,7 +1266,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (!id) {
         const project = projSelect.value;
         if (!project) throw new Error('Open a project folder first.');
-        const r = await call('sessions.start', { project, text, model: chosen });
+        const r = await call('sessions.start', { project, text, model: chosen, agent: agentChosen });
         input.value = '';
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
@@ -1453,7 +1515,11 @@ function sessionScreen(id, projectArg, opts = {}) {
         const ta = h('textarea', { class: 'inp', rows: '2', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line}`, placeholder: 'What should the agent change here?' });
         ta.value = editing.draft;
         ta.addEventListener('input', () => (editing.draft = ta.value));
-        ta.addEventListener('keydown', (e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && save(c, ta.value));
+        ta.addEventListener('keydown', (e) => {
+          if (!isSendKey(e)) return;
+          e.preventDefault();
+          save(c, ta.value);
+        });
         out.push(h('div', { class: 'dvc edit' }, h('span', { class: 'muted', style: 'font-size:12px' }, `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} – goes to the agent`), ta,
           h('div', { class: 'pcbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { editing = null; paint(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', onclick: () => save(c, ta.value) }, here ? 'Save comment' : 'Add comment'))));
         window.queueMicrotask(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
@@ -1732,7 +1798,10 @@ function sessionScreen(id, projectArg, opts = {}) {
           await refresh();
         });
         ta.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save({ currentTarget: null });
+          if (isSendKey(e)) {
+            e.preventDefault();
+            save({ currentTarget: null });
+          }
           if (e.key === 'Escape') { planEdit = null; renderTurns(); }
         });
         li.append(h('div', { class: 'pcedit' }, ta, h('div', { class: 'pcbtns' },
@@ -1825,6 +1894,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     paintPill();
     chosen = data.model ?? '';
     showChoice();
+    if (data.agent?.id) agentChosen = data.agent.id;
+    showAgent();
     renderTurns();
     syncComposer();
     renderAside();
@@ -2733,9 +2804,9 @@ function askScreen(id) {
     add(modelBtn, d.models.map((m) => h('option', { value: m.name }, `Model: ${m.name}`)));
     modelBtn.value = chosen;
   }).catch(() => undefined);
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, 'Ctrl+Enter sends · the answer comes from the model only'), h('span', { class: 'grow' }), modelBtn, sendBtn));
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, sendBtn));
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (isSendKey(e)) {
       e.preventDefault();
       void send();
     }
@@ -2823,9 +2894,8 @@ const ACCESS_HELP = {
   jiraToken: { help: 'How Kurultay signs in to Jira. It reads the issues assigned to you and writes comments with it.', values: 'Server / Data Center: a personal access token (Profile › Personal Access Tokens). Cloud: an API token, with your e-mail as user name.', file: 'config.json: jira.token' },
   jiraUser: { help: 'Needed for Jira Cloud (your e-mail) or for a password login instead of a token.', values: 'An e-mail address or user name. Empty with a personal access token.', file: 'config.json: jira.username' },
   jiraMention: { help: 'The word that hands an issue to Kurultay: issues assigned to you whose description contains it are done. A comment with it asks for more on the same issue.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
-  gitRepo: { help: 'Only for the "Test GitLab" button. The Jira work takes the repository from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A repository URL, HTTPS or SSH.', file: 'config.json: gitlab.repo' },
+  gitUrl: { help: 'The address of your GitLab server. The review reads its merge requests, "Test GitLab" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://gitlab.company.local, or https://server/gitlab when GitLab runs under a path.', file: 'config.json: gitlab.url' },
   gitToken: { help: 'Used to clone and push, to open the merge request and to follow its pipeline.', values: 'A GitLab personal or project access token with scope api (read_api is enough to follow pipelines). Empty: git with your own login, merge requests through push options, no pipeline following.', file: 'config.json: gitlab.token' },
-  gitTarget: { help: 'Only for the "Test GitLab" button. The Jira work takes the target branch from each issue.', values: 'A branch name. Empty: the repository\'s default branch.', file: 'config.json: gitlab.targetBranch' },
 };
 
 // one tooltip for the whole window, placed next to the ⓘ it belongs to (never cut off by a card)
@@ -2922,9 +2992,10 @@ function settingControl(d) {
   const changed = () => norm(get()) !== initial;
   const tip = info(d.label, { ...d, def: shownDefault(d), file: `settings.json: ${d.path}` });
   const row = h('div', { class: `setrow t-${d.type}`, 'data-path': d.path },
-    tipOnHover(h('label', { for: id }, d.label), tip),
+    // the unit is part of the name ("Stop following after (min)"): the boxes stay in one line on the right
+    tipOnHover(h('label', { for: id }, d.unit ? `${d.label} (${d.unit})` : d.label), tip),
     tip,
-    h('span', { class: 'ctl' }, input, d.unit ? h('span', { class: 'unit' }, d.unit) : null));
+    h('span', { class: 'ctl' }, input));
   return { row, input, get, put, saved, changed, d };
 }
 
@@ -2934,7 +3005,7 @@ function settingControl(d) {
  * what Kurultay decides is locked with the reason. Saved in settings.json (agentCore.<agent>).
  */
 function agentCore() {
-  const tabs = h('div', { class: 'tags coretabs', role: 'tablist', 'aria-label': 'Agent Core' });
+  const tabs = h('div', { class: 'tabs coretabs', role: 'tablist', 'aria-label': 'Agent Core' });
   const panel = h('div', { class: 'corepanel', role: 'tabpanel' });
   let current = 'opencode';
   let rows = [];
@@ -3162,13 +3233,11 @@ function settingsScreen(tabArg) {
   const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
   panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Mention word', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
   // --- gitlab
-  const gRepo = inp({ placeholder: 'https://gitlab.company.local/team/app.git' });
+  const gUrl = inp({ placeholder: 'https://gitlab.company.local' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
-  const gTarget = inp({ placeholder: 'empty: the default branch' });
   const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
   panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
-    h('div', { class: 'banner info', 'data-gitlab-note': '' }, h('span', {}, h('b', {}, 'Only for testing. '), 'The repository and target branch here are used by "Test GitLab" only. The Jira work takes them from each issue: ', h('code', {}, '@kurultay{repo:<url>,target_branch:<branch>}'), '. The access token is used for the work too (push, merge request).')),
-    h('div', { class: 'card grid-form' }, f('Test repository', gRepo, 'gitRepo'), f('Access token (scope api)', gToken, 'gitToken'), f('Test target branch', gTarget, 'gitTarget')), gitTest.el, tabFields.gitlab);
+    h('div', { class: 'card grid-form' }, f('GitLab address', gUrl, 'gitUrl'), f('Access token (scope api)', gToken, 'gitToken')), gitTest.el, tabFields.gitlab);
   // --- general
   let theme = 'dark';
   const search = h('input', { class: 'inp', type: 'search', placeholder: 'Find a setting – e.g. timeout, build, commands', 'aria-label': 'Find a setting', style: 'flex:1;min-width:220px' });
@@ -3205,12 +3274,23 @@ function settingsScreen(tabArg) {
       await call('settings.save', { textSize: n });
     }) }, n === 100 ? '100 % (default)' : `${n} %`)));
   }
+  // the key that sends a message: Ctrl+Enter by default, Enter for whoever prefers it
+  const sendBtns = h('div', { class: 'tags sizes', role: 'radiogroup', 'aria-label': 'Send with' });
+  function renderSend() {
+    const now = S.info?.sendKey === 'enter' ? 'enter' : 'ctrl-enter';
+    set(sendBtns, ...[['ctrl-enter', 'Ctrl+Enter (default)'], ['enter', 'Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => act(null, async () => {
+      await call('settings.save', { ui: { sendKey: k } });
+      if (S.info) S.info.sendKey = k;
+      renderSend();
+    }) }, label)));
+  }
   const sample = h('div', { class: 'worklog', 'aria-hidden': 'true' }, h('div', { class: 'log', style: 'max-height:none' },
     h('div', { class: 'step t-read' }, h('h3', {}, h('span', { class: 'tt' }, '0:04'), h('span', { class: 'tag' }, 'READ'), h('span', { class: 'what' }, 'reading src/main.c')), h('div', { class: 'ln' }, '42| int main(void) {'))));
   const card = (title, note, ...body) => h('section', { class: 'card', 'aria-label': title, style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:10px' }, h('h2', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--text)' }, title), h('span', { class: 'muted', style: 'font-size:12px' }, note)), ...body);
   panes.editor = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     card('Theme', 'saved in settings.json as "ui.theme"', themeBtns),
     card('Text size', 'the work log, the questions and the answers in the middle · "ui.textSize"', sizeBtns, sample),
+    card('Send with', 'Ctrl+Enter: Enter makes a new line · Enter: Shift+Enter makes a new line · "ui.sendKey"', sendBtns),
   );
   const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px' });
   // --- general: the version and its updates
@@ -3244,7 +3324,7 @@ function settingsScreen(tabArg) {
       models: [...names.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean),
       helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
       jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
-      gitlab: { repo: gRepo.value, token: gToken.value, targetBranch: gTarget.value },
+      gitlab: { url: gUrl.value, token: gToken.value },
     };
   }
   async function save(say) {
@@ -3287,7 +3367,7 @@ function settingsScreen(tabArg) {
     set(names);
     (a.models.length ? a.models : ['']).forEach((m) => addName(m));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
-    gRepo.value = a.gitlab.repo; gToken.value = a.gitlab.token; gTarget.value = a.gitlab.targetBranch;
+    gUrl.value = a.gitlab.url; gToken.value = a.gitlab.token;
     const first = !controls.length;
     if (first) {
       // the settings for special cases stay in settings.json: the screen shows the ones a user changes
@@ -3309,6 +3389,8 @@ function settingsScreen(tabArg) {
     theme = v.theme;
     renderThemes();
     textSize = v.textSize ?? 100;
+    if (S.info && v.sendKey) S.info.sendKey = v.sendKey;
+    renderSend();
     renderSizes();
     showModels(v.checks.models?.rows ?? v.profile, v.checks.models?.at);
     jiraTest.show(v.checks.jira);

@@ -130,6 +130,8 @@ export class AgentHost {
   readonly fence = new NetworkFence();
   private gateway?: LlmGateway;
   private readonly pool = new Map<string, Promise<RunHandle>>();
+  /** the processes that started, by scope: whether the next run has to start one */
+  private readonly started = new Map<string, RunHandle>();
   private routerRef?: Router;
 
   constructor(private readonly opts: AgentHostOptions) {}
@@ -167,10 +169,16 @@ export class AgentHost {
       if (h) this.opts.bus.info?.('agents', `${h.rt.spec.title} had stopped – starting it again`);
       this.pool.delete(id);
     }
+    this.started.delete(id);
     const p = this.start(agent, o);
     this.pool.set(id, p);
-    p.catch(() => this.pool.delete(id));
+    p.then((h) => this.pool.get(id) === p && this.started.set(id, h), () => this.pool.delete(id));
     return p;
+  }
+
+  /** an agent process for the scope runs now: run() hands it over at once, nothing has to start */
+  alive(agent: AgentId, scope: string): boolean {
+    return this.started.get(`${agent}|${scope}`)?.rt.alive === true;
   }
 
   private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
@@ -254,6 +262,7 @@ export class AgentHost {
     const id = `${agent}|${scope}`;
     const p = this.pool.get(id);
     this.pool.delete(id);
+    this.started.delete(id);
     const h = await p?.catch(() => undefined);
     await h?.rt.close();
   }
@@ -261,6 +270,7 @@ export class AgentHost {
   async close(): Promise<void> {
     const all = [...this.pool.values()];
     this.pool.clear();
+    this.started.clear();
     await Promise.all(all.map(async (p) => (await p.catch(() => undefined))?.rt.close()));
     await this.gateway?.close();
     await this.fence.close();

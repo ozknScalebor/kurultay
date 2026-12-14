@@ -43,12 +43,25 @@ describe('desktop service: GitLab by its address alone', () => {
     try {
       seen.length = 0;
       const r = (await svc.call('test.gitlab')) as { rows: Row[]; version: string };
-      assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok'], ['Test repository', 'ok']]);
+      assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
       assert.match(r.rows[2].detail, /3 open merge requests in your projects/);
       assert.ok(seen.length >= 3 && seen.every((s) => s.endsWith(' tok')), seen.join(', '));
       assert.ok(!seen.some((s) => s.includes('/projects/')), 'no project is asked about');
       const st = (await svc.call('status.get')) as { gitlab: string; gitlabOk: boolean };
       assert.deepEqual([st.gitlab, st.gitlabOk], ['GitLab 19.2', true]);
+    } finally {
+      await svc.dispose();
+    }
+  });
+
+  it('a test repository of an earlier version is not tested: its server is the address, and no project is asked about', async () => {
+    config({ repo: `${base.replace('/gitlab', '')}/team/app.git`, url: base, targetBranch: 'dev', token: 'tok' });
+    const svc = new DesktopService({ startupRetryMs: 1, updateExe: null });
+    try {
+      seen.length = 0;
+      const r = (await svc.call('test.gitlab')) as { rows: Row[] };
+      assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
+      assert.ok(!seen.some((s) => s.includes('/projects/') || s.includes('/branches/')), seen.join(', '));
     } finally {
       await svc.dispose();
     }

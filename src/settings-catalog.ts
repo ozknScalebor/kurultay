@@ -137,12 +137,16 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'gitlab.workDir', tab: 'gitlab', section: 'Merge request pipeline', label: 'Clone folder', type: 'text', default: '', example: '~/.kurultay/jira-work',
     help: 'Where the repositories of the Jira work are cloned, with the work tree of every issue.',
     values: 'A folder path. Empty: ~/.kurultay/jira-work.' },
-  { path: 'review.language', tab: 'gitlab', section: 'Review', label: 'Language of the comments', type: 'text', default: 'Turkish', example: 'English',
-    help: 'The language a merge request review writes its comments and its summary in (Review, in the rail). Code, names and technical terms stay as they are.',
-    values: 'A language name: Turkish, English, …' },
+  { path: 'review.language', tab: 'gitlab', section: 'Review', label: 'Language of the comments', type: 'enum', default: 'Turkish',
+    options: [
+      { value: 'Turkish', label: 'Turkish', help: 'The comments, the closing word and the note on the merge request in Turkish (Engelleyici, Önemli, Küçük, Öneri).' },
+      { value: 'English', label: 'English', help: 'The comments, the closing word and the note on the merge request in English (Blocker, Major, Minor, Nit).' },
+    ],
+    help: 'The language a review writes its comments, its closing word and its note on the merge request in – the merge request review and the local review (Review, in the rail). Code, names and technical terms stay as they are.',
+    values: 'Turkish or English.' },
   { path: 'gitlab.url', tab: 'gitlab', section: 'Merge request pipeline', label: 'GitLab address', type: 'text', default: '', example: 'https://gitlab.company.local/gitlab',
-    help: 'The base address of GitLab, needed only when GitLab runs under a path (https://server/gitlab) – the API address is then not the repository\'s host.',
-    values: 'A URL. Empty: taken from the repository URL.' },
+    help: 'The base address of GitLab. Settings › GitLab writes it into config.json, which wins over this one; here it is for a settings.json shared by several people.',
+    values: 'A URL (https://server/gitlab when GitLab runs under a path). Empty: the server of gitlab.repo.' },
 
 
 
@@ -247,7 +251,7 @@ const SHOWN = new Set([
   'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
   'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
-  'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'gitlab.url', 'review.language',
+  'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'review.language',
   'update.url', 'update.check',
 ]);
 for (const d of SETTINGS_CATALOG) if (!SHOWN.has(d.path)) d.advanced = true;

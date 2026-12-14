@@ -12,7 +12,7 @@ import { SkillRegistry } from '../skills/skills.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
-import type { ReviewRunner } from './review-agent.js';
+import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
 import type { Severity } from './reviews.js';
 
 /**
@@ -357,8 +357,8 @@ export class LocalReviews {
     await this.running.get(resolve(root))?.done;
   }
 
-  private language(): string {
-    return this.deps.config().review?.language?.trim() || 'Turkish';
+  private language(): ReviewLanguage {
+    return reviewLanguage(this.deps.config().review?.language);
   }
 
   private async run(st: LocalReviewState, signal: AbortSignal): Promise<void> {
@@ -444,6 +444,7 @@ export class LocalReviews {
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
+      language: this.language(),
       onComment,
       signal,
       onEvent: track,

@@ -58,7 +58,7 @@ describe('desktop service: models that stop answering', () => {
   });
 
   const save = (svc: DesktopService, models: string[]) =>
-    svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } });
+    svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
 
   it('the quick test gives a model that does not answer a short time, once, and goes on with the next one', async () => {
     const svc = service({ quickAnswerMs: 400 });

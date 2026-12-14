@@ -574,7 +574,6 @@ button.info:hover, button.info:focus-visible { border-color: var(--primary); col
 .setrow .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; justify-self: stretch; }
 .setrow .ctl .inp { flex: 1; min-width: 0; height: 32px; }
 .setrow .ctl .inp.num { text-align: right; }
-.setrow .unit { flex: none; font-size: 12px; color: var(--dim); min-width: 28px; }
 .setrow[data-from='config.json'] label::after { content: ' · config.json'; color: var(--yellow); font-size: 12px; }
 textarea.inp.area.fit { resize: none; overflow-y: auto; }
 /* the model of a review: as wide as a model name needs, not the whole row */
@@ -646,7 +645,7 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .skilled .srow[hidden] { display: none; }
 .skilled .tags, .tags.sizes { display: flex; flex-wrap: wrap; gap: 6px; }
 .skilled .tags button, .tags.sizes button { height: 30px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--text2); font-size: 12px; }
-.skilled .tags button[aria-checked="true"], .tags.sizes button[aria-checked="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--bg)); color: var(--cyan-text); font-weight: 600; }
+.skilled .tags button[aria-checked="true"], .tags.sizes button[aria-checked="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--bg)); color: var(--text); font-weight: 600; }
 .skilled .tagnote { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--text2); font-size: 13px; }
 
 /* ---------- the work of a project session, in the conversation ---------- */
@@ -701,8 +700,8 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .qmsg .qfoot { font-size: 12px; }
 .qmsg .qfoot:empty { display: none; }
 .composer.answering { border-color: var(--primary); box-shadow: 0 0 0 1px var(--ring), 0 0 32px var(--glow); }
-.composer .answering { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--cyan-text); min-width: 0; }
-.composer .answering .to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 9px; border: 1px solid var(--cyan); border-radius: 10px; background: var(--cyan-bg); }
+.composer .answering { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); min-width: 0; }
+.composer .answering .to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 9px; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--primary) 10%, var(--bg)); }
 .composer .answering .grow { flex: 1; }
 
 /* ---------- merge request reviews ---------- */
@@ -1000,7 +999,8 @@ nav.side { border-right: 1px solid var(--edge-soft); }
 
 /* the message box and the answers */
 .composer { border: 0; border-radius: var(--rl); background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge), var(--lift); }
-.composer:focus-within { border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent), 0 0 0 3px var(--ring); }
+/* focus: one thin line in the accent – no ring around it */
+.composer:focus-within, .composer.answering { border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 50%, transparent), var(--lift); }
 .bubble { border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent); }
 
 /* numbers: a field as wide as a number, its unit beside it */
@@ -1014,3 +1014,25 @@ nav.side { border-right: 1px solid var(--edge-soft); }
 .worklog h3 .tag { font-weight: 500; opacity: 0.85; }
 .side .iconbtn.del { box-shadow: none; background: transparent; }
 .side .iconbtn.del:hover { background: var(--hover); }
+.coretabs { align-self: flex-start; }
+
+/* the rail's Model info: a quiet line that opens upwards to the models and their usage bars */
+.side .status .minfolist { display: flex; flex-direction: column; gap: 8px; overflow: visible; white-space: normal; }
+.side .status .minfolist[hidden] { display: none; }
+.side .status .minfo { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 28px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r); cursor: pointer; font-size: 12px; color: var(--muted); }
+.side .status .minfo:hover { background: var(--hover); color: var(--text); }
+.side .status .minfo:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.side .status .minfo[aria-expanded='true'] { color: var(--text2); }
+.side .status .minfo .mdots { display: inline-flex; gap: 4px; }
+.side .status .minfo svg { flex: none; }
+
+/* the rail's work rows: a little room between them (a hovered row never touches the one above), and on
+   hover the text makes room for the delete button instead of running under it */
+.side .wk { margin: 2px 0; }
+.side .wk > a { padding: 5px 10px; }
+.side .wk.sess:hover > a, .side .wk.sess:focus-within > a { padding-right: 42px; }
+.side .wk:hover .wr, .side .wk:focus-within .wr { visibility: visible; }
+.side .wk .del { width: 28px; height: 28px; }
+/* a model's line keeps its height whether a tag stands in it or not: the rail above it does not move */
+.side .status .mline { height: 18px; }
+.side .status .mline .jtag { line-height: 14px; }

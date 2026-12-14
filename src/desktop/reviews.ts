@@ -13,7 +13,7 @@ import { SkillRegistry } from '../skills/skills.js';
 import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
-import type { ReviewRunner } from './review-agent.js';
+import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
 
 /**
  * Merge request reviews of the desktop app: the open merge requests of the GitLab server, what
@@ -258,8 +258,8 @@ export class Reviews {
     return new GitLabMrs(this.gitlab(), this.deps.doFetch);
   }
 
-  private language(): string {
-    return this.deps.config().review?.language?.trim() || 'Turkish';
+  private language(): ReviewLanguage {
+    return reviewLanguage(this.deps.config().review?.language);
   }
 
   private file(id: string): string {
@@ -695,6 +695,7 @@ export class Reviews {
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
+      language: this.language(),
       onComment,
       signal,
       onEvent: track,

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The agent per session.** The box of a session has an *Agent* menu beside the model: a new session starts with the agent picked there, a running one takes another agent from its next turn – the new agent hears once what was said before.
+- **The start of a turn is never silent.** The first turn of a project says when it starts the agent and when it records the project folder. Recording a big folder kept the app's core busy, so the work log and the details came late; it now gives way to the rest of the app every few milliseconds.
+- **GitLab by its address.** *Settings › GitLab* asks for the GitLab address and the access token – no test repository, no test target branch, no note above them; the address is no longer asked a second time among the settings below. *Test GitLab* checks the server, the token and the merge requests it can read. A test repository of an earlier version gives the address its server.
+- **The review in Turkish or English.** *Language of the comments* is a choice of the two; the comments, the closing word, the note on the merge request, the request to a silent reviewer and the closing word of a review that found nothing follow it – the local review too.
+- **Send with Enter, if you like.** *Settings › Editor › Send with*: Ctrl+Enter (the default – Enter makes a new line) or Enter (Shift+Enter makes a new line). The boxes say which one sends.
+- **Model info.** The bottom of the sidebar keeps one mark per model; *Model info* opens upwards to each model's name, role and usage bar – without the token counts (the speed is on hover). Closed by default, the choice is kept.
+- **Smaller fixes to the look.** The focused message box has one thin accent line instead of a wide ring; a chosen button's text is in the text colour, not blue in an orange frame; the chosen agent of *Agent Core* stands out; a number's unit is in its name (*Stop following after (min)*), so the boxes stand in one line; the sidebar's rows have room between them, and on hover the delete button no longer covers the time or the tag.
+
 ## v0.5.4
 
 - **A new look on OpenChamber's design.** One family of controls: buttons raised and fields set in (a hairline inside, a short shadow), 28 / 32 px high with 9 px corners; selects with the app's own chevron; the accent as a tint, not a fill; tabs and choices as one pill with the chosen part raised; five text sizes (12–20 px) and no shouting capitals; headings in the text colour; cards set off by tone, not lines; a quieter sidebar. The icons are one set (Lucide), in the same places.

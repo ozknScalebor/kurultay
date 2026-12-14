@@ -112,7 +112,7 @@ describe('desktop service: merge request reviews', () => {
   });
 
   const setup = async (svc: DesktopService, token = gl.token, models = ['reviewer']) => {
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token, targetBranch: '' } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token } } });
     // the GitLab address (its API is not on the repository's host here)
     const file = join(home, 'settings.json');
     const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
@@ -129,7 +129,7 @@ describe('desktop service: merge request reviews', () => {
 
   it('without GitLab set up the list says so; with a wrong token it says what the server answered', async () => {
     const svc = service();
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
     const none = await list(svc);
     assert.deepEqual([none.configured, none.items.length], [false, 0]);
     assert.match(none.error ?? '', /GitLab is not set up: its address is missing/);
@@ -149,7 +149,7 @@ describe('desktop service: merge request reviews', () => {
     const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
     const { url: _url, ...gitlabRest } = kept.gitlab ?? {};
     writeFileSync(file, JSON.stringify({ ...kept, gitlab: gitlabRest, jira: { ...(kept.jira ?? {}), repos: { ABC: 'not a repository', '*': `${gl.url}/team/app.git` } } }));
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: gl.token, targetBranch: '' } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: gl.token } } });
     const viaJira = await list(svc);
     assert.deepEqual([viaJira.configured, viaJira.error], [true, undefined]);
     assert.ok(viaJira.items.length > 0, 'the merge requests are read from the server of the Jira repository');
@@ -442,18 +442,38 @@ describe('desktop service: merge request reviews', () => {
     // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review
     let nudges = 0;
     const nudge = (r: MockRequest) => /\[Kurultay\] Your turn ended without a review/.test(JSON.stringify(r.messages.at(-1)));
-    script = (_step, r) => (nudge(r) ? (nudges++, { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
+    let lastNudge = '';
+    const nudgeEnd = (r: MockRequest) => /(Write every comment and the closing word in \w+\.)/.exec(JSON.stringify(r.messages.at(-1)))?.[1] ?? '';
+    script = (_step, r) => (nudge(r) ? (nudges++, (lastNudge = nudgeEnd(r)), { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
     await svc.call('reviews.start', { id: id(1) });
     const nudged = (await ended(svc, id(1))).review!;
     assert.deepEqual([nudged.status, nudged.summary, nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
     assert.equal(nudges, 1, 'asked once more');
+    assert.equal(lastNudge, 'Write every comment and the closing word in Turkish.', 'the nudge asks in the review\'s language');
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
     // only an empty list of findings, no words: a review that found nothing
     script = () => ({ content: '```json\n[]\n```' });
     await svc.call('reviews.start', { id: id(1) });
     const empty = (await ended(svc, id(1))).review!;
-    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'No findings: the change looks sound.', 0]);
+    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'Bulgu yok: değişiklik sağlam görünüyor.', 0]);
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    // Settings › GitLab › Review › Language of the comments: English – the role, the nudge and the closing word follow it
+    const sfile = join(home, 'settings.json');
+    const withLang = (language: string) => writeFileSync(sfile, JSON.stringify({ ...JSON.parse(readFileSync(sfile, 'utf8')), review: { language } }));
+    withLang('English');
+    let system = '';
+    script = (_step, r) => {
+      system ||= JSON.stringify(r.messages);
+      return nudge(r) ? ((lastNudge = nudgeEnd(r)), { content: '```json\n[]\n```' }) : { content: '' };
+    };
+    await svc.call('reviews.start', { id: id(1) });
+    const english = (await ended(svc, id(1))).review!;
+    assert.deepEqual([english.status, english.summary], ['draft', 'No findings: the change looks sound.']);
+    assert.equal(lastNudge, 'Write every comment and the closing word in English.');
+    assert.match(system, /Write every comment and the closing word in English/);
+    assert.doesNotMatch(system, /in Turkish/);
+    await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+    withLang('Turkish');
     // a reviewer that stays silent when asked again too: failed, with the reason – no empty draft
     nudges = 0;
     script = (_step, r) => (nudge(r) && nudges++, { content: '' });

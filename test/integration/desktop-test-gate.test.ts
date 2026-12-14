@@ -106,7 +106,7 @@ describe('desktop service: no new work while the models are tested', () => {
   });
 
   const save = (svc: DesktopService, models: string[], withJira = false) =>
-    svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: withJira ? jiraUrl : '', token: withJira ? 'pat' : '', username: '', mention: '' }, gitlab: { repo: '', token: '', targetBranch: '' } } }) as Promise<{ view: { configPath: string } }>;
+    svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: withJira ? jiraUrl : '', token: withJira ? 'pat' : '', username: '', mention: '' }, gitlab: { url: '', token: '' } } }) as Promise<{ view: { configPath: string } }>;
   const status = (svc: DesktopService) => svc.call('status.get') as Promise<Status>;
   const marks = async (svc: DesktopService) => (await status(svc)).models.map((m) => [m.name, m.ok]);
   /** the Jira work of a service is stopped and over: it asks the "Jira" nothing more */

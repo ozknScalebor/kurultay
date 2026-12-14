@@ -88,7 +88,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   const doFetch = opts.fetch ?? fetch;
   const server = gl.url?.trim().replace(/\/+$/, '');
   if (!gl.repo && !server) {
-    rows.unshift(row('warn', 'GitLab address', 'not set – enter the GitLab address (and a test repository to test cloning; the Jira work uses the one each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
+    rows.unshift(row('warn', 'GitLab address', 'not set – enter the GitLab address (the Jira work uses the repository each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
     return { at, rows };
   }
   let base: string;
@@ -146,7 +146,6 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   };
   if (!gl.repo) {
     await mergeRequests();
-    head.push(row('ok', 'Test repository', 'not set – cloning and pushing were not tested (enter a repository to test them)'));
     rows.unshift(...head);
     return { at, rows, version };
   }

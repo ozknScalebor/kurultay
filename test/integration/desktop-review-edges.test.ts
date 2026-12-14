@@ -129,7 +129,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
   });
 
   const setup = async (svc: DesktopService, more: Record<string, unknown> = {}) => {
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { repo: '', token: gl.token, targetBranch: '' } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: gl.token } } });
     const file = join(home, 'settings.json');
     const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
     writeFileSync(file, JSON.stringify({ ...settings, gitlab: { ...(settings.gitlab ?? {}), url: gl.url }, review: {}, ...more }));

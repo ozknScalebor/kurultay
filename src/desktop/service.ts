@@ -7,8 +7,9 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
-import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
+import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
+import { gitlabBase } from '../integrations/gitlab-mr.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder, type IssueRunContext, type IssueRunReport } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
@@ -22,7 +23,7 @@ import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
-import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme } from './settings.js';
+import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { LocalReviews, type LocalScope } from './local-review.js';
 import { Reviews, type ReviewState, type Severity } from './reviews.js';
@@ -38,7 +39,7 @@ import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } fro
 import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
 import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
-import { ClosingWord, findingsInText, REVIEW_NUDGE, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
 import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
@@ -603,9 +604,11 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(s('path'));
       case 'sessions.start':
-        return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'));
+        return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'), s('agent'));
       case 'sessions.send':
-        return this.send(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined);
+        return this.send(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+      case 'sessions.setAgent':
+        return this.setAgent(s('id'), s('agent'));
       case 'sessions.setModel':
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
@@ -843,7 +846,7 @@ export class DesktopService extends EventEmitter {
 
   private info() {
     const v = readSettingsView();
-    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
+    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, sendKey: v.sendKey, modelInfo: v.modelInfo, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
   }
 
   /** whether Jira is watched: kept in jira-state.json with the issues */
@@ -917,7 +920,7 @@ export class DesktopService extends EventEmitter {
 
   private saveSettings(p: Record<string, unknown>) {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
-    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, values });
+    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
     this.jiraFetchedAt = 0;
     this.changed('status');
     this.changed('settings');
@@ -925,6 +928,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private async runCheck(kind: 'jira' | 'gitlab'): Promise<CheckResult> {
+    // the screen's test is of the GitLab address and the token: a repository is named by each Jira issue
     let cfg: KurultayConfig | undefined;
     let error: string | undefined;
     try {
@@ -932,7 +936,7 @@ export class DesktopService extends EventEmitter {
     } catch (e) {
       error = errorMessage(e);
     }
-    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : await testGitLab(cfg.gitlab, { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
+    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : await testGitLab(addressOnly(cfg.gitlab), { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
     this.saveCheck(kind, r);
     this.changed('status');
     return r;
@@ -1155,14 +1159,15 @@ export class DesktopService extends EventEmitter {
     return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id) };
   }
 
-  private startSession(project: string, text: string, mode: Turn['mode'], model = '') {
+  private startSession(project: string, text: string, mode: Turn['mode'], model = '', agent = '') {
     if (!text.trim()) throw new Error('write what to do');
     this.checkChoice(model);
+    const use = agent ? this.agentOf(agent) : undefined;
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
     this.notTesting('write');
     const now = new Date().toISOString();
-    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}) };
+    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: text.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...(model ? { model } : {}), ...(use ? { agent: { id: use } } : {}) };
     this.sessions.set(s.id, s);
     const st = loadState();
     rememberWorkspace(st, root);
@@ -1172,9 +1177,10 @@ export class DesktopService extends EventEmitter {
     return { id: s.id };
   }
 
-  private send(id: string, text: string, mode: Turn['mode'], model?: string) {
+  private send(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string) {
     const s = this.get(id);
     if (!text.trim()) throw new Error('write what to do');
+    if (agent && agent !== (s.agent?.id ?? agentFor(this.agentChoice('session')))) this.setAgent(id, agent);
     if (model !== undefined) this.setModel(id, model);
     const live = this.running.get(id);
     if (live) {
@@ -1185,6 +1191,32 @@ export class DesktopService extends EventEmitter {
     this.notTesting('write');
     this.turn(s, text.trim(), mode);
     return { queued: false };
+  }
+
+  /** A bundled agent by its id, one that is in the package. */
+  private agentOf(agent: string): AgentId {
+    if (!isAgentId(agent)) throw new Error(`no such agent: ${agent} – one of ${AGENT_IDS.join(', ')}`);
+    if (!agentInstalled(agent)) throw new Error(`${AGENTS[agent].title} is not in the package`);
+    return agent;
+  }
+
+  /**
+   * The agent of a session (from the next turn on): the new one starts its own conversation and is
+   * told once what was said before; the old one's process for this session is ended. Not while a
+   * turn runs – the agent working on it keeps it to the end.
+   */
+  private setAgent(id: string, agent: string) {
+    const s = this.get(id);
+    const next = this.agentOf(agent);
+    const now = s.agent?.id ?? agentFor(this.agentChoice('session'));
+    if (next === now) return { agent: next };
+    if (this.running.has(id)) throw new Error('the agent can be changed when the turn ends – or stop it first');
+    // the other agent's process of this session is not needed any more (a different agent: nothing waits for it)
+    if (s.agent && isAgentId(s.agent.id)) void this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
+    s.agent = { id: next };
+    this.save(s);
+    this.changed('session', id);
+    return { agent: next };
   }
 
   /** The model of a session: a model name, or '' for the best free model (used from the next turn on). */
@@ -1760,6 +1792,8 @@ export class DesktopService extends EventEmitter {
       const agent = agentFor(s.agent?.id ?? this.agentChoice('session'));
       if (s.agent?.id !== agent) s.agent = { id: agent };
       const host = await this.agentHost();
+      // starting the agent's process takes a few seconds (more on Windows): said, so the screen is not silent
+      if (!host.alive(agent, `session:${s.id}`)) log.step('run', `starting ${AGENTS[agent].title}`, [], { stage: 'agent' });
       h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp() });
       host.pin(h, this.modelKey(router, s.model));
       host.active(h, true);
@@ -1791,6 +1825,8 @@ export class DesktopService extends EventEmitter {
       // the session's id in the name: two sessions' turns of the same second must not share a folder
       t.work = turnWorkDir(stateDir, s.id, t.id);
       mkdirSync(t.work, { recursive: true });
+      // the first record of a project reads all of it (a big one: a while) – said, so the wait is not silent
+      if (!existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
       snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
       before = await snap.take().catch((e: unknown) => {
         log.step('warn', 'git is not available here – the turn\'s changes cannot be shown or discarded', [errorMessage(e)]);
@@ -2664,12 +2700,12 @@ export class DesktopService extends EventEmitter {
       if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) {
         r.onStep?.('asked again for the review – the agent ended without one');
         word = new ClosingWord();
-        stop = await h.rt.prompt(sid, REVIEW_NUDGE);
+        stop = await h.rt.prompt(sid, reviewNudge(r.language));
         if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
         got = take(word.text);
       }
       if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) return { summary: '', status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} ended without a word and without a finding` };
-      const summary = got.rest || (counted.n ? '' : 'No findings: the change looks sound.');
+      const summary = got.rest || (counted.n ? '' : NO_FINDINGS[r.language ?? 'Turkish']);
       return stop === 'end_turn'
         ? { summary, status: 'done', model, steps, agent: title }
         : { summary, status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} stopped: ${stop}` };
@@ -3007,7 +3043,7 @@ export class DesktopService extends EventEmitter {
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
       if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
     };
-    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, cfg.gitlab?.repo || cfg.gitlab?.url ? run('test.gitlab') : undefined, models(), update]);
+    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, gitlabBase(cfg.gitlab ?? {}) ? run('test.gitlab') : undefined, models(), update]);
   }
 
   /** ends the wait of the start-up checks when the app closes */
@@ -3195,4 +3231,23 @@ function repoName(url: string | undefined): string | undefined {
   } catch {
     return url;
   }
+}
+
+/** The GitLab access the connection test uses: the address (gitlab.url, else the server of gitlab.repo) and the token – no repository. */
+export function addressOnly(gitlab: GitLabConfig | undefined): GitLabConfig {
+  const rest: GitLabConfig = { ...(gitlab ?? {}) };
+  const url = gitlabBase(rest);
+  delete rest.repo;
+  delete rest.targetBranch;
+  return url ? { ...rest, url } : rest;
+}
+
+/** the ui preferences of a settings.save: only what was given, each checked */
+function uiPrefs(v: unknown): UiPrefs | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const u = v as Record<string, unknown>;
+  const out: UiPrefs = {};
+  if (u.sendKey === 'enter' || u.sendKey === 'ctrl-enter') out.sendKey = u.sendKey;
+  if (typeof u.modelInfo === 'boolean') out.modelInfo = u.modelInfo;
+  return Object.keys(out).length ? out : undefined;
 }

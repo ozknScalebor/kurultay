@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
+import { gitlabBase } from '../integrations/gitlab-mr.js';
 import { deletePath, getPath, isUnset, OBSOLETE_SETTINGS, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
 
 /**
@@ -17,7 +18,8 @@ export interface AccessForm {
   models: string[];
   helper: { baseUrl: string; models: string[] };
   jira: { url: string; token: string; username: string; mention: string };
-  gitlab: { repo: string; token: string; targetBranch: string };
+  /** the GitLab address (gitlab.url) and the access token; a repository and target branch of an earlier version stay in config.json as they are */
+  gitlab: { url: string; token: string };
 }
 
 /** The General tab: the settings a user changes, in the units the screen shows. */
@@ -31,6 +33,16 @@ export interface GeneralForm {
 }
 
 export type Theme = 'dark' | 'light';
+export type SendKey = 'ctrl-enter' | 'enter';
+
+/** ui.sendKey as the composer uses it: Enter when it says so, else Ctrl+Enter */
+export const sendKeyOf = (v: unknown): SendKey => (v === 'enter' ? 'enter' : 'ctrl-enter');
+
+/** the preferences of the app's own look and feel (settings.json "ui") */
+export interface UiPrefs {
+  sendKey?: SendKey;
+  modelInfo?: boolean;
+}
 
 /** One setting on the screen: its description and its value in the screen's units. */
 export type SettingField = SettingDef & {
@@ -54,6 +66,10 @@ export interface SettingsView {
   theme: Theme;
   /** size of the work area's text in percent (Settings › Editor; 100: the default) */
   textSize: number;
+  /** what sends a message (Settings › Editor): Ctrl+Enter (the default; Enter makes a new line) or Enter (Shift+Enter makes a new line) */
+  sendKey: SendKey;
+  /** the models' lines in the rail (Model info) are open; closed by default */
+  modelInfo: boolean;
   /** every setting with a default (settings.json), described for the screen */
   fields: SettingField[];
   /** settings of an earlier version that are no longer used (Kurultay's own agent): taken out of settings.json at the next save */
@@ -115,6 +131,8 @@ export function readSettingsView(): SettingsView {
   };
   const theme = str(obj(settings.ui).theme) === 'light' ? 'light' : 'dark';
   const textSize = textSizeOf(obj(settings.ui).textSize);
+  const sendKey = sendKeyOf(obj(settings.ui).sendKey);
+  const modelInfo = obj(settings.ui).modelInfo === true;
   const fields: SettingField[] = SETTINGS_CATALOG.map((d) => {
     const inConfig = getPath(raw, d.path);
     const inSettings = getPath(settings, d.path);
@@ -134,11 +152,14 @@ export function readSettingsView(): SettingsView {
       models: strings(raw.models ?? ep0.models).map(filled).filter(Boolean),
       helper: { baseUrl: filled(str(helper.baseUrl)), models: strings(helper.models).map(filled).filter(Boolean) },
       jira: { url: filled(str(jira.url)), token: filled(str(jira.token)), username: filled(str(jira.username)), mention: str(jira.mention) },
-      gitlab: { repo: filled(str(gitlab.repo)), token: filled(str(gitlab.token)), targetBranch: str(gitlab.targetBranch) },
+      // the address: config.json's, else settings.json's, else the server of an earlier version's test repository
+      gitlab: { url: filled(str(gitlab.url)) || str(getPath(settings, 'gitlab.url')) || (gitlabBase({ repo: filled(str(gitlab.repo)) }) ?? ''), token: filled(str(gitlab.token)) },
     },
     general,
     theme,
     textSize,
+    sendKey,
+    modelInfo,
     fields,
     obsolete: obsoleteIn(settings),
   };
@@ -183,7 +204,12 @@ export function toScreen(d: SettingDef, v: unknown): unknown {
       return typeof v === 'boolean' ? v : d.default === true;
     case 'enum':
       // a value the list does not have (syntaxCheck as a map of commands) is shown as "custom"
-      return typeof v === 'string' && d.options?.some((o) => o.value === v) ? v : v === undefined ? d.default : 'custom';
+      if (typeof v === 'string') {
+        // written by hand in another case ("english"): the option it names
+        const o = d.options?.find((x) => x.value === v) ?? d.options?.find((x) => x.value.toLowerCase() === v.trim().toLowerCase());
+        if (o) return o.value;
+      }
+      return v === undefined ? d.default : 'custom';
     case 'list':
       return Array.isArray(v) ? v.map(String) : [];
     case 'json':
@@ -305,9 +331,7 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;
   // the branch prefix is no longer set on the screen: an old one is dropped (branches are kurultay/<KEY>-<words>)
-  section('gitlab', { repo: a.gitlab.repo, token: a.gitlab.token, branchPrefix: '' });
-  // an empty target branch means "the default branch": kept as "" when the section exists
-  if (out.gitlab) (out.gitlab as Record<string, unknown>).targetBranch = a.gitlab.targetBranch.trim();
+  section('gitlab', { url: String(a.gitlab.url ?? '').replace(/\/+$/, ''), token: a.gitlab.token, branchPrefix: '' });
   return out;
 }
 
@@ -338,7 +362,7 @@ export interface SaveResult {
 }
 
 /** Write the screen's values: config.json (access) and settings.json (general, theme). */
-export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; textSize?: number; values?: Record<string, unknown> }): SaveResult {
+export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; textSize?: number; ui?: UiPrefs; values?: Record<string, unknown> }): SaveResult {
   const problems: string[] = [];
   if (input.access) {
     let raw: Record<string, unknown> = {};
@@ -358,7 +382,7 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     }
     writeJson(userConfigPath(), next);
   }
-  if (input.general || input.theme || input.textSize !== undefined) {
+  if (input.general || input.theme || input.textSize !== undefined || input.ui) {
     ensureSettingsFile();
     let s: Record<string, unknown> = {};
     try {
@@ -366,7 +390,12 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     } catch {
       /* replaced */
     }
-    writeJson(settingsPath(), applyGeneral(s, input.general ?? {}, input.theme, input.textSize));
+    const next = applyGeneral(s, input.general ?? {}, input.theme, input.textSize);
+    const ui: Record<string, unknown> = { ...obj(next.ui) };
+    if (input.ui?.sendKey !== undefined) ui.sendKey = sendKeyOf(input.ui.sendKey);
+    if (typeof input.ui?.modelInfo === 'boolean') ui.modelInfo = input.ui.modelInfo;
+    if (Object.keys(ui).length) next.ui = ui;
+    writeJson(settingsPath(), next);
   }
   if (input.values && Object.keys(input.values).length) {
     ensureSettingsFile();

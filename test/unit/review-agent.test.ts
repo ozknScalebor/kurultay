@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ClosingWord, findingsInText, reviewTool, toComment } from '../../src/desktop/review-agent.js';
+import { ClosingWord, findingsInText, NO_FINDINGS, REVIEW_NUDGE, reviewLanguage, reviewNudge, reviewTool, toComment } from '../../src/desktop/review-agent.js';
 
 /** How a review by a bundled agent gives its findings: the tool's arguments, or JSON at the end of its message. */
+
+describe('review language', () => {
+  it('review.language is Turkish or English: English (in any case, or İngilizce) is English, anything else the default Turkish', () => {
+    for (const v of ['English', 'english', ' ENGLISH ', 'İngilizce', 'ingilizce', 'en']) assert.equal(reviewLanguage(v), 'English', v);
+    for (const v of ['Turkish', 'turkish', 'Türkçe', '', undefined, 42, 'German', 'enough']) assert.equal(reviewLanguage(v), 'Turkish', String(v));
+  });
+  it('the nudge and the closing word of a review that found nothing are in its language', () => {
+    assert.equal(reviewNudge('English'), `${REVIEW_NUDGE} Write every comment and the closing word in English.`);
+    assert.equal(reviewNudge(), `${REVIEW_NUDGE} Write every comment and the closing word in Turkish.`);
+    assert.deepEqual(NO_FINDINGS, { Turkish: 'Bulgu yok: değişiklik sağlam görünüyor.', English: 'No findings: the change looks sound.' });
+  });
+});
 
 describe('review by an agent: its findings', () => {
   it('a finding from the tool\'s arguments: the path made relative, an unknown severity is minor, what is missing is said', () => {
