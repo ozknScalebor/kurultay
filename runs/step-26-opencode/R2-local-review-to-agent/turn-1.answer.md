@@ -1,0 +1,1 @@
+Düzeltildi: `src/humanize/bounds.py:6` içinde üst sınır aşımında artık `high` döndürülüyor, böylece `limit(10, 0, 5)` beklendiği gibi 5 döndürür.

@@ -1,0 +1,127 @@
+## Work – 10 steps (0:28) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:07 READ reading D:/a/_temp/run-work/nanogui/nanogui
+    .appveyor.yml
+    .git/
+    .gitignore
+    .gitmodules
+    .travis.yml
+    CMakeLists.txt
+    CONTRIBUTING.rst
+    docs/
+    ext/
+    include/
+    LICENSE.txt
+    python/
+    README.rst
+    resources/
+    src/
+0:07 READ reading .gitmodules
+    [submodule "ext/nanovg"]
+        path = ext/nanovg
+        url = https://github.com/wjakob/nanovg
+    [submodule "ext/glfw"]
+        path = ext/glfw
+        url = https://github.com/wjakob/glfw
+    [submodule "ext/eigen"]
+        path = ext/eigen
+        url = https://github.com/eigenteam/eigen-git-mirror.git
+        shallow = true
+    [submodule "ext/pybind"]
+        path = ext/pybind11
+        url = https://github.com/pybind/pybind11
+0:09 READ reading ext
+    coro/
+    eigen/
+    glad/
+    glfw/
+    nanovg/
+    pybind11/
+0:09 SEARCH searching: nanovg|glfw|eigen|pybind
+    Found 100 matches (more matches available)
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp:
+      Line 298:             double time = glfwGetTime();
+    
+      Line 317:                 double time = glfwGetTime();
+    
+      Line 527:         glfwSetClipboardString(sc->glfwWindow(),
+    
+      Line 539:     const char* cbstr = glfwGetClipboardString(sc->glfwWindow());
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\common.cpp:
+      Line 48:     glfwSetErrorCallback(
+    
+      Line 56:     if (!glfwInit())
+    
+      Line 59:     glfwSetTime(0);
+    
+      Line 81:                     glfwPostEmptyEvent();
+    
+      Line 94:                 } else if (glfwWindowShouldClose(screen->glfwWindow())) {
+    
+      Line 109:             glfwWaitEvents();
+    
+      Line 113:         glfwPollEvents();
+    
+      Line 132:     glfwTerminate();
+    
+    
+    D:\a\_temp\run-work\nanogui\nanogui\src\screen.cpp:
+      Line 35: #  include <GLFW/glfw3native.h>
+    
+      Line 40: #include <nanovg_gl.h>
+    
+      Line 53:     HWND hWnd = glfwGetWin32Window(window);
+    
+      Line 117:     glfwGetFramebufferSize(window, &fbSize[0], &fbSize[1]);
+    
+      Line 118:     glfwGetWindowSize(window, &size[0], &size[1]);
+    
+      Line 141:     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, glMajor);
+    
+      Line 142:     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, glMinor);
+    
+      Line 143:     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+    
+      Line 144:     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    
+      Line 146:     glfwWindowHint(GLFW_SAMPLES, nSamples);
+    
+      Line 147:     glfwWindowHint(GLFW_RED_BITS, colorBits);
+    
+      Line 148:     glfwWindowHint(GLFW_GREEN_BITS, colorBits);
+    
+      Line 149:     glfwWindowHint(GLFW_BLUE_BITS, colorBits);
+    
+      Line 150:     glfwWindowHint(GLFW_ALPHA_BITS, alphaBits);
+    
+      Line 151:     glfwWindowHint(GLFW_STENCIL_BITS, stencilBits);
+    
+0:12 RUN running `Get-ChildItem -LiteralPath ext\nanovg, ext\glfw, ext\eigen, ext\pybind11 | Select-Object FullName`
+    (no output)
+0:12 WAIT the agent asks: The agent wants to run: Get-ChildItem -LiteralPath ext\nanovg, ext\glfw, ext\eigen, ext\pybind11 | Select-Object FullName (D:\a\_temp\run-work\nanogui\nanogui)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: Get-ChildItem -LiteralPath ext\nanovg, ext\glfw, ext\eigen, ext\pybind11 | Select-Object FullName (D:\a\_temp\run-work\nanogui\nanogui)
+0:20 SEARCH searching: add_subdirectory|include_directories
+    Found 8 matches
+    D:\a\_temp\run-work\nanogui\nanogui\CMakeLists.txt:
+      Line 81: add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/ext/glfw" "ext_build/glfw")
+    
+      Line 215:   include_directories(ext/glad/include)
+    
+      Line 231:   include_directories(/usr/local/include)
+    
+      Line 234:     include_directories(/usr/X11R6/include/)
+    
+      Line 259: include_directories(${NANOGUI_EIGEN_INCLUDE_DIR} ext/glfw/include ext/nanovg/src include ${CMAKE_CURRENT_BINARY_DIR})
+    
+      Line 287: include_directories(${CMAKE_CURRENT_BINARY_DIR})
+    
+      Line 299:   include_directories(ext/coro)
+    
+      Line 461:   include_directories("ext/pybind11/include" ${PYTHON_INCLUDE_DIR})

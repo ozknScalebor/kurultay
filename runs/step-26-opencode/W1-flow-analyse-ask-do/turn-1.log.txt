@@ -1,0 +1,518 @@
+## Work – 12 steps (0:24) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:03 MODEL OpenCode 1.19.6 works on it
+0:06 READ reading D:/a/_temp/run-work/humanize/humanize
+    .git/
+    .github/
+    .gitignore
+    .pre-commit-config.yaml
+    .readthedocs.yml
+    .yamlfmt.yaml
+    docs/
+    LICENCE
+    mkdocs.yml
+    pyproject.toml
+    README.md
+    RELEASING.md
+    requirements-mypy.txt
+    scripts/
+    src/
+    tests/
+    tox.ini
+0:06 SEARCH searching: glob
+    D:\a\_temp\run-work\humanize\humanize\tox.ini
+    D:\a\_temp\run-work\humanize\humanize\tests\__init__.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_time.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_lists.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_filesize.py
+    D:\a\_temp\run-work\humanize\humanize\tests\test_benchmarks.py
+    D:\a\_temp\run-work\humanize\humanize\LICENCE
+    D:\a\_temp\run-work\humanize\humanize\docs\time.md
+    D:\a\_temp\run-work\humanize\humanize\docs\requirements.txt
+    D:\a\_temp\run-work\humanize\humanize\docs\number.md
+    D:\a\_temp\run-work\humanize\humanize\docs\lists.md
+    D:\a\_temp\run-work\humanize\humanize\docs\index.md
+    D:\a\_temp\run-work\humanize\humanize\docs\i18n.md
+    D:\a\_temp\run-work\humanize\humanize\docs\filesize.md
+    D:\a\_temp\run-work\humanize\humanize\docs\css\code_select.css
+    D:\a\_temp\run-work\humanize\humanize\.yamlfmt.yaml
+    D:\a\_temp\run-work\humanize\humanize\.readthedocs.yml
+    D:\a\_temp\run-work\humanize\humanize\.pre-commit-config.yaml
+    D:\a\_temp\run-work\humanize\humanize\.gitignore
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\__init__.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\time.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\number.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\lists.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\i18n.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__pycache__\filesize.cpython-312.pyc
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__init__.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\py.typed
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\number.py
+    D:\a\_temp\run-work\humanize\humanize\requirements-mypy.txt
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\filesize.py
+    D:\a\_temp\run-work\humanize\humanize\RELEASING.md
+    D:\a\_temp\run-work\humanize\humanize\README.md
+    D:\a\_temp\run-work\humanize\humanize\pyproject.toml
+    D:\a\_temp\run-work\humanize\humanize\mkdocs.yml
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\i18n.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\lists.py
+    D:\a\_temp\run-work\humanize\humanize\scripts\update-translations.sh
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\test.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\require-pr-label.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\release.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\release-drafter.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\profile-pr-authors.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\profile-issue-authors.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\lint.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\labels.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\docs.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\benchmark.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\workflows\actions.lock
+    D:\a\_temp\run-work\humanize\humanize\.github\renovate.json
+    D:\a\_temp\run-work\humanize\humanize\.github\release-drafter.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\PULL_REQUEST_TEMPLATE.md
+    D:\a\_temp\run-work\humanize\humanize\.github\labels.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\ISSUE_TEMPLATE.md
+    D:\a\_temp\run-work\humanize\humanize\.github\FUNDING.yml
+    D:\a\_temp\run-work\humanize\humanize\.github\CONTRIBUTING.md
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\zh_HK\LC_MESSAGES\humanize.po
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\eu\LC_MESSAGES\humanize.po
+0:09 READ reading README.md
+    # humanize
+    
+    [![PyPI version](https://img.shields.io/pypi/v/humanize.svg?logo=pypi&logoColor=FFE873)](https://pypi.org/project/humanize/)
+    [![Supported Python versions](https://img.shields.io/pypi/pyversions/humanize.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/humanize/)
+    [![Documentation Status](https://readthedocs.org/projects/python-humanize/badge/?version=latest)](https://humanize.readthedocs.io/en/latest/?badge=latest)
+    [![PyPI downloads](https://img.shields.io/pypi/dm/humanize.svg)](https://pypistats.org/packages/humanize)
+    [![GitHub Actions status](https://github.com/python-humanize/humanize/workflows/Test/badge.svg)](https://github.com/python-humanize/humanize/actions)
+    [![codecov](https://codecov.io/gh/python-humanize/humanize/branch/main/graph/badge.svg)](https://codecov.io/gh/python-humanize/humanize)
+    [![MIT License](https://img.shields.io/github/license/python-humanize/humanize.svg)](LICENCE)
+    
+    This modest package contains various common humanization utilities, like turning a
+    number into a fuzzy human-readable duration ("3 minutes ago") or into a human-readable
+    size or throughput. It is localized to:
+    
+    - Arabic
+    - Basque
+    - Bengali
+    - Brazilian Portuguese
+    - Catalan
+    - Danish
+    - Dutch
+    - Esperanto
+    - European Portuguese
+    - Finnish
+    - French
+    - German
+    - Greek
+    - Hebrew
+    - Hindi
+    - Indonesian
+    - Italian
+    - Japanese
+    - Klingon
+    - Korean
+    - Latvian
+    - Norwegian
+    - Persian
+    - Polish
+    - Russian
+    - Simplified Chinese
+    - Sinhala
+    - Slovak
+    - Slovenian
+    - Spanish
+    - Swedish
+    - Turkish
+    - Ukrainian
+    - Uzbek
+    - Vietnamese
+    
+    ## API reference
+    
+    [https://humanize.readthedocs.io](https://humanize.readthedocs.io/)
+    
+    <!-- usage-start -->
+    
+    ## Installation
+    
+    ### From PyPI
+    
+0:10 READ reading pyproject.toml
+    [build-system]
+    build-backend = "hatchling.build"
+    requires = [
+      "hatch-vcs",
+      "hatchling>=1.27",
+    ]
+    
+    [project]
+    name = "humanize"
+    description = "Python humanize utilities"
+    readme = "README.md"
+    keywords = [
+      "humanize time size",
+    ]
+    license = "MIT"
+    license-files = [ "LICENCE" ]
+    maintainers = [ { name = "Hugo van Kemenade" } ]
+    authors = [ { name = "Jason Moiron", email = "jmoiron@jmoiron.net" } ]
+    requires-python = ">=3.11"
+    classifiers = [
+      "Development Status :: 5 - Production/Stable",
+      "Intended Audience :: Developers",
+      "Operating System :: OS Independent",
+      "Programming Language :: Python",
+      "Programming Language :: Python :: 3 :: Only",
+      "Programming Language :: Python :: 3.11",
+      "Programming Language :: Python :: 3.12",
+      "Programming Language :: Python :: 3.13",
+      "Programming Language :: Python :: 3.14",
+      "Programming Language :: Python :: 3.15",
+      "Programming Language :: Python :: 3.16",
+      "Programming Language :: Python :: Implementation :: CPython",
+      "Programming Language :: Python :: Implementation :: PyPy",
+      "Topic :: Text Processing",
+      "Topic :: Text Processing :: General",
+    ]
+    dynamic = [ "version" ]
+    optional-dependencies.tests = [
+      "freezegun",
+      "pytest>=9",
+      "pytest-benchmark",
+      "pytest-codspeed",
+      "pytest-cov",
+    ]
+    urls."Issue tracker" = "https://github.com/python-humanize/humanize/issues"
+    urls."Release notes" = "https://github.com/python-humanize/humanize/releases"
+    urls.Documentation = "https://humanize.readthedocs.io/"
+    urls.Funding = "https://github.com/sponsors/hugovk"
+    urls.Homepage = "https://github.com/python-humanize/humanize"
+    urls.Source = "https://github.com/python-humanize/humanize"
+    
+    [tool.hatch]
+    version.source = "vcs"
+    version.raw-options.local_scheme = "no-local-version"
+    build.artifacts = [ "*.mo" ]
+    build.hooks.vcs.version-file = "src/humanize/_version.py"
+    
+    [tool.ruff]
+    fix = true
+    lint.extend-select = [
+0:10 READ reading src/humanize/__init__.py
+    """Main package for humanize."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {
+        "humanize._version",
+        "humanize.filesize",
+        "humanize.i18n",
+        "humanize.lists",
+        "humanize.number",
+        "humanize.time",
+    }
+    
+    from humanize.filesize import naturalsize
+    from humanize.i18n import activate, deactivate, decimal_separator, thousands_separator
+    from humanize.lists import natural_list
+    from humanize.number import (
+        apnumber,
+        clamp,
+        fractional,
+        intcomma,
+        intword,
+        metric,
+        ordinal,
+        scientific,
+    )
+    from humanize.time import (
+        naturaldate,
+        naturalday,
+        naturaldelta,
+        naturaltime,
+        precisedelta,
+    )
+    
+    from ._version import __version__
+    
+    __all__ = [
+        "__version__",
+        "activate",
+        "apnumber",
+        "clamp",
+        "deactivate",
+        "decimal_separator",
+        "fractional",
+        "intcomma",
+        "intword",
+        "metric",
+        "natural_list",
+        "naturaldate",
+        "naturalday",
+        "naturaldelta",
+        "naturalsize",
+        "naturaltime",
+        "ordinal",
+        "precisedelta",
+        "scientific",
+        "thousands_separator",
+    ]
+0:12 READ reading src/humanize/time.py
+    """Time humanizing functions.
+    
+    These are largely borrowed from Django's `contrib.humanize`.
+    """
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"humanize.i18n", "humanize.number"}
+    
+    from enum import Enum
+    from functools import total_ordering
+    
+    from .i18n import _gettext as _
+    from .i18n import _ngettext
+    from .number import intcomma
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        import datetime as dt
+        from collections.abc import Iterable
+        from typing import Any
+    
+    __all__ = [
+        "naturaldate",
+        "naturalday",
+        "naturaldelta",
+        "naturaltime",
+        "precisedelta",
+    ]
+    
+    
+    @total_ordering
+    class Unit(Enum):
+        MICROSECONDS = 0
+        MILLISECONDS = 1
+        SECONDS = 2
+        MINUTES = 3
+        HOURS = 4
+        DAYS = 5
+        MONTHS = 6
+        YEARS = 7
+    
+        def __lt__(self, other: Any) -> Any:
+            if self.__class__ is other.__class__:
+                return self.value < other.value
+            return NotImplemented
+    
+    
+    def _now() -> dt.datetime:
+        import datetime as dt
+    
+        return dt.datetime.now()  # naive local time is intentional
+    
+    
+    def _abs_timedelta(delta: dt.timedelta) -> dt.timedelta:
+        """Return an "absolute" value for a timedelta, always representing a time distance.
+    
+        Args:
+            delta (datetime.timedelta): Input timedelta.
+    
+0:12 READ reading src/humanize/number.py
+    """Humanizing functions for numbers."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"bisect"}
+    
+    import bisect
+    
+    from .i18n import _gettext as _
+    from .i18n import _gettext_noop as N_
+    from .i18n import _ngettext, decimal_separator, thousands_separator
+    from .i18n import _ngettext_noop as NS_
+    from .i18n import _pgettext as P_
+    from .i18n import _pgettext_noop as PS_
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        from collections.abc import Callable
+        from typing import TypeAlias
+    
+        # This type can be better defined by typing.SupportsFloat
+        # but that's a Python 3.8 only typing option.
+        NumberOrString: TypeAlias = float | str
+    
+    
+    _SUPERSCRIPT_MAP = {
+        "0": "⁰",
+        "1": "¹",
+        "2": "²",
+        "3": "³",
+        "4": "⁴",
+        "5": "⁵",
+        "6": "⁶",
+        "7": "⁷",
+        "8": "⁸",
+        "9": "⁹",
+        "-": "⁻",
+    }
+    _SUPERSCRIPT_TRANS = str.maketrans(_SUPERSCRIPT_MAP)
+    
+    _ORDINAL_SUFFIXES = {
+        "male": (
+            PS_("0 (male)", "th"),
+            PS_("1 (male)", "st"),
+            PS_("2 (male)", "nd"),
+            PS_("3 (male)", "rd"),
+            PS_("4 (male)", "th"),
+            PS_("5 (male)", "th"),
+            PS_("6 (male)", "th"),
+            PS_("7 (male)", "th"),
+            PS_("8 (male)", "th"),
+            PS_("9 (male)", "th"),
+        ),
+        "female": (
+            PS_("0 (female)", "th"),
+            PS_("1 (female)", "st"),
+            PS_("2 (female)", "nd"),
+            PS_("3 (female)", "rd"),
+            PS_("4 (female)", "th"),
+            PS_("5 (female)", "th"),
+0:12 READ reading src/humanize/filesize.py
+    """Bits and bytes related humanization."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"humanize.i18n"}
+    
+    from humanize.i18n import _gettext as _
+    from humanize.i18n import _gettext_noop as N_
+    
+    suffixes = {
+        "decimal": (
+            N_("kB"),
+            N_("MB"),
+            N_("GB"),
+            N_("TB"),
+            N_("PB"),
+            N_("EB"),
+            N_("ZB"),
+            N_("YB"),
+            N_("RB"),
+            N_("QB"),
+        ),
+        "binary": (
+            N_("KiB"),
+            N_("MiB"),
+            N_("GiB"),
+            N_("TiB"),
+            N_("PiB"),
+            N_("EiB"),
+            N_("ZiB"),
+            N_("YiB"),
+            N_("RiB"),
+            N_("QiB"),
+        ),
+        "gnu": "KMGTPEZYRQ",
+    }
+    
+    
+    def naturalsize(
+        value: float | str,
+0:12 READ reading src/humanize/i18n.py
+    """Activate, get and deactivate translations."""
+    
+    from __future__ import annotations
+    
+    import gettext as gettext_module
+    from threading import local
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        import os
+        import pathlib
+    
+    __all__ = ["activate", "deactivate", "decimal_separator", "thousands_separator"]
+    
+    _TRANSLATIONS: dict[str | None, gettext_module.NullTranslations] = {
+        None: gettext_module.NullTranslations()
+    }
+    _CURRENT = local()
+    
+    
+    # Mapping of locale to thousands separator
+    _THOUSANDS_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ".",
+        "fr_FR": " ",
+        "it_IT": ".",
+        "pt_BR": ".",
+        "hu_HU": " ",
+        "lv": " ",
+        "tr_TR": ".",
+    }
+    
+    # Mapping of locale to decimal separator
+    _DECIMAL_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ",",
+        "fr_FR": ",",
+        "it_IT": ",",
+        "pt_BR": ",",
+        "hu_HU": ",",
+        "lv": ",",
+        "tr_TR": ",",
+    }
+    
+    
+    def _get_default_locale_path() -> pathlib.Path | None:
+        package = __spec__ and __spec__.parent
+        if not package:
+            return None
+    
+        import importlib.resources
+    
+        with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+            return pkg / "locale"
+    
+    
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+0:13 READ reading src/humanize/lists.py
+    """Lists related humanization."""
+    
+    from __future__ import annotations
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        from collections.abc import Iterable
+        from typing import Any
+    
+    __all__ = ["natural_list"]
+    
+    
+    def natural_list(items: Iterable[Any]) -> str:
+        """Natural list.
+    
+        Convert an iterable of items into a human-readable string with commas and 'and'.
+    
+        Examples:
+            >>> natural_list(["one", "two", "three"])
+            'one, two and three'
+            >>> natural_list(["one", "two"])
+            'one and two'
+            >>> natural_list(["one"])
+            'one'
+    
+        Args:
+            items (Iterable): An iterable of items.
+    
+        Returns:
+            str: A string with commas and 'and' in the right places.

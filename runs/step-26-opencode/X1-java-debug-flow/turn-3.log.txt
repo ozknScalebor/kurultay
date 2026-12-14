@@ -1,0 +1,70 @@
+## Work – 19 steps (2:00) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:30 WAIT still working
+1:23 READ reading src/siparis/Kalem.java
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+1:25 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,1 +1,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+1:29 EDIT editing C:/Users/RUNNER~1/AppData/Local/Temp/opencode/Probe.java
+1:29 WAIT the agent asks: The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\Probe.java, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to do this: C:\Users\RUNNER~1\AppData\Local\Temp\opencode (C:\Users\RUNNER~1\AppData\Local\Temp\opencode\Probe.java, C:\Users\RUNNER~1\AppData\Local\Temp\opencode)
+1:32 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && javac -cp out -d "$env:TEMP\opencode" "$env:TEMP\opencode\Probe.java" && java -cp "out;$env:TEMP\opencode" Probe`
+    satir tutari : 50.745
+    siparis toplam: 50.75
+    Kitap        x3      50.75 TL
+    Toplam               50.75 TL
+1:32 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && javac -cp out -d "$env:TEMP\opencode" "$env:TEMP\opencode\Probe.java" && java -cp "out;$env:TEMP\opencode" Probe (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && javac -cp out -d "$env:TEMP\opencode" "$env:TEMP\opencode\Probe.java" && java -cp "out;$env:TEMP\opencode" Probe (D:\a\_temp\run-work\java-siparis\java-siparis)
+1:50 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -3,3 +3,5 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "3 books with 15% discount");
+1:52 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   3 books with 15% discount
+    all tests passed
+    
+1:52 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:52 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+1:55 RUN running `Remove-Item -LiteralPath "$env:TEMP\opencode\Probe.java", "$env:TEMP\opencode\Probe.class" -ErrorAction SilentlyContinue; Remove-Item -LiteralPath "out" -Recurse -Force`
+    (no output)
+1:55 WAIT the agent asks: The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\Probe.java", "$env:TEMP\opencode\Probe.class" -ErrorAction SilentlyContinue; Remove-Item -LiteralPath "out" -Recurse -Force (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:56 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\Probe.java", "$env:TEMP\opencode\Probe.class" -ErrorAction SilentlyContinue; Remove-Item -LiteralPath "out" -Recurse -Force (D:\a\_temp\run-work\java-siparis\java-siparis)
+2:00 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +2/-0

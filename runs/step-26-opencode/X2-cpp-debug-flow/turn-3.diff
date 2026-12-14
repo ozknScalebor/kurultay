@@ -1,0 +1,23 @@
+--- a/src/ring.hpp
++++ b/src/ring.hpp
+@@ -22,7 +22,7 @@
+     if (count_ == 0) return 0.0;
+     double sum = 0.0;
+     for (std::size_t i = 0; i < count_; ++i) sum += data_[i];
+-    return sum / N;
++    return sum / count_;
+   }
+ 
+   // The newest sample.
+--- a/tests/test_ring.cpp
++++ b/tests/test_ring.cpp
+@@ -25,6 +25,9 @@
+   eq(5.0, r.last(), "the newest sample");
+   olcum::Ring<4> empty;
+   eq(0.0, empty.average(), "an empty ring");
++  olcum::Ring<8> partial;
++  for (double v : {10.0, 20.0, 30.0}) partial.push(v);
++  eq(20.0, partial.average(), "a partially filled ring");
+   if (failed) {
+     std::printf("%d test(s) failed\n", failed);
+     return 1;

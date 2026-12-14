@@ -1,0 +1,3 @@
+Sebebi `src/ring.hpp:25` satırında: `average()` toplamı mevcut örnek sayısı olan `count_` yerine diziye sığan sabit `N` (8) sayısına bölüyor.
+
+Cihaz açıldığında halka boş; ilk örnek geldiğinde `count_ = 1` ama sonuç yine de 8'e bölünüyor, yani örneğin ilk ölçüm 100 ise ekranda 12,5 görünüyor. Halka 8 örnekle dolana kadar ortalama gerçek değerin `count_/8` katı kadar düşük çıkıyor; dolunca bölme doğru hale geldiği için değer kendiliğinden düzeliyor. Düzeltmek gerekirse `sum / count_` olmalı — henüz bir şey değiştirmedim.

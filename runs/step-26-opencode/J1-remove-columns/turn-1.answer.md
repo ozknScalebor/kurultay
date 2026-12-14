@@ -1,0 +1,3 @@
+Tamamlandı. Merge aracındaki dosya tablosundan **Size** (`LongColumn.SIZE`) ve **Last modified** (`LongColumn.LAST_MODIFIED`) sütunlarını kaldırdım; artık tabloda Name, Pages, page ranges ve selected pages sütunları var (pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:49). Kullanılmayan `LongColumn` import'unu da sildim.
+
+Not: Maven derlemeyi doğrulayamadım – projenin üst POM'u (`com.soberlemur:soberlemur-parent:1.0.26`) yerel depoda yok ve indirme yapmadım; düzenleme yalnızca mevcut sütunların listeden çıkarılması olduğundan derlemeyi etkilemesi beklenmiyor.

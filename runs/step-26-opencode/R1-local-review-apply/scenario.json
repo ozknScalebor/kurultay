@@ -1,0 +1,80 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "opencode",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T07:32:13.425Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797233533425\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "OpenCode 1.19.6",
+    "summary": "Bu değişiklik iki şey yapıyor: 87 dosyanın içeriğini satır satır birebir aynı tutup tamamını LF'den CRLF'e çeviriyor ve `src/humanize/bounds.py` adında 7 satırlık yeni bir modül ekliyor (bu modül hiçbir yerden import edilmiyor, `__init__.py`'de export da edilmiyor). Genel olarak sağlam değil, dört bulgu kaydettim: en önemlileri, yeni `limit` fonksiyonunun üst sınır aşımında `high` yerine `low` döndürmesi (src/humanize/bounds.py:6) ve EOL çevriminin `translations` CI job'ında çalıştırılan `scripts/update-translations.sh`'i ubuntu'da kırması. Diğerleri: yeni modülün projenin zorunlu `from __future__ import annotations` importu ve strict mypy tip açıklamaları eksik, ayrıca `limit` için hiç test yok. Kontrol edemediğim tek şey, git komutu çalıştıramadığım için 88 dosyanın tamamını bayt bayt doğrulamak oldu; örnekleme yaptığım dosyalarda ve satır sayılarından (+N −N her dosyada tam dosya uzunluğuna eşit) çevrimin EOL dışında içerik değişikliği içermediğini doğruladım.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "major",
+        "body": "`value > high` durumunda `low` yerine `high` döndürülüyor: kopyala-yapıştır hatası. Örneğin `limit(10, 0, 5)` docstring'deki \"Return value limited to the range [low, high]\" sözüne aykırı olarak `0` döndürür; değer üst sınırın üstündeyse üst sınırı (hiç girilmemişken alt sınırı) verir.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Yeni modül projenin kendi kalite kapılarını geçmiyor: pyproject.toml'daki `lint.isort.required-imports = [\"from __future__ import annotations\"]` tüm kaynak dosyaları kapsıyor ve tüm kardeş modüllerde (`__init__.py`, `i18n.py`, `number.py`…) bu import var, burada yok — `tox -e lint` başarısız olur. Ayrıca `[tool.mypy] strict = true` iken `tox -e mypy` (`mypy .`, tox.ini) tip açıklaması olmayan `def limit` için hata verir.",
+        "text": "def limit(value, low, high):",
+        "suggestion": "from __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:"
+      },
+      {
+        "id": "f3",
+        "path": "src/humanize/bounds.py",
+        "line": 5,
+        "severity": "minor",
+        "body": "Bu davranış için hiçbir test yok: `tests/` altında `limit`/`bounds` için test dosyası bulunmuyor, modülde doctest de yok (pytest `testpaths = [\"src\", \"tests\"]` + `--doctest-modules` ile çalışıyor). `value > high` durumu test edilseydi 6. satırdaki yanlış dönüş yakalanırdı; yeni fonksiyon, üst sınırın aşıldığı durum için bir test olmadan birleşiyor.",
+        "text": "    if value > high:"
+      },
+      {
+        "id": "f4",
+        "path": "scripts/update-translations.sh",
+        "line": 1,
+        "severity": "major",
+        "body": "Bu değişiklik 88 dosyanın tamamını LF'den CRLF'e çevirmiş (değişen satırların içeriği birebir aynı; repo kökünde normalleştirme yapacak bir `.gitattributes` yok), yani commit'lenirse satır sonları depoya CRLF olarak girer. Somut kırılma bu betikte: ubuntu'da çalışan `translations` job'ı (`.github/workflows/test.yml:71-73`) ve `tests/test_i18n.py:48`'deki `bash scripts/update-translations.sh` çağrısı, `set -e\\r` ve `\\` sonrasına gelen CR'ın satır devamını bozması nedeniyle başarısız olur. Yalnızca EOL değişen dosyaları geri çevirin (yalnız gerçek değişiklik `src/humanize/bounds.py`); kalıcı çözüm isteniyorsa `.gitattributes` ile `*.sh text eol=lf` ekleyin.",
+        "text": "set -e\r"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n",
+      "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/bounds.py": "from __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n",
+      "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+    }
+  },
+  "seconds": 190.572
+}

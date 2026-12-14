@@ -1,0 +1,1 @@
+Düzeltildi (stats.js:7): boş dizide artık 0 dönüyor. Testler geçiyor (`node test.js` → ok).

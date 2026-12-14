@@ -1,0 +1,10 @@
+{"ts":1797231137050,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":1178,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231137489,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7821,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231139163,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1674,"in":6526,"out":61,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231139227,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8047,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231139752,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2702,"in":974,"out":192,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231335327,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token within 196.1 s","data":{"kind":"timeout","purpose":"agent.session","via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231455329,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8047,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231645348,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token in 190 s – the agent stopped waiting","data":{"kind":"timeout","purpose":"agent.session","via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231885359,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8047,"window":202752,"via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}
+{"ts":1797231949385,"type":"llm.error","source":"glm-4.5-air@zai","message":"timeout (glm-4.5-air@zai): no first token in 64 s – the agent stopped waiting","data":{"kind":"timeout","purpose":"agent.session","via":"gateway","label":"2026-12-14T06-52-14-fae5ce"}}

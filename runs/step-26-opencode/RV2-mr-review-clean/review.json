@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "tests/test_ring.cpp",
+      "line": 28,
+      "severity": "nit",
+      "body": "min() kısmen dolu (count_=3) ve boş halka için test edilmiş; ancak en kritik durum, halka dolduktan sonra en eski örneğin dışarı itildiği (head_'in sarmalandığı) durum test edilmiyor. O durumda min() tüm N slotunu taradığı için kod doğru çalışıyor ama bu davranış hiçbir testle sabitlenmiyor.",
+      "suggestion": "    eq(5.0, r.last(), \"the newest sample\");\n    eq(2.0, r.min(), \"the smallest after the oldest is pushed out\");"
+    }
+  ],
+  "summary": "Değişiklik: `olcum::Ring`'e saklanan örneklerin en küçüğünü döndüren `min()` eklenmiş (boşken 0.0) ve iki testle desteklenmiş.\n\nGenel değerlendirme: Kod doğru. `min()`'in taradığı aralık (`data_[0..count_-1]`) hem kısmen dolu hem de sarmalanmış/dolu halka durumunda tam olarak tutulan örnekleri kapsıyor; boş halka davranışı mevcut `average()` konvansiyonuyla tutarlı ve yorumla belgelenmiş. `filter.hpp`'deki tek çağrıcı (`Ring<8>`) yeni üyeden etkilenmiyor. Yalnızca bir nit bıraktım: dolu halkada en eski örneğin dışarı itildiği (sarmalanma sonrası) `min()` durumu test edilmemiş; kod bu durumu doğru ele alıyor ama bir test bunu kanıtlamıyor.\n\nKapsam dışı ama fark ettiğim şey: `average()`'in `sum / N` (src/ring.hpp:25) ile bölmesi bu MR'dan önce de var olan ve halka dolmadan önce yanlış ortalama veren bir hata (`filter.hpp`'nin \"moving average\"i ilk 7 örnekte etkileniyor) — değiştirilmediği için yorum yapmadım.\n\nÇalıştıramadıklarım: Salt okuma incelemesi yaptığım için testleri derleyip koşturamadım; C++17 varsayımı README'den, kodun kendisi standart-bağımsız derlenir görünüyor.",
+  "posts": 0
+}

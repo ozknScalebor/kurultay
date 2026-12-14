@@ -1,0 +1,41 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T06:52:14.618Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T06-52-14-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-4.5-air",
+      "result": {
+        "files": [],
+        "status": "failed",
+        "error": "Internal error: No model can take this request now (8047 tokens, with tools): every model is paused, busy elsewhere or too small"
+      },
+      "hasAnswer": false,
+      "events": 10,
+      "seconds": 845.591
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 5,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 845.602
+}

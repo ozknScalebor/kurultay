@@ -1,0 +1,165 @@
+## Work – 7 steps (0:24) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading src/humanize/i18n.py
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+    ) -> gettext_module.NullTranslations:
+        """Activate internationalisation.
+    
+        Set `locale` as the current locale for the calling thread. Search for locale
+        in directory `path`.
+    
+        Args:
+            locale (str | None): Language name, e.g. `en_GB`. If `None`, defaults to no
+                translation. Similar to calling ``deactivate()``.
+            path (str | pathlib.Path): Path to search for locales.
+    
+        Returns:
+            gettext.NullTranslations: Translation object for the selected locale.
+    
+        Raises:
+            FileNotFoundError: If humanize cannot find the locale folder.
+        """
+        if locale is None or locale.startswith("en"):
+            _CURRENT.locale = None
+            return _TRANSLATIONS[None]
+    
+        if path is None:
+            path = _get_default_locale_path()
+    
+        if path is None:
+            msg = (
+                "Humanize cannot determinate the default location of the 'locale' folder. "
+                "You need to pass the path explicitly."
+            )
+            raise FileNotFoundError(msg)
+        if locale not in _TRANSLATIONS:
+            translation = gettext_module.translation("humanize", path, [locale])
+            _TRANSLATIONS[locale] = translation
+        _CURRENT.locale = locale
+        return _TRANSLATIONS[locale]
+    
+    
+    def deactivate() -> None:
+        """Deactivate internationalisation for the calling thread."""
+        _CURRENT.locale = None
+    
+    
+    def _gettext(message: str) -> str:
+        """Get translation.
+    
+        Args:
+            message (str): Text to translate.
+    
+        Returns:
+            str: Translated text.
+        """
+        return get_translation().gettext(message)
+    
+    
+0:03 SEARCH searching: msgstr ".*dk|msgstr ".*saniye|msgstr ".*yıl|Plural-Forms
+    Found 5 matches
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:
+      Line 19: "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    
+      Line 342: msgstr "bir saniye"
+    
+      Line 346: msgstr "bir saniye"
+    
+      Line 394: msgstr "bir yıl"
+    
+      Line 412: msgstr "1 yıl, 1 ay"
+    
+0:08 SEARCH searching: src\humanize\locale\tr_TR
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+0:08 SEARCH searching: tr_TR|activate\(
+    Found 42 matches
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:
+      Line 56:             humanize.activate(locale)
+    
+      Line 66:         humanize.deactivate()
+    
+      Line 82:         humanize.i18n.activate("lv")
+    
+      Line 86:         humanize.i18n.activate("ru_RU")
+    
+      Line 91:         humanize.i18n.activate("si_LK")
+    
+      Line 95:         humanize.i18n.activate("bn_BD")
+    
+      Line 99:         humanize.i18n.activate("tr_TR")
+    
+      Line 108:         humanize.i18n.deactivate()
+    
+      Line 126:         humanize.activate("fa_IR")
+    
+      Line 132:         humanize.deactivate()
+    
+      Line 141:         humanize.i18n.activate("de_DE")
+    
+      Line 149:         humanize.i18n.activate("fr_FR")
+    
+      Line 154:         humanize.i18n.activate("pt_BR")
+    
+      Line 157:         humanize.i18n.activate("tr_TR")
+    
+      Line 167:         humanize.i18n.deactivate()
+    
+      Line 177:         humanize.i18n.activate("fr_FR")
+    
+      Line 179:         humanize.i18n.activate("es_ES")
+    
+      Line 186:         humanize.i18n.deactivate()
+    
+      Line 212:         ("tr_TR", 1_000_000, "1,0 milyon"),
+    
+      Line 213:         ("tr_TR", 1_200_000, "1,2 milyon"),
+    
+      Line 284:         humanize.i18n.activate(locale)
+    
+      Line 290:         humanize.i18n.deactivate()
+    
+      Line 315:         humanize.i18n.activate(locale)
+    
+      Line 321:         humanize.i18n.deactivate()
+    
+      Line 326:         humanize.i18n.activate("fr_FR")
+    
+      Line 332:         humanize.i18n.deactivate()
+    
+      Line 348:         humanize.i18n.activate(locale)
+    
+      Line 354:         humanize.i18n.deactivate()
+    
+      Line 371:         humanize.i18n.activate(locale)
+    
+0:13 READ reading scripts/update-translations.sh
+    set -e
+    
+    # extract new phrases
+    xgettext \
+        --from-code=UTF-8 \
+        --add-location=file \
+        -o humanize.pot \
+        -k'_' \
+        -k'N_' \
+        -k'P_:1c,2' \
+        -k'PS_:1c,2' \
+        -k'NS_:1,2' \
+        -k'_ngettext:1,2' \
+        -l python \
+        src/humanize/*.py
+    
+    for d in src/humanize/locale/*/; do
+        locale="$(basename $d)"
+        echo "$locale"
+        # add them to locale files
+        msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot
+        # compile to binary .mo
+        msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}
+    done

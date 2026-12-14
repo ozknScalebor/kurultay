@@ -1,0 +1,1 @@
+Evet, tam olarak açıklıyor. 10, 20, 30 geldikten sonra toplam 60; kod `count_ = 3` yerine `N = 8`'e böldüğü için 60/8 = 7,5 görünüyor. Doğru bölen 3 olsaydı 60/3 = 20 çıkacaktı, yani beklediğiniz değer. Halka 8 örnekle dolduğunda `count_` ile `N` eşitlendiği için sonraki değerler doğru görünüyor.
