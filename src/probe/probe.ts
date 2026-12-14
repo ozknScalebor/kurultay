@@ -107,9 +107,11 @@ class ModelProber {
 
   /** Benchmark calls (`agentic`) use the model's recommended sampling, like the real workers do. */
   /**
-   * One request. A provider limit (429) is waited out and asked again – on a free tier the
-   * probe's own requests hit it, and a measurement must not read "too many requests" as
-   * "cannot do this" (a 32k context test lost to a 429 once left a 256k model at 16k).
+   * One request. A provider limit (429) or a busy server (503 overloaded, a gateway 502/504) is
+   * waited out and asked again – on a free tier the probe's own requests hit it, and a measurement
+   * must not read "too many requests" or "the queue is full" as "cannot do this" (a 32k context test
+   * lost to a 429 once left a 256k model at 16k; a 503 during the tool test once marked a model that
+   * calls tools as one that does not, so no agent work could move to it).
    */
   private async call(req: ChatRequest): Promise<ChatResult> {
     const p = req.agentic && this.opts.presets !== false ? presetFor(this.caps.model) : undefined;
@@ -125,7 +127,7 @@ class ModelProber {
           if (++timeouts < 2) continue;
           this.silent ??= e;
         }
-        if (!(e instanceof LlmError) || e.kind !== 'rate_limit' || attempt >= 4) throw e;
+        if (!busy(e) || attempt >= 4) throw e;
         const base = (this.opts.rateLimitDelayMs ?? 10_000) * 2 ** (attempt - 1);
         await sleep(Math.min(120_000, Math.max(base, e.retryAfterMs ?? 0)), this.opts.signal);
       }
@@ -224,8 +226,10 @@ class ModelProber {
       c.nativeTools = !!tc && /ankara/i.test(args?.city ?? '');
       if (!c.nativeTools) c.notes.push('no working native tool calling → prompt-based tool calls will be used');
     } catch (e) {
-      c.nativeTools = false;
-      c.notes.push(`tool calling error: ${errorMessage(e)}`);
+      // the server stayed busy (asked again already): not measured – a "no" here would keep every agent
+      // work off the model; a model that really cannot call tools answers with an error, not a full queue
+      c.nativeTools = busy(e);
+      c.notes.push(busy(e) ? `tool calling not tested – the server stayed busy (${errorMessage(e)}); assumed to work, the next full test checks it` : `tool calling error: ${errorMessage(e)}`);
     }
     if (this.silent) return this.stoppedAnswering();
 
@@ -430,6 +434,13 @@ class ModelProber {
         break;
       }
     }
+    if (unknownAt && !reported && known && known > lastOk) {
+      // a test that could not run says nothing about the window: the family's published one stands
+      c.contextWindow = known;
+      c.notes.push(`context test ${unknownAt} could not run – context ${known} from the model family's published window (set "contextWindow" if the server runs less)`);
+      c.maxOutputTokens = this.outputCap(c.contextWindow);
+      return;
+    }
     if (unknownAt && !reported) {
       lastOk = Math.max(lastOk, unknownAt);
       c.notes.push(`context test ${unknownAt} could not run – assumed ${unknownAt} (set "contextWindow" for the model if it is larger)`);
@@ -459,6 +470,12 @@ class ModelProber {
   private outputCap(window: number): number {
     return Math.max(1024, Math.min(this.caps.thinking ? 32_768 : 16_384, Math.floor(window / 4)));
   }
+}
+
+/** a provider limit or a busy server: it says nothing about what the model can do – asked again after a wait */
+export function busy(e: unknown): e is LlmError {
+  if (!(e instanceof LlmError)) return false;
+  return e.kind === 'rate_limit' || (e.kind === 'server' && [502, 503, 504, 529].includes(e.status ?? 0));
 }
 
 /** Measure aggregate throughput as parallelism grows; returns best concurrency. */

@@ -101,6 +101,31 @@ describe('probe – edge cases', () => {
     assert.ok(by.flaky.notes.some((n) => /could not run – assumed 32768/.test(n)));
   });
 
+  it('a busy server (503 overloaded) is waited out: the tool test and the window are not read as "cannot"', async () => {
+    const overloaded = { status: 503, error: 'router policy class "default" queue max_wait_ms limit reached' };
+    const isContext = (r: { messages: unknown }): boolean => /code word/.test(JSON.stringify(r.messages));
+    let toolAsks = 0;
+    const s = await mock([
+      // the queue is full twice during the tool test, then the model calls the tool
+      { id: 'kimi-k3.1-pro', quality: 'good', tools: true, ctx: 300_000, hideCtx: true, handler: (r) => (r.tools && toolAsks++ < 2 ? overloaded : isContext(r) ? overloaded : undefined) },
+      // stays busy for the tool test and every context test: not measured – kept for agent work, its family window
+      { id: 'minimax-m3', quality: 'good', tools: true, ctx: 300_000, hideCtx: true, handler: (r) => (r.tools || isContext(r) ? overloaded : undefined) },
+      // a real "no": an error that is not a full queue
+      { id: 'no-tools', quality: 'good', tools: true, ctx: 32_768, handler: (r) => (r.tools ? { status: 400, error: 'tools are not supported by this model' } : undefined) },
+    ]);
+    const file = await probeAll(config({ endpoints: [{ name: 'e', baseUrl: s.url, requestsPerMinute: 1000 }] }), recordingBus(), { quick: true, rateLimitDelayMs: 1 });
+    const by = Object.fromEntries(file.models.map((m) => [m.model, m]));
+    assert.equal(toolAsks, 3, 'two 503s, then the same tool test again');
+    assert.equal(by['kimi-k3.1-pro'].nativeTools, true);
+    assert.equal(by['kimi-k3.1-pro'].contextWindow, 262_144, 'the context test could not run: the published window, not 8192');
+    assert.ok(by['kimi-k3.1-pro'].notes.some((n) => /context test 8192 could not run – context 262144 from the model family/.test(n)));
+    assert.equal(by['minimax-m3'].nativeTools, true);
+    assert.ok(by['minimax-m3'].notes.some((n) => /tool calling not tested – the server stayed busy/.test(n)));
+    assert.ok(by['minimax-m3'].contextWindow >= 200_000);
+    assert.equal(by['no-tools'].nativeTools, false);
+    assert.ok(by['no-tools'].notes.some((n) => /tool calling error: HTTP 400/.test(n)));
+  });
+
   it('skips embedding models, honours preset concurrency and quick mode', async () => {
     const s = await mock([
       { id: 'coder', quality: 'good', tools: true, ctx: 32_768 },
@@ -227,16 +252,16 @@ describe('saved capability profile', () => {
       const all = await runProbe(cfg2, undefined, { quick: true, scope: 'all' });
       assert.equal(all!.measured.models.length, 2);
       // a probe stopped in its context test: the saved profile keeps what was measured before (a cut rung is not a small window)
-      const wide = await mock([{ id: 'minimax-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true }]);
+      const wide = await mock([{ id: 'house-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true }]);
       const cfg3 = config({ endpoints: [{ name: 'w', baseUrl: wide.url }] });
       await runProbe(cfg3, undefined, { quick: true, scope: 'all' });
-      assert.equal(loadProfile()!.models.find((m) => m.key === 'minimax-wide@w')!.contextWindow, 200_000);
+      assert.equal(loadProfile()!.models.find((m) => m.key === 'house-wide@w')!.contextWindow, 32_768, 'an unknown family: the top of the ladder');
       const ctl = new AbortController();
-      const stopping = mock([{ id: 'minimax-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) ? (ctl.abort(new Error('stopped')), { hangMs: 5_000 }) : undefined) }]);
+      const stopping = mock([{ id: 'house-wide', quality: 'good', tools: true, ctx: 200_000, hideCtx: true, handler: (r) => (/code word/.test(JSON.stringify(r.messages)) ? (ctl.abort(new Error('stopped')), { hangMs: 5_000 }) : undefined) }]);
       const stopUrl = (await stopping).url;
       const cut = await runProbe(config({ endpoints: [{ name: 'w', baseUrl: stopUrl }] }), undefined, { quick: true, scope: 'all', signal: ctl.signal });
-      assert.equal(cut!.measured.models[0].contextWindow, 8_192, 'the cut rung reads as a small window in the measurement itself');
-      assert.equal(loadProfile()!.models.find((m) => m.key === 'minimax-wide@w')!.contextWindow, 200_000, 'the stopped probe did not replace the saved window');
+      assert.equal(cut!.measured.models[0].contextWindow, 8_192, 'the cut rung reads as a small window in the measurement itself (no family window to fall back on)');
+      assert.equal(loadProfile()!.models.find((m) => m.key === 'house-wide@w')!.contextWindow, 32_768, 'the stopped probe did not replace the saved window');
       assert.equal(loadProfile()!.models.length, 3);
     } finally {
       if (prev === undefined) delete process.env.KURULTAY_HOME;

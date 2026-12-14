@@ -68,6 +68,10 @@ describe('bundled agents', () => {
     const s = json(join(l.env.QWEN_HOME, 'settings.json'));
     assert.deepEqual(s.modelProviders.openai.map((m: { id: string }) => m.id), ['auto', 'fast']);
     assert.equal(s.modelProviders.openai[1].generationConfig.contextWindowSize, 16384);
+    // no client timeout of its own: the gateway moves a late request to the next model before the agent gives up
+    // (Qwen Code reads the variable only while no provider sets generationConfig.timeout)
+    assert.equal(l.env.QWEN_CODE_API_TIMEOUT_MS, '0');
+    assert.ok(s.modelProviders.openai.every((m: { generationConfig: Record<string, unknown> }) => !('timeout' in m.generationConfig)));
     assert.equal(s.tools.approvalMode, 'auto-edit');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');

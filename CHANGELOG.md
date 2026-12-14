@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.6
+
+- **A busy server is not a weak model.** A model test that met a full queue (HTTP 503 "overloaded", a gateway 502/504) marked the model as one that cannot call tools, with an 8K window – so no agent work could move to it when the main model stopped answering. The test now waits such an answer out and asks again, as it did for a 429; a check that still cannot run keeps the model in use and gives it its family's published window.
+- **The gateway decides when a model is late.** The agents now leave the waiting to Kurultay, which moves a late request to the next model; an agent that gave up first lost the request, and its retry waited for the same model.
+
 ## v0.5.5
 
 - **Skills apply without $.** A skill written for analysis was listed for the agent by name only, and the agent did not open it unless the message named it with `$`. Every message now gets the skills it asks for in full: named with `$`, by their keywords or name (with Turkish suffixes), or by the step the message asks for – *analiz et* gives the Analysis skills. The work log says which ones and why; skills or rules written while a conversation goes on reach its agent at the next message; a Jira issue gets the tagged skills in full.

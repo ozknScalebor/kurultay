@@ -259,7 +259,17 @@ export const qwen: AgentSpec = {
     };
     const cfg = merge(userSettings(qwen, ctx.settings), locked);
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
-    const env: Record<string, string> = { ...ctx.fenceEnv, QWEN_HOME: qhome, OPENAI_BASE_URL: ctx.baseUrl, OPENAI_API_KEY: ctx.apiKey, OPENAI_MODEL: autoOf(ctx).id };
+    const env: Record<string, string> = {
+      ...ctx.fenceEnv,
+      QWEN_HOME: qhome,
+      OPENAI_BASE_URL: ctx.baseUrl,
+      OPENAI_API_KEY: ctx.apiKey,
+      OPENAI_MODEL: autoOf(ctx).id,
+      // no request timeout of its own: Kurultay's gateway decides when a model is late and moves the request to
+      // the next model. Qwen Code's 120 s gave up first (the gateway waits longer for a long prompt), so the
+      // request was lost and its retry waited for the same model (scenario F3)
+      QWEN_CODE_API_TIMEOUT_MS: '0',
+    };
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
   },
 };
