@@ -54,6 +54,9 @@ export const LANGUAGE_NOTE = '## Language\nAnswer in the language the person wri
 /** files that are not UTF-8: the agent's edit tool may lose their letters; Kurultay puts the encoding back – the agent must not guess them */
 export const ENCODING_NOTE = '## File encodings\nSome files may not be UTF-8 – Turkish text is often Windows-1254. Keep every file\'s encoding and line ends. If your tools show a file\'s letters as \uFFFD, change only what you were asked: Kurultay puts the file\'s encoding and its letters back after each edit. Never write letters you cannot see, and never "repair" a file\'s encoding yourself.';
 
+/** a file the agent makes only to check something (seen: a Maven toolchains file left after a question) is not part of the work */
+export const HELPER_NOTE = '## Your helper files\nA file you make only to find something out – a script, a config for a build or a test run, an output – is not part of the work: delete it before you end your turn. Leave in the project only the changes the person asked for; when they asked a question, leave the project as it was.';
+
 export function platformNote(platform: NodeJS.Platform = process.platform, unixShell = false): string {
   if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual; paths use backslashes.';
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
@@ -82,6 +85,7 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   add(platformNote(opts.platform ?? process.platform, opts.unixShell));
   add(LANGUAGE_NOTE);
   add(ENCODING_NOTE);
+  add(HELPER_NOTE);
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   for (const s of skills.filter((x) => x.always)) add(`## Skill: ${s.name}\n${body(s.path)}`);
